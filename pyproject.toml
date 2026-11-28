@@ -14,7 +14,7 @@ classifiers = [
   "Programming Language :: Python :: 3.14",
   "Topic :: Software Development :: Quality Assurance",
 ]
-dependencies = ["sarj-rule-contracts==0.8.8", "sarj-sql-lint==0.53.4", "packaging==26.4", "sqlglot==30.35.0", "typer==0.29.3"]
+dependencies = ["sarj-rule-contracts==0.8.8", "sarj-sql-lint==0.53.4", "packaging==26.4", "ruff>=0.17.6", "sqlglot==30.35.0", "typer==0.29.3"]
 
 [tool.ruff]
 extend = ".ruff-strict.toml"
@@ -39,6 +39,9 @@ packages = ["packages/python/src/sarj_python_lint"]
 # Sibling projects are checked against their own manifests; this root wheel ships only the Python linter.
 extend_exclude = ["packages/(bootstrap|iac|sql|standards.*|python/tests)"]
 known_first_party = ["sarj_python_lint"]
+
+[tool.deptry.per_rule_ignores]
+DEP002 = ["ruff"]
 
 [tool.uv.sources]
 sarj-sql-lint = { path = "packages/sql", editable = true }

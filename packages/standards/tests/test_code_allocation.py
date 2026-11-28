@@ -149,6 +149,8 @@ def test_repository_root_deliberately_supplies_python_hooks() -> None:
 
     assert project.get("name") == "sarj-python-lint"
     assert project.get("version") == version("sarj-python-lint")
+    package = tomllib.loads((_REPO_ROOT / "packages/python/pyproject.toml").read_text(encoding="utf-8"))
+    assert project.get("dependencies") == manifest.as_table(package.get("project")).get("dependencies")
 
 
 def test_warning_first_rules_are_visible_from_the_published_hook() -> None:
