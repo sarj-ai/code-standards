@@ -234,18 +234,110 @@ def test_ambiguous_enums_do_not_match_an_alias(tmp_path: Path) -> None:
     )
 
 
-def test_does_not_join_distributions_even_with_a_dependency(tmp_path: Path) -> None:
-    module = 'from typing import Literal\ntype BeneficiaryStatus = Literal["active", "pending"]\n'
+@pytest.mark.parametrize(("via_bridge", "jobs"), [(False, 1), (True, 2)], ids=["direct", "transitive-parallel"])
+def test_cross_distribution_alias_follows_dependency_direction(tmp_path: Path, *, via_bridge: bool, jobs: int) -> None:
+    (tmp_path / ".git").mkdir()
+    target = "bridge" if via_bridge else "Common_Domains[types]>=1"
+    module = f"from typing import Literal\ntype TransferType = {_TRANSFER_LITERAL}\n"
     paths = _write(
         tmp_path,
         {
-            "bank_stub/pyproject.toml": '[project]\nname = "bank-stub"\n',
-            "sidecar/pyproject.toml": '[project]\nname = "sidecar"\ndependencies = ["bank-stub"]\n',
-            "bank_stub/src/bank_stub/domain.py": module,
-            "sidecar/src/sidecar/domain.py": module,
+            "app/pyproject.toml": f'[project]\nname = "app"\ndependencies = ["{target}"]\n',
+            "bridge/pyproject.toml": '[project]\nname = "bridge"\ndependencies = ["common-domains"]\n',
+            "common/pyproject.toml": '[project]\nname = "common-domains"\n',
+            "app/src/service/domain.py": module,
+            "common/src/shared/domain.py": module,
         },
     )
-    assert analyze([PreferNamedLiteralAlias.id], paths[2:]) == []
+    [item] = analyze([PreferNamedLiteralAlias.id], paths[-2:], jobs=jobs)
+    assert item.path == paths[-2]
+    assert item.severity is Severity.WARNING
+    assert "repeats `TransferType` from `shared.domain`" in item.message
+
+
+def test_inline_transfer_type_finds_alias_in_a_workspace_without_git(tmp_path: Path) -> None:
+    paths = _write(
+        tmp_path,
+        {
+            "pyproject.toml": '[tool.uv.workspace]\nmembers = ["packages/*"]\n',
+            "packages/voice/pyproject.toml": '[project]\nname = "voice"\ndependencies = ["common"]\n',
+            "packages/common/pyproject.toml": '[project]\nname = "common"\n',
+            "packages/common/src/common/transfers.py": (
+                f"from typing import Literal\ntype TransferType = {_TRANSFER_LITERAL}\n"
+            ),
+            "packages/voice/src/voice/agent.py": (
+                "from typing import Annotated, Literal\n"
+                'def identify(beneficiary_type: Annotated[Literal["internal", "domestic"], "bank"]): ...\n'
+            ),
+        },
+    )
+    [item] = analyze([PreferNamedLiteralAlias.id], paths[-1:])
+    assert "Reuse the existing Literal alias `TransferType` from `common.transfers`" in item.message
+
+
+def test_mirrors_a_public_enum_in_a_declared_dependency(tmp_path: Path) -> None:
+    (tmp_path / ".git").mkdir()
+    paths = _write(
+        tmp_path,
+        {
+            "common/pyproject.toml": '[project]\nname = "common"\n',
+            "app/pyproject.toml": '[project]\nname = "app"\ndependencies = ["common"]\n',
+            "common/src/shared/transfers.py": (
+                'from enum import StrEnum\nclass TransferType(StrEnum):\n    DOMESTIC = "domestic"\n    INTERNAL = "internal"\n'
+            ),
+            "app/src/app/worker.py": f"from typing import Literal\ntype TransferType = {_TRANSFER_LITERAL}\n",
+        },
+    )
+    [item] = analyze([PreferNamedLiteralAlias.id], paths[-2:])
+    assert "mirrors `TransferType` from `shared.transfers`" in item.message
+
+
+@pytest.mark.parametrize(
+    ("app_dependencies", "common_dependencies", "canonical_module"),
+    [
+        ("", "", "common/transfers.py"),
+        ("", 'dependencies = ["app"]', "common/transfers.py"),
+        ('[project.optional-dependencies]\ntypes = ["common"]', "", "common/transfers.py"),
+        ("dependencies = [\"common; sys_platform == 'win32'\"]", "", "common/transfers.py"),
+        ('dependencies = ["common"]', 'dependencies = ["app"]', "common/transfers.py"),
+        ('dependencies = ["common"]', "", "common/_transfers.py"),
+        ('dependencies = ["common"]', "", "tests/transfers.py"),
+    ],
+    ids=["unrelated", "reverse", "optional", "conditional", "cycle", "private", "test-source"],
+)
+def test_cross_distribution_inline_requires_a_public_dependency(
+    tmp_path: Path, app_dependencies: str, common_dependencies: str, canonical_module: str
+) -> None:
+    (tmp_path / ".git").mkdir()
+    paths = _write(
+        tmp_path,
+        {
+            "common/pyproject.toml": f'[project]\nname = "common"\n{common_dependencies}\n',
+            "app/pyproject.toml": f'[project]\nname = "app"\n{app_dependencies}\n',
+            f"common/src/{canonical_module}": f"from typing import Literal\ntype TransferType = {_TRANSFER_LITERAL}\n",
+            "app/src/app/worker.py": f"from typing import Literal\nvalue: {_TRANSFER_LITERAL}\n",
+        },
+    )
+    [item] = analyze([PreferNamedLiteralAlias.id], paths[-2:])
+    assert item.path == paths[-1]
+    assert "Name this Literal domain" in item.message
+
+
+def test_http_verbs_do_not_link_unrelated_protocol_domains(tmp_path: Path) -> None:
+    (tmp_path / ".git").mkdir()
+    paths = _write(
+        tmp_path,
+        {
+            "common/pyproject.toml": '[project]\nname = "common"\n',
+            "app/pyproject.toml": '[project]\nname = "app"\ndependencies = ["common"]\n',
+            "common/src/shared/oauth.py": (
+                'from enum import StrEnum\nclass TokenMethod(StrEnum):\n    GET = "GET"\n    POST = "POST"\n'
+            ),
+            "app/src/app/report.py": 'from typing import Literal\nmethod: Literal["GET", "POST"]\n',
+        },
+    )
+    [item] = analyze([PreferNamedLiteralAlias.id], paths[-2:])
+    assert "Name this Literal domain" in item.message
 
 
 def test_excludes_nested_setup_distribution(tmp_path: Path) -> None:

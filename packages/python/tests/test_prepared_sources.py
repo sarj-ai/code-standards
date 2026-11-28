@@ -606,12 +606,13 @@ def test_unknown_worker_input_replays_and_reaps_before_parent_analysis(
         *,
         jobs: int,
         source_inputs: PreparedSourceInputs | None = None,
+        session: AnalysisSession | None = None,
     ) -> list[Diagnostic] | None:
         if mutation == "deletion":
             helper.unlink()
         else:
             helper.write_text("value = 'after'\n")
-        result = original(rule_types, loaded, project, jobs=jobs, source_inputs=source_inputs)
+        result = original(rule_types, loaded, project, jobs=jobs, source_inputs=source_inputs, session=session)
         replays.append(result is None)
         assert {child.pid for child in multiprocessing.active_children()} == before
         return result
@@ -647,13 +648,14 @@ def test_new_worker_resolution_replays_instead_of_inferring_presence_from_raw_in
         *,
         jobs: int,
         source_inputs: PreparedSourceInputs | None = None,
+        session: AnalysisSession | None = None,
     ) -> list[Diagnostic] | None:
         if mutation == "delete":
             (tmp_path / "models.py").unlink()
         else:
             (tmp_path / "src").mkdir()
             (tmp_path / "src" / "models.py").write_text("class Shadow: pass\n")
-        result = original(rule_types, loaded, project, jobs=jobs, source_inputs=source_inputs)
+        result = original(rule_types, loaded, project, jobs=jobs, source_inputs=source_inputs, session=session)
         replays.append(result is None)
         assert {child.pid for child in multiprocessing.active_children()} == before
         return result

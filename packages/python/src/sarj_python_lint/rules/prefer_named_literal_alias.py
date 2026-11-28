@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, final, override
 
@@ -18,7 +19,7 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics
 from sarj_python_lint.rules._first_party import distribution_root
 from sarj_python_lint.rules._imports import TYPING_SOURCES
-from sarj_python_lint.rules._literal_domains import literal_aliases, string_literal_members
+from sarj_python_lint.rules._literal_domains import LiteralDomainIndex, literal_aliases, string_literal_members
 
 
 if TYPE_CHECKING:
@@ -27,7 +28,7 @@ if TYPE_CHECKING:
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
-    from sarj_python_lint.rules._literal_domains import LiteralAlias, LiteralDomainIndex
+    from sarj_python_lint.rules._literal_domains import LiteralAlias
 
 
 _INLINE_MESSAGE = "Name this Literal domain with a `type` alias and reuse it instead of inlining it."
@@ -42,6 +43,15 @@ class _InlineLiteral(NamedTuple):
 class _AnnotationPart(NamedTuple):
     expression: ast.expr
     quoted: ast.Constant | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _ProjectDomains:
+    local: LiteralDomainIndex | None = None
+    dependencies: LiteralDomainIndex | None = None
+
+
+_NO_PROJECT_DOMAINS = _ProjectDomains()
 
 
 def _annotations(tree: ast.Module) -> Iterator[ast.expr]:
@@ -84,33 +94,48 @@ def _annotation_children(node: ast.expr, imports: ImportIndex) -> list[ast.expr]
             return [child for child in ast.iter_child_nodes(node) if isinstance(child, ast.expr)]
 
 
-def _project_domains(context: PythonFileContext) -> LiteralDomainIndex | None:
+def _project_domains(context: PythonFileContext) -> _ProjectDomains:
     session = context.session
     owner = distribution_root(context.path, facts=session.first_party)
-    return session.nominal_project.literal_domains(owner, project=session.project) if owner is not None else None
+    root = session.first_party.project_root(context.path)
+    if owner is None or root is None:
+        return _NO_PROJECT_DOMAINS
+    return _ProjectDomains(
+        local=session.nominal_project.literal_domains(owner, project=session.project),
+        dependencies=session.nominal_project.literal_dependency_domains(owner, root, project=session.project),
+    )
 
 
-def _inline_message(members: frozenset[str] | None, domains: LiteralDomainIndex | None) -> str:
-    if members is None or domains is None:
+def _inline_message(members: frozenset[str] | None, *indexes: LiteralDomainIndex | None) -> str:
+    if members is None:
         return _INLINE_MESSAGE
-    aliases = domains.aliases.get(members, [])
-    if len(aliases) == 1:
-        alias = aliases[0]
-        return f"Reuse the existing Literal alias `{alias.name}` from `{alias.module}` instead of inlining this domain."
-    if not aliases and len(enums := domains.enums.get(members, [])) == 1:
-        enum = enums[0]
-        return f"This inline Literal mirrors `{enum.name}` from `{enum.module}`. Share one declaration of the domain."
+    for domains in indexes:
+        if domains is None:
+            continue
+        aliases = domains.aliases.get(members, [])
+        if len(aliases) == 1:
+            alias = aliases[0]
+            return f"Reuse the existing Literal alias `{alias.name}` from `{alias.module}` instead of inlining this domain."
+        if not aliases and len(enums := domains.enums.get(members, [])) == 1:
+            enum = enums[0]
+            return (
+                f"This inline Literal mirrors `{enum.name}` from `{enum.module}`. Share one declaration of the domain."
+            )
     return _INLINE_MESSAGE
 
 
-def _alias_message(alias: LiteralAlias, path: Path, domains: LiteralDomainIndex) -> str | None:
+def _alias_message(
+    alias: LiteralAlias, path: Path, domains: LiteralDomainIndex | None, *, dependency: bool = False
+) -> str | None:
+    if domains is None:
+        return None
     peers = [
         peer
         for peer in domains.aliases.get(alias.members, [])
         if (peer.path != path or peer.name != alias.name)
         and (len(alias.members) >= _MIN_MEMBERS_FOR_DIFFERENT_NAMES or peer.name == alias.name)
     ]
-    if len(peers) == 1 and peers[0].path < path:
+    if len(peers) == 1 and (dependency or peers[0].path < path):
         peer = peers[0]
         return f"This Literal alias repeats `{peer.name}` from `{peer.module}`. Reuse one shared alias."
     if not peers and len(enums := domains.enums.get(alias.members, [])) == 1:
@@ -140,7 +165,9 @@ class PreferNamedLiteralAlias(Rule):
         limitations=(
             "Parameter, return and variable annotations are checked; casts and other runtime expressions are not.",
             "A single-member Literal, such as a Pydantic discriminator tag, is accepted inline.",
-            "Project matches require explicit string members in the same distribution and omit generated sources.",
+            "Project matches require explicit string members and omit generated sources.",
+            "Across distributions, only public declarations in unambiguous, declared runtime dependencies are suggested.",
+            "HTTP method vocabularies are excluded from cross-distribution matches.",
             "Aliases in different modules must share a name or at least three members. Ambiguous matches are omitted.",
         ),
         examples=(
@@ -214,16 +241,25 @@ class PreferNamedLiteralAlias(Rule):
             for annotation in _annotations(context.tree)
             for literal in _annotation_literals(annotation, imports)
         ]
-        domains = _project_domains(context) if aliases or any(item.members is not None for item in inline) else None
+        domains = (
+            _project_domains(context)
+            if aliases or any(item.members is not None for item in inline)
+            else _NO_PROJECT_DOMAINS
+        )
         diagnostics = [
-            self._diagnostic(context, item.location, _inline_message(item.members, domains)) for item in inline
+            self._diagnostic(context, item.location, _inline_message(item.members, domains.local, domains.dependencies))
+            for item in inline
         ]
-        if domains is not None and aliases:
+        if domains.local is not None and aliases:
             module_path = context.path.resolve().with_suffix(".py")
             diagnostics.extend(
                 self._diagnostic(context, alias.node, message)
                 for alias in aliases
-                if (message := _alias_message(alias, module_path, domains)) is not None
+                if (
+                    message := _alias_message(alias, module_path, domains.local)
+                    or _alias_message(alias, module_path, domains.dependencies, dependency=True)
+                )
+                is not None
             )
         return [item for item in diagnostics if not context.suppressions.is_suppressed(item.line, self.code)]
 
