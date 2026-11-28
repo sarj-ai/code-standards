@@ -220,7 +220,7 @@ class PreferNominalIdTypes(Rule):
             "Provider paths and wire models under adapters or integrations are excluded. First-party integration packages use the ordinary boundary checks.",
             "Generated code, migrations, operational context, settings models, SQLAlchemy Mapped fields, ambiguous imports, and unlike carrier shapes are excluded.",
             "TypedDict fields, Pydantic wire-aliased fields, non-settings Config, Credentials, and Settings boundaries, and proven nested FastAPI route parameters can receive warnings for newly visible raw ID roles. A name suffix alone does not establish a settings contract.",
-            "Functions and properties receive a warning when a raw return erases a unique matching nominal ID. Return roles match exactly, optionally after one leading verb, and plural roles require a collection carrier.",
+            "Functions and properties receive a warning when a raw return erases a unique matching nominal ID. Return roles match exactly, optionally after one leading verb, and plural roles require a collection carrier. Methods of classes that inherit a non-marker base keep the inherited return contract and are skipped.",
             "Canonical object, ABC, Protocol and Generic bases do not hide fields or methods declared by the class. Mutated, escaped or rebound providers remain unknown. Other explicit bases stay excluded from the original boundary checks; their inherited API may prescribe raw carriers. Local custom bases do not prove runtime member ownership remains closed.",
         ),
         examples=(
@@ -528,7 +528,7 @@ class PreferNominalIdTypes(Rule):
         nested_routes = _nested_routes(context)
         boundaries = _additional_class_boundaries(context, tree, original_facts)
         boundaries.extend(_AdditionalBoundary(node, "nested route") for node in nested_routes)
-        returns = _named_returns(tree, nested_routes)
+        returns = _named_returns(tree, nested_routes, imports, original_facts.shadowed_names)
         validated_slots = _validated_slots(context, tree, nested_routes, original_facts)
         if facts is original_facts and (
             returns
@@ -897,12 +897,18 @@ def _nested_routes(context: PythonFileContext) -> list[_Function]:
     ]
 
 
-def _named_returns(tree: ast.Module, nested_routes: list[_Function]) -> list[tuple[_Function, str]]:
+def _named_returns(
+    tree: ast.Module, nested_routes: list[_Function], imports: ImportIndex, shadowed_names: frozenset[str]
+) -> list[tuple[_Function, str]]:
     functions = list(nested_routes)
     for node in tree.body:
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and not _is_operational_function(node):
             functions.append(node)
-        elif isinstance(node, ast.ClassDef) and not _name_parts(node.name) & _OPERATIONAL_NAME_PARTS:
+        elif (
+            isinstance(node, ast.ClassDef)
+            and not _name_parts(node.name) & _OPERATIONAL_NAME_PARTS
+            and not (inherited_contract(node) and not _has_only_marker_bases(node, imports, shadowed_names))
+        ):
             functions.extend(_boundary_methods(node))
     return [
         (function, name)

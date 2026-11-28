@@ -196,6 +196,23 @@ def test_preserves_an_established_return_domain_for_functions_and_properties() -
 
 
 @pytest.mark.parametrize(
+    ("bases", "expected"),
+    [("", [6, 8]), ("(Protocol)", [6, 8]), ("(Generator)", [6]), ("(ABC, Generator)", [6])],
+)
+def test_return_check_respects_inherited_method_contracts(bases: str, expected: list[int]) -> None:
+    source = (
+        "from abc import ABC\nfrom typing import NewType, Protocol\nfrom uuid import UUID\n"
+        "CallId = NewType('CallId', UUID)\n"
+        "class Generator:\n    def call_ids(self) -> tuple[UUID, ...]: ...\n"
+        f"class Fake{bases}:\n    def call_ids(self) -> tuple[UUID, ...]: ...\n"
+    )
+
+    findings = [item.line for item in _check(source) if "returns a raw carrier" in item.message]
+
+    assert findings == expected
+
+
+@pytest.mark.parametrize(
     "example",
     [
         "def get_call_id() -> CallId: ...\n",
