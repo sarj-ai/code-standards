@@ -10,7 +10,7 @@ import sys
 import tomllib
 from typing import Final, TypeGuard
 
-from sarj_standards.libs.adoption import transaction
+from sarj_standards.libs.adoption import launcher, transaction
 from sarj_standards.libs.json_boundary import parse_json
 from sarj_standards.libs.typed_containers import is_object_mapping
 
@@ -578,8 +578,7 @@ def _package_usage(name: str, engine: str | None) -> str:
             "It reads the exact Standards bundle version from `.sarj-standards.toml`; ordinary Standards "
             "upgrades change only that manifest. No mise integration or repository-local launcher is needed.\n\n"
             "```bash\n"
-            "uvx --no-config --isolated --python 3.15 --from "
-            "sarj-standards-bootstrap code-standards check\n"
+            f"{launcher.repository_command('check')}\n"
             "```\n\n"
             "uvx installs and caches the bootstrap on first use, then reuses it without requesting a refresh "
             "on every hook invocation. The bootstrap itself is not version-pinned; the linting bundle is. "
