@@ -125,6 +125,7 @@ def test_boolean_tag_supports_dataclass_and_omittable_typed_dict_fields(declarat
         "Batch.model_validate_json(data)\n",
         "Batch.model_construct(phase='completed')\n",
         "def update(b: Batch):\n    return b.model_copy(update={'phase': 'stopped'})\n",
+        "def update(b: Batch):\n    return b.ｍodel_copy(update={'phase': 'stopped'})  # replace\n",
         "class Override(Batch):\n    pass\n",
         "Alias = Batch\nAlias(phase='completed')\n",
         "def construct(Batch):\n    return Batch(phase='completed')\n",
@@ -139,6 +140,7 @@ def test_boolean_tag_supports_dataclass_and_omittable_typed_dict_fields(declarat
         "validation",
         "unchecked-construction",
         "replacement",
+        "normalized-replacement",
         "subclass",
         "escaped-constructor",
         "shadowed",
@@ -153,13 +155,23 @@ def test_requires_two_observed_tags(calls: str) -> None:
     assert _check(_CONSTRUCTOR_MODEL + calls) == []
 
 
-def test_dataclass_replacement_abstains() -> None:
+@pytest.mark.parametrize(
+    ("operation", "reports"),
+    [
+        ("from dataclasses import replace as evolve\nevolve(batch, phase='completed')\n", False),
+        ("def update(batch: Batch):\n    import copy as cp\n    cp.replace(batch, phase='completed')\n", False),
+        ("class Service:\n    def replace(self, record): ...\nService().replace(batch)\n", True),
+    ],
+    ids=("imported-alias", "nested-module-alias", "unrelated-method"),
+)
+def test_constructor_replacements_require_resolved_imports(operation: str, *, reports: bool) -> None:
     source = (
-        "from dataclasses import dataclass, replace as evolve\n"
+        "from dataclasses import dataclass\n"
         "from typing import Literal\n@dataclass\nclass Batch:\n"
         "    phase: Literal['stopped', 'completed']\n    items: list[int] | None = None\n"
     )
-    assert _check(source + _CONSTRUCTORS + "batch = Batch(phase='stopped')\nevolve(batch, phase='completed')\n") == []
+    findings = _check(source + _CONSTRUCTORS + "batch = Batch(phase='stopped')\n" + operation)
+    assert [finding.code for finding in findings] == ([PreferDiscriminatedModelUnion.code] if reports else [])
 
 
 @pytest.mark.parametrize("owner_first", [True, False])
