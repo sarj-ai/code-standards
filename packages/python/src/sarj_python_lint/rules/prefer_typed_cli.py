@@ -95,9 +95,11 @@ class PreferTypedCli(Rule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        source = context.symbol_source
         if (
-            not any(
-                name in context.symbol_source for name in ("sys", "argparse", "optparse", "getopt", "click", "typer")
+            not (
+                ("sys" in source and "argv" in source)
+                or any(name in source for name in ("argparse", "optparse", "getopt", "click", "typer"))
             )
             or context.tree is None
             or context.generated
@@ -107,7 +109,8 @@ class PreferTypedCli(Rule):
         if facts.provenance.wildcard or facts.provenance.dynamic_namespace:
             return []
         nodes: set[ast.expr | ast.arg] = set(_raw_cli_inputs(facts))
-        for function in _registered_commands(facts):
+        commands = _registered_commands(facts) if "typer" in source else ()
+        for function in commands:
             for argument in ast.iter_child_nodes(function.args):
                 if isinstance(argument, ast.arg) and _untyped_parameter(argument, facts):
                     nodes.add(argument)
@@ -126,13 +129,15 @@ class PreferTypedCli(Rule):
 
 
 def _raw_cli_inputs(facts: AnnotationOrigins) -> set[ast.expr]:
-    nodes: set[ast.expr] = {
-        node
-        for node in facts.context.nodes(ast.Attribute, ast.Name)
-        if isinstance(node.ctx, ast.Load)
-        and facts.qualified(node, node) == "sys.argv"
-        and not _retained_argv(node, facts)
-    }
+    nodes: set[ast.expr] = set()
+    if "argv" in facts.context.symbol_source:
+        nodes.update(
+            node
+            for node in facts.context.nodes(ast.Attribute, ast.Name)
+            if isinstance(node.ctx, ast.Load)
+            and facts.qualified(node, node) == "sys.argv"
+            and not _retained_argv(node, facts)
+        )
     for call in facts.context.nodes(ast.Call):
         if facts.qualified(call.func, call) in _RAW_PARSERS | _CLICK_COMMANDS:
             nodes.add(call)

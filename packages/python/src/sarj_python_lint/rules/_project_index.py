@@ -596,7 +596,7 @@ class ProjectIndexSet:
             for name, origins in imports.items()
             if self._owned_value_targets(iter(origins), namespaces, already_escaped=excluded)
         )
-        if roots.isdisjoint(_tree_names(tree)):
+        if not roots or roots.isdisjoint(_tree_names(tree)):
             return
         for use in _runtime_class_value_uses(
             tree, roots=roots, opaque_type_providers=True, reference_contexts=(ast.Load, ast.Store, ast.Del)
@@ -747,7 +747,7 @@ class ProjectIndexSet:
         escaped = set(already_escaped)
         imports = self._runtime_origins[unit.module] if unit.module is not None else _runtime_import_origins(unit)
         roots = self._unit_value_roots(unit, imports, namespaces, already_escaped=escaped)
-        if roots is not None and roots.isdisjoint(_tree_names(unit.tree)):
+        if roots is not None and (not roots or roots.isdisjoint(_tree_names(unit.tree))):
             return frozenset(escaped)
         for use in _runtime_class_value_uses(
             unit.tree,

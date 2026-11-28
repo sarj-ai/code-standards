@@ -120,6 +120,10 @@ class PythonFileContext:
         return AnnotationSemantics.from_imports(self._valid_tree(), self.module_imports)
 
     @cached_property
+    def type_parameter_names(self) -> frozenset[str]:
+        return frozenset(node.name for node in self.nodes(ast.TypeVar, ast.ParamSpec, ast.TypeVarTuple))
+
+    @cached_property
     def domain_boundaries(self) -> DomainBoundaries:
         from sarj_python_lint.rules._domain_boundaries import DomainBoundaries  # ruff: ignore[import-outside-top-level] -- share scoped domain facts without a context import cycle.
 

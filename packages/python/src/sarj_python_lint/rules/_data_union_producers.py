@@ -9,12 +9,14 @@ from sarj_python_lint._analysis_session import AnalysisSession
 from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rule_base import Diagnostic, Severity
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins, annotation_reference
+from sarj_python_lint.rules._ast_index import import_statements
 from sarj_python_lint.rules._data_union_discriminator import record_required
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
 from sarj_python_lint.rules._nullable_outcome import nullable_annotation, nullable_outcome_field, record_fields
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit, SymbolRef
 from sarj_python_lint.rules._pydantic_field_contract import MODEL_SOURCES, TYPING_SOURCES, model_namespace_hazards
+from sarj_python_lint.rules._resource_provenance import import_name_for_binding
 
 
 if TYPE_CHECKING:
@@ -27,6 +29,7 @@ _MODEL_BASES = frozenset(f"{module}.BaseModel" for module in MODEL_SOURCES)
 _PASSIVE_CONFIG = frozenset({"frozen", "strict", "extra", "hide_input_in_errors"})
 _PASSIVE_FIELDS = frozenset({"default", "description", "title", "examples", "repr"})
 _REPLACE = frozenset({"copy.replace", "dataclasses.replace"})
+_REPLACE_MODULES = frozenset(name.rpartition(".")[0] for name in _REPLACE)
 _VALUE_CALLS = frozenset({"str", "int", "float", "bool", "bytes", "len", "list", "dict", "tuple", "set", "frozenset"})
 
 
@@ -94,6 +97,8 @@ class ProducerCorrelations:
         return records
 
     def _unit_records(self, unit: SourceUnit, context: PythonFileContext, tree: ast.Module) -> Iterator[_Record]:
+        if not any(marker in context.symbol_source for marker in ("BaseModel", "TypedDict", "dataclass")):
+            return
         typed_dict_hint = "TypedDict" in unit.source
         models = [node for node in tree.body if _potential_record(node, typed_dict_hint=typed_dict_hint)]
         if not models or model_namespace_hazards(context, escape_symbols=_MODEL_FIELDS | _MODEL_BASES):
@@ -191,12 +196,12 @@ class ProducerCorrelations:
             if "model_copy" not in unit.source and "replace" not in unit.source:
                 continue
             context = PythonFileContext(unit.path, unit.source, self._session)
+            if not (receivers := _replacement_receivers(context, unit.tree)):
+                continue
             facts = AnnotationOrigins(context)
             contracts = DeclaredContracts(context)
-            for call in context.nodes(ast.Call):
-                if (receiver := _replacement_receiver(call, context)) is not None and (
-                    symbol := _receiver_symbol(unit, receiver, facts, contracts)
-                ) is not None:
+            for receiver in receivers:
+                if (symbol := _receiver_symbol(unit, receiver, facts, contracts)) is not None:
                     yield symbol
 
 
@@ -204,6 +209,7 @@ def _potential_record(node: ast.stmt, *, typed_dict_hint: bool) -> TypeGuard[ast
     return (
         isinstance(node, ast.ClassDef)
         and not node.type_params
+        and (len(node.bases) == 1 or (not node.bases and bool(node.decorator_list)))
         and (
             typed_dict_hint
             or any(isinstance(field, ast.AnnAssign) and _none_default(field.value) for field in node.body)
@@ -371,9 +377,40 @@ def _producer(call: ast.Call, facts: AnnotationOrigins, unit: SourceUnit) -> _Pr
     return _Producer(facts, unit, keywords)
 
 
-def _replacement_receiver(call: ast.Call, context: PythonFileContext) -> ast.expr | None:
-    if isinstance(call.func, ast.Attribute) and call.func.attr == "model_copy":
-        return call.func.value if any(kw.arg in {"update", None} for kw in call.keywords) else None
+def _replacement_receivers(context: PythonFileContext, tree: ast.Module) -> list[ast.expr]:
+    names = _replacement_names(tree)
+    if not names and "model_copy" not in context.symbol_source:
+        return []
+    return [
+        receiver
+        for call in context.nodes(ast.Call)
+        if (receiver := _replacement_receiver(call, context, names)) is not None
+    ]
+
+
+def _replacement_names(tree: ast.Module) -> set[str]:
+    names: set[str] = set()
+    for statement in import_statements(tree):
+        for binding in statement.names:
+            local = binding.asname or binding.name.partition(".")[0]
+            prefix = import_name_for_binding(ast.Name(id=local, ctx=ast.Load()), binding, statement)
+            if prefix in _REPLACE:
+                names.add(local)
+            elif prefix in _REPLACE_MODULES:
+                names.add(f"{local}.replace")
+    return names
+
+
+def _replacement_receiver(call: ast.Call, context: PythonFileContext, names: set[str]) -> ast.expr | None:
+    match call.func:
+        case ast.Attribute(value=receiver, attr="model_copy"):
+            return receiver if any(kw.arg in {"update", None} for kw in call.keywords) else None
+        case ast.Name(id=local) if local in names:
+            pass
+        case ast.Attribute(value=ast.Name(id=local), attr="replace") if f"{local}.replace" in names:
+            pass
+        case _:
+            return None
     if context.static_resource_provenance.runtime_import_name(call.func) in _REPLACE:
         return call.args[0] if call.args else next((kw.value for kw in call.keywords if kw.arg == "obj"), None)
     return None
