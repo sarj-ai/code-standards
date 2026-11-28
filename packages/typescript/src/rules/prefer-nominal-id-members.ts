@@ -1,6 +1,7 @@
 /** @fileoverview prefer-nominal-id-members — distinguish identifier roles in object types. */
 
 import { defineRule, type Context, type ESTree, type Node } from "../types.js";
+import { parentOf } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isPresent } from "../utils/is-present.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
@@ -37,6 +38,16 @@ function checkMembers(members: readonly Node[], context: Context): void {
   }
 }
 
+/** A type literal inside a `z.Zod*<…>` annotation mirrors a schema; require-branded-id-schema reports the schema. */
+function insideZodTypeArgument(node: Node): boolean {
+  for (let current = parentOf(node); current?.type.startsWith("TS") === true; current = parentOf(current)) {
+    if (current.type !== "TSTypeReference") continue;
+    const name = current.typeName.type === "TSQualifiedName" ? current.typeName.right : current.typeName;
+    if (name.type === "Identifier" && /^Zod[A-Z]/u.test(name.name)) return true;
+  }
+  return false;
+}
+
 function memberName(key: Node): string | undefined {
   if (key.type === "Identifier") return key.name;
   return key.type === "Literal" && typeof key.value === "string" ? key.value : undefined;
@@ -66,7 +77,7 @@ export default defineRule({
         checkMembers(node.body, context);
       },
       TSTypeLiteral(node: ESTree.TSTypeLiteral) {
-        checkMembers(node.members, context);
+        if (!insideZodTypeArgument(node)) checkMembers(node.members, context);
       },
       ClassBody(node: ESTree.ClassBody) {
         checkMembers(node.body, context);
