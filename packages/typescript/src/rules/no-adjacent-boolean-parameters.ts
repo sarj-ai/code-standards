@@ -5,7 +5,7 @@
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
 import { outerExpression, parentOf } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
-import { isGeneratedFile } from "../utils/paths.js";
+import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { getPropertyName } from "../utils/static-string.js";
 
 const NAME = "no-adjacent-boolean-parameters";
@@ -124,7 +124,8 @@ export default defineRule({
 
     return {
       before() {
-        return !isGeneratedFile({ filename: context.filename, cwd: context.cwd }, context.sourceCode.text);
+        const file = { filename: context.filename, cwd: context.cwd };
+        return !isTestFile(file) && !isGeneratedFile(file, context.sourceCode.text);
       },
       FunctionDeclaration: check,
       FunctionExpression: check,
