@@ -3,7 +3,7 @@
 import { defineRule, type Context, type ESTree, type Node } from "../types.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isPresent } from "../utils/is-present.js";
-import { isGeneratedFile } from "../utils/paths.js";
+import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { identifierRole, rawCarrier, type Carrier } from "./_nominal-id-roles.js";
 
 const NAME = "prefer-nominal-id-members";
@@ -58,7 +58,8 @@ export default defineRule({
   createOnce(context) {
     return {
       before() {
-        if (isGeneratedFile({ filename: context.filename, cwd: context.cwd }, context.sourceCode.text)) return false;
+        const file = { filename: context.filename, cwd: context.cwd };
+        if (isTestFile(file) || isGeneratedFile(file, context.sourceCode.text)) return false;
         return undefined;
       },
       TSInterfaceBody(node: ESTree.TSInterfaceBody) {

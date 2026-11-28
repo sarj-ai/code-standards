@@ -29,6 +29,8 @@ ruleTester().run("no-adjacent-boolean-parameters", rule, {
     "class Store { update(a: boolean): void; update(a: boolean, b = false) {} }",
     "declare const method: unique symbol; class Store { [method](a: boolean): void; [method](a: boolean, b = false) {} }",
     { filename: "src/generated/client.ts", code: TWO_FLAGS },
+    { filename: "src/flags.test.ts", code: TWO_FLAGS },
+    { filename: "test/helpers/flags.ts", code: TWO_FLAGS },
     `// @generated\n${TWO_FLAGS}`,
   ],
   invalid: [

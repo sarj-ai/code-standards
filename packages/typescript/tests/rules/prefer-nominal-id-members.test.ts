@@ -22,6 +22,8 @@ ruleTester().run("prefer-nominal-id-members", rule, {
     "interface Receipt { load(accountId: string, invoiceId: string): void }",
     "type Receipt = { account: { accountId: string }; invoice: { invoiceId: string } };",
     { filename: "src/generated/client.ts", code: RAW_MEMBERS },
+    { filename: "src/receipt.test.ts", code: RAW_MEMBERS },
+    { filename: "tests/fixtures/receipt.ts", code: RAW_MEMBERS },
     { code: `// @generated\n${RAW_MEMBERS}` },
   ],
   invalid: [

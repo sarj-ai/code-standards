@@ -11,7 +11,7 @@ export const NO_ADJACENT_BOOLEAN_PARAMETERS_DOCUMENTATION = {
   autofix: "none",
   limitations: [
     "Counts positional identifiers annotated exactly boolean, including optional parameters, and identifier parameters defaulted to true or false. Destructured parameters, rest parameters and the TypeScript this parameter do not count. The rule does not resolve type aliases or infer nonliteral defaults.",
-    "Skips generated files, type predicates, setters, direct inline callback arguments and overload implementations whose public signatures have no eligible pair. Public overloads are checked individually.",
+    "Skips test and generated files, type predicates, setters, direct inline callback arguments and overload implementations whose public signatures have no eligible pair. Public overloads are checked individually.",
     "A function may also trigger @sarj/no-boolean-selector-parameter when a boolean selects between two operations.",
   ],
   examples: [
