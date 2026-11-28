@@ -3969,6 +3969,14 @@
       "outcome": "Ship SARJ613 at WARNING. Use SecretStr or SecretBytes where credential masking fits the model contract and keep intentional raw serialization explicit."
     },
     {
+      "task": "rule-audit/python/no-pydantic-validation-opt-out",
+      "family": "python",
+      "ruleId": "no-pydantic-validation-opt-out",
+      "state": "pending",
+      "evidence": "Pydantic 2.14.4 reproduced coercion from lax field metadata, model configuration, decorator and adapter defaults, and explicit call overrides. Two pinned Python snapshots with 4,007 files yielded 45 warnings. Review found zero false positives across the hits and zero false negatives in 60 sampled unreported locations. No duplicate locations or overlaps with the construction and copy bypass rule were observed. A 96-file paired replay increased median cold and warm analysis by 0.153 and 0.127 seconds with equal median peak RSS.",
+      "outcome": "Ship SARJ614 at WARNING without autofix. Preserve each model's default policy and report settings that opt into coercion at a field, schema, or validation call. Continue calibration across consumers before promotion."
+    },
+    {
       "task": "rule-audit/typescript/require-branded-id-schema",
       "family": "typescript",
       "ruleId": "require-branded-id-schema",

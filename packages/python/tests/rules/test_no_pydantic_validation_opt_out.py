@@ -1,0 +1,238 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from sarj_rule_contracts.examples import verify_native_rule
+
+from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rule_base import Severity
+from sarj_python_lint.rules.no_pydantic_validation_opt_out import NoPydanticValidationOptOut
+
+
+_IMPORTS = "from pydantic import BaseModel, ConfigDict\n"
+_MODEL_PATH = Path("app/models.py")
+
+
+@pytest.mark.parametrize(
+    ("source", "lines"),
+    [
+        pytest.param(
+            "from pydantic import Field as F\nclass Model(BaseModel, strict=True):\n    value: int = F(strict=False)\n",
+            [4],
+            id="field-default",
+        ),
+        pytest.param(
+            "from typing import Annotated as A\nfrom pydantic.fields import Field\n"
+            "class Model(BaseModel, strict=True):\n    value: A[int, Field(strict=False)]\n",
+            [5],
+            id="field-annotation",
+        ),
+        pytest.param(
+            "from typing import Annotated as A\nfrom pydantic.types import Strict as Mode\n"
+            "class Model(BaseModel, strict=True):\n"
+            "    first: list[A[int, Mode(False)]]\n    second: A[int, Mode(strict=False)]\n",
+            [5, 6],
+            id="lax-annotation",
+        ),
+        pytest.param(
+            "class Parent(BaseModel, strict=True):\n    pass\n"
+            "class Child(Parent):\n    model_config = ConfigDict(strict=False)\n"
+            "class Other(Parent):\n    model_config = {'strict': False}\n"
+            "class Strict(Parent, strict=True):\n    model_config = ConfigDict(strict=False)\n"
+            "class OptOut(Parent, strict=False):\n    model_config = ConfigDict(strict=False)\n",
+            [5, 7, 10],
+            id="subclass-override-with-precedence",
+        ),
+        pytest.param(
+            "from pydantic.config import ConfigDict as Config\nconfig = Config(strict=False)\n",
+            [3],
+            id="standalone-config",
+        ),
+        pytest.param(
+            "from pydantic import validate_call as checked\n"
+            "@checked\ndef first(value: int) -> int:\n    return value\n"
+            "@checked()\ndef second(value: int) -> int:\n    return value\n"
+            "@checked(config=ConfigDict(strict=False))\n"
+            "async def third(value: int) -> int:\n    return value\n"
+            "@checked(config={'strict': True})\ndef fourth(value: int) -> int:\n    return value\n",
+            [3, 6, 9],
+            id="validate-call-config",
+        ),
+        pytest.param(
+            "import pydantic as p\n"
+            "plain = p.TypeAdapter(int)\n"
+            "frozen = p.TypeAdapter(list[int], config={'frozen': True})\n"
+            "lax = p.TypeAdapter(int, config=p.ConfigDict(strict=False))\n"
+            "safe = p.TypeAdapter(int, config=p.ConfigDict(strict=True))\n"
+            "nullable = p.TypeAdapter(int | None)\n",
+            [3, 4, 5, 7],
+            id="adapter-config",
+        ),
+        pytest.param(
+            "from pydantic.type_adapter import TypeAdapter as Adapter\n"
+            "checked = Adapter(int, config=ConfigDict(strict=True))\n"
+            "checked.validate_python('1', strict=False)\n"
+            """Adapter(int, config=ConfigDict(strict=True)).validate_json('"1"', strict=False)\n"""
+            "checked.validate_strings('1', strict=False)\n",
+            [4, 5, 6],
+            id="adapter-call-overrides",
+        ),
+        pytest.param(
+            "from pydantic import TypeAdapter\n"
+            "TypeAdapter(dict[str, str]).validate_python(mapping)\n"
+            """TypeAdapter(dict[str, float]).validate_json('{"key":"1"}')\n"""
+            """TypeAdapter(str, config=ConfigDict(coerce_numbers_to_str=True)).validate_json('1')\n""",
+            [3, 4, 5],
+            id="adapter-mode-can-coerce",
+        ),
+        pytest.param(
+            "class Model(BaseModel, strict=True):\n    value: int\n"
+            "Model.model_validate({'value': '1'}, strict=False)\n"
+            """Model.model_validate_json('{"value": "1"}', strict=False)\n"""
+            "Model(value=1).model_validate({'value': '1'}, strict=False)\n"
+            "Model.model_validate_strings({'value': '1'}, strict=False)\n",
+            [4, 5, 6, 7],
+            id="model-call-overrides",
+        ),
+        pytest.param(
+            "class Model(BaseModel):\n    model_config = build_config()\nModel.model_validate({}, strict=False)\n",
+            [4],
+            id="native-validator-with-dynamic-model-config",
+        ),
+        pytest.param(
+            "from pydantic import Field, TypeAdapter\n"
+            "class Model(BaseModel, strict=True):\n"
+            f"    value: int = Field(strict=False)  # sarj-noqa: {NoPydanticValidationOptOut.code} -- compatibility boundary\n"
+            "TypeAdapter(int).validate_python('1')\n",
+            [5],
+            id="exact-use-site-suppression",
+        ),
+    ],
+)
+def test_validation_opt_outs(source: str, lines: list[int]) -> None:
+    diagnostics = NoPydanticValidationOptOut().check(_MODEL_PATH, _IMPORTS + source)
+
+    assert [issue.line for issue in diagnostics] == lines
+    assert all(issue.severity is Severity.WARNING and not issue.fixes for issue in diagnostics)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            "class Model(BaseModel):\n    count: int\nclass Child(Model):\n    model_config = {'strict': True}\n",
+            id="default-model-validation-is-a-model-choice",
+        ),
+        pytest.param(
+            "from typing import Annotated\nfrom pydantic import Strict\n"
+            "class Model(BaseModel, strict=True):\n    value: Annotated[int, Strict(True)]\n"
+            "unused_metadata = Strict(False)\n",
+            id="no-lax-annotated-metadata",
+        ),
+        pytest.param(
+            "from typing import Annotated\nfrom pydantic import Field, Strict, StrictInt\n"
+            "class Model(BaseModel, strict=True):\n"
+            "    first: StrictInt = Field(strict=False)\n"
+            "    second: Annotated[int, Strict(False), Strict(True)]\n"
+            "    third: Annotated[int, Field(strict=False), Strict()]\n",
+            id="strict-metadata-wins",
+        ),
+        pytest.param(
+            "from pydantic import TypeAdapter, StrictInt\n"
+            "class Model(BaseModel, strict=True):\n    value: int\n"
+            "model = TypeAdapter(Model)\nstrict_int = TypeAdapter(StrictInt)\n"
+            "untyped = TypeAdapter(object)\n",
+            id="schemas-without-coercive-defaults",
+        ),
+        pytest.param(
+            "from pydantic import TypeAdapter\n"
+            "inline = TypeAdapter(int).validate_python(1, strict=True)\n"
+            "adapter = TypeAdapter(int)\nadapter.validate_json('1', strict=True)\nadapter.dump_python(1)\n"
+            "schema = TypeAdapter(list[int]).json_schema()\n",
+            id="strict-or-nonvalidating-adapter-uses",
+        ),
+        pytest.param(
+            "from pydantic import TypeAdapter\n"
+            """inline = TypeAdapter(dict[str, str]).validate_json('{"key":"value"}')\n"""
+            "adapter = TypeAdapter(list[dict[str, object]])\n"
+            """adapter.validate_json('[{"key":"value"}]')\n"""
+            """adapter.validate_json('[{"key":"value"}]', strict=False)\n""",
+            id="json-only-adapter-with-no-coercion",
+        ),
+        pytest.param(
+            "from pydantic import TypeAdapter, validate_call\n"
+            "adapter = TypeAdapter(int, config=options)\n"
+            "@validate_call(**options)\ndef parse(value: int) -> int:\n    return value\n",
+            id="dynamic-configuration",
+        ),
+        pytest.param(
+            "from pydantic import TypeAdapter, Field, validate_call\n"
+            "def run(TypeAdapter, Field, validate_call, receiver):\n"
+            "    TypeAdapter(int)\n    Field(strict=False)\n    validate_call()\n"
+            "    receiver.model_validate({}, strict=False)\n    receiver.validate_python(1, strict=False)\n",
+            id="shadowed-names-and-unknown-receiver",
+        ),
+        pytest.param(
+            "class Parent(BaseModel, strict=True):\n"
+            "    @classmethod\n    def model_validate(cls, value, *, strict):\n        return value\n"
+            "class Child(Parent):\n    pass\nChild.model_validate(1, strict=False)\n",
+            id="custom-model-validator",
+        ),
+        pytest.param(
+            "class Model(BaseModel, strict=True):\n    value: int\n"
+            "model = Model.model_construct(value='1')\nmodel.model_copy(update={'value': '2'})\n",
+            id="construction-and-copy-bypasses",
+        ),
+    ],
+)
+def test_validation_near_misses(source: str) -> None:
+    assert not NoPydanticValidationOptOut().check(_MODEL_PATH, _IMPORTS + source)
+
+
+@pytest.mark.parametrize(
+    ("path", "prefix"),
+    [
+        ("tests/models.py", ""),
+        ("app/test_models.py", ""),
+        ("app/generated/models.py", ""),
+        ("app/models.py", "# @generated\n"),
+    ],
+)
+def test_file_exclusions(path: str, prefix: str) -> None:
+    source = prefix + "from pydantic import Field\nfield = Field(strict=False)\n"
+    assert not NoPydanticValidationOptOut().check(Path(path), source)
+
+
+def test_imported_validation_method(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'fixture'\n", encoding="utf-8")
+    package = tmp_path / "app"
+    package.mkdir()
+    (package / "__init__.py").touch()
+    (package / "models.py").write_text(
+        "from pydantic import BaseModel\n"
+        "class Native(BaseModel, strict=True):\n    count: int\n"
+        "class Override(Native):\n"
+        "    @classmethod\n    def model_validate(cls, value, *, strict):\n        return value\n",
+        encoding="utf-8",
+    )
+    boundary = package / "boundary.py"
+    boundary.write_text(
+        "from .models import Native as Model, Override\n"
+        "Model.model_validate({'count': '1'}, strict=False)\n"
+        "Override.model_validate({'count': '1'}, strict=False)\n"
+        "def load(rows):\n"
+        "    return [Model.model_validate(row, strict=False) for row in rows]\n"
+        "def unrelated(receivers, row):\n"
+        "    return [Model.model_validate(row, strict=False) for Model in receivers]\n"
+        "class Child(Model):\n    model_config = {'strict': False}\n",
+        encoding="utf-8",
+    )
+
+    findings = analyze([NoPydanticValidationOptOut.id], [boundary])
+
+    assert [finding.line for finding in findings] == [2, 5, 9]
+
+
+def test_documented_examples() -> None:
+    verify_native_rule(NoPydanticValidationOptOut, analyze)
