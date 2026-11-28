@@ -186,12 +186,13 @@ class CoreIAC:
             relative_tf_path(path)
             self._contained(path)
         modes = self._tree_modes(revision, paths)
+        if any(modes.get(path) != "100644" for path in paths):
+            message = "guard original must be a regular immutable Git blob"
+            raise ValueError(message)
         entries: list[GuardContract] = []
-        for path in sorted(paths):
-            if modes.get(path) != "100644":
-                message = "guard original must be a regular immutable Git blob"
-                raise ValueError(message)
-            found = contracts_for_source(path, self._git("show", f"{revision}:{path}"))
+        ordered = sorted(paths)
+        for path, source in zip(ordered, self._blobs([f"{revision}:{path}" for path in ordered]), strict=True):
+            found = contracts_for_source(path, source)
             if not found:
                 message = "unowned or stale guard contract path"
                 raise ValueError(message)
@@ -216,7 +217,11 @@ class CoreIAC:
             message = "new or changed Terraform guard contract"
             raise ValueError(message)
         if self.staged:
-            indexed = frozenset(entry for path in paths for entry in contracts_for_source(path, self._index_file(path)))
+            indexed = frozenset(
+                entry
+                for path, source in zip(paths, self._index_files(paths), strict=True)
+                for entry in contracts_for_source(path, source)
+            )
             if indexed != retained:
                 message = "staged guard contracts differ from analyzed worktree"
                 raise ValueError(message)
@@ -228,14 +233,18 @@ class CoreIAC:
         paths = sorted({entry.path for entry in entries})
         verify_sources(frozenset(entries), {path: self._read_file(path) for path in paths})
         if self.staged:
-            verify_sources(frozenset(entries), {path: self._index_file(path) for path in paths})
+            verify_sources(frozenset(entries), dict(zip(paths, self._index_files(paths), strict=True)))
 
-    def _index_file(self, path: str) -> str:
-        mode = self._git("ls-files", "--stage", "--", path).split(maxsplit=1)
-        if not mode or mode[0] != "100644":
+    def _index_files(self, paths: Sequence[str]) -> tuple[str, ...]:
+        modes: dict[str, str] = {}
+        for record in self._git("ls-files", "--stage", "-z", "--", *paths).split("\0"):
+            if record:
+                metadata, path = record.split("\t", maxsplit=1)
+                modes.setdefault(path, metadata.split(maxsplit=1)[0])
+        if any(modes.get(path) != "100644" for path in paths):
             message = "contracted guard missing or not a regular file in active index"
             raise ValueError(message)
-        return self._git("show", f":{path}")
+        return self._blobs([f":{path}" for path in paths])
 
     def _contained(self, path: str) -> Path:
         candidate = self.root / path
@@ -261,18 +270,23 @@ class CoreIAC:
             ).splitlines()
         )
 
+    def _blobs(self, names: Sequence[str]) -> tuple[str, ...]:
+        output = self._run(("cat-file", "--batch", "-z"), "".join(f"{name}\0" for name in names).encode())
+        output.check_returncode()
+        blobs: list[str] = []
+        offset = 0
+        for _ in names:
+            header_end = output.stdout.index(b"\n", offset)
+            size = int(output.stdout[offset:header_end].rsplit(b" ", maxsplit=1)[1])
+            if size > _LIMIT:
+                message = "immutable guard contract Git input exceeds analysis limit"
+                raise ValueError(message)
+            blobs.append(output.stdout[header_end + 1 : header_end + 1 + size].decode("utf-8"))
+            offset = header_end + 2 + size
+        return tuple(blobs)
+
     def _git(self, *arguments: str, absent_ok: bool = False) -> str:
-        git = shutil.which("git")
-        if git is None:
-            message = "guard contract provenance requires Git"
-            raise ValueError(message)
-        result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed read-only argv, no shell or replacement objects.
-            [git, "--no-replace-objects", "--no-lazy-fetch", "--literal-pathspecs", "-C", str(self.root), *arguments],
-            env=self.environment,
-            capture_output=True,
-            check=False,
-            timeout=10,
-        )
+        result = self._run(arguments)
         if absent_ok and result.returncode == 1:
             return ""
         result.check_returncode()
@@ -280,6 +294,20 @@ class CoreIAC:
             message = "immutable guard contract Git input exceeds analysis limit"
             raise ValueError(message)
         return result.stdout.decode("utf-8")
+
+    def _run(self, arguments: Sequence[str], stdin: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
+        git = shutil.which("git")
+        if git is None:
+            message = "guard contract provenance requires Git"
+            raise ValueError(message)
+        return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed read-only argv, no shell or replacement objects.
+            [git, "--no-replace-objects", "--no-lazy-fetch", "--literal-pathspecs", "-C", str(self.root), *arguments],
+            input=stdin,
+            env=self.environment,
+            capture_output=True,
+            check=False,
+            timeout=10,
+        )
 
     @staticmethod
     def _revision(value: str) -> None:

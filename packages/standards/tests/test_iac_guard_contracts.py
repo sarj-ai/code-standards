@@ -21,6 +21,7 @@ from sarj_standards.libs.typed_containers import is_object_list, is_object_mappi
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from sarj_iac_lint.guard_contracts import GuardContract
@@ -83,10 +84,12 @@ def guard_adapter(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _GuardFixt
             return _INTRODUCTION + "\n" if state.introduced else ""
         if arguments[:2] == ("rev-parse", "--verify"):
             return _REVISION + "\n"
-        if arguments[:2] == ("ls-tree", "-z"):
-            return "100644 blob fixture\tmain.tf\0"
         if arguments[0] in {"ls-tree", "ls-files"}:
-            return "100644 blob fixture\tmain.tf\n"
+            return "100644 blob fixture\tmain.tf\0"
+        assert arguments[0] == "show"
+        return show(arguments[1])
+
+    def show(name: str) -> str:
         values = {
             f"{_REVISION}:main.tf": state.original,
             ":main.tf": state.index_source,
@@ -94,9 +97,11 @@ def guard_adapter(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _GuardFixt
             f":{CONTRACT_PATH}": state.index_manifest,
             ":.sarj-standards.toml": _configuration() if state.index_option else "",
         }
-        assert arguments[0] == "show"
-        assert arguments[1] in values
-        return values[arguments[1]]
+        assert name in values
+        return values[name]
+
+    def blobs(_self: CoreIAC, names: Sequence[str]) -> tuple[str, ...]:
+        return tuple(map(show, names))
 
     def configured(_root: Path) -> Manifest:
         return Manifest(
@@ -109,6 +114,9 @@ def guard_adapter(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _GuardFixt
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- intercept the production provenance boundary to exercise fail-closed history and index states.
         CoreIAC, "_git", git
+    )
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- intercept the production provenance boundary to exercise fail-closed history and index states.
+        CoreIAC, "_blobs", blobs
     )
 
     def environment(_root: Path) -> dict[str, str]:
@@ -451,6 +459,7 @@ def test_guard_provenance_batches_literal_paths(tmp_path: Path, name: str, count
     )
     _commit(tmp_path, "Adopt guards")
     calls: list[tuple[str, ...]] = []
+    reads: list[tuple[str, ...]] = []
 
     class RecordingCoreIAC(CoreIAC):
         @override
@@ -458,14 +467,19 @@ def test_guard_provenance_batches_literal_paths(tmp_path: Path, name: str, count
             calls.append(arguments)
             return super()._git(*arguments, absent_ok=absent_ok)
 
+        @override
+        def _blobs(self, names: Sequence[str]) -> tuple[str, ...]:
+            reads.append(tuple(names))
+            return super()._blobs(names)
+
     assert RecordingCoreIAC(tmp_path, staged=staged).prepare() is not None
     tree_reads = [arguments for arguments in calls if arguments[0] == "ls-tree"]
     assert len(tree_reads) == (2 if count == 2 else 4)
     assert all(arguments[:4] == ("ls-tree", "-z", revision, "--") for arguments in tree_reads)
     assert all(len(arguments) <= 68 for arguments in tree_reads)
     assert [path for arguments in tree_reads for path in arguments[4:]] == sorted(paths) * 2
-    for path in paths:
-        assert calls.count(("show", f"{revision}:{path}")) == 1
+    assert reads[0] == tuple(f"{revision}:{path}" for path in sorted(paths))
+    assert reads[1:] == ([tuple(f":{path}" for path in sorted(paths))] if staged else [])
 
 
 @pytest.mark.parametrize("kind", ["symlink", "directory", "missing"])
