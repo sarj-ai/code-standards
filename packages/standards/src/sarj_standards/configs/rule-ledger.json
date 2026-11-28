@@ -119,6 +119,7 @@
       "no-provably-dead-mock-configuration",
       "no-psycopg-execution-in-loop",
       "no-psycopg-execution-outside-injected-owner",
+      "no-pydantic-validation-opt-out",
       "no-random-uuid-in-sql",
       "no-raw-connection-in-tests",
       "no-raw-source-text-test-oracle",
@@ -791,7 +792,8 @@
       "SARJ610",
       "SARJ611",
       "SARJ612",
-      "SARJ613"
+      "SARJ613",
+      "SARJ614"
     ],
     "sql": [
       "SARJ101",

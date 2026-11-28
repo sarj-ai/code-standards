@@ -262,6 +262,7 @@ from sarj_python_lint.rules.no_nominal_rebrand import NoNominalRebrand
 from sarj_python_lint.rules.no_nonlocal_statement import NoNonlocalStatement
 from sarj_python_lint.rules.no_partial_type_is import NoPartialTypeIs
 from sarj_python_lint.rules.no_psycopg_execution_in_loop import NoPsycopgExecutionInLoop
+from sarj_python_lint.rules.no_pydantic_validation_opt_out import NoPydanticValidationOptOut
 from sarj_python_lint.rules.no_recording_store import NoRecordingStore
 from sarj_python_lint.rules.no_redundant_local_alias import NoRedundantLocalAlias
 from sarj_python_lint.rules.no_redundant_sql_alias import NoRedundantSqlAlias
@@ -330,6 +331,7 @@ from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOr
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoPydanticValidationOptOut.id: NoPydanticValidationOptOut,
         PreferSecretFieldType.id: PreferSecretFieldType,
         NoEnumLiteralComparison.id: NoEnumLiteralComparison,
         PreferDecimalMoney.id: PreferDecimalMoney,

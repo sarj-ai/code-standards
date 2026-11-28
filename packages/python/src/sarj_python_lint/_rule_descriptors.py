@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-pydantic-validation-opt-out"),
+        module="sarj_python_lint.rules.no_pydantic_validation_opt_out",
+        class_name="NoPydanticValidationOptOut",
+        code="SARJ614",
+        description="Report Pydantic strict-validation opt-outs.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("prefer-secret-field-type"),
         module="sarj_python_lint.rules.prefer_secret_field_type",
         class_name="PreferSecretFieldType",

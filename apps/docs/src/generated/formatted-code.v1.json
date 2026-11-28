@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "d4b166385b99aa17b0556ca74b35ed9172b82449442c39bd60b0d129b6e81cbd",
-  "cliSha256": "caf8bfb74ccecf57ec611df69229fb332399f9bd0d630d36674c7e402e0aea5f",
+  "catalogSha256": "4d7d7ec885c119821f7d6a63cd2aeca7e23f970b6e158be8b0bd0ccb64af0311",
+  "cliSha256": "aa84a0f111af4993348381c8b0f5dc782e264a58c8a7feb8fa5c48df26201da0",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -16671,6 +16671,71 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Execute through an injected persistence owner"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-pydantic-validation-opt-out": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from pydantic import BaseModel\n\n\nclass RetryPolicy(BaseModel, strict=True):\n    attempts: int\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "inherits-field-strictness",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The field inherits the model's strict validation"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from pydantic import TypeAdapter\n\n\ndef parse_attempt(value: str | int) -> int:\n    return TypeAdapter(int).validate_python(value)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "lax-adapter-call",
+          "outcome": "reject",
+          "scenarioId": "adapter-validation",
+          "title": "An adapter uses lax validation by default"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from pydantic import BaseModel, Field\n\n\nclass RetryPolicy(BaseModel, strict=True):\n    attempts: int = Field(strict=False)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "lax-field",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A field can opt out of strict model validation"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from pydantic import TypeAdapter\n\n\ndef parse_attempt(value: str | int) -> int:\n    return TypeAdapter(int).validate_python(value, strict=True)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "strict-adapter-call",
+          "outcome": "accept",
+          "scenarioId": "adapter-validation",
+          "title": "An adapter can require strict validation at the call"
         }
       ],
       "optionsSchemaSource": null
