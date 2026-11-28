@@ -42,7 +42,7 @@ import { siteHref } from '../lib/site';
     equivalence for all supported inputs.
   </p>
   <p>
-    TFLint 0.65.0's Terraform ruleset 0.15.0 finds unused inputs across files. Sarj runs each module
+    TFLint's Terraform ruleset finds unused inputs across files. Sarj runs each module
     directory, including JSON-only modules, as a root and normalizes its upstream warning to an error.
     A tfvars assignment is not use. Removing the declaration can still break callers or published
     contracts, so broad TFLint deletion fixes are disabled. SARJ223 reports unused child outputs only
