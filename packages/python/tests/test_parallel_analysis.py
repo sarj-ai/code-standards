@@ -183,9 +183,14 @@ def test_parallel_native_quota_boundary_replays_untouched_serial_state(
     replayed: list[bool] = []
 
     def observe(
-        rule_types: list[type[Rule]], loaded: dict[Path, str], project: ProjectIndexSet | None, *, jobs: int
+        rule_types: list[type[Rule]],
+        loaded: dict[Path, str],
+        project: ProjectIndexSet | None,
+        *,
+        jobs: int,
+        session: AnalysisSession | None = None,
     ) -> list[Diagnostic] | None:
-        result = original(rule_types, loaded, project, jobs=jobs)
+        result = original(rule_types, loaded, project, jobs=jobs, session=session)
         replayed.append(result is None)
         return result
 
@@ -390,8 +395,11 @@ def _observe_frozen_handoffs(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
         jobs: int,
         source_inputs: PreparedSourceInputs | None = None,
         frozen: parallel_engine.FrozenResolutions | None = None,
+        session: AnalysisSession | None = None,
     ) -> list[Diagnostic] | None:
-        result = original(rule_types, loaded, project, jobs=jobs, source_inputs=source_inputs, frozen=frozen)
+        result = original(
+            rule_types, loaded, project, jobs=jobs, source_inputs=source_inputs, frozen=frozen, session=session
+        )
         speculative_small_batch = frozen is None
         if not speculative_small_batch:
             handoffs.append(result is not None)

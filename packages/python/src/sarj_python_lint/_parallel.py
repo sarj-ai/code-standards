@@ -19,6 +19,7 @@ _BUFFERED_ITEMS_PER_WORKER = 4
 
 if TYPE_CHECKING:
     from sarj_python_lint._prepared_sources import PreparedSourceSnapshot
+    from sarj_python_lint.rules._literal_domains import LiteralDomainIndex
     from sarj_python_lint.rules._project_index import ProjectSourceSnapshot
 
 
@@ -56,6 +57,7 @@ def _initialize(
     snapshot: ProjectSourceSnapshot | None,
     source_snapshot: PreparedSourceSnapshot | None = None,
     frozen: FrozenResolutions | None = None,
+    literal_dependencies: dict[Path, LiteralDomainIndex | None] | None = None,
 ) -> None:
     global _state  # ruff: ignore[global-statement] -- each spawned process owns one initialized session.
     rules = [rule_type() for rule_type in rule_types]
@@ -65,6 +67,8 @@ def _initialize(
         else PreparedSourceInputs.from_source_snapshot(source_snapshot, resolves_unrecorded=frozen is not None)
     )
     session = AnalysisSession() if source_inputs is None else AnalysisSession(source_inputs=source_inputs)
+    if literal_dependencies is not None:
+        session.nominal_project.restore_literal_dependencies(literal_dependencies)
     if frozen is not None:
         session.local_source.restore_resolutions(frozen.resolutions)
     _state = _WorkerState(rules, session, resolutions=session.local_source.cache_keys().resolutions)
@@ -136,6 +140,7 @@ def check_parallel(
     jobs: int,
     source_inputs: PreparedSourceInputs | None = None,
     frozen: FrozenResolutions | None = None,
+    session: AnalysisSession | None = None,
 ) -> list[Diagnostic] | None:
     if frozen is None and len(loaded) >= LOCAL_SOURCE_CACHE_LIMIT:
         return None
@@ -147,6 +152,7 @@ def check_parallel(
     ):
         return None
     workers = min(jobs, len(loaded)) if frozen is not None else min(jobs, 2, len(loaded))
+    literal_dependencies = _literal_dependency_snapshot(rule_types, loaded, project, session)
     pool = ProcessPoolExecutor(
         max_workers=workers,
         mp_context=multiprocessing.get_context("spawn"),
@@ -156,6 +162,7 @@ def check_parallel(
             project.source_snapshot(with_facts=frozen is not None) if project is not None else None,
             source_snapshot,
             frozen,
+            literal_dependencies,
         ),
     )
     diagnostics: list[Diagnostic] = []
@@ -193,3 +200,17 @@ def check_parallel(
         return None if needs_serial else diagnostics
     finally:
         pool.shutdown(wait=True, cancel_futures=True)
+
+
+def _literal_dependency_snapshot(
+    rule_types: list[type[Rule]],
+    loaded: dict[Path, str],
+    project: ProjectIndexSet | None,
+    session: AnalysisSession | None,
+) -> dict[Path, LiteralDomainIndex | None] | None:
+    if not any(rule.code == "SARJ586" for rule in rule_types):
+        return None
+    scan = session if session is not None else AnalysisSession()
+    return scan.nominal_project.snapshot_literal_dependencies(
+        (path for path, source in loaded.items() if "Literal" in source), scan.first_party, project=project
+    )
