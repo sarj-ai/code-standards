@@ -144,11 +144,8 @@ jobs:
           enable-cache: true
           cache-dependency-glob: 'packages/**/uv.lock'
       - name: Install the pinned mise bootstrap
-        env:
-          MISE_VERSION: '2026.11.14'
-          MISE_SHA256: 6fa596291e9758106f761fea4f8e7fac6c3e7ff4714d5c0b9a76e16068db14f6
         shell: bash
-        run: bash .github/scripts/rollout-bootstrap.sh
+        run: uv run --project packages/standards --frozen python -m sarj_standards.libs.adoption.native_bootstrap
       - name: Select the consumer token repository
         id: token-scope
         env:

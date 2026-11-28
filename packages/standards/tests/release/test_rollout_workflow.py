@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -354,20 +353,14 @@ elif name == "gh" and args[0] == "api" and "/jobs?" in args[1]:
     if status:
         sys.exit(status)
     print(os.environ.get("ROLLOUT_JOBS", "{}"))
-elif name == "curl":
-    Path(args[args.index("--output") + 1]).write_text("fixture bootstrap\n")
 elif name == "sha256sum" and "--check" not in args:
     from hashlib import sha256
     print(sha256(sys.stdin.buffer.read()).hexdigest() + "  -")
-elif name == "sha256sum":
-    from hashlib import sha256
-    expected, path = sys.stdin.read().strip().split(None, 1)
-    sys.exit(0 if sha256(Path(path).read_bytes()).hexdigest() == expected else 1)
 """,
         encoding="utf-8",
     )
     runner.chmod(0o755)
-    for name in ("uv", "uvx", "git", "gh", "curl", "sha256sum"):
+    for name in ("uv", "uvx", "git", "gh", "sha256sum"):
         (binary / name).symlink_to(runner)
     output = tmp_path / "outputs"
     output.touch()
@@ -664,38 +657,6 @@ def test_rollout_publish_status_executes_durable_issue_transitions(
         assert command[command.index("--repo") + 1] == environment["GITHUB_REPOSITORY"]
         if command[2] in {"edit", "create"}:
             assert command[command.index("--body-file") + 1] == str(tmp_path / "standards-rollout-issue.md")
-
-
-@pytest.mark.parametrize("checksum_matches", [True, False])
-def test_rollout_bootstrap_verifies_download_before_exposing_executable(
-    tmp_path: Path, *, checksum_matches: bool
-) -> None:
-    github_path = tmp_path / "github-path"
-    github_path.touch()
-    digest = sha256(b"fixture bootstrap\n").hexdigest() if checksum_matches else "0" * 64
-    recorder = _rollout_recorder(tmp_path, MISE_VERSION="2026.8.8", MISE_SHA256=digest, GITHUB_PATH=str(github_path))
-    environment = recorder.environment
-    commands = recorder.commands
-    result = _run_rollout("rollout-bootstrap.sh", environment)
-    assert (result.returncode == 0) == checksum_matches
-    assert github_path.read_text(encoding="utf-8") == (f"{tmp_path / 'mise-bin'}\n" if checksum_matches else "")
-    assert _recorded_commands(commands) == [
-        [
-            "curl",
-            "--fail",
-            "--location",
-            "--retry",
-            "3",
-            "--silent",
-            "--show-error",
-            "https://github.com/jdx/mise/releases/download/v2026.8.8/mise-v2026.8.8-linux-x64",
-            "--output",
-            str(tmp_path / "mise-bin/mise"),
-        ],
-        ["sha256sum", "--check", "--strict"],
-    ]
-    if checksum_matches:
-        assert (tmp_path / "mise-bin/mise").stat().st_mode & 0o777 == 0o755
 
 
 def test_rollout_report_rejects_invalid_consumer_json_before_querying_controller(tmp_path: Path) -> None:
