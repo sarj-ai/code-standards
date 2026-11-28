@@ -17,6 +17,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._declared_contracts import DeclaredClass, DeclaredContracts
+from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._value_models import value_model
 
 
@@ -50,7 +51,7 @@ class PreferSemanticTemporalTypes(ProjectRule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Numeric annotations require both a temporal role token and an explicit unit suffix. The rule checks parameters, return annotations using the function name, and annotated fields of import-proven dataclasses, Pydantic models and settings, TypedDicts, and NamedTuples.",
-            "String fields ending in _at or _timestamp receive ISO datetime advice only on import-proven Pydantic models and settings. Names identify candidates for review. The rule supports transparent Optional and Annotated forms and excludes class metadata, generated files, and signed numeric defaults.",
+            "String fields ending in _at or _timestamp receive ISO datetime advice only on import-proven Pydantic models and settings. Names identify candidates for review. The rule supports transparent Optional and Annotated forms and excludes class metadata, generated files, tests, and signed numeric defaults.",
             "Convert numeric or ISO datetime values at external boundaries or use an explained local exception where the primitive is required. The warning has no autofix because a change can affect accepted values, timezone semantics, or JSON representation.",
             "When selected together, this temporal advice supersedes the generic SARJ530 numeric-domain warning at the same field. Exact-code suppressions retain the generic warning when temporal advice is suppressed.",
         ),
@@ -146,7 +147,7 @@ class PreferSemanticTemporalTypes(ProjectRule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
-        if context.tree is None or context.generated:
+        if context.tree is None or context.generated or is_test_path(context.path):
             return []
         functions = _function_temporal_annotations(context)
         has_field_candidates = any(

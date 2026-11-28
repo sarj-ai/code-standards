@@ -106,3 +106,11 @@ def test_money_warning_takes_precedence_at_the_field(tmp_path: Path, comment: st
     path.write_text(_HEADER + f"class Quote(BaseModel):\n    amount: float = Field(gt=0){comment}\n")
     findings = analyze([PreferDecimalMoney.id, "prefer-typed-settings-field"], [path], root=tmp_path)
     assert [(finding.code, finding.line) for finding in findings] == [(expected, 4)]
+
+
+@pytest.mark.parametrize(
+    "path", ["app/deals.py", "tests/deals.py", "app/test_deals.py", "app/deals_test.py", "conftest.py"]
+)
+def test_reports_production_code_only(path: str) -> None:
+    findings = PreferDecimalMoney().check(Path(path), _HEADER + "class Quote(BaseModel):\n    amount: float\n")
+    assert len(findings) == (1 if path == "app/deals.py" else 0)

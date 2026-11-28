@@ -18,6 +18,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._declared_contracts import DeclaredClass, DeclaredContracts
+from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._value_models import value_model
 
 
@@ -40,7 +41,7 @@ class PreferSecretFieldType(ProjectRule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "The rule uses the shared credential vocabulary on field names in source-resolved Pydantic BaseModel and BaseSettings classes. Names such as page tokens and token counts are excluded. Naming can still match public values, hashes, or references that should retain their original type.",
-            "Only annotated instance fields declared directly in module-level models are inspected. Inherited fields are reported at their declaration. Dataclasses, function parameters, generated files, and already typed credentials are excluded.",
+            "Only annotated instance fields declared directly in module-level models are inspected. Inherited fields are reported at their declaration. Dataclasses, function parameters, generated files, tests, and already typed credentials are excluded.",
             "Masking covers validated values. Settings classes can also use hide_input_in_errors to mask raw inputs on validation errors.",
             "At the same field, this warning takes precedence over the generic SARJ530 token-domain advice. An exact suppression of the secret warning preserves the generic advice.",
         ),
@@ -81,7 +82,7 @@ class PreferSecretFieldType(ProjectRule):
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         tree = context.tree
-        if tree is None or context.generated:
+        if tree is None or context.generated or is_test_path(context.path):
             return []
         secret_names = {
             field.target.id
