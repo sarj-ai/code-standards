@@ -28,6 +28,7 @@ class AnnotationOrigins:
             node: ImportIndex.from_tree(ast.Module(body=[node], type_ignores=[]))
             for node in context.nodes(ast.Import, ast.ImportFrom)
         }
+        self._import_names = frozenset(name for index in self.imports.values() for name in index.bindings)
 
     def alias_value(self, node: ast.Name, at: ast.AST) -> ast.expr | None:
         value = self.context.annotation_semantics.aliases.get(node.id)
@@ -71,8 +72,9 @@ class AnnotationOrigins:
             root = root.value
         if (
             not isinstance(root, ast.Name)
-            or root.id in self.provenance.mutated | self.provenance.external_bindings
-            or type_parameter_shadow(root.id, at, self.context)
+            or root.id not in self._import_names
+            or root.id in self.provenance.mutated
+            or root.id in self.provenance.external_bindings
         ):
             return None
         binding = self.binding(root.id, at)
@@ -134,6 +136,8 @@ def annotation_reference(node: ast.expr, context: PythonFileContext) -> bool:
 
 
 def type_parameter_shadow(name: str, at: ast.AST, context: PythonFileContext) -> bool:
+    if name not in context.type_parameter_names:
+        return False
     outside: set[ast.AST] = set()
     current = at
     while (parent := context.parents.get(current)) is not None:

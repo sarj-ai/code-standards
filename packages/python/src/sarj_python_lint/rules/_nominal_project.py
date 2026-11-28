@@ -59,8 +59,12 @@ class NominalSource:
         tree = self.tree
         if tree is None:
             return ()
-        imports = _without_namespace_writes(ImportIndex.from_tree(tree, module_scope_only=True), ast.walk(tree))
-        return string_domains(tree, imports, self.path)
+        imports = ImportIndex.from_tree(tree, module_scope_only=True)
+        domains = string_domains(tree, imports, self.path)
+        if not domains:
+            return ()
+        stable = _without_namespace_writes(imports, ast.walk(tree))
+        return domains if stable.bindings == imports.bindings else string_domains(tree, stable, self.path)
 
     @cached_property
     def node_index(self) -> NodeIndex | None:

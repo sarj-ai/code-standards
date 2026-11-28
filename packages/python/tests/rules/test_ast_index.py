@@ -1,6 +1,6 @@
 import ast
 
-from sarj_python_lint.rules._ast_index import children, nodes, walk
+from sarj_python_lint.rules._ast_index import children, import_statements, nodes, walk
 
 
 _MODULE = '''\
@@ -53,6 +53,28 @@ def test_children_is_elementwise_identical_to_iter_child_nodes() -> None:
     expected = [list(ast.iter_child_nodes(node)) for node in walked]
 
     assert actual == expected
+
+
+def test_import_statements_preserve_order_in_nested_blocks() -> None:
+    tree = ast.parse(
+        "async def load():\n"
+        "    async with factory():\n"
+        "        async for item in stream:\n"
+        "            match item:\n"
+        "                case 1:\n"
+        "                    import math\n"
+        "    try:\n"
+        "        from collections import deque\n"
+        "    except* ValueError:\n"
+        "        import typing\n"
+        "    else:\n"
+        "        import string\n"
+        "    finally:\n"
+        "        import enum\n"
+        "import contextlib\n"
+    )
+    expected = [node for node in ast.walk(tree) if isinstance(node, ast.Import | ast.ImportFrom)]
+    assert list(import_statements(tree)) == expected
 
 
 def test_nodes_preserves_ast_walk_order_for_a_single_type() -> None:

@@ -12,7 +12,6 @@ from packaging.version import InvalidVersion, Version
 from sarj_python_lint.json_boundary import is_object_mapping
 from sarj_python_lint.rules._annotation_origins import type_parameter_shadow
 from sarj_python_lint.rules._first_party import distribution_root
-from sarj_python_lint.rules._namespace_access import dynamic_namespace_access
 from sarj_python_lint.rules._native_namespace_capability import native_namespace_capability_escapes
 
 
@@ -64,7 +63,7 @@ def model_namespace_hazards(
         or _mutated_imports(context, modules)
         or _ambiguous_imports(context, modules)
         or _escaped_imports(context, modules, escape_symbols)
-        or dynamic_namespace_access(context.nodes(ast.AST), context.imports, context.parents)
+        or context.dynamic_namespace
     )
 
 

@@ -48,11 +48,32 @@ def import_statements(tree: ast.Module) -> Iterator[ast.Import | ast.ImportFrom]
     while offset < len(queue):
         current = queue[offset]
         offset += 1
-        if isinstance(current, ast.Import | ast.ImportFrom):
-            yield current
-        queue.extend(
-            child for child in children(current) if isinstance(child, ast.stmt | ast.ExceptHandler | ast.match_case)
-        )
+        match current:
+            case ast.Import() | ast.ImportFrom():
+                yield current
+            case ast.Try() | ast.TryStar():
+                queue.extend(current.body)
+                queue.extend(current.handlers)
+                queue.extend(current.orelse)
+                queue.extend(current.finalbody)
+            case ast.For() | ast.AsyncFor() | ast.While() | ast.If():
+                queue.extend(current.body)
+                queue.extend(current.orelse)
+            case ast.Match():
+                queue.extend(current.cases)
+            case (
+                ast.Module()
+                | ast.FunctionDef()
+                | ast.AsyncFunctionDef()
+                | ast.ClassDef()
+                | ast.With()
+                | ast.AsyncWith()
+                | ast.ExceptHandler()
+                | ast.match_case()
+            ):
+                queue.extend(current.body)
+            case _:
+                pass
 
 
 def object_list(value: object) -> TypeIs[list[object]]:  # sarj-noqa: SARJ528 -- narrows opaque AST fields.
@@ -67,10 +88,10 @@ def children(node: ast.AST) -> list[ast.AST]:
                 node, name, None
             )
         )
-        if object_list(value):
-            out += [item for item in value if isinstance(item, _AST)]
-        elif isinstance(value, _AST):
+        if isinstance(value, _AST):
             out.append(value)
+        elif object_list(value):
+            out += [item for item in value if isinstance(item, _AST)]
     return out
 
 
