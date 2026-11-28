@@ -111,3 +111,11 @@ def test_secret_warning_takes_precedence_at_the_field(tmp_path: Path, comment: s
     path.write_text(_SETTINGS + f'    livekit_api_key: str = "devkey"{comment}\n')
     findings = analyze([PreferSecretFieldType.id, "prefer-typed-settings-field"], [path], root=tmp_path)
     assert [(finding.code, finding.line) for finding in findings] == [(expected, 3)]
+
+
+@pytest.mark.parametrize(
+    "path", ["app/models.py", "tests/models.py", "app/test_models.py", "app/models_test.py", "conftest.py"]
+)
+def test_reports_production_code_only(path: str) -> None:
+    findings = PreferSecretFieldType().check(Path(path), _MODEL + "    access_token: str\n")
+    assert len(findings) == (1 if path == "app/models.py" else 0)

@@ -274,3 +274,11 @@ def test_temporal_settings_opt_in_preserves_hook_rule_scope(tmp_path: Path) -> N
         ["prefer-semantic-temporal-types", "prefer-explicit-value-model-construction"], [path], root=tmp_path
     )
     assert [finding.code for finding in findings] == ["SARJ573"]
+
+
+@pytest.mark.parametrize(
+    "path", ["app/models.py", "tests/models.py", "app/test_models.py", "app/models_test.py", "conftest.py"]
+)
+def test_reports_production_code_only(path: str) -> None:
+    findings = PreferSemanticTemporalTypes().check(Path(path), _HEADER + "    timeout_seconds: int\n")
+    assert len(findings) == (1 if path == "app/models.py" else 0)
