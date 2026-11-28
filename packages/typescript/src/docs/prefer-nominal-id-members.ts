@@ -10,7 +10,7 @@ export const PREFER_NOMINAL_ID_MEMBERS_DOCUMENTATION = {
   category: "correctness",
   limitations: [
     "Checks explicitly annotated interface properties, type literal properties and class fields. Reports the second distinct role sharing a proven string, number or homogeneous array carrier, once per object type.",
-    "Uses the callable rule's role and carrier matching. Plural names require arrays. Operational identifiers, test and generated files, computed keys, index signatures and unproven carriers such as imported or generic types are skipped.",
+    "Uses the callable rule's role and carrier matching. Plural names require arrays. Operational identifiers, test and generated files, type literals inside `z.Zod*<…>` annotations (require-branded-id-schema reports their schema), computed keys, index signatures and unproven carriers such as imported or generic types are skipped.",
     "Different names can represent the same domain, as with selectedId and storedId. Hand-typed third-party wire shapes can also legitimately use primitives until validation.",
   ],
   examples: [

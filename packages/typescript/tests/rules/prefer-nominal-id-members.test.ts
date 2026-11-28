@@ -25,8 +25,15 @@ ruleTester().run("prefer-nominal-id-members", rule, {
     { filename: "src/receipt.test.ts", code: RAW_MEMBERS },
     { filename: "tests/fixtures/receipt.ts", code: RAW_MEMBERS },
     { code: `// @generated\n${RAW_MEMBERS}` },
+    "import { z } from 'zod'; export const Receipt: z.ZodPipe<z.ZodObject<{ accountId: z.ZodString; invoiceId: z.ZodString }>, z.ZodTransform<{ accountId: string; invoiceId: string }, { accountId: string; invoiceId: string }>> = z.object({ accountId: z.string(), invoiceId: z.string() }).transform((value) => value);",
+    "import type { ZodType } from 'zod'; type Receipt = ZodType<{ accountId: string; invoiceId: string }>;",
   ],
   invalid: [
+    {
+      name: "checks a type literal inside a non-Zod generic",
+      code: "type Receipt = Promise<{ accountId: string; invoiceId: string }>;",
+      errors: [WARNING],
+    },
     {
       name: "checks a destructured options parameter",
       code: "function OptimizationOpportunities({ organizationId, scenarioId }: { organizationId: string; scenarioId: string }) {}",
