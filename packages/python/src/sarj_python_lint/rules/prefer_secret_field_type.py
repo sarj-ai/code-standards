@@ -42,6 +42,7 @@ class PreferSecretFieldType(ProjectRule):
             "The rule uses the shared credential vocabulary on field names in source-resolved Pydantic BaseModel and BaseSettings classes. Names such as page tokens and token counts are excluded. Naming can still match public values, hashes, or references that should retain their original type.",
             "Only annotated instance fields declared directly in module-level models are inspected. Inherited fields are reported at their declaration. Dataclasses, function parameters, generated files, and already typed credentials are excluded.",
             "Masking covers validated values. Settings classes can also use hide_input_in_errors to mask raw inputs on validation errors.",
+            "At the same field, this warning takes precedence over the generic SARJ530 token-domain advice. An exact suppression of the secret warning preserves the generic advice.",
         ),
         examples=(
             RuleExample(

@@ -97,3 +97,17 @@ def test_suppression_does_not_hide_the_settings_input_error(tmp_path: Path) -> N
     path.write_text(_SETTINGS + "    api_token: str  # sarj-noqa: SARJ613 -- wire format requires raw text\n")
     findings = analyze(["prefer-secret-field-type", "require-hidden-settings-input"], [path], root=tmp_path)
     assert [(finding.code, finding.line, finding.severity) for finding in findings] == [("SARJ575", 2, Severity.ERROR)]
+
+
+@pytest.mark.parametrize(
+    ("comment", "expected"),
+    [
+        ("", PreferSecretFieldType.code),
+        (f"  # sarj-noqa: {PreferSecretFieldType.code} -- wire format requires raw text", "SARJ530"),
+    ],
+)
+def test_secret_warning_takes_precedence_at_the_field(tmp_path: Path, comment: str, expected: str) -> None:
+    path = tmp_path / "settings.py"
+    path.write_text(_SETTINGS + f'    livekit_api_key: str = "devkey"{comment}\n')
+    findings = analyze([PreferSecretFieldType.id, "prefer-typed-settings-field"], [path], root=tmp_path)
+    assert [(finding.code, finding.line) for finding in findings] == [(expected, 3)]
