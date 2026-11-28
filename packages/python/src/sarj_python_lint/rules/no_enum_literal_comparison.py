@@ -66,7 +66,8 @@ class NoEnumLiteralComparison(ProjectRule):
         ),
         remediation=(
             "Use named enum members in comparisons, membership checks, and match arms. Parse raw input at its "
-            "boundary when it needs to participate in enum dispatch."
+            "boundary when it needs to participate in enum dispatch. When a raw field is compared with a member's "
+            "`.value`, declare the field with the enum type and compare members."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
@@ -107,8 +108,9 @@ class NoEnumLiteralComparison(ProjectRule):
         for node in context.nodes(ast.Compare, ast.Match):
             match node:
                 case ast.Compare():
-                    if (name := _comparison_enum(node, resolver)) is not None:
-                        findings.append(self._finding(context, node, name))
+                    if (match := _comparison_enum(node, resolver)) is not None:
+                        enum, member_value = match
+                        findings.append(self._finding(context, node, enum, member_value=member_value))
                 case ast.Match():
                     findings.extend(self._match_findings(context, node, resolver))
         return findings
@@ -121,36 +123,46 @@ class NoEnumLiteralComparison(ProjectRule):
             return []
         return [self._finding(context, pattern, name) for pattern in patterns]
 
-    def _finding(self, context: PythonFileContext, node: ast.expr | ast.pattern, enum: str) -> Diagnostic:
+    def _finding(
+        self, context: PythonFileContext, node: ast.expr | ast.pattern, enum: str, *, member_value: bool = False
+    ) -> Diagnostic:
         return Diagnostic(
             path=context.path,
             line=node.lineno,
             col=node.col_offset + 1,
             code=self.code,
             severity=Severity.WARNING,
-            message=f"Compare '{enum}' values using named enum members.",
+            message=(
+                f"Declare the other operand as '{enum}' and compare it with the member, not its `.value`."
+                if member_value
+                else f"Compare '{enum}' values using named enum members."
+            ),
         )
 
 
-def _comparison_enum(node: ast.Compare, resolver: _EnumResolution) -> str | None:
+def _comparison_enum(node: ast.Compare, resolver: _EnumResolution) -> tuple[str, bool] | None:
     for (left, right), operator in zip(pairwise((node.left, *node.comparators)), node.ops, strict=True):
         match operator:
             case ast.In() | ast.NotIn() if _literal_collection(right):
-                name = resolver.enum_operand(left)
+                if (name := resolver.enum_operand(left)) is not None:
+                    return name, False
             case ast.Eq() | ast.NotEq():
-                name = _equality_enum(left, right, resolver) or _equality_enum(right, left, resolver)
+                if (
+                    match := _equality_enum(left, right, resolver) or _equality_enum(right, left, resolver)
+                ) is not None:
+                    return match
             case _:
                 continue
-        if name is not None:
-            return name
     return None
 
 
-def _equality_enum(left: ast.expr, right: ast.expr, resolver: _EnumResolution) -> str | None:
+def _equality_enum(left: ast.expr, right: ast.expr, resolver: _EnumResolution) -> tuple[str, bool] | None:
     if _primitive_literal(right):
-        return resolver.enum_operand(left)
+        name = resolver.enum_operand(left)
+        return None if name is None else (name, False)
     if isinstance(left, ast.Attribute) and left.attr == "value" and resolver.python_operand(right):
-        return resolver.member_value_owner(left.value)
+        name = resolver.member_value_owner(left.value)
+        return None if name is None else (name, True)
     return None
 
 

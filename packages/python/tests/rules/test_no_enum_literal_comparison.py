@@ -9,6 +9,7 @@ from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_enum_literal_comparison import NoEnumLiteralComparison
 
 
+_MEMBER_VALUE_MESSAGE = "Declare the other operand as 'Action' and compare it with the member, not its `.value`."
 _PATH = Path("app.py")
 _RULE = NoEnumLiteralComparison.id
 _ENUMS = """\
@@ -53,6 +54,20 @@ def test_raw_comparison(annotation: str, comparison: str, enum: str) -> None:
     assert finding.code == NoEnumLiteralComparison.code
     assert finding.severity is Severity.WARNING
     assert f"'{enum}'" in finding.message
+
+
+@pytest.mark.parametrize(
+    ("annotation", "comparison", "message"),
+    [
+        ("str", "action == Action.BUILD.value", _MEMBER_VALUE_MESSAGE),
+        ("int", "ExitCode.RETRY.value != action", _MEMBER_VALUE_MESSAGE.replace("'Action'", "'ExitCode'")),
+        ('"Action | None"', 'action.value == "build"', "Compare 'Action' values using named enum members."),
+    ],
+)
+def test_message_names_the_fix_for_each_shape(annotation: str, comparison: str, message: str) -> None:
+    source = f"{_ENUMS}\ndef check(action: {annotation}):\n    return {comparison}\n"
+    [finding] = NoEnumLiteralComparison().check(_PATH, source)
+    assert finding.message == message
 
 
 def test_literals_in_match_arms_and_local_annotation() -> None:
