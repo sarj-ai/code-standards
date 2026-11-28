@@ -28,7 +28,7 @@ jobs:
             run: make --no-print-directory --assume-old=typescript-build verify-test-typescript verify-test-python
           - phase: standards tests
             run: |
-              make --no-print-directory --assume-old=typescript-build verify-test-standards
+              TEST_JOBS=4 make --no-print-directory --assume-old=typescript-build verify-test-standards
               make --no-print-directory repo-check check-no-private-refs shell-check
     runs-on: ubuntu-24.04
     timeout-minutes: 120
