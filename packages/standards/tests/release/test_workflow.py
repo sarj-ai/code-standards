@@ -396,6 +396,8 @@ def test_native_verify_phases_run_every_make_verify_target_once() -> None:
     assert is_object_mapping(matrix)
     phases = matrix["include"]
     assert is_object_list(phases)
+    standards = next(phase for phase in phases if is_object_mapping(phase) and phase["phase"] == "standards tests")
+    assert str(standards["run"]).startswith("TEST_JOBS=4 make ")
     commands = "\n".join(str(phase["run"]) for phase in phases if is_object_mapping(phase))
 
     assert sorted(_make_targets(commands)) == sorted(
