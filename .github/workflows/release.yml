@@ -468,7 +468,8 @@ jobs:
       - run: uv python install 3.15
       - run: uv sync --locked --dev
       - run: uv audit --locked
-      - run: uv run pytest -q
+      - name: Test the complete Python linter suite
+        run: uv run --with pytest-xdist==3.8.0 pytest -q -n auto --dist worksteal
       - run: uv build
       - name: Verify wheel license
         run: uv run --project ../standards --frozen code-standards maintain release verify-wheel dist/*.whl
