@@ -15,6 +15,7 @@ from sarj_python_lint.rules.no_interpreter_source_arguments import NoInterpreter
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+    from sarj_python_lint._analysis_session import AnalysisSession
     from sarj_python_lint.rule_base import Diagnostic, Rule
     from sarj_python_lint.rules._first_party import FirstPartyFacts
 
@@ -146,10 +147,15 @@ def test_selected_rule_preserves_diagnostics_without_preparing_project(
     observed_projects: list[ProjectIndexSet | None] = []
 
     def observe_parallel(
-        rule_types: list[type[Rule]], loaded: dict[Path, str], project: ProjectIndexSet | None, *, jobs: int
+        rule_types: list[type[Rule]],
+        loaded: dict[Path, str],
+        project: ProjectIndexSet | None,
+        *,
+        jobs: int,
+        session: AnalysisSession | None = None,
     ) -> list[Diagnostic] | None:
         observed_projects.append(project)
-        return original_parallel(rule_types, loaded, project, jobs=jobs)
+        return original_parallel(rule_types, loaded, project, jobs=jobs, session=session)
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- fail at project preparation to prove the selected rule needs no project scan.
         ProjectIndexSet, "build", unexpected_build

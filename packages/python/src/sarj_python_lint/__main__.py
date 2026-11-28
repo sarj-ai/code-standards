@@ -219,9 +219,9 @@ def _parallel_diagnostics(
     from sarj_python_lint._parallel import check_parallel  # ruff: ignore[import-outside-top-level] -- serial API users do not need multiprocessing.
 
     if source_inputs is None:
-        return check_parallel([type(rule) for rule in rules], loaded, session.project, jobs=jobs)
+        return check_parallel([type(rule) for rule in rules], loaded, session.project, jobs=jobs, session=session)
     return check_parallel(
-        [type(rule) for rule in rules], loaded, session.project, jobs=jobs, source_inputs=source_inputs
+        [type(rule) for rule in rules], loaded, session.project, jobs=jobs, source_inputs=source_inputs, session=session
     )
 
 
@@ -246,6 +246,7 @@ def _frozen_diagnostics(
         jobs=jobs,
         source_inputs=source_inputs,
         frozen=frozen,
+        session=session,
     )
 
 
