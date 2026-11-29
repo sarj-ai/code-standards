@@ -310,7 +310,8 @@
       "prefer-jsonb",
       "prefer-text-over-varchar",
       "prefer-uuidv7-default",
-      "require-fk-index"
+      "require-fk-index",
+      "require-fk-on-delete"
     ],
     "iac": [
       "canonical-terraform-declarations",
@@ -826,7 +827,8 @@
       "SARJ128",
       "SARJ129",
       "SARJ130",
-      "SARJ132"
+      "SARJ132",
+      "SARJ133"
     ],
     "iac": [
       "SARJ201",
