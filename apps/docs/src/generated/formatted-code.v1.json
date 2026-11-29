@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "6034931c9db58ed34ec3d068d5fa5219b49df930de7d735df8fdf2b66d1ad54b",
-  "cliSha256": "5c02540c60ed1ad4243c8f2fc8629c90b61b1fe37b64b00db34ae9bb30f5e112",
+  "catalogSha256": "3dd10b548f44f395c17778be62541efb7f9f5ff31d208097122ad8ec56e4d6b2",
+  "cliSha256": "66ae11c8dd1dd8d5a85e8fe97128686c8ebe957e7eb64615f9ef556d35a09bf1",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -12906,6 +12906,41 @@
           "outcome": "accept",
           "scenarioId": "nullability",
           "title": "Declare None when it is an allowed default"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:merge-converging-adjacent-guards": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/service.py",
+              "source": "def select(closed, messages):\n    if closed or not messages:\n        return None\n    return messages[0]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/service.py",
+          "id": "one-guard",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "One guard owns the shared exit"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/service.py",
+              "source": "def select(closed, messages):\n    if closed:\n        return None\n    if not messages:\n        return None\n    return messages[0]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/service.py",
+          "id": "repeated-guard-exit",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Adjacent guards return the same value"
         }
       ],
       "optionsSchemaSource": null

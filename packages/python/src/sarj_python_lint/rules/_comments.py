@@ -536,7 +536,7 @@ def statement_comment_walls(
     comments = {line: (col, body) for line, col, body in standalone}
     walls: dict[int, frozenset[int]] = {}
     for owner in nodes(tree, ast.AST):
-        for value in _owned_statement_lists(owner):
+        for value in owned_statement_lists(owner):
             statements = [item for item in value if _is_wall_statement(item)]
             if len(statements) < _WALL_MIN_STATEMENTS:
                 continue
@@ -544,7 +544,7 @@ def statement_comment_walls(
     return walls
 
 
-def _owned_statement_lists(owner: ast.AST) -> tuple[list[ast.stmt], ...]:
+def owned_statement_lists(owner: ast.AST) -> tuple[list[ast.stmt], ...]:
     match owner:
         case (
             ast.Module()
