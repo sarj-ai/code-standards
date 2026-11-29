@@ -400,5 +400,6 @@
   "SARJ611": "prefer-decimal-money",
   "SARJ612": "no-enum-literal-comparison",
   "SARJ613": "prefer-secret-field-type",
-  "SARJ614": "no-pydantic-validation-opt-out"
+  "SARJ614": "no-pydantic-validation-opt-out",
+  "SARJ615": "merge-converging-adjacent-guards"
 }

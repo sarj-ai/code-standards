@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("merge-converging-adjacent-guards"),
+        module="sarj_python_lint.rules.merge_converging_adjacent_guards",
+        class_name="MergeConvergingAdjacentGuards",
+        code="SARJ615",
+        description="Adjacent if statements end in the same exit.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-pydantic-validation-opt-out"),
         module="sarj_python_lint.rules.no_pydantic_validation_opt_out",
         class_name="NoPydanticValidationOptOut",

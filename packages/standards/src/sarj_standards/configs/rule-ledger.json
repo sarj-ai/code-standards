@@ -47,6 +47,7 @@
       "iac-source-coupled-test",
       "inline-single-use-local",
       "invalid-pydantic-field-default",
+      "merge-converging-adjacent-guards",
       "mock-without-spec",
       "named-record-at-boundaries",
       "nan-hidden-by-builtin-min",
@@ -793,7 +794,8 @@
       "SARJ611",
       "SARJ612",
       "SARJ613",
-      "SARJ614"
+      "SARJ614",
+      "SARJ615"
     ],
     "sql": [
       "SARJ101",
