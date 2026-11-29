@@ -211,16 +211,20 @@ def _leaking_log_calls(
             case ast.Call(func=ast.Attribute(value=receiver, attr=method)) if method in LOG_METHODS and is_logger_expr(
                 receiver
             ):
-                arguments = [
-                    *node.args,
-                    *(keyword.value for keyword in node.keywords if keyword.arg not in _NON_MESSAGE_KEYWORDS),
-                ]
-                if any(ast.dump(argument) in inputs for argument in arguments):
-                    continue
-                if any(_renders(argument, tainted, name, imports) for argument in arguments):
+                if _log_call_renders_error(node, tainted, name, inputs, imports):
                     yield node
             case _:
                 pass
+
+
+def _log_call_renders_error(
+    call: ast.Call, tainted: set[str], name: str, inputs: frozenset[str], imports: ImportIndex
+) -> bool:
+    message_keywords = [keyword.value for keyword in call.keywords if keyword.arg not in _NON_MESSAGE_KEYWORDS]
+    arguments = [*call.args, *message_keywords]
+    if any(ast.dump(argument) in inputs for argument in arguments):
+        return False
+    return any(_renders(argument, tainted, name, imports) for argument in arguments)
 
 
 def _renders(node: ast.expr, tainted: set[str], name: str, imports: ImportIndex) -> bool:
@@ -232,12 +236,7 @@ def _renders(node: ast.expr, tainted: set[str], name: str, imports: ImportIndex)
         ):
             return _renders(argument, tainted, name, imports)
         case ast.Call(func=ast.Attribute(value=ast.Name(id=error), attr="errors"), keywords=keywords) if error == name:
-            return not any(
-                keyword.arg == "include_input"
-                and isinstance(keyword.value, ast.Constant)
-                and keyword.value.value is False
-                for keyword in keywords
-            )
+            return _errors_call_keeps_input(keywords)
         case ast.Call(func=ast.Attribute(attr="format"), args=arguments, keywords=keywords):
             return any(_renders(argument, tainted, name, imports) for argument in arguments) or any(
                 _renders(keyword.value, tainted, name, imports) for keyword in keywords
@@ -255,3 +254,10 @@ def _renders(node: ast.expr, tainted: set[str], name: str, imports: ImportIndex)
             return any(_renders(value, tainted, name, imports) for value in values)
         case _:
             return False
+
+
+def _errors_call_keeps_input(keywords: list[ast.keyword]) -> bool:
+    return not any(
+        keyword.arg == "include_input" and isinstance(keyword.value, ast.Constant) and keyword.value.value is False
+        for keyword in keywords
+    )
