@@ -51,10 +51,7 @@ export type FilePath = string | { readonly filename: string; readonly cwd: strin
 export function isTestFile(filename: FilePath, gates: readonly TestPathGate[] = []): boolean {
   const normalized = scopedFilename(filename);
   const base = normalized.slice(normalized.lastIndexOf("/") + 1);
-  if (TEST_BASENAME_RE.test(base) || TEST_INTEGRATION_BASENAME_RE.test(base)) {
-    return true;
-  }
-  if (TEST_DIR_RE.test(normalized)) {
+  if (TEST_BASENAME_RE.test(base) || TEST_INTEGRATION_BASENAME_RE.test(base) || TEST_DIR_RE.test(normalized)) {
     return true;
   }
   return gates.includes("fixtureTree") && FIXTURE_TREE_RE.test(normalized);
@@ -74,10 +71,7 @@ export function isGeneratedFile(
   gates: readonly GeneratedPathGate[] = [],
 ): boolean {
   const normalized = scopedFilename(filename);
-  if (GENERATED_FILE_RE.test(normalized)) {
-    return true;
-  }
-  if (gates.includes("externalTree") && EXTERNAL_TREE_RE.test(normalized)) {
+  if (GENERATED_FILE_RE.test(normalized) || gates.includes("externalTree") && EXTERNAL_TREE_RE.test(normalized)) {
     return true;
   }
   return generatedHeader(sourceText);

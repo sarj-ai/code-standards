@@ -14,13 +14,8 @@ const TEXT_INPUTS: ReadonlySet<string> = new Set([
 ]);
 
 export function isEditableTextControl(node: ESTree.JSXOpeningElement, source: SourceCode): boolean {
-  if (node.name.type !== "JSXIdentifier" || !["input", "textarea"].includes(node.name.name))
-    return false;
-  if (
-    mayHaveBooleanAttribute(node, ["disabled"]) ||
-    mayHaveBooleanAttribute(node, ["readOnly", "readonly"])
-  )
-    return false;
+  if (node.name.type !== "JSXIdentifier" || !["input", "textarea"].includes(node.name.name) || mayHaveBooleanAttribute(node, ["disabled"]) ||
+    mayHaveBooleanAttribute(node, ["readOnly", "readonly"])) return false;
   if (node.name.name === "textarea") return true;
   const type = attributeString(node, source, ["type"])?.toLowerCase();
   return type !== undefined && TEXT_INPUTS.has(type);

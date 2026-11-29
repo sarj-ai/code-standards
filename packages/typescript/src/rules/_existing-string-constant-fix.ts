@@ -114,12 +114,8 @@ function ownedStringReturn(
   const returned = body[0];
   if (returned?.type !== "ReturnStatement") return null;
   const argument = returned.argument;
-  if (argument?.type === "Literal" && argument.value === value) return argument;
-  if (
-    argument?.type === "Identifier" &&
+  if (argument?.type === "Literal" && argument.value === value || argument?.type === "Identifier" &&
     argument.name === binding.name &&
-    findVariable(sourceCode.getScope(argument), argument.name) === binding
-  )
-    return argument;
+    findVariable(sourceCode.getScope(argument), argument.name) === binding) return argument;
   return null;
 }

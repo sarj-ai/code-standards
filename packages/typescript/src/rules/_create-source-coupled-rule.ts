@@ -384,8 +384,7 @@ export function createSourceCoupledRule(name: string, summary: string, sourceSuf
       };
       /** `assert.matcher(…)`; an inequality between a value and its literal mutation is a guard. */
       const assertMethodOrigins = (node: ESTree.CallExpression, matcher: string): Set<string> => {
-        if (!ASSERT_MATCHERS.has(matcher)) return new Set();
-        if (INEQUALITY_ASSERTIONS.has(matcher) && mutationGuard(node.arguments)) return new Set();
+        if (!ASSERT_MATCHERS.has(matcher) || INEQUALITY_ASSERTIONS.has(matcher) && mutationGuard(node.arguments)) return new Set();
         return argumentEvidence(node.arguments);
       };
       /** `expect(actual)[.not].matcher(expected)`; a negated equality between a value and its literal mutation is a guard. */

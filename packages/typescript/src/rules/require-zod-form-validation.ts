@@ -244,29 +244,17 @@ export default defineRule({
       if (parse === null) return null;
       const declarationStatement = containingStatement(declarator);
       const validationStatement = containingStatement(parse);
-      if (
-        declarationStatement === null ||
+      if (declarationStatement === null ||
         validationStatement === null ||
         declarationStatement.parent !== validationStatement.parent ||
         validationStatement.range[0] <= declarationStatement.range[1] ||
-        hasConditionalAncestorBeforeStatement(parse, validationStatement)
-      ) {
-        return null;
-      }
-      if (
-        validationStatement.type !== "VariableDeclaration" &&
-        validationStatement.type !== "ExpressionStatement"
-      ) {
+        hasConditionalAncestorBeforeStatement(parse, validationStatement) || validationStatement.type !== "VariableDeclaration" &&
+        validationStatement.type !== "ExpressionStatement") {
         return null;
       }
       const method = zodParseMethod(parse);
-      if (method === "parse") return validationStatement;
-      if (
-        method === "parseAsync" &&
-        isAwaitedBeforeStatement(parse, validationStatement)
-      ) {
-        return validationStatement;
-      }
+      if (method === "parse" || method === "parseAsync" &&
+        isAwaitedBeforeStatement(parse, validationStatement)) return validationStatement;
       return null;
     };
 
@@ -452,9 +440,7 @@ export default defineRule({
         }
       },
       CallExpression(node: ESTree.CallExpression): void {
-        if (!isFormDataGetCall(node)) return;
-
-        if (zodParseAncestor(node) !== null || fileInstanceofTest(node) !== null) return;
+        if (!isFormDataGetCall(node) || zodParseAncestor(node) !== null || fileInstanceofTest(node) !== null) return;
 
         const declarator = boundDeclarator(node);
         if (declarator !== null && bindingIsValidated(declarator)) return;

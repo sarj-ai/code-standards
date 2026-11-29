@@ -612,12 +612,8 @@ export default defineRule({
         foregroundRoles = new Set<string>();
         checkOpaqueForegroundPairs = false;
         const options = context.options[0] as Options | undefined;
-        if (STORIES_FILE_RE.test(context.filename)) return false;
-        if (staticallyImportsExternalRenderer(context.sourceCode.ast)) return false;
-        if (
-          options?.requireSemanticTokens === true &&
-          !hasSemanticTokenSystem(context.filename)
-        ) return false;
+        if (STORIES_FILE_RE.test(context.filename) || staticallyImportsExternalRenderer(context.sourceCode.ast) || options?.requireSemanticTokens === true &&
+          !hasSemanticTokenSystem(context.filename)) return false;
         foregroundRoles = options?.opaqueForegroundPairs === true
           ? semanticForegroundRoles(context.filename)
           : new Set<string>();
@@ -664,16 +660,10 @@ export default defineRule({
       "JSXAttribute[name.name=/^(fill|stroke|color)$/]"(node: ESTree.JSXAttribute): void {
         if (node.value?.type !== "Literal") return;
         const owner = (node.parent as ESTree.JSXOpeningElement).name;
-        if (owner.type === "JSXIdentifier" && SVG_SHAPE_PRIMITIVES.has(owner.name)) {
+        if (owner.type === "JSXIdentifier" && SVG_SHAPE_PRIMITIVES.has(owner.name) || typeof node.value.value === "string" &&
+          SVG_EXEMPT_COLOR_VALUES.has(node.value.value.toLowerCase()) || isInsideSvg(node) || isInsideIconFactoryPath(node)) {
           return;
         }
-        if (
-          typeof node.value.value === "string" &&
-          SVG_EXEMPT_COLOR_VALUES.has(node.value.value.toLowerCase())
-        ) {
-          return;
-        }
-        if (isInsideSvg(node) || isInsideIconFactoryPath(node)) return;
         checkColorValueNode(node.value);
       },
       "JSXAttribute[name.name='style'] ObjectExpression > Property"(node: ESTree.ObjectProperty): void {

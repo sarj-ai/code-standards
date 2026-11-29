@@ -162,8 +162,7 @@ export default defineRule({
         const parent = node.parent;
         if (parent.type === "IfStatement" && parent.alternate === node) return;
         const first = discriminantName(node.test);
-        if (first === null) return;
-        if (chainLength(node, first) < 3 || !isLocalBinding(context.sourceCode.getScope(node), first)) return;
+        if (first === null || chainLength(node, first) < 3 || !isLocalBinding(context.sourceCode.getScope(node), first)) return;
         const sourceCode = context.sourceCode;
         const chain = convertibleChain(node, sourceCode);
         if (chain === null) return report(node, first, null);

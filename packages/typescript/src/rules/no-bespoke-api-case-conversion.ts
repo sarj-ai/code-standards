@@ -85,8 +85,7 @@ export default defineRule({
         if (node.computed || node.method || node.shorthand) return;
         const key = node.key.type === "Identifier" ? node.key.name : null;
         const value = memberName(node.value);
-        if (key === null || value === null || !isDirectCaseTranslation(key, value)) return;
-        if (!hasApiReceiver(node.value, context.sourceCode)) return;
+        if (key === null || value === null || !isDirectCaseTranslation(key, value) || !hasApiReceiver(node.value, context.sourceCode)) return;
         const wireName = SNAKE_CASE_RE.test(key) ? key : value;
         const applicationName = wireName === key ? value : key;
         context.report({

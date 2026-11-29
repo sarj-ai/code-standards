@@ -35,8 +35,7 @@ function inlineFields(ast: NativeAst, node: TypeLiteralNode, reads: ReadonlySet<
     if (!ast.isPropertySignatureDeclaration(member) || !member.name || (!ast.isIdentifier(member.name) && !ast.isStringLiteralLikeNode(member.name)) ||
       !readonlyAtMost(ast, member.modifiers ?? [])) return null;
     const key = member.name.text;
-    if (!primitiveKeyword(ast, member.type) && (!nullishPrimitiveUnion(ast, member.type) || (optionalMember(ast, member) && !reads.has(key)))) return null;
-    if (fields.has(key)) return null;
+    if (!primitiveKeyword(ast, member.type) && (!nullishPrimitiveUnion(ast, member.type) || (optionalMember(ast, member) && !reads.has(key))) || fields.has(key)) return null;
     fields.set(key, !optionalMember(ast, member));
   }
   return fields;

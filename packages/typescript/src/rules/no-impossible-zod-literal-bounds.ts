@@ -323,11 +323,7 @@ export default defineRule({
         }
         const semantic = ZERO_BOUNDS.get(method) ?? null;
         const value = semantic?.value ?? finiteNumber(node.arguments[0]);
-        if (value === null) return null;
-        if (!numeric && value < 0) {
-          return null;
-        }
-        if (semantic !== null && node.arguments.length !== 0) return null;
+        if (value === null || !numeric && value < 0 || semantic !== null && node.arguments.length !== 0) return null;
         addBound(method, semantic, value);
       }
       return { integer, lower, numeric, upper };

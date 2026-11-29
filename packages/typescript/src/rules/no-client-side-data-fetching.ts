@@ -152,9 +152,7 @@ export default defineRule({
           effectDepth += 1;
           return;
         }
-        if (effectDepth === 0) return;
-        if (!isFetchCall(node)) return;
-        if (isAnalyticsCall(node)) return;
+        if (effectDepth === 0 || !isFetchCall(node) || isAnalyticsCall(node)) return;
         context.report({ node, messageId: "noClientFetch" });
       },
       "CallExpression:exit"(node: ESTree.CallExpression): void {

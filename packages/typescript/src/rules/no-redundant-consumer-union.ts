@@ -84,8 +84,7 @@ function redundantAlternative(facts: FileFacts, candidate: ScalarConsumerNode): 
   if (!coverage) return null;
   // The selected parameter's annotation is the candidate's union annotation, member for member.
   const reportNode = consumerAnnotation(candidate);
-  if (reportNode?.type !== "TSUnionType") return null;
-  if (coverage.mutual && !localContractBindings(native, reportNode.types, sourceCode)) return null;
+  if (reportNode?.type !== "TSUnionType" || coverage.mutual && !localContractBindings(native, reportNode.types, sourceCode)) return null;
   const [first, second] = reportNode.types;
   if (!first || !second) return null;
   const [covered, covering] = coverage.covered === leftNode ? [first, second] : [second, first];
@@ -111,8 +110,7 @@ function privateUnionFix(native: NativeTypes, sourceCode: SourceCode, proof: {
   readonly covering: Node;
   readonly candidateAnnotations: readonly Node[];
 }): FixFn | null {
-  if (!validConsumerFixCalls(native, proof.candidate, proof.parameter, sourceCode)) return null;
-  if (!retainedConsumerTypeUses(sourceCode, proof.covered, proof.covering, proof.candidateAnnotations)) return null;
+  if (!validConsumerFixCalls(native, proof.candidate, proof.parameter, sourceCode) || !retainedConsumerTypeUses(sourceCode, proof.covered, proof.covering, proof.candidateAnnotations)) return null;
   return coveringConsumerFix(sourceCode, proof.annotation, proof.covering);
 }
 

@@ -425,8 +425,7 @@ function hasUnsafeHashAuthority(sourceCode: SourceCode): boolean {
 function hasUnknownCryptoImport(root: ESTree.Program): boolean {
   for (const statement of root.body) {
     if (statement.type !== "ImportDeclaration" || statement.importKind === "type") continue;
-    if (statement.source.value !== "node:crypto" || statement.specifiers.length === 0) return true;
-    if (statement.specifiers.some((specifier) => specifier.type !== "ImportSpecifier" ||
+    if (statement.source.value !== "node:crypto" || statement.specifiers.length === 0 || statement.specifiers.some((specifier) => specifier.type !== "ImportSpecifier" ||
       (specifier.importKind !== "type" && !["createHash", "hash"].includes(importSpecifierName(specifier))))) return true;
   }
   return false;

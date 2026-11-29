@@ -93,10 +93,7 @@ export default defineRule({
         const sourceCode = context.sourceCode;
         const opening = node.openingElement;
         const native = opening.name.type === "JSXIdentifier" && opening.name.name === "button";
-        if (!native && (!isButtonComponent(opening.name) || delegatesRendering(opening))) return;
-        if (isPassedAsProp(node, sourceCode) || hasHiddenAncestor(node, sourceCode)) return;
-        if (isHidden(opening, sourceCode) || attributeNameStatus(opening) !== "empty") return;
-        if (childrenNameStatus(node.children, sourceCode, iconModules) !== "empty") return;
+        if (!native && (!isButtonComponent(opening.name) || delegatesRendering(opening)) || isPassedAsProp(node, sourceCode) || hasHiddenAncestor(node, sourceCode) || isHidden(opening, sourceCode) || attributeNameStatus(opening) !== "empty" || childrenNameStatus(node.children, sourceCode, iconModules) !== "empty") return;
         context.report({ node: opening, messageId: "missingName" });
       },
     };

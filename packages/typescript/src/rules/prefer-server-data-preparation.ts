@@ -139,8 +139,7 @@ function projectionMethodCall(identifier: Node): ESTree.CallExpression | null {
 
 function clientInteraction(source: SourceCode, node: Node, callable: (node: Node) => boolean): boolean {
   if (node.type === "ArrowFunctionExpression" || node.type === "FunctionExpression" || node.type === "FunctionDeclaration") return false;
-  if (node.type === "CallExpression" && (reactHook(source, node.callee, "useState") || reactHook(source, node.callee, "useReducer"))) return true;
-  if (node.type === "JSXOpeningElement" && node.name.type === "JSXIdentifier" && /^[a-z]/u.test(node.name.name) &&
+  if (node.type === "CallExpression" && (reactHook(source, node.callee, "useState") || reactHook(source, node.callee, "useReducer")) || node.type === "JSXOpeningElement" && node.name.type === "JSXIdentifier" && /^[a-z]/u.test(node.name.name) &&
     node.attributes.some((attribute) =>
       attribute.type === "JSXAttribute" && attribute.name.type === "JSXIdentifier" && DOM_EVENTS.has(attribute.name.name) &&
       attribute.value?.type === "JSXExpressionContainer" && attribute.value.expression.type !== "JSXEmptyExpression" &&

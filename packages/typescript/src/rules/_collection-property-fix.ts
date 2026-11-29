@@ -17,8 +17,7 @@ export function collectionPropertyFix(sourceCode: SourceCode, node: ESTree.Binar
   const [returned] = entry.body;
   if (parameter?.type !== "Identifier" || parameter.optional || parameter.name !== node.right.name ||
     returned?.type !== "ReturnStatement" || returned.argument !== node ||
-    entry.owner.returnType?.typeAnnotation.type !== "TSBooleanKeyword") return null;
-  if ((findVariable(sourceCode.getScope(node), "Reflect")?.defs.length ?? 0) !== 0) return null;
+    entry.owner.returnType?.typeAnnotation.type !== "TSBooleanKeyword" || (findVariable(sourceCode.getScope(node), "Reflect")?.defs.length ?? 0) !== 0) return null;
   const replacement = `Reflect.has(${sourceCode.getText(node.right)}, ${sourceCode.getText(node.left)})`;
   return (fixer) => fixer.replaceText(node, replacement);
 }

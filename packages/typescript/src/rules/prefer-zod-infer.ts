@@ -403,8 +403,7 @@ function twinSchemaFields(initializer: Node, zodNamespaces: ReadonlySet<string>)
   const [base, ...rest] = chain;
   if (base === undefined) return null;
   const baseMethod = twinMethodName(base);
-  if (baseMethod !== "object" && baseMethod !== "strictObject") return null;
-  if (rest.some((call) => !SHAPE_PRESERVING_METHODS.has(twinMethodName(call)))) return null;
+  if (baseMethod !== "object" && baseMethod !== "strictObject" || rest.some((call) => !SHAPE_PRESERVING_METHODS.has(twinMethodName(call)))) return null;
   const shape = base.arguments[0] === undefined ? undefined : unwrapExpression(base.arguments[0]);
   if (shape === undefined || shape.type !== "ObjectExpression") return null;
   const fields = new Map<string, SchemaField>();

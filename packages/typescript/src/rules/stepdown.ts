@@ -708,8 +708,7 @@ function classScope(
   for (const member of node.body.body) {
     if (member.type === "MethodDefinition" || member.type === "TSAbstractMethodDefinition") continue;
     walk(member, visitorKeys, (current) => {
-      if (current.type !== "MemberExpression") return;
-      if (externalReceiverDomain(state, current.object, classReceivers) === "unrelated") return;
+      if (current.type !== "MemberExpression" || externalReceiverDomain(state, current.object, classReceivers) === "unrelated") return;
       pinNames(referencedPropertyName(current));
     });
   }

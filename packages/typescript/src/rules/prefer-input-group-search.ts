@@ -68,17 +68,12 @@ function nearestEligibleCommonAncestor(
 
   for (let index = searchAncestors.length - 1; index >= 0; index -= 1) {
     const ancestor = searchAncestors[index];
-    if (ancestor === undefined) continue;
-    if (!inputAncestors.has(ancestor)) continue;
+    if (ancestor === undefined || !inputAncestors.has(ancestor)) continue;
 
     const searchDistance = searchAncestors.length - index - 1;
     const inputDistance =
       inputAncestorList.length - inputAncestorList.indexOf(ancestor) - 1;
-    if (searchDistance > MAX_JSX_DISTANCE || inputDistance > MAX_JSX_DISTANCE) {
-      return null;
-    }
-
-    if (inputGroupNames.has(elementName(ancestor.openingElement) ?? "")) {
+    if (searchDistance > MAX_JSX_DISTANCE || inputDistance > MAX_JSX_DISTANCE || inputGroupNames.has(elementName(ancestor.openingElement) ?? "")) {
       return null;
     }
     return ancestor;
@@ -188,8 +183,7 @@ export default defineRule({
         for (const search of searches) {
           if (isWithinInputGroup(search, inputGroupNames)) continue;
           for (const input of inputs) {
-            if (mutuallyExclusive(search, input)) continue;
-            if (isWithinInputGroup(input, inputGroupNames)) continue;
+            if (mutuallyExclusive(search, input) || isWithinInputGroup(input, inputGroupNames)) continue;
             const wrapper = nearestEligibleCommonAncestor(
               search,
               input,

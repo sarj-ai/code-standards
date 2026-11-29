@@ -12,15 +12,8 @@ export function emptyAssertionFix(sourceCode: SourceCode, node: ESTree.SwitchSta
   if (sourceCode.getAllComments().length > 0) return null;
   const body = sourceCode.ast.body;
   const statement = body.at(-1);
-  if (
-    body.length !== 1 &&
-    (body.length !== 2 || body[0]?.type !== "FunctionDeclaration" || !isEmptyAssertion(body[0]))
-  ) {
-    return null;
-  }
-  if (
-    statement?.type !== "ExportNamedDeclaration" || statement.declaration?.type !== "FunctionDeclaration"
-  ) {
+  if (body.length !== 1 &&
+    (body.length !== 2 || body[0]?.type !== "FunctionDeclaration" || !isEmptyAssertion(body[0])) || statement?.type !== "ExportNamedDeclaration" || statement.declaration?.type !== "FunctionDeclaration") {
     return null;
   }
   const owner = statement.declaration;
@@ -45,14 +38,11 @@ function isLiteralDispatch(owner: OrdinaryFunction, node: ESTree.SwitchStatement
   const parameter = owner.params[0];
   const domain = literalDomain(parameter);
   const body = plainFunctionBody(owner) ?? [];
-  if (
-    owner.params.length !== 1 || parameter?.type !== "Identifier" || parameter.optional ||
+  if (owner.params.length !== 1 || parameter?.type !== "Identifier" || parameter.optional ||
     domain === null || body.length !== 2 || body[0] !== node || node.discriminant.type !== "Identifier" ||
-    node.discriminant.name !== parameter.name || node.cases.at(-1) !== defaultCase || !isEmptyDefault(defaultCase)
-  ) {
+    node.discriminant.name !== parameter.name || node.cases.at(-1) !== defaultCase || !isEmptyDefault(defaultCase) || !isPrimitiveReturn(body[1], owner.returnType)) {
     return false;
   }
-  if (!isPrimitiveReturn(body[1], owner.returnType)) return false;
   const handled = new Set<string>();
   for (const branch of node.cases.slice(0, -1)) {
     const value = branch.test?.type === "Literal" ? (branch.test as { value: unknown }).value : undefined;

@@ -60,8 +60,7 @@ function declaredMembers(definition: Node): readonly Node[] {
 }
 
 function mutableField(member: Node): string | null {
-  if ((member.type !== "TSPropertySignature" && member.type !== "PropertyDefinition") || member.readonly || member.computed) return null;
-  if (member.type === "PropertyDefinition" && (member.static || member.accessibility === "private" || member.accessibility === "protected")) return null;
+  if ((member.type !== "TSPropertySignature" && member.type !== "PropertyDefinition") || member.readonly || member.computed || member.type === "PropertyDefinition" && (member.static || member.accessibility === "private" || member.accessibility === "protected")) return null;
   if (member.key.type === "Identifier") return member.key.name;
   return member.key.type === "Literal" && (typeof member.key.value === "string" || typeof member.key.value === "number") ? String(member.key.value) : null;
 }

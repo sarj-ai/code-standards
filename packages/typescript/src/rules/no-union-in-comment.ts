@@ -58,8 +58,7 @@ function targetOf(node: Node): Target | null {
       return { node, name };
     }
     case "VariableDeclarator": {
-      if (node.id.type !== "Identifier") return null;
-      if (!isBareString(node.id.typeAnnotation?.typeAnnotation)) return null;
+      if (node.id.type !== "Identifier" || !isBareString(node.id.typeAnnotation?.typeAnnotation)) return null;
       return { node, name: node.id.name };
     }
     default:
@@ -185,8 +184,7 @@ function existingLiteralUnionFix(
 function closedOwner(member: ESTree.TSPropertySignature): ESTree.TSInterfaceDeclaration | ESTree.TSTypeAliasDeclaration | null {
   const container = parentOf(member);
   const owner = container === null ? null : parentOf(container);
-  if (container?.type === "TSInterfaceBody" && owner?.type === "TSInterfaceDeclaration" && owner.extends.length === 0) return owner;
-  if (container?.type === "TSTypeLiteral" && owner?.type === "TSTypeAliasDeclaration" && owner.typeAnnotation === container) return owner;
+  if (container?.type === "TSInterfaceBody" && owner?.type === "TSInterfaceDeclaration" && owner.extends.length === 0 || container?.type === "TSTypeLiteral" && owner?.type === "TSTypeAliasDeclaration" && owner.typeAnnotation === container) return owner;
   return null;
 }
 

@@ -73,11 +73,7 @@ function findEnclosingNames(node: Node): string[] {
   const names: string[] = [];
   let directBinding = true;
   for (let current: Node = node, parent = parentOf(node); parent !== null; current = parent, parent = parentOf(current)) {
-    if (parent.type === "VariableDeclarator" && parent.init === current) {
-      appendDirectBindingName(parent.id, directBinding, names);
-      return names;
-    }
-    if (parent.type === "FunctionDeclaration") {
+    if (parent.type === "VariableDeclarator" && parent.init === current || parent.type === "FunctionDeclaration") {
       appendDirectBindingName(parent.id, directBinding, names);
       return names;
     }
@@ -136,9 +132,7 @@ export default defineRule({
         return !isTestFile({ filename: context.filename, cwd: context.cwd });
       },
       CallExpression(node) {
-        if (!isMathRandomCall(node)) return;
-        if ((findVariable(sourceCode.getScope(node), "Math")?.defs.length ?? 0) > 0) return;
-        if (!findEnclosingNames(node).some(isStrongSecurityName)) return;
+        if (!isMathRandomCall(node) || (findVariable(sourceCode.getScope(node), "Math")?.defs.length ?? 0) > 0 || !findEnclosingNames(node).some(isStrongSecurityName)) return;
         const fix = existingUuidProviderFix(sourceCode, node, "recipe");
         context.report(fix === null ? { node, messageId: "insecureRandomId" } : { node, messageId: "insecureRandomId", fix });
       },

@@ -68,8 +68,7 @@ export default defineRule({
         const firstToken = allowWholeFile ? sourceCode.getFirstToken(program) : null;
         const pairAreas = allowWholeFile && firstToken === null ? [] : directiveAreas(sourceCode).areas;
         for (const area of pairAreas) {
-          if (area.end !== null) continue;
-          if (firstToken !== null && lte(area.start, firstToken.loc.start)) continue;
+          if (area.end !== null || firstToken !== null && lte(area.start, firstToken.loc.start)) continue;
           context.report({
             loc: ruleIdLocation(sourceCode, area.comment, area.ruleId),
             ...(area.ruleId === null ? { messageId: "missingPair" } : { messageId: "missingRulePair", data: { ruleId: area.ruleId } }),

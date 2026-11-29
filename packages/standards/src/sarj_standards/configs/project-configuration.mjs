@@ -103,8 +103,7 @@ export function projectConfiguration(root, repositoryRoot, parse) {
     for (const name of readdirSync(directory).filter((name) => CONFIG_NAME.test(name))) {
       sourceFeatures(join(directory, name), parse, features);
     }
-    if (directory === repositoryRoot || dirname(directory) === directory) break;
-    if (existsSync(join(directory, ".git"))) break;
+    if (directory === repositoryRoot || dirname(directory) === directory || existsSync(join(directory, ".git"))) break;
   }
   return features;
 }

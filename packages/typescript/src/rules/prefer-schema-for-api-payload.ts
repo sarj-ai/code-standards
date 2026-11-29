@@ -329,8 +329,7 @@ const onlyValidatedUses = (extracted: TsVariable, declarator: ESTree.VariableDec
   for (const reference of extracted.references) {
     const identifier = reference.identifier as Node;
     if (identifier.type !== "Identifier") return false;
-    if (nodeWithin(identifier, declarator)) continue;
-    if (isValidationReference(identifier)) continue;
+    if (nodeWithin(identifier, declarator) || isValidationReference(identifier)) continue;
     hasValueUse = true;
     if (!isUseWithinValidatedBranch(identifier, identifier.name)) return false;
   }
@@ -455,8 +454,7 @@ function branchGuardDominates(use: Node, test: Node, positive: boolean): boolean
 }
 
 function ifGuardDominates(use: Node, branch: ESTree.IfStatement, positive: boolean): boolean | null {
-  if (positive && nodeWithin(use, branch.consequent)) return true;
-  if (!positive && branch.alternate !== null && nodeWithin(use, branch.alternate)) return true;
+  if (positive && nodeWithin(use, branch.consequent) || !positive && branch.alternate !== null && nodeWithin(use, branch.alternate)) return true;
   if (!positive && isAbruptTerminal(terminalStatement(branch))) return followsInSameContainer(use, branch);
   return null;
 }
@@ -554,8 +552,7 @@ export default defineRule({
       const statement = parentOf(declarator);
       const block = statement === null ? null : parentOf(statement);
       const followsRejectingGuard = (identifier: Identifier): boolean => {
-        if (block?.type !== "BlockStatement" && block?.type !== "Program") return false;
-        if (sourceCode.getScope(identifier).variableScope !== sourceCode.getScope(declarator).variableScope) return false;
+        if (block?.type !== "BlockStatement" && block?.type !== "Program" || sourceCode.getScope(identifier).variableScope !== sourceCode.getScope(declarator).variableScope) return false;
         return (block.body as readonly Node[]).some((candidate) => {
           if (candidate.type !== "IfStatement" || candidate.range[1] >= identifier.range[0] ||
             bindingValidationPolarity(candidate.test, identifier.name) !== "valid-when-false") return false;
@@ -593,8 +590,7 @@ export default defineRule({
         : unvalidatedVariableRef(value, scope, unvalidatedVariables) !== null;
 
     const isValidatedUse = (node: ESTree.MemberExpression, variable: TsVariable): boolean => {
-      if (namedGuards.get(variable)?.some((call) => guardDominates(context.sourceCode, node, call))) return true;
-      if (isUseWithinValidatedBranch(node, variable.name)) return true;
+      if (namedGuards.get(variable)?.some((call) => guardDominates(context.sourceCode, node, call)) || isUseWithinValidatedBranch(node, variable.name)) return true;
       const access = plainMemberAccess(node);
       return (access !== null && isMemberUseWithinValidatedBranch(node, access)) ||
         isFullyValidatedExtractedBinding(node, variable, context);
@@ -651,8 +647,7 @@ export default defineRule({
         }
       },
       CallExpression(node) {
-        if (node.callee.type !== "Identifier") return;
-        if (!GUARD_NAME_RE.test(node.callee.name) && !isGuardTestPosition(node)) return;
+        if (node.callee.type !== "Identifier" || !GUARD_NAME_RE.test(node.callee.name) && !isGuardTestPosition(node)) return;
         const scope = context.sourceCode.getScope(node);
         for (const arg of node.arguments) {
           if (arg.type === "SpreadElement") continue;

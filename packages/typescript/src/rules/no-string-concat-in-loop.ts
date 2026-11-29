@@ -36,10 +36,7 @@ function isStringInitializedVariable(variable: TsVariable): boolean {
   if (def === undefined || def.type !== "Variable") return false;
   const declarator = def.node;
   if (declarator.type !== "VariableDeclarator") return false;
-  if (isStringLiteralInit(declarator.init)) return true;
-  if (declarator.id.type === "Identifier" && declarator.id.typeAnnotation?.typeAnnotation.type === "TSStringKeyword") {
-    return true;
-  }
+  if (isStringLiteralInit(declarator.init) || declarator.id.type === "Identifier" && declarator.id.typeAnnotation?.typeAnnotation.type === "TSStringKeyword") return true;
   return isTemplateStringsArrayElement(declarator.init, variable.scope);
 }
 
@@ -268,16 +265,12 @@ export default defineRule({
         if (!isAccumulation) return;
         // Must occur inside a loop body, else it's a one-shot append.
         const loop = enclosingLoop(node);
-        if (loop === null) return;
-        if (immediatelyExitsLoop(node, loop)) return;
-        if (isSmallStaticForLoop(loop)) return;
+        if (loop === null || immediatelyExitsLoop(node, loop) || isSmallStaticForLoop(loop)) return;
 
         const sourceCode = context.sourceCode;
         const variable = findVariable(sourceCode.getScope(node), node.left.name);
         // Conservative: can't resolve the declaration -> don't flag.
-        if (variable === null) return;
-        if (!isStringInitializedVariable(variable)) return;
-        if (isDeclaredInsideLoop(variable, loop)) return;
+        if (variable === null || !isStringInitializedVariable(variable) || isDeclaredInsideLoop(variable, loop)) return;
 
         let seen = reported.get(loop);
         if (seen === undefined) {

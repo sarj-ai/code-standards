@@ -50,10 +50,7 @@ function storageMethodName(
   const callee = unwrapExpression(node.callee);
   if (callee.type !== "MemberExpression") return null;
   const name = getPropertyName(callee);
-  if (name === null || !methods.has(name)) {
-    return null;
-  }
-  if (node.arguments.length < (MIN_ARGUMENTS.get(name) ?? 1)) {
+  if (name === null || !methods.has(name) || node.arguments.length < (MIN_ARGUMENTS.get(name) ?? 1)) {
     return null;
   }
   // `put` is shared by HTTP clients, queues, builders, and KV stores. Require

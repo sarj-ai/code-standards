@@ -195,18 +195,11 @@ export default defineRule({
       }
       const program = context.sourceCode.ast;
       for (const statement of program.body) {
-        if (
-          statement.type === "ExpressionStatement" &&
+        if (statement.type === "ExpressionStatement" &&
           statement.expression.type === "Literal" &&
-          statement.expression.value === "use client"
-        ) {
-          return true;
-        }
-        if (
-          statement.type === "ImportDeclaration" &&
+          statement.expression.value === "use client" || statement.type === "ImportDeclaration" &&
           typeof statement.source.value === "string" &&
-          CLIENT_ONLY_MODULES.test(statement.source.value)
-        ) {
+          CLIENT_ONLY_MODULES.test(statement.source.value)) {
           return true;
         }
       }

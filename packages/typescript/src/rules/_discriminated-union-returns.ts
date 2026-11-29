@@ -200,9 +200,7 @@ export function returnedProperties(
   const returned: ReadonlyMap<string, Node>[] = [];
   for (const object of objects) {
     const properties = objectProperties(object);
-    if (properties === undefined) return undefined;
-    if ([...properties.keys()].some((name) => !contract.members.has(name))) return undefined;
-    if ([...contract.members].some(([name, member]) => !member.optional && !properties.has(name))) return undefined;
+    if (properties === undefined || [...properties.keys()].some((name) => !contract.members.has(name)) || [...contract.members].some(([name, member]) => !member.optional && !properties.has(name))) return undefined;
     returned.push(properties);
   }
   return returned;
@@ -225,9 +223,7 @@ function hasEmptyPayload(properties: ReadonlyMap<string, Node>, optional: Readon
   for (const name of optional) {
     const value = properties.get(name);
     if (value === undefined) continue;
-    if (value.type === "Literal" && value.value === null) return true;
-    if (value.type === "Identifier" && value.name === "undefined") return true;
-    if (value.type === "UnaryExpression" && value.operator === "void") return true;
+    if (value.type === "Literal" && value.value === null || value.type === "Identifier" && value.name === "undefined" || value.type === "UnaryExpression" && value.operator === "void") return true;
   }
   return false;
 }

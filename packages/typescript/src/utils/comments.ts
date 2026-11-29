@@ -196,10 +196,7 @@ export function restatableStatementNodeBelow(comment: Comment, sourceCode: State
     node = node.parent
   ) {
     if (!RESTATABLE_STATEMENTS.has(node.type)) continue;
-    if (node.loc.start.line !== token.loc.start.line || node.loc.end.line !== node.loc.start.line) {
-      return null;
-    }
-    if (node.type === "VariableDeclaration" && isTrivialInitializer(node)) {
+    if (node.loc.start.line !== token.loc.start.line || node.loc.end.line !== node.loc.start.line || node.type === "VariableDeclaration" && isTrivialInitializer(node)) {
       return null;
     }
     return node;
@@ -226,8 +223,7 @@ export function restatesStatementHead(body: string, statement: string | null): b
   if (statement === null) return false;
   const words = body.match(/[A-Za-z][\w$]*/g) ?? [];
   const opener = words[0];
-  if (opener === undefined || words.length > NARRATION_MAX_WORDS) return false;
-  if (!NARRATION_VERB_RE.test(opener)) return false;
+  if (opener === undefined || words.length > NARRATION_MAX_WORDS || !NARRATION_VERB_RE.test(opener)) return false;
   const content = words
     .slice(1)
     .map(normalizeToken)
