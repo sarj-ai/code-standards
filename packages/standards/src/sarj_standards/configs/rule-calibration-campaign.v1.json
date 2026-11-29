@@ -3977,6 +3977,14 @@
       "outcome": "Ship SARJ614 at WARNING without autofix. Preserve each model's default policy and report settings that opt into coercion at a field, schema, or validation call. Continue calibration across consumers before promotion."
     },
     {
+      "task": "rule-audit/python/merge-converging-adjacent-guards",
+      "family": "python",
+      "ruleId": "merge-converging-adjacent-guards",
+      "state": "pending",
+      "evidence": "Both review-flagged guard pairs in a pinned platform pull request reproduced, plus a third true positive. A 2,607-file platform snapshot yielded 69 warnings in 9.2 seconds; a random 15-hit sample had zero false positives, each merge preserving short-circuit order because the first body always exits.",
+      "outcome": "Ship SARJ615 at WARNING without autofix. Report sibling if statements without else whose AST-identical bodies end in return, raise, continue or break; skip comments, elif chains owned by Ruff SIM114, and generated files. Continue calibration before promotion."
+    },
+    {
       "task": "rule-audit/typescript/require-branded-id-schema",
       "family": "typescript",
       "ruleId": "require-branded-id-schema",
