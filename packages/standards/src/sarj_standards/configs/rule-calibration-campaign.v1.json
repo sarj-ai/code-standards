@@ -3993,6 +3993,22 @@
       "outcome": "Ship SARJ615 at WARNING without autofix. Report sibling if statements without else whose AST-identical bodies end in return, raise, continue or break; skip comments, elif chains owned by Ruff SIM114, and generated files. Continue calibration before promotion."
     },
     {
+      "task": "rule-audit/python/no-pydantic-validator-decorator",
+      "family": "python",
+      "ruleId": "no-pydantic-validator-decorator",
+      "state": "pending",
+      "evidence": "A 3,177-file platform snapshot yielded 281 warnings, matching all 281 grep-located field_validator, model_validator, validator and root_validator decorators with no misses; serializers, other libraries and generated sources stay silent.",
+      "outcome": "Ship SARJ618 at WARNING without autofix. Report import-proven Pydantic validator decorators so invariants move into Literal, Enum, constrained, Annotated or discriminated field types. Continue calibration before promotion."
+    },
+    {
+      "task": "rule-audit/python/no-isinstance-type-error-guard",
+      "family": "python",
+      "ruleId": "no-isinstance-type-error-guard",
+      "state": "pending",
+      "evidence": "Reproduced the review-flagged native runtime guard in a pinned platform pull request. A 3,177-file platform snapshot yielded 72 warnings; each was reviewed and every one raises builtin TypeError on the failure branch of an isinstance or issubclass check, with zero false positives. Generated SDK and client sources stay silent.",
+      "outcome": "Ship SARJ619 at WARNING without autofix. Report builtin TypeError raised last on the failure branch of an isinstance or issubclass check, an elif chain's final else, or a wildcard case after class patterns. Continue calibration before promotion."
+    },
+    {
       "task": "rule-audit/typescript/require-branded-id-schema",
       "family": "typescript",
       "ruleId": "require-branded-id-schema",

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "b63cfcf10a56ead894a2a303286b6d1d844565e317d7b7f2db5b4206387bb309",
-  "cliSha256": "68e3dfd0710213c178ca3d025b46a495e04191c8e5c8e976f61c2f14eb3509d4",
+  "catalogSha256": "47f3a1f19069ec2d194e157af5b7e0b12839d1aeca680f1921202e2868aba396",
+  "cliSha256": "0285f123172690a35b9a8af5909beef9de3bf604d62848323e52ca57c6f27696",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -16035,6 +16035,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-isinstance-type-error-guard": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/ports.py",
+              "source": "def port(value: int) -> int:\n    return value\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ports.py",
+          "id": "declared-type",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The signature admits only the accepted type"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/ports.py",
+              "source": "def port(value: object) -> int:\n    if not isinstance(value, int):\n        raise TypeError(value)\n    return value\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ports.py",
+          "id": "runtime-type-guard",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A parameter accepts a type the function rejects"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-loguru-exc-info": {
       "examples": [
         {
@@ -16811,6 +16846,41 @@
           "outcome": "accept",
           "scenarioId": "adapter-validation",
           "title": "An adapter can require strict validation at the call"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-pydantic-validator-decorator": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from typing import Literal\n\nfrom pydantic import BaseModel\n\n\nclass Order(BaseModel):\n    status: Literal[\"open\", \"closed\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "precise-type",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The field type admits only valid values"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from pydantic import BaseModel, field_validator\n\n\nclass Order(BaseModel):\n    status: str\n\n    @field_validator(\"status\")\n    @classmethod\n    def known(cls, status: str) -> str:\n        if status not in {\"open\", \"closed\"}:\n            raise ValueError(status)\n        return status\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "validator-hook",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A validator rejects values the field type accepts"
         }
       ],
       "optionsSchemaSource": null
