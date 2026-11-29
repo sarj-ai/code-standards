@@ -328,10 +328,14 @@ from sarj_python_lint.rules.store_insert_requires_explicit_conflict_policy impor
     StoreInsertRequiresExplicitConflictPolicy,
 )
 from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOracle
+from sarj_python_lint.rules.no_nested_pool_acquisition import NoNestedPoolAcquisition
+from sarj_python_lint.rules.no_validation_error_text_in_log import NoValidationErrorTextInLog
 
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoValidationErrorTextInLog.id: NoValidationErrorTextInLog,
+        NoNestedPoolAcquisition.id: NoNestedPoolAcquisition,
         MergeConvergingAdjacentGuards.id: MergeConvergingAdjacentGuards,
         NoPydanticValidationOptOut.id: NoPydanticValidationOptOut,
         PreferSecretFieldType.id: PreferSecretFieldType,

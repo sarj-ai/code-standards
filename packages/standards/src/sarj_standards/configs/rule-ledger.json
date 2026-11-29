@@ -109,6 +109,7 @@
       "no-mocked-pydantic-value-object",
       "no-mutating-container-transform",
       "no-mutating-input-with-result",
+      "no-nested-pool-acquisition",
       "no-nested-pydantic-field-validator",
       "no-nominal-rebrand",
       "no-nonlocal-statement",
@@ -159,6 +160,7 @@
       "no-unused-underscored-keyword-parameter",
       "no-unused-value-marker",
       "no-vague-suppression-description",
+      "no-validation-error-text-in-log",
       "no-value-error-forwarder",
       "no-whole-request-response-payload-in-log",
       "no-work-verb-get-route",
@@ -795,7 +797,9 @@
       "SARJ612",
       "SARJ613",
       "SARJ614",
-      "SARJ615"
+      "SARJ615",
+      "SARJ616",
+      "SARJ617"
     ],
     "sql": [
       "SARJ101",

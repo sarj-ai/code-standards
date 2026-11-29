@@ -1,0 +1,132 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from sarj_rule_contracts.examples import verify_native_rule
+
+from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rule_base import Severity
+from sarj_python_lint.rules.no_validation_error_text_in_log import NoValidationErrorTextInLog
+
+
+_PATH = Path("app/handlers.py")
+_IMPORTS = "import logging\nfrom pydantic import BaseModel, ValidationError\nlogger = logging.getLogger(__name__)\n"
+
+
+def _handler(body: str, *, attempt: str = "Event.model_validate(payload)", caught: str = "ValidationError") -> str:
+    return f"def parse(payload):\n    try:\n        {attempt}\n    except {caught} as exc:\n{body}"
+
+
+@pytest.mark.parametrize(
+    ("source", "lines"),
+    [
+        pytest.param(_handler("        logger.warning('bad: %s', exc)\n"), [8], id="bare-argument"),
+        pytest.param(_handler("        logger.warning('bad', error=str(exc))\n"), [8], id="str-keyword"),
+        pytest.param(_handler("        logger.error(f'bad: {exc!r}')\n"), [8], id="f-string"),
+        pytest.param(_handler("        logger.info('bad: {}'.format(repr(exc)))\n"), [8], id="format-repr"),
+        pytest.param(_handler("        logger.info('bad: %s' % exc)\n"), [8], id="percent"),
+        pytest.param(_handler("        logger.exception('bad', errors=exc.errors())\n"), [8], id="errors-with-input"),
+        pytest.param(_handler("        logger.warning('bad', extra={'error': str(exc)})\n"), [8], id="extra-mapping"),
+        pytest.param(
+            _handler("        message = f'bad: {exc}'\n        logger.warning(message)\n"), [9], id="local-alias"
+        ),
+        pytest.param(
+            _handler("        logger.warning('bad', error=str(exc))\n", caught="(ValueError, ValidationError)"),
+            [8],
+            id="tuple-handler",
+        ),
+        pytest.param(
+            _handler("        logger.warning('bad', error=str(exc))\n", attempt="Settings()"),
+            [8],
+            id="class-construction",
+        ),
+        pytest.param(
+            _handler("        logger.warning('bad', key=key, error=str(exc))\n", attempt="Draft(key=key, text=text)"),
+            [8],
+            id="constructor-field-is-not-the-whole-input",
+        ),
+        pytest.param(
+            "import pydantic\nfrom loguru import logger\n"
+            "def parse(adapter, raw):\n    try:\n        adapter.validate_json(raw)\n"
+            "    except pydantic.ValidationError as exc:\n        logger.warning('bad', error=str(exc))\n",
+            [10],
+            id="module-attribute-and-loguru",
+        ),
+    ],
+)
+def test_logged_validation_errors(source: str, lines: list[int]) -> None:
+    diagnostics = NoValidationErrorTextInLog().check(_PATH, _IMPORTS + source)
+
+    assert [issue.line for issue in diagnostics] == lines
+    assert all(issue.severity is Severity.WARNING and not issue.fixes for issue in diagnostics)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            _IMPORTS + _handler("        logger.warning('bad', errors=exc.errors(include_input=False))\n"),
+            id="errors-without-input",
+        ),
+        pytest.param(
+            _IMPORTS
+            + _handler(
+                "        logger.warning('bad', count=exc.error_count(), kind=type(exc).__name__)\n"
+                "        logger.warning('bad', fields=[error['loc'] for error in exc.errors()])\n"
+            ),
+            id="projected-metadata",
+        ),
+        pytest.param(
+            _IMPORTS + _handler("        logger.exception('bad')\n        logger.warning('bad', exc_info=exc)\n"),
+            id="traceback-only",
+        ),
+        pytest.param(
+            _IMPORTS + _handler("        logger.warning('bad', payload=payload, error=str(exc))\n"),
+            id="input-logged-deliberately",
+        ),
+        pytest.param(
+            _IMPORTS + _handler("        logger.warning('bad', error=str(exc))\n", attempt="json.loads(payload)"),
+            id="no-visible-validation",
+        ),
+        pytest.param(
+            _IMPORTS + _handler("        logger.warning('bad', error=str(exc))\n", caught="ValueError"),
+            id="other-exception",
+        ),
+        pytest.param(
+            "import logging\nfrom app.errors import ValidationError\nlogger = logging.getLogger(__name__)\n"
+            + _handler("        logger.warning('bad', error=str(exc))\n"),
+            id="unrelated-validation-error",
+        ),
+        pytest.param(
+            _IMPORTS
+            + _handler("        raise ValueError(f'bad: {exc}') from exc\n        print(exc)\n        report(exc)\n"),
+            id="non-log-sinks",
+        ),
+        pytest.param(
+            _IMPORTS
+            + "class Event(BaseModel, hide_input_in_errors=True):\n    email: str\n"
+            + _handler("        logger.warning('bad', error=str(exc))\n"),
+            id="hidden-input",
+        ),
+        pytest.param(
+            _IMPORTS
+            + _handler(
+                f"        logger.warning('bad', error=str(exc))  # sarj-noqa: {NoValidationErrorTextInLog.code} -- public\n"
+            ),
+            id="suppressed",
+        ),
+    ],
+)
+def test_near_misses(source: str) -> None:
+    assert not NoValidationErrorTextInLog().check(_PATH, source)
+
+
+@pytest.mark.parametrize(("path", "prefix"), [("tests/test_handlers.py", ""), ("app/handlers.py", "# @generated\n")])
+def test_file_exclusions(path: str, prefix: str) -> None:
+    source = prefix + _IMPORTS + _handler("        logger.warning('bad', error=str(exc))\n")
+    assert not NoValidationErrorTextInLog().check(Path(path), source)
+
+
+def test_documented_examples() -> None:
+    verify_native_rule(NoValidationErrorTextInLog, analyze)

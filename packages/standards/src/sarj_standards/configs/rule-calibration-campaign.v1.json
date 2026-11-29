@@ -3983,6 +3983,30 @@
       "state": "pending",
       "evidence": "Distinct Zod brands rejected an identifier swap that passed primitive UUID validation. The isolated scan of 9,206 files added 274 warnings. A deterministic sample of 30 findings included one same-domain pair and three mixed-field findings that inferred branding from references to raw schemas.",
       "outcome": "Warn when named identifier schemas or direct primitive aliases lose their domain, or when a direct Zod object mixes branded and raw identifiers or shares a scalar carrier across distinct raw roles. Branding changes the output type, so remediation is manual."
+    },
+    {
+      "task": "rule-audit/python/merge-converging-adjacent-guards",
+      "family": "python",
+      "ruleId": "merge-converging-adjacent-guards",
+      "state": "pending",
+      "evidence": "Calibration evidence was not recorded when SARJ615 was introduced. Its documented examples cover sibling if statements without else whose AST-identical bodies end in return, raise, continue or break; Ruff SIM114 owns the elif form.",
+      "outcome": "Keep SARJ615 at WARNING. Record corpus precision before promotion."
+    },
+    {
+      "task": "rule-audit/python/no-nested-pool-acquisition",
+      "family": "python",
+      "ruleId": "no-nested-pool-acquisition",
+      "state": "pending",
+      "evidence": "psycopg_pool 3.3.3 with max_size=1 reproduced the failure: a nested connection() blocked until PoolTimeout while the outer connection was held. An isolated scan of 25,179 files from 373 pinned third-party distributions and 3,187 files from a consumer repository found two nested acquisitions, both in tests that open concurrent sessions on purpose against a fixture pool, which the rule excludes. No production hit, no false positive and no crash were observed.",
+      "outcome": "Ship SARJ616 at WARNING without autofix as a preventive check. Same-receiver lexical nesting only; continue calibration across consumers before promotion."
+    },
+    {
+      "task": "rule-audit/python/no-validation-error-text-in-log",
+      "family": "python",
+      "ruleId": "no-validation-error-text-in-log",
+      "state": "pending",
+      "evidence": "Pydantic 2 renders each failing value as input_value in ValidationError text and returns inputs from errors() by default. An isolated scan of 25,179 files from 373 pinned third-party distributions reported 5 warnings: 4 true positives that log remote or runtime input and 1 false positive whose validated input was a type annotation. A consumer repository reported 8 warnings, all true positives that log webhook payloads, settings, model output or messages. Two consumer handlers were correctly accepted: one also logs the input deliberately and one never validates. No crash was observed.",
+      "outcome": "Ship SARJ617 at WARNING without autofix. Report explicit log rendering of a caught Pydantic ValidationError; leave raised exceptions, HTTP details and exc_info tracebacks out of scope. Continue calibration before promotion."
     }
   ]
 }

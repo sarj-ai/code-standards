@@ -401,5 +401,7 @@
   "SARJ612": "no-enum-literal-comparison",
   "SARJ613": "prefer-secret-field-type",
   "SARJ614": "no-pydantic-validation-opt-out",
-  "SARJ615": "merge-converging-adjacent-guards"
+  "SARJ615": "merge-converging-adjacent-guards",
+  "SARJ616": "no-nested-pool-acquisition",
+  "SARJ617": "no-validation-error-text-in-log"
 }
