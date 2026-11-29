@@ -148,3 +148,49 @@ def test_class_field_does_not_shadow_builtins_in_other_scopes() -> None:
 def test_class_body_loop_respects_its_class_bindings() -> None:
     source = "class Record:\n    range = custom_range\n    for offset in range(0, len(files), SIZE):\n        consume(files[offset : offset + SIZE])\n"
     assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def send(pcm: bytes, size: int):\n    for offset in range(0, len(pcm), size):\n        emit(pcm[offset : offset + size])\n",
+        "def split(text: str, size: int) -> list[str]:\n    return [text[offset : offset + size] for offset in range(0, len(text), size)]\n",
+        "def frames(samples: np.ndarray, size: int):\n    for offset in range(0, len(samples), size):\n        emit(samples[offset : offset + size])\n",
+        "def frames(samples: npt.NDArray[np.int16], size: int):\n    for offset in range(0, len(samples), size):\n        emit(samples[offset : offset + size])\n",
+        "def send(pcm: bytes | None, size: int):\n    for offset in range(0, len(pcm), size):\n        emit(pcm[offset : offset + size])\n",
+        "def run(size):\n    buffer: bytearray = read()\n    for offset in range(0, len(buffer), size):\n        emit(buffer[offset : offset + size])\n",
+        "def run(size):\n    text = 'word ' * 20 + 'tail'\n    for offset in range(0, len(text), size):\n        emit(text[offset : offset + size])\n",
+        "def run(path, size):\n    pcm = path.read_bytes()\n    for offset in range(0, len(pcm), size):\n        emit(pcm[offset : offset + size])\n",
+        "def run(size):\n    wave = np.zeros(32_000, dtype='<i2')\n    for offset in range(0, len(wave), size):\n        emit(wave[offset : offset + size])\n",
+        "def run(size):\n    samples = array('h')\n    for offset in range(0, len(samples), size):\n        emit(samples[offset : offset + size])\n",
+    ],
+    ids=[
+        "bytes-parameter",
+        "str-parameter",
+        "ndarray",
+        "ndarray-alias",
+        "optional-bytes",
+        "annotated-local",
+        "str-literal",
+        "read-bytes",
+        "numpy-constructor",
+        "array-constructor",
+    ],
+)
+def test_skips_sequences_whose_slices_keep_their_type(source: str) -> None:
+    assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def run(files: list[str], size: int):\n    for offset in range(0, len(files), size):\n        consume(files[offset : offset + size])\n",
+        "def run(size):\n    files = ['a', 'b']\n    for offset in range(0, len(files), size):\n        consume(files[offset : offset + size])\n",
+        "def run(source, size):\n    rows = source.fetch_rows()\n    for offset in range(0, len(rows), size):\n        consume(rows[offset : offset + size])\n",
+        "def outer(text: str):\n    def run(text, size):\n        for offset in range(0, len(text), size):\n            consume(text[offset : offset + size])\n    return run\n",
+    ],
+    ids=["list-parameter", "list-literal", "other-call", "inner-scope-binding"],
+)
+def test_reports_sequences_without_slice_preserving_evidence(source: str) -> None:
+    [finding] = _check(source)
+    assert finding.code == "SARJ605"
