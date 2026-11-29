@@ -71,6 +71,7 @@ from sarj_python_lint.rules.no_injected_module_loader import NoInjectedModuleLoa
 from sarj_python_lint.rules.no_input_model_mutation import NoInputModelMutation
 from sarj_python_lint.rules.no_interpreter_source_arguments import NoInterpreterSourceArguments
 from sarj_python_lint.rules.no_invalid_argument_name_suppression import NoInvalidArgumentNameSuppression
+from sarj_python_lint.rules.no_isinstance_type_error_guard import NoIsinstanceTypeErrorGuard
 from sarj_python_lint.rules.no_loguru_exc_info import NoLoguruExcInfo
 from sarj_python_lint.rules.no_loguru_printf_format import NoLoguruPrintfFormat
 from sarj_python_lint.rules.no_mocked_pydantic_value_object import NoMockedPydanticValueObject
@@ -264,6 +265,7 @@ from sarj_python_lint.rules.no_nonlocal_statement import NoNonlocalStatement
 from sarj_python_lint.rules.no_partial_type_is import NoPartialTypeIs
 from sarj_python_lint.rules.no_psycopg_execution_in_loop import NoPsycopgExecutionInLoop
 from sarj_python_lint.rules.no_pydantic_validation_opt_out import NoPydanticValidationOptOut
+from sarj_python_lint.rules.no_pydantic_validator_decorator import NoPydanticValidatorDecorator
 from sarj_python_lint.rules.no_recording_store import NoRecordingStore
 from sarj_python_lint.rules.no_redundant_local_alias import NoRedundantLocalAlias
 from sarj_python_lint.rules.no_redundant_sql_alias import NoRedundantSqlAlias
@@ -332,6 +334,8 @@ from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOr
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoPydanticValidatorDecorator.id: NoPydanticValidatorDecorator,
+        NoIsinstanceTypeErrorGuard.id: NoIsinstanceTypeErrorGuard,
         MergeConvergingAdjacentGuards.id: MergeConvergingAdjacentGuards,
         NoPydanticValidationOptOut.id: NoPydanticValidationOptOut,
         PreferSecretFieldType.id: PreferSecretFieldType,

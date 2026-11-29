@@ -103,6 +103,7 @@
       "no-invalid-argument-name-suppression",
       "no-invalid-pydantic-bypass",
       "no-invalid-pydantic-validator-return",
+      "no-isinstance-type-error-guard",
       "no-loguru-exc-info",
       "no-loguru-printf-format",
       "no-magic-arithmetic",
@@ -121,6 +122,7 @@
       "no-psycopg-execution-in-loop",
       "no-psycopg-execution-outside-injected-owner",
       "no-pydantic-validation-opt-out",
+      "no-pydantic-validator-decorator",
       "no-random-uuid-in-sql",
       "no-raw-connection-in-tests",
       "no-raw-source-text-test-oracle",
@@ -796,7 +798,9 @@
       "SARJ612",
       "SARJ613",
       "SARJ614",
-      "SARJ615"
+      "SARJ615",
+      "SARJ618",
+      "SARJ619"
     ],
     "sql": [
       "SARJ101",

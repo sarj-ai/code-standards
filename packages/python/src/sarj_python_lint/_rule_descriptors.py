@@ -8,6 +8,24 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-pydantic-validator-decorator"),
+        module="sarj_python_lint.rules.no_pydantic_validator_decorator",
+        class_name="NoPydanticValidatorDecorator",
+        code="SARJ618",
+        description="Encode Pydantic invariants in field types instead of validator decorators.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("no-isinstance-type-error-guard"),
+        module="sarj_python_lint.rules.no_isinstance_type_error_guard",
+        class_name="NoIsinstanceTypeErrorGuard",
+        code="SARJ619",
+        description="Declare the accepted type instead of raising TypeError after an isinstance check.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("merge-converging-adjacent-guards"),
         module="sarj_python_lint.rules.merge_converging_adjacent_guards",
         class_name="MergeConvergingAdjacentGuards",
