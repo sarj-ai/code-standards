@@ -14,6 +14,7 @@ import { findVariable, getPropertyName, staticValue } from "../utils/static-stri
 import {
   importedTestMockNamespace,
   isUnshadowedTestMockGlobal,
+  runtimeImportModule,
   runtimeNamedImport,
   runtimeTestFrameworkName,
   vitestFixtureTestName,
@@ -25,6 +26,8 @@ const UNIT_DEFAULT_TIMEOUT_MS = 5000;
 const PLAYWRIGHT_DEFAULT_TIMEOUT_MS = 30_000;
 const MAX_LITERAL_RETRY_DEPTH = 8;
 
+/** Playwright has its own default; node:test has no default timeout and no retry option. */
+const NON_UNIT_TEST_MODULES: ReadonlySet<string> = new Set(["@playwright/test", "node:test"]);
 const TEST_CALLERS: ReadonlySet<string> = new Set(["it", "test", "describe", "suite"]);
 const TEST_MODIFIERS: ReadonlySet<string> = new Set([
   "only", "skip", "todo", "concurrent", "sequential", "shuffle", "fails", "skipIf", "runIf", "each", "for",
@@ -170,7 +173,7 @@ function inspectOptions(
 function isUnitTestCallee(callee: Node, source: Readonly<SourceCode>): boolean {
   const unwrapped = unwrapExpression(callee);
   if (unwrapped.type === "Identifier") {
-    if (runtimeNamedImport(source, unwrapped)?.module === "@playwright/test") return false;
+    if (NON_UNIT_TEST_MODULES.has(runtimeImportModule(source, unwrapped) ?? "")) return false;
     const name = runtimeTestFrameworkName(source, unwrapped, "test") ?? vitestFixtureTestName(source, unwrapped);
     return name !== null && TEST_CALLERS.has(name);
   }

@@ -104,6 +104,11 @@ export function runtimeNamedImport(
     : null;
 }
 
+/** The module behind a runtime default, named or namespace import, else null. */
+export function runtimeImportModule(source: Readonly<SourceCode>, identifier: Identifier): string | null {
+  return runtimeImportBinding(findVariable(source.getScope(identifier), identifier.name))?.module ?? null;
+}
+
 function runtimeImportBinding(
   binding: TsVariable | null,
 ): { readonly module: string; readonly specifier: ImportBindingSpecifier } | null {
