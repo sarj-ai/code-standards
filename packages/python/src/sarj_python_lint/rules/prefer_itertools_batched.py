@@ -138,19 +138,19 @@ def _sliced_as_text_or_buffer(context: PythonFileContext, loop: ast.AST, sequenc
         return False
     inventory = context.binding_inventory
     for node in inventory.bindings.get(inventory.scope(loop), {}).get(sequence.id, ()):
-        parent = inventory.parents.get(node)
-        if isinstance(node, ast.arg):
-            annotation, value = node.annotation, None
-        elif isinstance(parent, ast.AnnAssign) and parent.target is node:
-            annotation, value = parent.annotation, parent.value
-        elif isinstance(parent, ast.Assign) and node in parent.targets:
-            annotation, value = None, parent.value
-        else:
-            continue
-        if (annotation is not None and _slice_preserving_annotation(annotation)) or (
-            value is not None and _text_or_bytes_value(value)
-        ):
-            return True
+        match node, inventory.parents.get(node):
+            case ast.arg(annotation=ast.expr() as annotation), _ if _slice_preserving_annotation(annotation):
+                return True
+            case ast.Name(), ast.AnnAssign(target=target, annotation=annotation, value=value) if target is node and (
+                _slice_preserving_annotation(annotation) or (value is not None and _text_or_bytes_value(value))
+            ):
+                return True
+            case ast.Name(), ast.Assign(targets=targets, value=value) if node in targets and _text_or_bytes_value(
+                value
+            ):
+                return True
+            case _:
+                pass
     return False
 
 
