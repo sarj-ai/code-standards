@@ -49,7 +49,7 @@ class PreferItertoolsBatched(Rule):
         limitations=(
             "Only synchronous range(0, len(sequence), step) loops, optionally wrapped in enumerate, and single-generator comprehensions without filters are checked. The sequence must be a name or dotted attribute chain.",
             "Every offset read must belong to a matching slice bound. Rebindings, index-capturing nested scopes, shadowed builtins, stub files, generated sources and declared targets below Python 3.12 are excluded. While loops are not reported.",
-            "Operand types are not inferred. batched yields tuples, so callers must review slice-type-dependent operations; there is no automatic fix. Python 3.12 advice omits the strict keyword introduced in Python 3.13.",
+            "A name bound in the loop's scope with a str, bytes, bytearray, memoryview, ndarray or array annotation, or from a string or bytes literal, a str/bytes/bytearray/memoryview/array constructor, a NumPy array constructor or an encode/tobytes/read_bytes/read_text/readframes call, is skipped because batched would yield tuples of characters, integers or elements instead of slices. Other operand types are not inferred: batched yields tuples, so callers must review slice-type-dependent operations; there is no automatic fix. Python 3.12 advice omits the strict keyword introduced in Python 3.13.",
         ),
         examples=(
             RuleExample(
@@ -102,7 +102,11 @@ class PreferItertoolsBatched(Rule):
                 continue
             sequence, step, index = candidate
             width = _slice_width(sequence, index, body)
-            if width is None or context.suppressions.is_suppressed(loop.lineno, self.code):
+            if (
+                width is None
+                or _sliced_as_text_or_buffer(context, loop, sequence)
+                or context.suppressions.is_suppressed(loop.lineno, self.code)
+            ):
                 continue
             if target.has_declared_support_before(context.path, (3, 12)):
                 continue
@@ -124,6 +128,63 @@ class PreferItertoolsBatched(Rule):
                 )
             )
         return sorted(findings, key=lambda item: (item.line, item.col))
+
+
+_SLICE_PRESERVING_TYPES = frozenset({"str", "bytes", "bytearray", "memoryview", "ndarray", "NDArray", "array"})
+
+
+def _sliced_as_text_or_buffer(context: PythonFileContext, loop: ast.AST, sequence: ast.expr) -> bool:
+    if not isinstance(sequence, ast.Name):
+        return False
+    inventory = context.binding_inventory
+    for node in inventory.bindings.get(inventory.scope(loop), {}).get(sequence.id, ()):
+        parent = inventory.parents.get(node)
+        if isinstance(node, ast.arg):
+            annotation, value = node.annotation, None
+        elif isinstance(parent, ast.AnnAssign) and parent.target is node:
+            annotation, value = parent.annotation, parent.value
+        elif isinstance(parent, ast.Assign) and node in parent.targets:
+            annotation, value = None, parent.value
+        else:
+            continue
+        if (annotation is not None and _slice_preserving_annotation(annotation)) or (
+            value is not None and _text_or_bytes_value(value)
+        ):
+            return True
+    return False
+
+
+def _slice_preserving_annotation(annotation: ast.expr) -> bool:
+    match annotation:
+        case ast.Name(id=name) | ast.Attribute(attr=name):
+            return name in _SLICE_PRESERVING_TYPES
+        case ast.Subscript(value=value):
+            return _slice_preserving_annotation(value)
+        case ast.BinOp(op=ast.BitOr(), left=left, right=right):
+            return _slice_preserving_annotation(left) or _slice_preserving_annotation(right)
+        case _:
+            return False
+
+
+_TEXT_OR_BYTES_METHODS = frozenset({"encode", "tobytes", "read_bytes", "read_text", "readframes"})
+_BUFFER_CONSTRUCTORS = frozenset({"str", "bytes", "bytearray", "memoryview", "array"})
+_NUMPY_CONSTRUCTORS = frozenset({"array", "asarray", "frombuffer", "zeros", "ones", "empty"})
+
+
+def _text_or_bytes_value(value: ast.expr) -> bool:
+    match value:
+        case ast.Constant(value=str() | bytes()) | ast.JoinedStr():
+            return True
+        case ast.BinOp(op=ast.Add() | ast.Mult(), left=left, right=right):
+            return _text_or_bytes_value(left) or _text_or_bytes_value(right)
+        case ast.Call(func=ast.Name(id=name)):
+            return name in _BUFFER_CONSTRUCTORS
+        case ast.Call(func=ast.Attribute(value=ast.Name(id="np" | "numpy"), attr=name)):
+            return name in _NUMPY_CONSTRUCTORS
+        case ast.Call(func=ast.Attribute(attr=name)):
+            return name in _TEXT_OR_BYTES_METHODS
+        case _:
+            return False
 
 
 def _shadowed_builtins(context: PythonFileContext, loop: ast.AST) -> bool:
