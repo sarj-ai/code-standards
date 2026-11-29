@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "3dd10b548f44f395c17778be62541efb7f9f5ff31d208097122ad8ec56e4d6b2",
-  "cliSha256": "66ae11c8dd1dd8d5a85e8fe97128686c8ebe957e7eb64615f9ef556d35a09bf1",
+  "catalogSha256": "bbdeeb95dfe8b162bd9d1810bbb1531fb8322324db25abd6b94500ff549c9f0b",
+  "cliSha256": "68e3dfd0710213c178ca3d025b46a495e04191c8e5c8e976f61c2f14eb3509d4",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -2372,6 +2372,41 @@
           "outcome": "accept",
           "scenarioId": "table-rows",
           "title": "Wrap mapped rows in a table body"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:merge-converging-adjacent-guards": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/select.ts",
+              "source": "export function select(closed: boolean, items: string[]) {\n  if (closed || items.length === 0) return null;\n  return items[0];\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/select.ts",
+          "id": "one-guard",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "One guard owns the shared exit"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/select.ts",
+              "source": "export function select(closed: boolean, items: string[]) {\n  if (closed) return null;\n  if (items.length === 0) return null;\n  return items[0];\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/select.ts",
+          "id": "repeated-guard-exit",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Adjacent guards return the same value"
         }
       ],
       "optionsSchemaSource": null
