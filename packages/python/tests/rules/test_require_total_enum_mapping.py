@@ -114,6 +114,25 @@ def test_missing_declared_key(table: str, indexed: bool) -> None:
         pytest.param("from elsewhere import Status\n" + _TABLE, id="rebound-enum"),
         pytest.param(_TABLE + "def lookup(key: Status):\n    return TABLE.get(key, 'fallback')\n", id="sparse-get"),
         pytest.param(
+            _TABLE + "def lookup(rows: list[Status]):\n"
+            "    for row in rows:\n        if row in TABLE:\n            emit(TABLE[row])\n",
+            id="same-table-membership-body",
+        ),
+        pytest.param(
+            _TABLE + "def lookup(key: Status) -> str:\n    return TABLE[key] if key in TABLE else 'other'\n",
+            id="same-table-conditional-expression",
+        ),
+        pytest.param(
+            _TABLE + "def lookup(key: Status) -> bool:\n    return key in TABLE and TABLE[key] == 'open'\n",
+            id="same-table-and-operand",
+        ),
+        pytest.param(
+            _TABLE + "def lookup(job):\n"
+            "    if job.status not in TABLE:\n        return None\n"
+            "    return TABLE[job.status]\n",
+            id="same-table-exiting-not-in",
+        ),
+        pytest.param(
             _TABLE + "def lookup(key: Status):\n"
             "    if key not in {Status.OPEN}:\n        raise ValueError('unsupported')\n"
             "    return TABLE[key]\n",
@@ -169,3 +188,26 @@ def test_native_suppression(tmp_path: Path) -> None:
     path.write_text(_STATES + _TABLE.rstrip() + "  # sarj-noqa: SARJ600 -- intentionally partial\n")
 
     assert not analyze([RequireTotalEnumMapping.id], [path])
+
+
+@pytest.mark.parametrize(
+    "lookup",
+    [
+        pytest.param(
+            "def lookup(key: Status, other: Status):\n    if other in TABLE:\n        return TABLE[key]\n",
+            id="other-key",
+        ),
+        pytest.param("def lookup(key: Status):\n    if key in OTHER:\n        return TABLE[key]\n", id="other-table"),
+        pytest.param(
+            "def lookup(key: Status):\n    if key in TABLE:\n        pass\n    return TABLE[key]\n",
+            id="after-non-exiting-if",
+        ),
+        pytest.param(
+            "def lookup(key: Status):\n    return TABLE[key] if key not in TABLE else 'x'\n", id="inverted-conditional"
+        ),
+    ],
+)
+def test_membership_guard_must_dominate_the_same_lookup(lookup: str) -> None:
+    [finding] = RequireTotalEnumMapping().check(Path("dispatch.py"), _STATES + "OTHER = {}\n" + _TABLE + lookup)
+
+    assert "subscript read" in finding.message

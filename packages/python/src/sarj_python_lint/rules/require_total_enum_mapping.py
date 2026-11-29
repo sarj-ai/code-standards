@@ -66,9 +66,9 @@ class RequireTotalEnumMapping(ProjectRule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Checks direct module and class assignments with a dict display or a resolved read-only wrapper.",
+            "Checks direct module and class assignments with a dict display or a resolved read-only wrapper. Test files and generated sources are excluded.",
             "Resolves direct standard enum declarations with static string or integer values, or uniform auto() values, and string Literal domains.",
-            "Skips ambiguous declarations, computed or spread keys, mutable or escaping tables, and tables used only for guarded lookups or enumeration.",
+            "Skips ambiguous declarations, computed or spread keys, mutable or escaping tables, and tables used only for guarded lookups or enumeration. A lookup is guarded when a `match` or exiting `not in` literal-set check on the key parameter covers it, or when a same-function `key in TABLE` test (an `if` body, conditional expression or `and` operand, or an exiting `key not in TABLE` check) on the same table and key dominates it.",
         ),
         examples=(
             RuleExample(
@@ -383,7 +383,7 @@ def _table_reads(target: ast.Name, facts: AnnotationOrigins) -> Iterator[ast.Nam
 
 
 def _guarded_lookup(node: ast.Subscript, entries: ast.Dict, facts: AnnotationOrigins) -> bool:
-    if _covered_key(node.slice, entries, facts):
+    if _covered_key(node.slice, entries, facts) or _table_membership_guarded(node, facts):
         return True
     key = node.slice
     if not isinstance(key, ast.Name) or not isinstance(facts.provenance.runtime_binding(key.id, key), ast.arg):
@@ -410,6 +410,55 @@ def _guards_for_key(node: ast.Subscript, key: ast.Name, facts: AnnotationOrigins
         if isinstance(parent, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
             return
         child = parent
+
+
+def _table_membership_guarded(node: ast.Subscript, facts: AnnotationOrigins) -> bool:
+    context = facts.context
+    child: ast.AST = node
+    while (parent := context.parents.get(child)) is not None:
+        if _member_branch(parent, child, node):
+            return True
+        if isinstance(child, ast.stmt) and any(
+            _exits_unless_member(statement, node) for statement in previous_statements(child, parent)
+        ):
+            return True
+        if isinstance(parent, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+            return False
+        child = parent
+    return False
+
+
+def _member_branch(parent: ast.AST, child: ast.AST, node: ast.Subscript) -> bool:
+    match parent:
+        case ast.If(test=test, body=body) if child in body:
+            return _tests_membership(test, node, ast.In)
+        case ast.IfExp(test=test, body=body) if child is body:
+            return _tests_membership(test, node, ast.In)
+        case ast.BoolOp(op=ast.And(), values=values):
+            position = next(index for index, value in enumerate(values) if value is child)
+            return any(_tests_membership(value, node, ast.In) for value in values[:position])
+        case _:
+            return False
+
+
+def _exits_unless_member(statement: ast.stmt, node: ast.Subscript) -> bool:
+    match statement:
+        case ast.If(test=test, body=[*_, ast.Raise() | ast.Return()]):
+            return _tests_membership(test, node, ast.NotIn)
+        case _:
+            return False
+
+
+def _tests_membership(test: ast.expr, node: ast.Subscript, operator: type[ast.cmpop]) -> bool:
+    match test:
+        case ast.Compare(left=key, ops=[op], comparators=[table]):
+            return (
+                isinstance(op, operator)
+                and ast.dump(key) == ast.dump(node.slice)
+                and ast.dump(table) == ast.dump(node.value)
+            )
+        case _:
+            return False
 
 
 def _membership_guard(statement: ast.stmt, key: str) -> list[ast.expr]:
