@@ -3993,14 +3993,6 @@
       "outcome": "Warn when named identifier schemas or direct primitive aliases lose their domain, or when a direct Zod object mixes branded and raw identifiers or shares a scalar carrier across distinct raw roles. Branding changes the output type, so remediation is manual."
     },
     {
-      "task": "rule-audit/python/merge-converging-adjacent-guards",
-      "family": "python",
-      "ruleId": "merge-converging-adjacent-guards",
-      "state": "pending",
-      "evidence": "Calibration evidence was not recorded when SARJ615 was introduced. Its documented examples cover sibling if statements without else whose AST-identical bodies end in return, raise, continue or break; Ruff SIM114 owns the elif form.",
-      "outcome": "Keep SARJ615 at WARNING. Record corpus precision before promotion."
-    },
-    {
       "task": "rule-audit/python/no-nested-pool-acquisition",
       "family": "python",
       "ruleId": "no-nested-pool-acquisition",
