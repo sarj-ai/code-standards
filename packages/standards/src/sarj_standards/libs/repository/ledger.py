@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
+from functools import cache
 import re
 from typing import TYPE_CHECKING, Final
 
@@ -66,7 +67,12 @@ class Ledger:
 
 
 def load() -> Ledger:
-    parsed: object = parse_json(LEDGER_JSON.read_text(encoding="utf-8"))
+    return _parse(LEDGER_JSON.read_text(encoding="utf-8"))
+
+
+@cache
+def _parse(text: str) -> Ledger:
+    parsed: object = parse_json(text)
     data = as_table(parsed)
     return Ledger(
         rules=_families(data, "rules"),
