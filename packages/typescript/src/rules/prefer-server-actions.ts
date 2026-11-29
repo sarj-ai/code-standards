@@ -54,8 +54,7 @@ function resolveNode(
   const definition = variable?.defs.length === 1 ? variable.defs[0] : undefined;
   if (definition?.type !== "Variable" || (definition.parent as ESTree.VariableDeclaration).kind !== "const") return node;
   const init = (definition.node as ESTree.VariableDeclarator).init;
-  if (init === null || variable?.references.some((reference) => reference.isWrite() && reference.init !== true)) return node;
-  if (init.type === "ObjectExpression" && variable?.references.some((reference) => reference.identifier !== node && reference.init !== true)) return node;
+  if (init === null || variable?.references.some((reference) => reference.isWrite() && reference.init !== true) || init.type === "ObjectExpression" && variable?.references.some((reference) => reference.identifier !== node && reference.init !== true)) return node;
   return init;
 }
 
@@ -202,8 +201,7 @@ function getPropertyNode(
   objNode: Node | null | undefined,
   propName: string,
 ): Node | null {
-  if (!objNode || objNode.type !== "ObjectExpression") return null;
-  if (objNode.properties.some((property) => property.type === "SpreadElement" || getPropertyName(property) === null)) return null;
+  if (!objNode || objNode.type !== "ObjectExpression" || objNode.properties.some((property) => property.type === "SpreadElement" || getPropertyName(property) === null)) return null;
   for (const prop of [...objNode.properties].reverse()) {
     if (prop.type !== "Property") continue;
     const keyName = getPropertyName(prop);
@@ -267,8 +265,7 @@ export default defineRule({
     /** `fetch('/api/orders', { method: 'POST' })`. */
     function isFetchMutation(node: ESTree.CallExpression): boolean {
       const [urlArg, initArg] = node.arguments;
-      if (urlArg === undefined || urlArg.type === "SpreadElement" || !isApiUrl(urlArg, context, apiPrefixes)) return false;
-      if (initArg === undefined || initArg.type === "SpreadElement") return false;
+      if (urlArg === undefined || urlArg.type === "SpreadElement" || !isApiUrl(urlArg, context, apiPrefixes) || initArg === undefined || initArg.type === "SpreadElement") return false;
       const methodNode = getPropertyNode(resolveNode(initArg, context), "method");
       return methodNode !== null && isMutationMethod(methodNode, context);
     }

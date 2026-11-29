@@ -255,8 +255,7 @@ function exportsPrimitive(path: string, exportName: PrimitiveCapability): boolea
     const { program, errors } = parse(path, source, { lang: "tsx", sourceType: "module" });
     if (errors.length > 0) return false;
     return program.body.some((statement) => {
-      if (statement.type !== "ExportNamedDeclaration") return false;
-      if (statement.exportKind === "type") return false;
+      if (statement.type !== "ExportNamedDeclaration" || statement.exportKind === "type") return false;
       if (
         statement.specifiers.some(
           (specifier) =>
@@ -501,9 +500,7 @@ export default defineRule({
       },
       JSXOpeningElement(node: ESTree.JSXOpeningElement): void {
         const element = rawElementName(node);
-        if (element === null) return;
-        if (mayHaveBooleanAttribute(node, "hidden") || hasHiddenAncestor(node)) return;
-        if (element === "label" && !isStaticallyAssociatedLabel(node)) return;
+        if (element === null || mayHaveBooleanAttribute(node, "hidden") || hasHiddenAncestor(node) || element === "label" && !isStaticallyAssociatedLabel(node)) return;
         const replacement = replacementFor(node, element);
         if (replacement === null) return;
         candidates.push({ element, node, ...replacement });

@@ -163,8 +163,7 @@ export default defineRule({
         if (found === null) return;
         const arraysStable = uncheckedArray?.stable() === true;
         for (const finding of found) {
-          if (finding === undefined) continue;
-          if (finding.messageId === "uncheckedArrayElements" && !arraysStable) continue;
+          if (finding === undefined || finding.messageId === "uncheckedArrayElements" && !arraysStable) continue;
           report(finding);
         }
       },

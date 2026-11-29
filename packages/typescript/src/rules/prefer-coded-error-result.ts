@@ -269,12 +269,8 @@ function weakError(
   if (depth >= MAX_DEPTH || --budget.remaining < 0) return null;
   const resolved = resolve(value, source);
   if (resolved === null) return null;
-  if (
-    resolved.node.type === "TSStringKeyword" ||
-    resolved.node.type === "TSUnknownKeyword"
-  )
-    return resolved.origin;
-  if (nativeErrorType(resolved.node, source)) return resolved.origin;
+  if (resolved.node.type === "TSStringKeyword" ||
+    resolved.node.type === "TSUnknownKeyword" || nativeErrorType(resolved.node, source)) return resolved.origin;
   if (resolved.node.type === "TSUnionType") {
     if (resolved.node.types.length > MAX_VARIANTS) return null;
     for (const member of resolved.node.types) {
@@ -377,14 +373,10 @@ function outcomeFailures(
   const library = libraryError(resolved, source);
   if (library !== null) return [library];
   const node = resolved.node;
-  if (node.type !== "TSTypeReference") return [];
-  if (
-    node.typeName.type !== "Identifier" ||
+  if (node.type !== "TSTypeReference" || node.typeName.type !== "Identifier" ||
     !["Promise", "PromiseLike"].includes(node.typeName.name) ||
     (typeBinding(source, node.typeName)?.defs.length ?? 0) !== 0 ||
-    node.typeArguments?.params.length !== 1
-  )
-    return [];
+    node.typeArguments?.params.length !== 1) return [];
   const argument = node.typeArguments.params[0];
   return argument === undefined
     ? []
@@ -470,16 +462,12 @@ function presenceFailures(
   for (const object of successful) {
     if (object.fields === null || object.fields.size !== 1) return [];
     const property = [...object.fields][0];
-    if (
-      property === undefined ||
+    if (property === undefined ||
       property[1].optional ||
       errorCarrier(property[0]) ||
       property[0] === "errors" ||
       STATUS_NAMES.includes(property[0]) ||
-      CODE_NAMES.some((name) => name === property[0])
-    )
-      return [];
-    if (successKey !== null && successKey !== property[0]) return [];
+      CODE_NAMES.some((name) => name === property[0]) || successKey !== null && successKey !== property[0]) return [];
     successKey = property[0];
   }
   if (successKey === null) return [];
@@ -530,9 +518,7 @@ function variants(
 /** Library identity, rather than the local name Result, establishes the generic error position. */
 function libraryError(value: TypeView, source: SourceCode): Node | null {
   const reference = value.node;
-  if (reference.type !== "TSTypeReference" || !libraryResult(reference, source))
-    return null;
-  if (reference.typeArguments?.params.length !== 2) return null;
+  if (reference.type !== "TSTypeReference" || !libraryResult(reference, source) || reference.typeArguments?.params.length !== 2) return null;
   const error = reference.typeArguments.params[1];
   return error === undefined
     ? null
@@ -562,25 +548,14 @@ function libraryName(
     : findVariable(source.getScope(root), root.name);
   const definition =
     variable?.defs.length === 1 ? variable.defs[0]?.node : undefined;
-  if (
-    definition?.type !== "ImportSpecifier" &&
-    definition?.type !== "ImportNamespaceSpecifier"
-  )
-    return null;
-  if (variable === null || !stableValueBinding(variable)) return null;
+  if (definition?.type !== "ImportSpecifier" &&
+    definition?.type !== "ImportNamespaceSpecifier" || variable === null || !stableValueBinding(variable)) return null;
   const declaration = parentOf(definition);
-  if (
-    declaration?.type !== "ImportDeclaration" ||
-    declaration.source.value !== "neverthrow"
-  )
-    return null;
-  if (
-    !typeSpace &&
+  if (declaration?.type !== "ImportDeclaration" ||
+    declaration.source.value !== "neverthrow" || !typeSpace &&
     (declaration.importKind === "type" ||
       (definition.type === "ImportSpecifier" &&
-        definition.importKind === "type"))
-  )
-    return null;
+        definition.importKind === "type"))) return null;
   return member === null && definition.type === "ImportSpecifier"
     ? importSpecifierName(definition)
     : member !== null && definition.type === "ImportNamespaceSpecifier"
@@ -659,17 +634,13 @@ function renderedFailure(node: Node, source: SourceCode): ProducerIssue | null {
       status?.type === "Literal" && outcomeValue(name, status.value) === false
     );
   });
-  if (discriminators.length === 0) return null;
-  if (
-    STATUS_NAMES.some((name) => {
+  if (discriminators.length === 0 || STATUS_NAMES.some((name) => {
       const status = outer.get(name);
       return (
         status?.type === "Literal" && outcomeValue(name, status.value) === true
       );
     }) ||
-    ["data", "value", "result"].some((name) => outer.has(name))
-  )
-    return null;
+    ["data", "value", "result"].some((name) => outer.has(name))) return null;
   const error = outer.get("error");
   return renderedPayload(
     error ?? value,

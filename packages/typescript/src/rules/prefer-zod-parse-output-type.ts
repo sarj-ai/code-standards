@@ -312,9 +312,7 @@ export default defineRule({
       // contract authoritative over the schema.
       const constrained = constrainedTypeNames.has(candidate.typeName) ||
         (parsed.getAliasSymbol() ?? parsed.getSymbol())?.id === symbol.id;
-      if (constrained) return null;
-      if (source.fileName === file.sourceFile.fileName && deferredToPreferZodInfer(file, candidate, schema, declaration, constrained)) return null;
-      if (!equivalentZodOutputContracts(env, checker.getNonNullableType(parsed), checker.getNonNullableType(contract))) return null;
+      if (constrained || source.fileName === file.sourceFile.fileName && deferredToPreferZodInfer(file, candidate, schema, declaration, constrained) || !equivalentZodOutputContracts(env, checker.getNonNullableType(parsed), checker.getNonNullableType(contract))) return null;
       return symbol.id;
     }
 

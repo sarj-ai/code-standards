@@ -35,8 +35,7 @@ function visitContract(type: Type, proof: ContractProof): boolean {
 
 function completeObject(type: Type, proof: ContractProof): boolean {
   const { native } = proof;
-  if (!ordinaryObject(type, native)) return false;
-  if (proof.origins && !singleOrigins(type, proof.origins)) return false;
+  if (!ordinaryObject(type, native) || proof.origins && !singleOrigins(type, proof.origins)) return false;
   // A symbol may also carry value declarations, notably the global Object constructor.
   const kinds = native.ast.SyntaxKind;
   const handles = type.getSymbol()?.declarations.filter((handle) => handle.kind === kinds.InterfaceDeclaration || handle.kind === kinds.TypeLiteral);

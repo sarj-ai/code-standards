@@ -37,37 +37,24 @@ function resetBy(
 ): boolean {
   if (longhand.important && !shorthand.important) return false;
   const index = declarations.indexOf(shorthand);
-  if (index < declarations.indexOf(longhand)) return false;
-  if (keyword(shorthand.value.trim()) === "none" || INITIAL.has(keyword(longhand.value.trim())))
-    return false;
+  if (index < declarations.indexOf(longhand) || keyword(shorthand.value.trim()) === "none" || INITIAL.has(keyword(longhand.value.trim()))) return false;
   const shortValue = knownValue(shorthand.value);
   const longValue = knownValue(longhand.value);
-  if (!shortValue || !longValue) return false;
-  if (
-    property === "transition-behavior"
+  if (!shortValue || !longValue || (property === "transition-behavior"
       ? !losesDiscreteBehavior(longValue, shortValue)
-      : initialList(property, longValue)
-  )
-    return false;
+      : initialList(property, longValue))) return false;
   const later = declarations.slice(index + 1);
-  if (
-    later.some(
+  if (later.some(
       (declaration) =>
         restores(property, keyword(declaration.prop)) &&
         (!shorthand.important || declaration.important),
-    )
-  )
-    return false;
-  if (
-    property === "animation-range" &&
+    ) || property === "animation-range" &&
     ["animation-range-start", "animation-range-end"].every((endpoint) =>
       later.some(
         (declaration) =>
           keyword(declaration.prop) === endpoint && (!shorthand.important || declaration.important),
       ),
-    )
-  )
-    return false;
+    )) return false;
   return true;
 }
 

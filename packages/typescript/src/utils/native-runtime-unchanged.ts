@@ -65,8 +65,7 @@ function unsafeReference(node: RuntimeIdentifier, sourceCode: Readonly<SourceCod
     return name !== "fetch" || !fetchProjection(value, sourceCode, index);
   }
   const key = staticPropertyName(property, sourceCode);
-  if (key === null || key === "eval" || key === "Function" || key === "constructor") return true;
-  if (name === "fetch" && GLOBAL_OBJECTS.has(key)) return true;
+  if (key === null || key === "eval" || key === "Function" || key === "constructor" || name === "fetch" && GLOBAL_OBJECTS.has(key)) return true;
   return key === name && !(name === "fetch" ? fetchRead(property, sourceCode, index) : nativeRead(property, name));
 }
 

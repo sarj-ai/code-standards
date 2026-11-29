@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "bbdeeb95dfe8b162bd9d1810bbb1531fb8322324db25abd6b94500ff549c9f0b",
+  "catalogSha256": "b63cfcf10a56ead894a2a303286b6d1d844565e317d7b7f2db5b4206387bb309",
   "cliSha256": "68e3dfd0710213c178ca3d025b46a495e04191c8e5c8e976f61c2f14eb3509d4",
   "formatterVersions": {
     "prettier": "3.10.1",
@@ -2401,7 +2401,12 @@
               "source": "export function select(closed: boolean, items: string[]) {\n  if (closed) return null;\n  if (items.length === 0) return null;\n  return items[0];\n}\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "src/select.ts",
+              "source": "export function select(closed: boolean, items: string[]) {\n  if (closed || items.length === 0) return null;\n  return items[0];\n}\n"
+            }
+          ],
           "focusPath": "src/select.ts",
           "id": "repeated-guard-exit",
           "outcome": "reject",

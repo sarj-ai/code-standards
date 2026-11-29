@@ -71,6 +71,14 @@
       "outcome": "Ship at WARNING. Share the existing closure proof and suggest a total record for the proven key domain. Review fallback and public contract changes manually. Broader calibration remains pending."
     },
     {
+      "task": "rule-audit/typescript/merge-converging-adjacent-guards",
+      "family": "typescript",
+      "ruleId": "merge-converging-adjacent-guards",
+      "state": "pending",
+      "evidence": "A pinned 2,151-file platform TypeScript snapshot yielded 14 warnings, all reviewed as true positives. Applying the fix to 196 guards in this repository converged in four passes and kept 14,304 plugin tests, lint and type checks passing; type narrowing carries across the joined `||` operands.",
+      "outcome": "Ship at WARNING with a safe fix that joins comment-free runs one guard per pass, parenthesizing `??`, conditional, assignment, sequence, yield and arrow operands. Continue calibration before promotion."
+    },
+    {
       "task": "rule-audit/typescript/prefer-named-literal-union",
       "family": "typescript",
       "ruleId": "prefer-named-literal-union",

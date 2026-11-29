@@ -73,9 +73,7 @@ function messageParameter(call: ESTree.CallExpression, source: SourceCode): TsVa
   )
     return null;
   const callback = unwrapExpression(listener);
-  if (callback.type !== "ArrowFunctionExpression" && callback.type !== "FunctionExpression")
-    return null;
-  if (callback.body === null) return null;
+  if (callback.type !== "ArrowFunctionExpression" && callback.type !== "FunctionExpression" || callback.body === null) return null;
   const [parameter] = callback.params;
   if (parameter?.type !== "Identifier") return null;
   const binding = findVariable(source.getScope(callback.body), parameter.name);

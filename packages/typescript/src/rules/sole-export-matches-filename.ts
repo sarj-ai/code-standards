@@ -71,18 +71,11 @@ export default defineRule({
         const exports = runtimeExports(program);
         if (exports.ambiguous || exports.exports.length !== 1) return;
         const only = exports.exports[0];
-        if (only === undefined) return;
-        if (isFrameworkEntrypoint(normalizedFilename, only.key)) return;
-        if (
-          only.name === "onRouterTransitionStart" &&
-          /(?:^|\/)instrumentation-client\.[jt]s$/u.test(normalizedFilename)
-        ) return;
-        if (
-          only.name === "collections" &&
+        if (only === undefined || isFrameworkEntrypoint(normalizedFilename, only.key) || only.name === "onRouterTransitionStart" &&
+          /(?:^|\/)instrumentation-client\.[jt]s$/u.test(normalizedFilename) || only.name === "collections" &&
           /(?:^|\/)src\/content\.config\.(?:ts|js|mjs)$/u.test(normalizedFilename) &&
           program.body.some((statement) => statement.type === "ImportDeclaration" &&
-            statement.source.value === "astro:content")
-        ) return;
+            statement.source.value === "astro:content")) return;
         const exportedStem = kebabCase(only.name);
         if (exportedStem === "") return;
         const expected = `${fileStem.startsWith("_") ? "_" : ""}${exportedStem}`;

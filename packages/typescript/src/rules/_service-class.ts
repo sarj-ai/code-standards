@@ -169,8 +169,7 @@ function qualifiedName(name: ESTree.TSTypeName): string {
 function propertySignatureTypes(members: readonly TypeElement[]): Map<string, TypeReference> {
   const types = new Map<string, TypeReference>();
   for (const member of members) {
-    if (member.type !== "TSPropertySignature") continue;
-    if (member.computed || member.key.type !== "Identifier") continue;
+    if (member.type !== "TSPropertySignature" || member.computed || member.key.type !== "Identifier") continue;
     const reference = readTypeReference(member.typeAnnotation?.typeAnnotation);
     if (reference === null) continue;
     types.set(member.key.name, reference);
@@ -516,8 +515,7 @@ function objectPatternCollaborators(pattern: ESTree.ObjectPattern, file: Service
   if (members === null) return [];
   const collaborators: Collaborator[] = [];
   for (const property of pattern.properties) {
-    if (property.type !== "Property" || property.computed) continue;
-    if (property.key.type !== "Identifier") continue;
+    if (property.type !== "Property" || property.computed || property.key.type !== "Identifier") continue;
     const key = property.key.name;
     const bound: Node = property.value.type === "AssignmentPattern" ? property.value.left : property.value;
     if (bound.type !== "Identifier") continue;
@@ -566,8 +564,7 @@ export function invokedInstanceField(call: ESTree.CallExpression): string | null
 function writtenInstanceField(node: Node): string | null {
   if (node.type === "AssignmentExpression" || node.type === "ForOfStatement" || node.type === "ForInStatement")
     return instanceField(node.left);
-  if (node.type === "UpdateExpression") return instanceField(node.argument);
-  if (node.type === "UnaryExpression" && node.operator === "delete") return instanceField(node.argument);
+  if (node.type === "UpdateExpression" || node.type === "UnaryExpression" && node.operator === "delete") return instanceField(node.argument);
   if (node.type === "MemberExpression" && isDestructuredWriteTarget(node)) return instanceField(node);
   return null;
 }
@@ -713,8 +710,7 @@ function writtenInstanceFields(body: ESTree.ClassBody): ReadonlySet<string> {
 
 /** The body of an undecorated instance method or function-valued property. */
 function operationBody(member: ESTree.MethodDefinition | ESTree.PropertyDefinition): Node | null {
-  if (member.static || member.decorators.length > 0) return null;
-  if (member.type === "MethodDefinition" && member.kind !== "method") return null;
+  if (member.static || member.decorators.length > 0 || member.type === "MethodDefinition" && member.kind !== "method") return null;
   const value = member.value;
   if (value?.type !== "FunctionExpression" && value?.type !== "ArrowFunctionExpression") return null;
   return value.body;
@@ -792,8 +788,7 @@ export function hasDeclaredServiceContract(
       const name = implementation.expression.name;
       const surface = file.interfaces.get(name);
       const base = file.classes.get(name);
-      if (surface === undefined && base === undefined) return false;
-      if (surface?.has("*")) return false;
+      if (surface === undefined && base === undefined || surface?.has("*")) return false;
       for (const method of surface ?? []) covered.add(method);
       if (base?.abstract) pending.push(base);
     }
@@ -821,13 +816,8 @@ export function hasDeclaredServiceContract(
 function abstractContractOperations(node: ClassNode, functionAliases: ReadonlySet<string>): ReadonlySet<string> {
   const methods = new Set(publicMethodNames(node.body, functionAliases));
   for (const member of node.body.body) {
-    if (member.type !== "TSAbstractMethodDefinition" && member.type !== "TSAbstractPropertyDefinition") continue;
-    if (member.static || isPrivateOrProtected(member)) continue;
-    if (
-      member.type === "TSAbstractPropertyDefinition" &&
-      !isFunctionAnnotation(member.typeAnnotation?.typeAnnotation, functionAliases)
-    )
-      continue;
+    if (member.type !== "TSAbstractMethodDefinition" && member.type !== "TSAbstractPropertyDefinition" || member.static || isPrivateOrProtected(member) || member.type === "TSAbstractPropertyDefinition" &&
+      !isFunctionAnnotation(member.typeAnnotation?.typeAnnotation, functionAliases)) continue;
     const name = declaredMemberName(member);
     if (name !== null) methods.add(name);
   }

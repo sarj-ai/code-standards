@@ -13,8 +13,7 @@ import type { NativeTypes } from "./checked-native-source.js";
 export function hasSeparatePredicateContract(node: TsrsAst.Node, native: NativeTypes): boolean {
   const { ast, checker } = native;
   if (ast.isFunctionExpression(node) || ast.isArrowFunction(node)) return checker.getContextualType(node) !== undefined;
-  if (!ast.isFunctionDeclaration(node) && !ast.isMethodDeclaration(node)) return true;
-  if (node.name !== undefined && (checker.getSymbolAtLocation(node.name)?.declarations.length ?? 0) > 1) return true;
+  if (!ast.isFunctionDeclaration(node) && !ast.isMethodDeclaration(node) || node.name !== undefined && (checker.getSymbolAtLocation(node.name)?.declarations.length ?? 0) > 1) return true;
   if (!ast.isMethodDeclaration(node)) return false;
   const owner = node.parent;
   if (ast.isObjectLiteralExpression(owner)) return checker.getContextualType(owner) !== undefined;

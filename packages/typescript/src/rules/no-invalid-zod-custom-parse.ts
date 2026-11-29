@@ -93,8 +93,7 @@ function customImportKind(node: Node): ImportKind | undefined {
 
 function directCustomUse(identifier: Node, kind: ImportKind): boolean {
   const callee = kind === "namespace" ? parentOf(identifier) : identifier;
-  if (callee === null) return false;
-  if (kind === "namespace" && (callee.type !== "MemberExpression" || callee.object !== identifier || callee.optional ||
+  if (callee === null || kind === "namespace" && (callee.type !== "MemberExpression" || callee.object !== identifier || callee.optional ||
     getPropertyName(callee) !== "custom")) return false;
   const call = parentOf(callee);
   return call?.type === "CallExpression" && call.callee === callee && !call.optional;

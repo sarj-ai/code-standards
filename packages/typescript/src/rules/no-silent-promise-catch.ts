@@ -269,9 +269,7 @@ export default defineRule({
         const method = staticPropertyName(callee, sourceCode);
         const handler = rejectionHandler(node, method);
         // Cheap structural checks run first; every exemption below is a pure predicate.
-        if (handler === null || !isSilentHandler(handler)) return;
-        if (isIgnorableReceiver(callee.object, method, sourceCode)) return;
-        if (hasRecoveryContinuation(node, sourceCode) || hasExplanatoryComment(node, handler)) return;
+        if (handler === null || !isSilentHandler(handler) || isIgnorableReceiver(callee.object, method, sourceCode) || hasRecoveryContinuation(node, sourceCode) || hasExplanatoryComment(node, handler)) return;
         // Anchor on the CallExpression, not the handler: when the handler
         // sits on a later line than the call (multi-line `.catch(`), a
         // handler-anchored report escapes an `eslint-disable-next-line`

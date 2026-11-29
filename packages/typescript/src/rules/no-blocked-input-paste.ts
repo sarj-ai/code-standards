@@ -56,9 +56,7 @@ function blockingAttribute(node: ESTree.JSXOpeningElement): ESTree.JSXAttribute 
 
 function onlyCancelsPaste(expression: Node): boolean {
   const callback = unwrapExpression(expression);
-  if (callback.type !== "ArrowFunctionExpression" && callback.type !== "FunctionExpression")
-    return false;
-  if (callback.body === null) return false;
+  if (callback.type !== "ArrowFunctionExpression" && callback.type !== "FunctionExpression" || callback.body === null) return false;
   const [event] = callback.params;
   if (event?.type !== "Identifier") return false;
   let body: Node = callback.body;

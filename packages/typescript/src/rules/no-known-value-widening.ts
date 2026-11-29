@@ -120,8 +120,7 @@ function receiverIsUnobserved(symbol: TsSymbol, native: NativeTypes): boolean {
   }
   function functionDoesNotUseReceiver(node: TsNode): boolean {
     if (!ast.isFunctionDeclaration(node) && !ast.isFunctionExpression(node) &&
-      !ast.isArrowFunction(node) && !ast.isMethodDeclaration(node)) return false;
-    if (node.body === undefined) return false;
+      !ast.isArrowFunction(node) && !ast.isMethodDeclaration(node) || node.body === undefined) return false;
     let unobserved = true;
     function visit(current: TsNode): undefined {
       if (!unobserved) return undefined;
@@ -327,8 +326,7 @@ export default defineRule({
       VariableDeclarator(node) {
         const declaration = parentOf(node) as ESTree.VariableDeclaration;
         if (node.id.type !== "Identifier" || !isPresent(node.id.typeAnnotation) || node.init === null ||
-          declaration.kind !== "const" || parentOf(declaration)?.type === "ExportNamedDeclaration") return;
-        if (node.init.type !== "ObjectExpression" && PROPERTIED_ANNOTATIONS.has(node.id.typeAnnotation.typeAnnotation.type)) return;
+          declaration.kind !== "const" || parentOf(declaration)?.type === "ExportNamedDeclaration" || node.init.type !== "ObjectExpression" && PROPERTIED_ANNOTATIONS.has(node.id.typeAnnotation.typeAnnotation.type)) return;
         candidates.push({ kind: "declarator", node: node as DeclaratorCandidate["node"], annotation: node.id.typeAnnotation });
       },
       PropertyDefinition(node) {

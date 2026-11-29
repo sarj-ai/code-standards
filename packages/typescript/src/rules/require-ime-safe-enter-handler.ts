@@ -31,9 +31,7 @@ export default defineRule({
           return false;
       },
       JSXOpeningElement(node: ESTree.JSXOpeningElement): void {
-        if (!isEditableTextControl(node, context.sourceCode)) return;
-        if (effectiveAttribute(node, ["onCompositionStart", "onCompositionEnd"]) !== undefined)
-          return;
+        if (!isEditableTextControl(node, context.sourceCode) || effectiveAttribute(node, ["onCompositionStart", "onCompositionEnd"]) !== undefined) return;
         const attribute = effectiveAttribute(node, ["onKeyDown"]);
         if (
           attribute?.type !== "JSXAttribute" ||

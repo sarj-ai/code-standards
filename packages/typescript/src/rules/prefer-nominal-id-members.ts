@@ -12,14 +12,11 @@ const NAME = "prefer-nominal-id-members";
 function checkMembers(members: readonly Node[], context: Context): void {
   const roles = new Map<Carrier, string>();
   for (const member of members) {
-    if (
-      member.type !== "TSPropertySignature" &&
+    if (member.type !== "TSPropertySignature" &&
       member.type !== "PropertyDefinition" &&
       member.type !== "TSAbstractPropertyDefinition" &&
       member.type !== "AccessorProperty" &&
-      member.type !== "TSAbstractAccessorProperty"
-    ) continue;
-    if (member.computed || !isPresent(member.typeAnnotation)) continue;
+      member.type !== "TSAbstractAccessorProperty" || member.computed || !isPresent(member.typeAnnotation)) continue;
 
     const name = memberName(member.key);
     if (name === undefined) continue;

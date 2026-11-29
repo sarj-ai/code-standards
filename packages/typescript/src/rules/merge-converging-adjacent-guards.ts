@@ -11,6 +11,13 @@ const EXITS: ReadonlySet<string> = new Set([
   "ContinueStatement",
   "BreakStatement",
 ]);
+const LOOSE: ReadonlySet<string> = new Set([
+  "ArrowFunctionExpression",
+  "AssignmentExpression",
+  "ConditionalExpression",
+  "SequenceExpression",
+  "YieldExpression",
+]);
 
 function exitKey(sourceCode: SourceCode, node: Node): string | null {
   if (node.type !== "IfStatement" || node.alternate) return null;
@@ -27,6 +34,7 @@ function exitKey(sourceCode: SourceCode, node: Node): string | null {
 export default defineRule({
   meta: {
     type: "suggestion",
+    fixable: "code",
     docs: { description: "Adjacent if statements end in the same exit.", url: docsUrl(NAME) },
     schema: [],
     messages: {
@@ -37,6 +45,12 @@ export default defineRule({
   createOnce(context) {
     let sourceCode: SourceCode;
     let commentStarts: number[];
+    const operand = (test: ESTree.Expression) => {
+      const text = sourceCode.getText(test);
+      return LOOSE.has(test.type) || (test.type === "LogicalExpression" && test.operator === "??")
+        ? `(${text})`
+        : text;
+    };
     const check = (statements: readonly Node[]) => {
       const keys = statements.map((statement) => exitKey(sourceCode, statement));
       for (let index = 1; index < statements.length; index++) {
@@ -46,7 +60,16 @@ export default defineRule({
           keys[index] === keys[index - 1] &&
           !commentStarts.some((start) => start > first.range[0] && start < second.range[1]);
         if (same && !(index > 1 && keys[index - 1] === keys[index - 2])) {
-          context.report({ node: second, messageId: "mergeConvergingAdjacentGuards" });
+          const [head, tail] = [first as ESTree.IfStatement, second as ESTree.IfStatement];
+          context.report({
+            node: second,
+            messageId: "mergeConvergingAdjacentGuards",
+            fix: (fixer) =>
+              fixer.replaceTextRange(
+                [head.range[0], tail.range[1]],
+                `if (${operand(head.test)} || ${operand(tail.test)}) ${sourceCode.getText(head.consequent)}`,
+              ),
+          });
         }
       }
     };

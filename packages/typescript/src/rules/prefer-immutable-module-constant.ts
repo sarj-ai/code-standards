@@ -210,8 +210,7 @@ function hasUnknownExplicitType(
 ): boolean {
   const annotation = (node.id.type === "Identifier" ? node.id.typeAnnotation?.typeAnnotation : undefined) ??
     (node.init?.type === "TSAsExpression" ? node.init.typeAnnotation : undefined);
-  if (annotation === undefined) return false;
-  if (annotation.type === "TSArrayType" || annotation.type === "TSTypeOperator") return false;
+  if (annotation === undefined || annotation.type === "TSArrayType" || annotation.type === "TSTypeOperator") return false;
   if (annotation.type !== "TSTypeReference" || annotation.typeName.type !== "Identifier") return true;
   if (resolveLocalType(annotation.typeName) !== undefined) {
     return readonlyTypeState(annotation, kind, resolveLocalType, isUnshadowedType) === "unknown";
@@ -366,8 +365,7 @@ export default defineRule({
         if (candidate === null) return;
         const { id, init } = candidate;
         const exported = candidate.directlyExported || exportedNames.has(id.name);
-        if (!CONSTANT_NAME.test(id.name) && !exported) return;
-        if (isAsConst(init, sourceCode) || isObjectFreeze(init, isUnshadowedGlobal)) return;
+        if (!CONSTANT_NAME.test(id.name) && !exported || isAsConst(init, sourceCode) || isObjectFreeze(init, isUnshadowedGlobal)) return;
         const kind = mutableCollectionKind(node, init);
         if (kind === null) return;
         const variable = sourceCode.getDeclaredVariables(node)[0];

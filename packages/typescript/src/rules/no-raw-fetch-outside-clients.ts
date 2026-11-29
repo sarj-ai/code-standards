@@ -183,8 +183,7 @@ function compile(patterns: readonly string[]): RegExp[] {
 const DEFAULT_ALLOWED = compile(DEFAULT_ALLOW);
 
 function propertyValue(node: Node | null, name: string): Node | null {
-  if (node?.type !== "ObjectExpression") return null;
-  if (node.properties.some((property) => property.type !== "Property" || property.computed)) return null;
+  if (node?.type !== "ObjectExpression" || node.properties.some((property) => property.type !== "Property" || property.computed)) return null;
   for (const property of [...node.properties].reverse()) {
     if (property.type !== "Property" || property.computed) continue;
     const key = property.key;
@@ -385,15 +384,10 @@ export default defineRule({
         return undefined;
       },
       CallExpression(node: ESTree.CallExpression): void {
-        if (!nativeFetchReference(unwrapExpression(node.callee), context.sourceCode)) {
-          return;
-        }
-        if (
-          isPresignedUrlTransfer(node) ||
+        if (!nativeFetchReference(unwrapExpression(node.callee), context.sourceCode) || isPresignedUrlTransfer(node) ||
           isConstructedArgumentHandoff(node, resolvesToGlobal) ||
           effectOwns(node) ||
-          serverActionOwns(node)
-        ) {
+          serverActionOwns(node)) {
           return;
         }
         context.report({ node, messageId: "rawFetch" });

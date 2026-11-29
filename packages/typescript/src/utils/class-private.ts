@@ -61,10 +61,7 @@ export function privateMemberFixPlan(
 ): PrivateMemberFixPlan | undefined {
   const first = members[0];
   const name = first === undefined ? null : memberName(first);
-  if (first === undefined || name === null || members.some((member) => member.static || hasDecorators(member))) {
-    return undefined;
-  }
-  if (owner.body.body.some((element) => {
+  if (first === undefined || name === null || members.some((member) => member.static || hasDecorators(member)) || owner.body.body.some((element) => {
     const member = convertibleMember(element);
     return member !== null && member.key.type === "PrivateIdentifier" && member.key.name === name;
   })) {
@@ -113,8 +110,7 @@ export function privateMemberFixPlan(
     if (accessibility === undefined) continue;
     const keyword = sourceCode.getTokens(member).find((token) => token.value === accessibility && token.range[0] < member.key.range[0]);
     const next = keyword === undefined ? undefined : sourceCode.getTokenAfter(keyword);
-    if (keyword === undefined || next === null || next === undefined) return undefined;
-    if (comments.some((comment) => comment.range[0] >= keyword.range[1] && comment.range[1] <= next.range[0])) return undefined;
+    if (keyword === undefined || next === null || next === undefined || comments.some((comment) => comment.range[0] >= keyword.range[1] && comment.range[1] <= next.range[0])) return undefined;
     privateKeywordRanges.set(member, [keyword.range[0], next.range[0]]);
   }
 

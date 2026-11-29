@@ -51,17 +51,14 @@ export default defineRule({
     }
 
     function closedType(node: Node, namespace: TsVariable): boolean {
-      if (UNRESOLVED_TYPE_NODES.has(node.type)) return false;
-      if (node.type === "TSTypeReference" && namespaceOf(node) !== namespace) return false;
+      if (UNRESOLVED_TYPE_NODES.has(node.type) || node.type === "TSTypeReference" && namespaceOf(node) !== namespace) return false;
       return !forEachOwnAstChild(node, (child) => !closedType(child, namespace));
     }
 
     function inspectChild(argument: Node, repeated: ESTree.TSType, namespace: TsVariable, parent: ESTree.VariableDeclarator): void {
-      if (argument.type !== "Identifier" || repeated.type !== "TSTypeReference" || (repeated.typeArguments === undefined || repeated.typeArguments === null)) return;
-      if (repeated.typeName.type !== "TSQualifiedName" || /^(?:ZodType|ZodSchema|ZodTypeAny)$/u.test(repeated.typeName.right.name)) return;
+      if (argument.type !== "Identifier" || repeated.type !== "TSTypeReference" || (repeated.typeArguments === undefined || repeated.typeArguments === null) || repeated.typeName.type !== "TSQualifiedName" || /^(?:ZodType|ZodSchema|ZodTypeAny)$/u.test(repeated.typeName.right.name)) return;
       const annotation = earlierChildAnnotation(argument, namespace, parent);
-      if (annotation === null || source.getCommentsInside(repeated).length > 0 || source.getCommentsBefore(repeated).length > 0) return;
-      if (!sameTokens(annotation, repeated)) return;
+      if (annotation === null || source.getCommentsInside(repeated).length > 0 || source.getCommentsBefore(repeated).length > 0 || !sameTokens(annotation, repeated)) return;
       context.report({
         node: repeated,
         messageId: "namedChildType",

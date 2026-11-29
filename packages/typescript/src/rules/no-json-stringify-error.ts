@@ -159,8 +159,7 @@ function builtinWrites(sourceCode: SourceCode): ReadonlyMap<string | TsVariable,
     const name = staticPropertyName(target, sourceCode);
     if (name === "toJSON") {
       const assignment = parentOf(target);
-      if (assignment?.type === "UnaryExpression" && assignment.operator === "delete") return;
-      if (assignment?.type === "AssignmentExpression" && assignment.operator === "=" && !mayBeCallable(assignment.right)) return;
+      if (assignment?.type === "UnaryExpression" && assignment.operator === "delete" || assignment?.type === "AssignmentExpression" && assignment.operator === "=" && !mayBeCallable(assignment.right)) return;
     }
     propertyWrite(receiver, name, target);
   }
@@ -191,8 +190,7 @@ function builtinWrites(sourceCode: SourceCode): ReadonlyMap<string | TsVariable,
   function reflectSet(object: string | TsVariable, name: string | null, value: Node | undefined, receiver: Node | undefined, node: ESTree.CallExpression): void {
     if (receiver !== undefined && receiver.type !== "SpreadElement" && ["ObjectExpression", "ArrayExpression", "Literal"].includes(unwrapExpression(receiver).type)) return;
     const builtin = builtinPropertyName(object, name);
-    if (value !== undefined && value.type !== "SpreadElement" && builtin !== null && globalBuiltinName(value, sourceCode) === builtin) return;
-    if (name === "toJSON" && value !== undefined && !mayBeCallable(value)) return;
+    if (value !== undefined && value.type !== "SpreadElement" && builtin !== null && globalBuiltinName(value, sourceCode) === builtin || name === "toJSON" && value !== undefined && !mayBeCallable(value)) return;
     propertyWrite(object, name, node);
   }
 

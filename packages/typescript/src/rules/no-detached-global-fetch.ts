@@ -123,8 +123,7 @@ export default defineRule({
     }
 
     function isCompatibleReceiver(node: Node | undefined): boolean {
-      if (node === undefined || node.type === "SpreadElement") return false;
-      if (node.type !== "Identifier" || !resolvesToGlobal(node)) return false;
+      if (node === undefined || node.type === "SpreadElement" || node.type !== "Identifier" || !resolvesToGlobal(node)) return false;
       return GLOBAL_RECEIVERS.has(node.name) || node.name === "undefined";
     }
 
@@ -158,14 +157,10 @@ export default defineRule({
         context.report({ node: callee.object, messageId: "detachedGlobalFetch" });
       },
       Property(node: ESTree.Node): void {
-        if (node.type !== "Property") return;
-        if (
-          parentOf(node)?.type === "ObjectPattern" ||
+        if (node.type !== "Property" || parentOf(node)?.type === "ObjectPattern" ||
           node.method ||
           node.value.type === "AssignmentPattern" ||
-          (node.value.type as string) === "TSEmptyBodyFunctionExpression"
-        )
-          return;
+          (node.value.type as string) === "TSEmptyBodyFunctionExpression") return;
         reportStored(node.value);
       },
       PropertyDefinition(node: ESTree.PropertyDefinition): void {

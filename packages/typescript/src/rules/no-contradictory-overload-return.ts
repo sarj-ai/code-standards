@@ -41,8 +41,7 @@ const TOP_LEVEL_PARENTS: ReadonlySet<string> = new Set(["Program", "ExportNamedD
 /** ESTree shape the original's TypeScript-AST proof requires of an implementation; cheap, and implied by it. */
 function candidateShape(node: ESTree.Function): boolean {
   const parent = parentOf(node);
-  if (parent === null || !TOP_LEVEL_PARENTS.has(parent.type)) return false;
-  if (node.id === null || node.async || node.generator || node.typeParameters != null || node.params.length !== 1) return false;
+  if (parent === null || !TOP_LEVEL_PARENTS.has(parent.type) || node.id === null || node.async || node.generator || node.typeParameters != null || node.params.length !== 1) return false;
   const statements = node.body?.body ?? [];
   const returned = statements[0];
   // Oxlint's ESTree drops parentheses, so a parenthesized conditional is a ConditionalExpression here.

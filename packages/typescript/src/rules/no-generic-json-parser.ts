@@ -218,8 +218,7 @@ export default defineRule({
       if (validationArgument(node)) return true;
       const value = outerExpression(node);
       const parent = parentOf(value);
-      if (parent === null) return false;
-      if (parent.type !== "VariableDeclarator" || parent.init !== value || parent.id.type !== "Identifier" ||
+      if (parent === null || parent.type !== "VariableDeclarator" || parent.init !== value || parent.id.type !== "Identifier" ||
         (parentOf(parent) as ESTree.VariableDeclaration | null)?.kind !== "const") return false;
       const variable = declaredVariable(parent, parent.id);
       return variable !== undefined && stableValueBinding(variable) &&

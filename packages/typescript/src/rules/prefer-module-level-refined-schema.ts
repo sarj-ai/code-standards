@@ -210,8 +210,7 @@ export default defineRule({
       for (let current = parentOf(node); current !== null; current = parentOf(current)) {
         if (current.type !== "CallExpression") continue;
         const { callee } = current;
-        if (callee.type === "Identifier" && MEMO_CALLEES.has(callee.name)) return true;
-        if (callee.type === "MemberExpression" && MEMO_CALLEES.has(getPropertyName(callee) ?? "")) return true;
+        if (callee.type === "Identifier" && MEMO_CALLEES.has(callee.name) || callee.type === "MemberExpression" && MEMO_CALLEES.has(getPropertyName(callee) ?? "")) return true;
       }
       return false;
     }

@@ -210,9 +210,7 @@ function stem(name: string): string {
 /** Report whether the class is a thin wrapper over somebody else's HTTP transport. */
 function isTransportWrapper(className: string, collaborators: readonly Collaborator[], program: ESTree.Program): boolean {
   const [only] = collaborators;
-  if (collaborators.length !== 1 || only === undefined) return false;
-  if (!HTTP_TRANSPORT_TYPE_RE.test(only.typeName)) return false;
-  if (!TRANSPORT_WRAPPER_NAME_RE.test(className)) return false;
+  if (collaborators.length !== 1 || only === undefined || !HTTP_TRANSPORT_TYPE_RE.test(only.typeName) || !TRANSPORT_WRAPPER_NAME_RE.test(className)) return false;
   const target = stem(className);
   return !fileInterfaceNames(program).some((name) => {
     const other = stem(name);
