@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-per-call-type-adapter"),
+        module="sarj_python_lint.rules.no_per_call_type_adapter",
+        class_name="NoPerCallTypeAdapter",
+        code="SARJ621",
+        description="Build a pydantic TypeAdapter once instead of on every call.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-pydantic-validator-decorator"),
         module="sarj_python_lint.rules.no_pydantic_validator_decorator",
         class_name="NoPydanticValidatorDecorator",

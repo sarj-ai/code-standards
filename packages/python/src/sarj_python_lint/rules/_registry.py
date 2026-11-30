@@ -264,6 +264,7 @@ from sarj_python_lint.rules.no_nominal_rebrand import NoNominalRebrand
 from sarj_python_lint.rules.no_nonlocal_statement import NoNonlocalStatement
 from sarj_python_lint.rules.no_partial_type_is import NoPartialTypeIs
 from sarj_python_lint.rules.no_per_call_http_client import NoPerCallHttpClient
+from sarj_python_lint.rules.no_per_call_type_adapter import NoPerCallTypeAdapter
 from sarj_python_lint.rules.no_psycopg_execution_in_loop import NoPsycopgExecutionInLoop
 from sarj_python_lint.rules.no_pydantic_validation_opt_out import NoPydanticValidationOptOut
 from sarj_python_lint.rules.no_pydantic_validator_decorator import NoPydanticValidatorDecorator
@@ -335,6 +336,7 @@ from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOr
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoPerCallTypeAdapter.id: NoPerCallTypeAdapter,
         NoPydanticValidatorDecorator.id: NoPydanticValidatorDecorator,
         NoIsinstanceTypeErrorGuard.id: NoIsinstanceTypeErrorGuard,
         NoPerCallHttpClient.id: NoPerCallHttpClient,

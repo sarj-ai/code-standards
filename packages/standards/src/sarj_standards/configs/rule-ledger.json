@@ -117,6 +117,7 @@
       "no-offset-pagination",
       "no-partial-type-is",
       "no-per-call-http-client",
+      "no-per-call-type-adapter",
       "no-positional-psycopg-row-escape",
       "no-positional-tuple-record",
       "no-provably-dead-mock-configuration",
@@ -802,7 +803,8 @@
       "SARJ615",
       "SARJ618",
       "SARJ619",
-      "SARJ620"
+      "SARJ620",
+      "SARJ621"
     ],
     "sql": [
       "SARJ101",
