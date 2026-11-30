@@ -72,6 +72,19 @@ _CASES = (
         ExpectedOutcome.MATCH,
     ),
     EvaluationCase(
+        "type-checking-guard-import",
+        Language.PYTHON,
+        "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from typing import TypeIs\ndef is_port(x: object) -> TypeIs[int]:\n    return True\n"
+        + _NEGATED.replace("isinstance(x, int)", "is_port(x)"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "positive-then-message",
+        Language.PYTHON,
+        _POSITIVE.replace("    raise TypeError", "    message = 'bad'\n    raise TypeError(message)"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
         "plain-bool-helper",
         Language.PYTHON,
         "def is_port(x: object) -> bool:\n    return True\n" + _NEGATED.replace("isinstance(x, int)", "is_port(x)"),
@@ -118,6 +131,15 @@ def test_elif_chain_reports_once() -> None:
         "    raise", "    elif isinstance(x, str):\n        return int(x)\n    else:\n        raise"
     )
     assert len(NoIsinstanceTypeErrorGuard().check(Path("app/ports.py"), source)) == 1
+
+
+@pytest.mark.parametrize(
+    ("source", "named"),
+    [(_NEGATED, True), (_NEGATED.replace("    if", "    x = load(x)\n    if"), False)],
+)
+def test_names_only_an_unrebound_parameter(source: str, *, named: bool) -> None:
+    [finding] = NoIsinstanceTypeErrorGuard().check(Path("app/ports.py"), source)
+    assert finding.message.startswith("Parameter 'x'") is named
 
 
 def test_documented_examples() -> None:

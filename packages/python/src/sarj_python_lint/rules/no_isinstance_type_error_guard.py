@@ -26,6 +26,8 @@ if TYPE_CHECKING:
 
 _BAD = "def port(value: object) -> int:\n    if not isinstance(value, int):\n        raise TypeError(value)\n    return value\n"
 _GOOD = "def port(value: int) -> int:\n    return value\n"
+_VALUE = "Raising TypeError after a runtime type check signals a type that admits illegal values; declare the accepted type instead."
+_PARAMETER = "Parameter '{}' admits values this type check rejects with TypeError; narrow its annotation to the accepted type so callers are checked statically."
 
 
 @final
@@ -40,7 +42,7 @@ class NoIsinstanceTypeErrorGuard(Rule):
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Reports a builtin TypeError raised as the last statement of a type check's failure branch, where the check is isinstance, issubclass, a type() identity comparison or a uniquely named TypeGuard or TypeIs function in the same module: the body of a negated check, the else branch or next statement of a positive check, or a wildcard case after class patterns.",
+            "Reports a builtin TypeError raised as the last statement of a type check's failure branch, where the check is isinstance, issubclass, a type() identity comparison or a uniquely named TypeGuard or TypeIs function in the same module: the body of a negated check, the else branch of a positive check or the statement after it, allowing one assignment between, or a wildcard case after class patterns.",
             "Generated sources are not reported.",
         ),
         examples=(
@@ -77,14 +79,14 @@ class NoIsinstanceTypeErrorGuard(Rule):
         ):
             return []
         probes = _probes(context)
-        raises = dict.fromkeys(
-            branch[-1]
+        guards = {
+            branch[-1]: statement
             for node in ast.walk(tree)
             for statements in owned_statement_lists(node)
             for index, statement in enumerate(statements)
-            if (branch := _failure_branch(statement, statements[index + 1 : index + 2], probes))
+            if (branch := _failure_branch(statement, _fallthrough(statements[index + 1 : index + 3]), probes))
             and _raises_type_error(branch[-1])
-        )
+        }
         return sorted(
             (
                 Diagnostic(
@@ -93,13 +95,44 @@ class NoIsinstanceTypeErrorGuard(Rule):
                     col=statement.col_offset + 1,
                     code=self.code,
                     severity=Severity.WARNING,
-                    message="Raising TypeError after a runtime type check signals a type that admits illegal values; declare the accepted type instead.",
+                    message=_PARAMETER.format(parameter)
+                    if (parameter := _guarded_parameter(guard, context, probes))
+                    else _VALUE,
                 )
-                for statement in raises
+                for statement, guard in guards.items()
                 if not context.suppressions.is_suppressed(statement.lineno, self.code)
             ),
             key=lambda finding: (finding.line, finding.col),
         )
+
+
+def _guarded_parameter(guard: ast.stmt, context: PythonFileContext, probes: frozenset[str]) -> str | None:
+    function = context.parents.get(guard)
+    while function is not None and not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
+        function = context.parents.get(function)
+    if function is None:
+        return None
+    rebound = {node.id for node in ast.walk(function) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)}
+    parameters = {node.arg for node in ast.walk(function.args) if isinstance(node, ast.arg)} - rebound
+    return min(_subjects(guard, probes) & parameters, default=None)
+
+
+def _subjects(guard: ast.stmt, probes: frozenset[str]) -> set[str]:
+    match guard:
+        case ast.Match(subject=ast.Name(id=name)):
+            return {name}
+        case ast.If(test=test):
+            return {subject for node in ast.walk(test) if (subject := _probed_name(node, probes))}
+        case _:
+            return set()
+
+
+def _probed_name(node: ast.AST, probes: frozenset[str]) -> str | None:
+    match node:
+        case ast.Call(func=ast.Name(id=probe), args=[ast.Name(id=name), *_]) if probe in probes:
+            return name
+        case _:
+            return None
 
 
 def _probes(context: PythonFileContext) -> frozenset[str]:
@@ -110,10 +143,19 @@ def _probes(context: PythonFileContext) -> frozenset[str]:
         for function in context.nodes(ast.FunctionDef)
         if function.name in unique
         and isinstance(function.returns, ast.Subscript)
-        and context.imports.resolved_symbol(function.returns.value, sources=TYPING_SOURCES) in {"TypeGuard", "TypeIs"}
+        and context.module_imports.resolved_symbol(function.returns.value, sources=TYPING_SOURCES)
+        in {"TypeGuard", "TypeIs"}
     }
     builtins = {name for name in ("isinstance", "issubclass", "type") if context.imports.builtin_is_unshadowed(name)}
     return frozenset(guards | builtins)
+
+
+def _fallthrough(following: list[ast.stmt]) -> list[ast.stmt]:
+    match following:
+        case [ast.Assign(), ast.Raise()]:
+            return following
+        case _:
+            return following[:1]
 
 
 def _failure_branch(statement: ast.stmt, following: list[ast.stmt], probes: frozenset[str]) -> list[ast.stmt]:

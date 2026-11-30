@@ -4013,7 +4013,7 @@
       "family": "python",
       "ruleId": "no-pydantic-validator-decorator",
       "state": "pending",
-      "evidence": "A platform dev snapshot yields 306 warnings: 281 validator decorators (147 model, 74 before or plain, 60 field), matching every grep-located decorator, plus 25 class fields with inline validator metadata, all reviewed as true positives. Messages name the kind-specific remedy.",
+      "evidence": "Platform and banking dev snapshots yield 308 and 60 warnings: 179 model, 84 before or plain and 75 field validator decorators, matching every grep-located decorator, plus 30 class fields with inline validator metadata, all reviewed as true positives. Messages name the kind-specific remedy; 10 model validators that only test which optional fields are set get the required-field union remedy.",
       "outcome": "Ship SARJ618 at WARNING without autofix. Report import-proven Pydantic validator decorators so invariants move into Literal, Enum, constrained, Annotated or discriminated field types. Continue calibration before promotion."
     },
     {
@@ -4021,7 +4021,7 @@
       "family": "python",
       "ruleId": "no-isinstance-type-error-guard",
       "state": "pending",
-      "evidence": "Reproduced the review-flagged native runtime guard in a pinned platform pull request. A platform dev snapshot yields 74 warnings, all reviewed with zero false positives, including a same-module TypeIs helper guard and a type() identity guard. Generated SDK and client sources stay silent.",
+      "evidence": "Reproduced the review-flagged native runtime guard in a pinned platform pull request. Platform and banking dev snapshots yield 87 and 24 warnings, all reviewed with zero false positives, including TypeIs helpers imported under TYPE_CHECKING and a message assignment before the raise. 29 findings name the guarded parameter. Generated SDK and client sources stay silent.",
       "outcome": "Ship SARJ619 at WARNING without autofix. Report builtin TypeError raised last on the failure branch of an isinstance or issubclass check, an elif chain's final else, or a wildcard case after class patterns. Continue calibration before promotion."
     },
     {
