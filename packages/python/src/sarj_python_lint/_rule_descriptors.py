@@ -21,7 +21,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.no_pydantic_validator_decorator",
         class_name="NoPydanticValidatorDecorator",
         code="SARJ618",
-        description="Encode Pydantic invariants in field types instead of validator decorators.",
+        description="Encode Pydantic invariants in field types instead of validator hooks.",
         aliases=(),
         enabled_by_default=True,
     ),

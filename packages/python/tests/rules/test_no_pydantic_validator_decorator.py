@@ -31,6 +31,17 @@ _CASES = (
         "v1-validator", Language.PYTHON, _FIELD.replace("field_validator", "validator"), ExpectedOutcome.MATCH
     ),
     EvaluationCase(
+        "inline-metadata",
+        Language.PYTHON,
+        "from typing import Annotated\nfrom pydantic import AfterValidator, BaseModel\nclass M(BaseModel):\n    a: Annotated[str, AfterValidator(str.strip)]\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "named-alias",
+        Language.PYTHON,
+        "from typing import Annotated\nfrom pydantic import AfterValidator, BaseModel\nName = Annotated[str, AfterValidator(str.strip)]\nclass M(BaseModel):\n    a: Name\n",
+    ),
+    EvaluationCase(
         "other-library",
         Language.PYTHON,
         _FIELD.replace(
@@ -53,6 +64,28 @@ _CASES = (
 def test_labeled_cases(case: EvaluationCase) -> None:
     findings = NoPydanticValidatorDecorator().check(Path("app/models.py"), case.source)
     assert bool(findings) is (case.expected is ExpectedOutcome.MATCH)
+
+
+@pytest.mark.parametrize(
+    ("decorator", "advice"),
+    [
+        ("field_validator('a')", "Field validators"),
+        ("field_validator('a', mode='before')", "Before and plain validators"),
+        ("model_validator(mode='after')", "Model validators"),
+        ("model_validator(mode='before')", "Before and plain validators"),
+    ],
+)
+def test_advice_matches_hook_kind(decorator: str, advice: str) -> None:
+    source = _FIELD.replace("field_validator('a')", decorator).replace(
+        "import BaseModel, field_validator", "import BaseModel, field_validator, model_validator"
+    )
+    [finding] = NoPydanticValidatorDecorator().check(Path("app/models.py"), source)
+    assert finding.message.startswith(advice)
+
+
+def test_inline_field_reports_once() -> None:
+    source = "from typing import Annotated\nfrom pydantic import AfterValidator, BaseModel\nclass M(BaseModel):\n    a: Annotated[str, AfterValidator(str.strip), AfterValidator(str.lower)]\n"
+    assert len(NoPydanticValidatorDecorator().check(Path("app/models.py"), source)) == 1
 
 
 def test_documented_examples() -> None:

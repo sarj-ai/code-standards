@@ -58,6 +58,34 @@ _CASES = (
         "match x:\n    case int() | str():\n        pass\n    case _:\n        raise TypeError\n",
         ExpectedOutcome.MATCH,
     ),
+    EvaluationCase(
+        "type-identity",
+        Language.PYTHON,
+        _NEGATED.replace("not isinstance(x, int)", "type(x) is not int"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "local-type-guard",
+        Language.PYTHON,
+        "from typing import TypeIs\ndef is_port(x: object) -> TypeIs[int]:\n    return True\n"
+        + _NEGATED.replace("isinstance(x, int)", "is_port(x)"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "plain-bool-helper",
+        Language.PYTHON,
+        "def is_port(x: object) -> bool:\n    return True\n" + _NEGATED.replace("isinstance(x, int)", "is_port(x)"),
+    ),
+    EvaluationCase(
+        "type-shadowed",
+        Language.PYTHON,
+        _NEGATED.replace("def f(x):", "def f(x, type):").replace("not isinstance(x, int)", "type(x) is not int"),
+    ),
+    EvaluationCase(
+        "positive-then-other-statement",
+        Language.PYTHON,
+        _POSITIVE.replace("    raise", "    log(x)\n    raise"),
+    ),
     EvaluationCase("value-error", Language.PYTHON, _NEGATED.replace("TypeError", "ValueError")),
     EvaluationCase("non-isinstance-check", Language.PYTHON, _NEGATED.replace("not isinstance(x, int)", "x is None")),
     EvaluationCase(

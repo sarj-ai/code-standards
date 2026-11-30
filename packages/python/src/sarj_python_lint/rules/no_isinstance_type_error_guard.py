@@ -16,6 +16,8 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._comments import owned_statement_lists
+from sarj_python_lint.rules._imports import TYPING_SOURCES
+from sarj_python_lint.rules._type_guard_symbols import unique_guard_function_names
 
 
 if TYPE_CHECKING:
@@ -38,7 +40,7 @@ class NoIsinstanceTypeErrorGuard(Rule):
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Reports a builtin TypeError raised as the last statement of an isinstance check's failure branch: the body of a negated check, the else branch or next statement of a positive check, or a wildcard case after class patterns.",
+            "Reports a builtin TypeError raised as the last statement of a type check's failure branch, where the check is isinstance, issubclass, a type() identity comparison or a uniquely named TypeGuard or TypeIs function in the same module: the body of a negated check, the else branch or next statement of a positive check, or a wildcard case after class patterns.",
             "Generated sources are not reported.",
         ),
         examples=(
@@ -71,17 +73,16 @@ class NoIsinstanceTypeErrorGuard(Rule):
             "TypeError" not in context.symbol_source
             or context.generated
             or tree is None
-            or not all(
-                context.imports.builtin_is_unshadowed(name) for name in ("isinstance", "issubclass", "TypeError")
-            )
+            or not context.imports.builtin_is_unshadowed("TypeError")
         ):
             return []
+        probes = _probes(context)
         raises = dict.fromkeys(
             branch[-1]
             for node in ast.walk(tree)
             for statements in owned_statement_lists(node)
             for index, statement in enumerate(statements)
-            if (branch := _failure_branch(statement, statements[index + 1 : index + 2]))
+            if (branch := _failure_branch(statement, statements[index + 1 : index + 2], probes))
             and _raises_type_error(branch[-1])
         )
         return sorted(
@@ -101,10 +102,24 @@ class NoIsinstanceTypeErrorGuard(Rule):
         )
 
 
-def _failure_branch(statement: ast.stmt, following: list[ast.stmt]) -> list[ast.stmt]:
+def _probes(context: PythonFileContext) -> frozenset[str]:
+    declared = "TypeGuard" in context.symbol_source or "TypeIs" in context.symbol_source
+    unique = unique_guard_function_names(context) if declared else frozenset[str]()
+    guards = {
+        function.name
+        for function in context.nodes(ast.FunctionDef)
+        if function.name in unique
+        and isinstance(function.returns, ast.Subscript)
+        and context.imports.resolved_symbol(function.returns.value, sources=TYPING_SOURCES) in {"TypeGuard", "TypeIs"}
+    }
+    builtins = {name for name in ("isinstance", "issubclass", "type") if context.imports.builtin_is_unshadowed(name)}
+    return frozenset(guards | builtins)
+
+
+def _failure_branch(statement: ast.stmt, following: list[ast.stmt], probes: frozenset[str]) -> list[ast.stmt]:
     match statement:
         case ast.If(test=test, body=body, orelse=orelse):
-            polarities = _probe_polarities(test)
+            polarities = _probe_polarities(test, probes)
             if False in polarities:
                 return body
             if True not in polarities:
@@ -122,14 +137,18 @@ def _failure_branch(statement: ast.stmt, following: list[ast.stmt]) -> list[ast.
             return []
 
 
-def _probe_polarities(test: ast.expr) -> set[bool]:
+def _probe_polarities(test: ast.expr, probes: frozenset[str]) -> set[bool]:
     match test:
         case ast.UnaryOp(op=ast.Not(), operand=operand):
-            return {not polarity for polarity in _probe_polarities(operand)}
+            return {not polarity for polarity in _probe_polarities(operand, probes)}
         case ast.BoolOp(values=values):
-            return set[bool]().union(*map(_probe_polarities, values))
-        case ast.Call(func=ast.Name(id="isinstance" | "issubclass")):
+            return set[bool]().union(*(_probe_polarities(value, probes) for value in values))
+        case ast.Call(func=ast.Name(id=name)) if name in probes and name != "type":
             return {True}
+        case ast.Compare(
+            left=ast.Call(func=ast.Name(id="type")), ops=[ast.Is() | ast.Eq() | ast.IsNot() | ast.NotEq() as op]
+        ) if "type" in probes:
+            return {isinstance(op, ast.Is | ast.Eq)}
         case _:
             return set()
 
