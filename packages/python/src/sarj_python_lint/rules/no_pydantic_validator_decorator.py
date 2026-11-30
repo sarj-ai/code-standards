@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
 _SOURCES = frozenset({"pydantic", "pydantic.functional_validators", "pydantic.class_validators", "pydantic.v1"})
 _CROSS_FIELD = "Model validators encode cross-field invariants; split the states into variant models joined by a discriminated union."
+_PRESENCE = "This model validator only checks which optional fields are set together; make each allowed combination its own model with those fields required and accept their union, or group fields that travel together into one optional nested model."
 _COERCION = "Before and plain validators coerce loosely typed input; parse it at the boundary into a named Annotated type or an input model."
 _FIELD = (
     "Field validators reject values the field type admits; use Literal, Enum, Field bounds or a named constrained type."
@@ -106,11 +107,31 @@ class NoPydanticValidatorDecorator(Rule):
 
 def _hooks(context: PythonFileContext) -> dict[ast.expr, str]:
     return {
-        decorator: advice
+        decorator: _PRESENCE if advice is _CROSS_FIELD and _presence_only(function) else advice
         for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)
         for decorator in function.decorator_list
         if (advice := _advice(decorator, context))
     }
+
+
+def _presence_only(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    checks = [statement for statement in function.body if not isinstance(statement, ast.Return | ast.Expr)]
+    return bool(checks) and all(
+        isinstance(check, ast.If) and isinstance(check.body[-1], ast.Raise) and _presence_test(check.test)
+        for check in checks
+    )
+
+
+def _presence_test(test: ast.expr) -> bool:
+    match test:
+        case ast.BoolOp(values=values):
+            return all(map(_presence_test, values))
+        case ast.Compare(
+            left=ast.Attribute(value=ast.Name()), ops=[ast.Is() | ast.IsNot()], comparators=[ast.Constant(value=None)]
+        ):
+            return True
+        case _:
+            return False
 
 
 def _inline_metadata(context: PythonFileContext) -> dict[ast.expr, str]:

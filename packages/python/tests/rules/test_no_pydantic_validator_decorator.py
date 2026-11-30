@@ -83,6 +83,19 @@ def test_advice_matches_hook_kind(decorator: str, advice: str) -> None:
     assert finding.message.startswith(advice)
 
 
+@pytest.mark.parametrize(
+    ("test", "advice"), [("self.a is None", "This model validator only"), ("self.a < 0", "Model validators")]
+)
+def test_presence_checks_get_their_own_advice(test: str, advice: str) -> None:
+    source = (
+        _FIELD.replace("field_validator('a')", "model_validator(mode='after')")
+        .replace("field_validator", "model_validator")
+        .replace("        return a", f"        if {test}:\n            raise ValueError\n        return self")
+    )
+    [finding] = NoPydanticValidatorDecorator().check(Path("app/models.py"), source)
+    assert finding.message.startswith(advice)
+
+
 def test_inline_field_reports_once() -> None:
     source = "from typing import Annotated\nfrom pydantic import AfterValidator, BaseModel\nclass M(BaseModel):\n    a: Annotated[str, AfterValidator(str.strip), AfterValidator(str.lower)]\n"
     assert len(NoPydanticValidatorDecorator().check(Path("app/models.py"), source)) == 1
