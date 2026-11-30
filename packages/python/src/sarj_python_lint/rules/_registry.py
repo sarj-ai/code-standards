@@ -263,6 +263,7 @@ from sarj_python_lint.rules.no_magic_arithmetic import NoMagicArithmetic
 from sarj_python_lint.rules.no_nominal_rebrand import NoNominalRebrand
 from sarj_python_lint.rules.no_nonlocal_statement import NoNonlocalStatement
 from sarj_python_lint.rules.no_partial_type_is import NoPartialTypeIs
+from sarj_python_lint.rules.no_per_call_http_client import NoPerCallHttpClient
 from sarj_python_lint.rules.no_psycopg_execution_in_loop import NoPsycopgExecutionInLoop
 from sarj_python_lint.rules.no_pydantic_validation_opt_out import NoPydanticValidationOptOut
 from sarj_python_lint.rules.no_pydantic_validator_decorator import NoPydanticValidatorDecorator
@@ -336,6 +337,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
         NoPydanticValidatorDecorator.id: NoPydanticValidatorDecorator,
         NoIsinstanceTypeErrorGuard.id: NoIsinstanceTypeErrorGuard,
+        NoPerCallHttpClient.id: NoPerCallHttpClient,
         MergeConvergingAdjacentGuards.id: MergeConvergingAdjacentGuards,
         NoPydanticValidationOptOut.id: NoPydanticValidationOptOut,
         PreferSecretFieldType.id: PreferSecretFieldType,
