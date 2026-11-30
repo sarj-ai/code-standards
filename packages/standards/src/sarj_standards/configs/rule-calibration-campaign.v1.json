@@ -3993,6 +3993,14 @@
       "outcome": "Ship SARJ615 at WARNING without autofix. Report sibling if statements without else whose AST-identical bodies end in return, raise, continue or break; skip comments, elif chains owned by Ruff SIM114, and generated files. Continue calibration before promotion."
     },
     {
+      "task": "rule-audit/python/no-per-call-http-client",
+      "family": "python",
+      "ruleId": "no-per-call-http-client",
+      "state": "pending",
+      "evidence": "A platform and banking dev corpus yielded 11 warnings, all inspected as true positives: OAuth token exchange and refresh, workload-identity metadata fetches, per-request health checks and an MCP request helper. The new site in platform #14678 is caught. One known miss: a function that rebinds the same name for a second with block is skipped.",
+      "outcome": "Ship SARJ620 at WARNING without autofix. Report httpx AsyncClient or Client opened in with/async with inside an ordinary function and used only to send requests there; skip escaped clients, generator functions and tests. Continue calibration before promotion."
+    },
+    {
       "task": "rule-audit/python/no-pydantic-validator-decorator",
       "family": "python",
       "ruleId": "no-pydantic-validator-decorator",
