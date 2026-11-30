@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "bde3f36bd61863612d51b4cf86de0bb74ad1f0c70ec9ccfce475009b455e5a50",
-  "cliSha256": "af116408f4e2c368e7b5de37431806307efe60bc0e4779ed70de166bc3c1ed0b",
+  "catalogSha256": "eb47a997ac22de6467ea903138202b2aedc0901b20d9169d47c94fcdc0d92898",
+  "cliSha256": "b5804a0a825f5a6c7866519be1d85d300694c427b812dd5b8e2dce87eae0e11b",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -16611,6 +16611,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not open a client for one request"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-per-call-type-adapter": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/parse.py",
+              "source": "from pydantic import TypeAdapter\n\nINTS = TypeAdapter(list[int])\n\n\ndef parse(raw):\n    return INTS.validate_json(raw)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/parse.py",
+          "id": "module-adapter",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Reuse a module-level adapter"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/parse.py",
+              "source": "from pydantic import TypeAdapter\n\n\ndef parse(raw):\n    return TypeAdapter(list[int]).validate_json(raw)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/parse.py",
+          "id": "per-call-adapter",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not build an adapter on every call"
         }
       ],
       "optionsSchemaSource": null
