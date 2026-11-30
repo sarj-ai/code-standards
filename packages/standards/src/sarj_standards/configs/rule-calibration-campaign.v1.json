@@ -4001,11 +4001,19 @@
       "outcome": "Ship SARJ620 at WARNING without autofix. Report httpx AsyncClient or Client opened in with/async with inside an ordinary function and used only to send requests there; skip escaped clients, generator functions and tests. Continue calibration before promotion."
     },
     {
+      "task": "rule-audit/python/no-per-call-type-adapter",
+      "family": "python",
+      "ruleId": "no-per-call-type-adapter",
+      "state": "pending",
+      "evidence": "A platform and banking dev corpus yielded 4 warnings, all inspected as true positives, including a banking Redis cache that builds an adapter on every get and set. A generated Speakeasy SDK file is correctly skipped.",
+      "outcome": "Ship SARJ621 at WARNING without autofix. Report pydantic TypeAdapter constructed inside a function or lambda; skip cache-decorated functions, class bodies, generated files and tests. Continue calibration before promotion."
+    },
+    {
       "task": "rule-audit/python/no-pydantic-validator-decorator",
       "family": "python",
       "ruleId": "no-pydantic-validator-decorator",
       "state": "pending",
-      "evidence": "A 3,177-file platform snapshot yielded 281 warnings, matching all 281 grep-located field_validator, model_validator, validator and root_validator decorators with no misses; serializers, other libraries and generated sources stay silent.",
+      "evidence": "A platform dev snapshot yields 306 warnings: 281 validator decorators (147 model, 74 before or plain, 60 field), matching every grep-located decorator, plus 25 class fields with inline validator metadata, all reviewed as true positives. Messages name the kind-specific remedy.",
       "outcome": "Ship SARJ618 at WARNING without autofix. Report import-proven Pydantic validator decorators so invariants move into Literal, Enum, constrained, Annotated or discriminated field types. Continue calibration before promotion."
     },
     {
@@ -4013,7 +4021,7 @@
       "family": "python",
       "ruleId": "no-isinstance-type-error-guard",
       "state": "pending",
-      "evidence": "Reproduced the review-flagged native runtime guard in a pinned platform pull request. A 3,177-file platform snapshot yielded 72 warnings; each was reviewed and every one raises builtin TypeError on the failure branch of an isinstance or issubclass check, with zero false positives. Generated SDK and client sources stay silent.",
+      "evidence": "Reproduced the review-flagged native runtime guard in a pinned platform pull request. A platform dev snapshot yields 74 warnings, all reviewed with zero false positives, including a same-module TypeIs helper guard and a type() identity guard. Generated SDK and client sources stay silent.",
       "outcome": "Ship SARJ619 at WARNING without autofix. Report builtin TypeError raised last on the failure branch of an isinstance or issubclass check, an elif chain's final else, or a wildcard case after class patterns. Continue calibration before promotion."
     },
     {

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import ast
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, final, override
+from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -22,7 +22,19 @@ if TYPE_CHECKING:
 
 
 _SOURCES = frozenset({"pydantic", "pydantic.functional_validators", "pydantic.class_validators", "pydantic.v1"})
-_HOOKS = frozenset({"field_validator", "model_validator", "validator", "root_validator"})
+_CROSS_FIELD = "Model validators encode cross-field invariants; split the states into variant models joined by a discriminated union."
+_COERCION = "Before and plain validators coerce loosely typed input; parse it at the boundary into a named Annotated type or an input model."
+_FIELD = (
+    "Field validators reject values the field type admits; use Literal, Enum, Field bounds or a named constrained type."
+)
+_INLINE = "Inline validator metadata is an anonymous hook; name the refined type once at module level and reuse it."
+_HOOKS: Final[dict[str, str]] = {
+    "field_validator": _FIELD,
+    "validator": _FIELD,
+    "model_validator": _CROSS_FIELD,
+    "root_validator": _CROSS_FIELD,
+}
+_METADATA = frozenset({"AfterValidator", "BeforeValidator", "PlainValidator", "WrapValidator"})
 _BAD = (
     "from pydantic import BaseModel, field_validator\n\n"
     "class Order(BaseModel):\n    status: str\n\n"
@@ -39,14 +51,14 @@ class NoPydanticValidatorDecorator(Rule):
     code = "SARJ618"
     documentation = RuleDocumentation(
         default_level=Severity.WARNING,
-        summary="Encode Pydantic invariants in field types instead of validator decorators.",
+        summary="Encode Pydantic invariants in field types instead of validator hooks.",
         rationale="A validator hook means the declared types admit values the model rejects; the invariant lives in imperative code that readers, type checkers and schemas cannot see.",
-        remediation="Make illegal states unrepresentable: use Literal, Enum, constrained or Annotated types, Field bounds, nested models or discriminated unions so the field types alone define the valid values.",
+        remediation="Make illegal states unrepresentable: use Literal, Enum, constrained or Annotated types, Field bounds, nested models or discriminated unions so the field types alone define the valid values, and name any remaining refined type once at module level.",
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Only import-proven field_validator, model_validator, validator and root_validator decorators are reported.",
-            "Annotated validator metadata and generated sources are not reported.",
+            "Reports import-proven field_validator, model_validator, validator and root_validator decorators, and validator metadata written inline in a class field annotation.",
+            "Named module-level Annotated aliases, serializers and generated sources are not reported.",
         ),
         examples=(
             RuleExample(
@@ -79,19 +91,60 @@ class NoPydanticValidatorDecorator(Rule):
             (
                 Diagnostic(
                     path=context.path,
-                    line=decorator.lineno,
-                    col=decorator.col_offset + 1,
+                    line=node.lineno,
+                    col=node.col_offset + 1,
                     code=self.code,
                     severity=Severity.WARNING,
-                    message="Validator hooks signal a type that admits illegal states; encode the invariant in the field types instead.",
+                    message=message,
                 )
-                for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)
-                for decorator in function.decorator_list
-                if context.imports.resolved_symbol(
-                    decorator.func if isinstance(decorator, ast.Call) else decorator, sources=_SOURCES
-                )
-                in _HOOKS
-                and not context.suppressions.is_suppressed(decorator.lineno, self.code)
+                for node, message in (_hooks(context) | _inline_metadata(context)).items()
+                if not context.suppressions.is_suppressed(node.lineno, self.code)
             ),
             key=lambda finding: (finding.line, finding.col),
         )
+
+
+def _hooks(context: PythonFileContext) -> dict[ast.expr, str]:
+    return {
+        decorator: advice
+        for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)
+        for decorator in function.decorator_list
+        if (advice := _advice(decorator, context))
+    }
+
+
+def _inline_metadata(context: PythonFileContext) -> dict[ast.expr, str]:
+    findings: dict[ast.expr, str] = {}
+    for model in context.nodes(ast.ClassDef):
+        for field in model.body:
+            if not isinstance(field, ast.AnnAssign):
+                continue
+            metadata = (
+                node
+                for node in ast.walk(field.annotation)
+                if isinstance(node, ast.Call)
+                and context.imports.resolved_symbol(node.func, sources=_SOURCES) in _METADATA
+            )
+            if node := next(metadata, None):
+                findings[node] = _INLINE
+    return findings
+
+
+def _advice(decorator: ast.expr, context: PythonFileContext) -> str | None:
+    match decorator:
+        case ast.Call(func=func, keywords=keywords):
+            advice = _HOOKS.get(context.imports.resolved_symbol(func, sources=_SOURCES) or "")
+            return _COERCION if advice and any(map(_coerces, keywords)) else advice
+        case _:
+            return _HOOKS.get(context.imports.resolved_symbol(decorator, sources=_SOURCES) or "")
+
+
+def _coerces(keyword: ast.keyword) -> bool:
+    match keyword:
+        case (
+            ast.keyword(arg="mode", value=ast.Constant(value="before" | "plain"))
+            | ast.keyword(arg="pre", value=ast.Constant(value=True))
+        ):
+            return True
+        case _:
+            return False
