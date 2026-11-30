@@ -1,0 +1,54 @@
+from pathlib import Path
+
+import pytest
+from sarj_rule_contracts.examples import verify_native_rule
+
+from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rules.no_per_call_http_client import NoPerCallHttpClient
+
+
+def test_documented_examples() -> None:
+    verify_native_rule(NoPerCallHttpClient, analyze)
+
+
+@pytest.mark.parametrize(
+    ("source", "count"),
+    [
+        (
+            "import httpx\nasync def token(url):\n    async with httpx.AsyncClient(timeout=1) as metadata:\n        response = await metadata.get(url)\n        response.raise_for_status()\n    return response.text\n",
+            1,
+        ),
+        (
+            "from httpx import Client\ndef fetch(url):\n    with Client() as http:\n        return http.get(url).text\n",
+            1,
+        ),
+        (
+            "import httpx\nclass Identity:\n    async def exchange(self):\n        async with httpx.AsyncClient() as client:\n            return await self._exchange_with(client=client)\n",
+            1,
+        ),
+        (
+            "import httpx\nasync def run(spec):\n    async with httpx.AsyncClient() as client:\n        return await provision(client, spec)\n",
+            0,
+        ),
+        (
+            "import httpx\nasync def run(factory):\n    async with httpx.AsyncClient() as client:\n        return await factory.build(client)\n",
+            0,
+        ),
+        (
+            "import httpx\nasync def lifespan(app):\n    async with httpx.AsyncClient() as client:\n        app.client = client\n        yield\n",
+            0,
+        ),
+        (
+            "import httpx\nasync def run(urls):\n    async with httpx.AsyncClient() as client:\n        return [lambda: client.get(url) for url in urls]\n",
+            0,
+        ),
+        ("import httpx\nasync def run(url):\n    async with httpx.AsyncClient():\n        pass\n", 0),
+    ],
+)
+def test_per_call_clients(source: str, count: int) -> None:
+    assert len(NoPerCallHttpClient().check(Path("app/service.py"), source)) == count
+
+
+def test_skips_tests() -> None:
+    source = "import httpx\ndef fetch(url):\n    with httpx.Client() as http:\n        return http.get(url)\n"
+    assert NoPerCallHttpClient().check(Path("tests/test_service.py"), source) == []

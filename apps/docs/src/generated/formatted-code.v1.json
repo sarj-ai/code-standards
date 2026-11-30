@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "47f3a1f19069ec2d194e157af5b7e0b12839d1aeca680f1921202e2868aba396",
-  "cliSha256": "0285f123172690a35b9a8af5909beef9de3bf604d62848323e52ca57c6f27696",
+  "catalogSha256": "bde3f36bd61863612d51b4cf86de0bb74ad1f0c70ec9ccfce475009b455e5a50",
+  "cliSha256": "af116408f4e2c368e7b5de37431806307efe60bc0e4779ed70de166bc3c1ed0b",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -16576,6 +16576,41 @@
           "outcome": "reject",
           "scenarioId": "truthiness-value-filter",
           "title": "Truthiness can accept integers and reject the empty string"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-per-call-http-client": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/refresher.py",
+              "source": "import httpx\n\n\nclass Refresher:\n    def __init__(self, client: httpx.AsyncClient):\n        self.client = client\n\n    async def refresh(self, url):\n        response = await self.client.post(url)\n        return response.json()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/refresher.py",
+          "id": "injected-client",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Inject a client owned by the composition root"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/refresher.py",
+              "source": "import httpx\n\n\nclass Refresher:\n    async def refresh(self, url):\n        async with httpx.AsyncClient() as client:\n            response = await client.post(url)\n        return response.json()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/refresher.py",
+          "id": "per-call-client",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not open a client for one request"
         }
       ],
       "optionsSchemaSource": null

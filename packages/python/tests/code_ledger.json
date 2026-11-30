@@ -403,5 +403,6 @@
   "SARJ614": "no-pydantic-validation-opt-out",
   "SARJ615": "merge-converging-adjacent-guards",
   "SARJ618": "no-pydantic-validator-decorator",
-  "SARJ619": "no-isinstance-type-error-guard"
+  "SARJ619": "no-isinstance-type-error-guard",
+  "SARJ620": "no-per-call-http-client"
 }

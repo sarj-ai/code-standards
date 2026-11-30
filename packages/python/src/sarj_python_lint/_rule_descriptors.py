@@ -26,6 +26,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-per-call-http-client"),
+        module="sarj_python_lint.rules.no_per_call_http_client",
+        class_name="NoPerCallHttpClient",
+        code="SARJ620",
+        description="Inject an HTTPX client instead of opening and closing one inside a single call.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("merge-converging-adjacent-guards"),
         module="sarj_python_lint.rules.merge_converging_adjacent_guards",
         class_name="MergeConvergingAdjacentGuards",
