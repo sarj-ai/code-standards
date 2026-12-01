@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "38d5077062164dc800f011246447141b0045e6ddd15d887c4dd64015653cf679",
-  "cliSha256": "4aeda8153f3ae51044bbe9570c1e44cc4406c2965ce0887a79e8afbe76bfa8ee",
+  "catalogSha256": "c31b74930d4cc78c3a69dea5faab46aa43ec6447894ad79774d3548d3b41018e",
+  "cliSha256": "aa22e02ef99b1c9569805167dac1412a7b5d90cc5767813056fb9c62a2c9b0a7",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -4455,7 +4455,7 @@
           "files": [
             {
               "path": "src/rows.ts",
-              "source": "export function collect(input: string[]) {\n  const rows: string[] = [];\n  for (const row of input) {\n    rows.push(row);\n  }\n  return rows;\n}\n"
+              "source": "export function collect(input: string[], extra: string) {\n  const rows: string[] = [];\n  for (const row of input) {\n    const batch: readonly [string, string] = [row, extra];\n    rows.push(...batch);\n  }\n  return rows;\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -4470,7 +4470,7 @@
           "files": [
             {
               "path": "src/rows.ts",
-              "source": "export function collect(input: string[]) {\n  let rows: string[] = [];\n  for (const row of input) {\n    rows = [...rows, row];\n  }\n  return rows;\n}\n"
+              "source": "export function collect(input: string[], extra: string) {\n  let rows: string[] = [];\n  for (const row of input) {\n    const batch: readonly [string, string] = [row, extra];\n    rows = [...rows, ...batch];\n  }\n  return rows;\n}\n"
             }
           ],
           "fixedFiles": [],
