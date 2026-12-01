@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "714c1542a529461d633670f1ef16a26e496d13f1910497bf51136be7239cd340",
-  "cliSha256": "2f9e9d6002bdd4840f0627fb9a42076fb133be7208656cde37ca69a95e3c972c",
+  "catalogSha256": "fb7acedf9032c4e0e3b5f05a017cc449f806ea9000f030f72c8deda037e09980",
+  "cliSha256": "320d60bf4ddcdee7eaecb9e560b2be72c2b3706a7a926fa87ff8a32d5b89ed7c",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -10112,6 +10112,21 @@
           "files": [
             {
               "path": "src/client.ts",
+              "source": "interface Item {\n  id: string;\n}\nasync function load(response: Response) {\n  return response.json<Item>();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/client.ts",
+          "id": "asserted-response-return",
+          "outcome": "reject",
+          "scenarioId": "typed-response-return",
+          "title": "A type argument does not validate the HTTP body"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/client.ts",
               "source": "import { z } from \"zod\";\nconst UserSchema = z.object({ id: z.string() });\nasync function load(response: Response) {\n  const body = await response.json().finally(UserSchema.safeParse);\n  return body.id;\n}\n"
             }
           ],
@@ -10127,6 +10142,27 @@
           "outcome": "reject",
           "scenarioId": "promise-fulfillment",
           "title": "A cleanup parser does not validate the fulfilled payload"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/client.ts",
+              "source": "import { z } from \"zod\";\nconst ItemSchema = z.object({ id: z.string() });\nasync function load(response: Response) {\n  return ItemSchema.parse(await response.json());\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/client.ts",
+          "id": "decoded-response-return",
+          "installedDependencies": [
+            {
+              "module": "zod",
+              "version": "4.6.7"
+            }
+          ],
+          "outcome": "accept",
+          "scenarioId": "typed-response-return",
+          "title": "Decode a typed response before returning it"
         },
         {
           "expectedCount": 0,
