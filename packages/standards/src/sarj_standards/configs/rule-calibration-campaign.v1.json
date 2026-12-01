@@ -4031,6 +4031,14 @@
       "state": "pending",
       "evidence": "Distinct Zod brands rejected an identifier swap that passed primitive UUID validation. The isolated scan of 9,206 files added 274 warnings. A deterministic sample of 30 findings included one same-domain pair and three mixed-field findings that inferred branding from references to raw schemas.",
       "outcome": "Warn when named identifier schemas or direct primitive aliases lose their domain, or when a direct Zod object mixes branded and raw identifiers or shares a scalar carrier across distinct raw roles. Branding changes the output type, so remediation is manual."
+    },
+    {
+      "task": "rule-audit/text/subshell-masked-pipeline-failure",
+      "family": "text",
+      "ruleId": "subshell-masked-pipeline-failure",
+      "state": "pending",
+      "evidence": "A synthetic Bash build returned success with partial output after a subshell masked producer exit 42. Pinned ShellCheck and the released bundles missed the reset. The candidate emitted one warning across 15 synthetic files and no findings across 72 tracked shell files. Scoped pipefail and explicit status handling preserved exit 42.",
+      "outcome": "Keep SARJ319 at warning for an explicit Bash subshell reset with a proven failing local producer and a plain tee consumer. Preserve intentional status handling through manual remediation."
     }
   ]
 }
