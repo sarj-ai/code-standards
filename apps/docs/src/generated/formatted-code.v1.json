@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "c31b74930d4cc78c3a69dea5faab46aa43ec6447894ad79774d3548d3b41018e",
-  "cliSha256": "aa22e02ef99b1c9569805167dac1412a7b5d90cc5767813056fb9c62a2c9b0a7",
+  "catalogSha256": "04eed5ab919d006ffbdd46b030450fbacfb150d1d02064de5c0a01b852239c9d",
+  "cliSha256": "f93318e24ab466478160e8a8cb86495e856517ab9621e6db4fb5f810271e7adf",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -27765,6 +27765,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Text column with an explicit length constraint"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "sql:prefer-timestamp-range-predicate": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "queries/readings.sql",
+              "source": "CREATE TEMP TABLE readings (\n  id bigint PRIMARY KEY,\n  recorded_at timestamp without time zone\n);\n\nCREATE INDEX readings_recorded_at_idx ON pg_temp.readings (recorded_at);\n\nSELECT\n  id\nFROM\n  pg_temp.readings\nWHERE\n  CAST(recorded_at AS date) = DATE '2030-01-08';\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "queries/readings.sql",
+          "id": "cast-of-indexed-timestamp",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A day filter casts the indexed timestamp"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "queries/readings.sql",
+              "source": "CREATE TEMP TABLE readings (\n  id bigint PRIMARY KEY,\n  recorded_at timestamp without time zone\n);\n\nCREATE INDEX readings_recorded_at_idx ON pg_temp.readings (recorded_at);\n\nSELECT\n  id\nFROM\n  pg_temp.readings\nWHERE\n  recorded_at >= TIMESTAMP '2030-01-08'\n  AND recorded_at < TIMESTAMP '2030-01-09';\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "queries/readings.sql",
+          "id": "half-open-timestamp-range",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A day filter compares the original timestamp"
         }
       ],
       "optionsSchemaSource": null
