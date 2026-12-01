@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "ac30ec6c4a0b0bdac3fcef8df43976f25dc4f14937ce3003ab76fd733b997172",
-  "cliSha256": "3f0c257f60d18f61c72442c6cd7d91f493c087fa900e5faf246db56ef6544928",
+  "catalogSha256": "8062c27286c02cb69065a9d75565a58703105d83ea3f35b7b3de8124fa8605c9",
+  "cliSha256": "c818196835183182e1312a1a59789b6999dc5e55826952232298b250836359fc",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -14885,6 +14885,41 @@
           "outcome": "accept",
           "scenarioId": "hasattr",
           "title": "A typed parameter states which attributes exist"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-eager-asyncio-task-fanout": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "jobs/dispatch.py",
+              "source": "from collections.abc import Iterator\nimport asyncio\nfrom itertools import batched\n\n\nasync def send_all(records: Iterator[int], send):\n    semaphore = asyncio.Semaphore(4)\n\n    async def send_one(record: int):\n        async with semaphore:\n            return await send(record)\n\n    results = []\n    for batch in batched(records, 16, strict=False):\n        results.extend(\n            await asyncio.gather(\n                *(asyncio.create_task(send_one(record)) for record in batch),\n                return_exceptions=True,\n            )\n        )\n    return results\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "jobs/dispatch.py",
+          "id": "bounded-task-batches",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Each batch allocates at most 16 tasks"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "jobs/dispatch.py",
+              "source": "from collections.abc import Iterator\nimport asyncio\n\n\nasync def send_all(records: Iterator[int], send):\n    semaphore = asyncio.Semaphore(4)\n\n    async def send_one(record: int):\n        async with semaphore:\n            return await send(record)\n\n    return await asyncio.gather(\n        *(asyncio.create_task(send_one(record)) for record in records),\n        return_exceptions=True,\n    )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "jobs/dispatch.py",
+          "id": "eager-semaphore-guarded-tasks",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The gather allocates a task for every input item"
         }
       ],
       "optionsSchemaSource": null
