@@ -38,18 +38,18 @@ interface PrefixCopy {
   readonly left: Identifier;
   readonly prefix: ESTree.SpreadElement;
   readonly copied: Identifier;
+  readonly appended: ESTree.ArrayExpression["elements"];
 }
 
-/** `name = [...copied, item, ...]`: one leading spread followed by plain elements. */
+/** Find a leading prefix spread and the elements after it. */
 function prefixCopy(node: ESTree.AssignmentExpression): PrefixCopy | null {
   if (node.operator !== "=" || node.left.type !== "Identifier") return null;
   const value = unwrapExpression(node.right);
   if (value.type !== "ArrayExpression" || value.elements.length < 2) return null;
-  const prefix = value.elements[0];
-  if (prefix?.type !== "SpreadElement" ||
-    value.elements.slice(1).some((element) => element === null || element.type === "SpreadElement")) return null;
+  const [prefix, ...appended] = value.elements;
+  if (prefix?.type !== "SpreadElement") return null;
   const copied = unwrapExpression(prefix.argument);
-  return copied.type === "Identifier" ? { left: node.left, prefix, copied } : null;
+  return copied.type === "Identifier" ? { left: node.left, prefix, copied, appended } : null;
 }
 
 /** A private `let name = []` declarator. */
@@ -61,9 +61,44 @@ function emptyLetArray(definition: Node | undefined): ESTree.VariableDeclarator 
     definition.init?.type === "ArrayExpression" && definition.init.elements.length === 0 ? definition : null;
 }
 
-function soleStatement(body: ESTree.Statement): Node | undefined {
-  if (body.type !== "BlockStatement") return body;
-  return body.body.length === 1 ? body.body[0] : undefined;
+function appendOnlyBody(
+  sourceCode: SourceCode,
+  body: ESTree.Statement,
+  assignment: ESTree.AssignmentExpression,
+  appended: PrefixCopy["appended"],
+): boolean {
+  const statements = body.type === "BlockStatement" ? body.body : [body];
+  const last = statements.at(-1);
+  if (statements.length > 2 || last?.type !== "ExpressionStatement" || last.expression !== assignment) return false;
+  const setup = statements.length === 2 ? statements[0] : undefined;
+  if (setup !== undefined && (setup.type !== "VariableDeclaration" || setup.declarations.length !== 1)) return false;
+  const declaration = setup?.declarations[0];
+  let usesSetup = declaration === undefined;
+  for (const element of appended) {
+    if (element === null) return false;
+    if (element.type !== "SpreadElement") continue;
+    const local = localAppendDeclaration(sourceCode, element.argument);
+    if (local === null) return false;
+    usesSetup ||= local === declaration;
+  }
+  return usesSetup;
+}
+
+/** A fresh nonempty literal whose local const binding is only ever spread here. */
+function localAppendDeclaration(sourceCode: SourceCode, argument: Node): ESTree.VariableDeclarator | null {
+  const identifier = unwrapExpression(argument);
+  // Unicorn's no-useless-spread already reports a directly spread array literal.
+  if (identifier.type !== "Identifier") return null;
+  const local = stableConstInitializer(sourceCode, identifier);
+  if (local === null || local.variable.scope.type === "global" ||
+    enclosingFunction(local.declaration) !== enclosingFunction(identifier) ||
+    local.declaration.parent?.parent?.type === "ExportNamedDeclaration") return null;
+  const value = unwrapExpression(local.value);
+  if (value.type !== "ArrayExpression" || value.elements.length === 0 ||
+    value.elements.some((element) => element === null || element.type === "SpreadElement")) return null;
+  return local.variable.references.every((reference) =>
+    reference.init === true || typeOnlyReference(reference) || reference.identifier === identifier
+  ) ? local.declaration : null;
 }
 
 /** Only the loop writes the array, and it is read only after the loop in the same function. */
@@ -115,19 +150,18 @@ export default defineRule({
       if (variable === null || variable.defs.length !== 1 || variable.scope.type === "global" ||
         findVariable(sourceCode.getScope(copied), copied.name) !== variable) return;
       const definition = emptyLetArray(variable.defs[0]?.node);
-      const loop = definition === null ? null : growthLoop(node, definition);
+      const loop = definition === null ? null : growthLoop(node, definition, copy.appended);
       if (definition !== null && loop !== null && onlyGrownHere(variable, copy, definition, loop)) {
         candidates.push({ prefix, left, right: loop.right });
       }
     }
 
-    /** The later `for...of` over an input of unknown extent whose only statement is this assignment. */
-    function growthLoop(node: ESTree.AssignmentExpression, definition: Node): ESTree.ForOfStatement | null {
+    /** The later `for...of` over an input of unknown extent with an append-only body. */
+    function growthLoop(node: ESTree.AssignmentExpression, definition: Node, appended: PrefixCopy["appended"]): ESTree.ForOfStatement | null {
       const loop = nearestLoop(node);
-      if (loop?.type !== "ForOfStatement" || definition.range[1] >= loop.range[0]) return null;
-      const body = soleStatement(loop.body);
-      return body?.type === "ExpressionStatement" && body.expression === node && inputHasUnknownExtent(loop.right) &&
-        loop.right.type !== "ArrayExpression" ? loop : null;
+      if (loop?.type !== "ForOfStatement" || definition.range[1] >= loop.range[0] ||
+        enclosingFunction(definition) !== enclosingFunction(loop)) return null;
+      return inputHasUnknownExtent(loop.right) && appendOnlyBody(sourceCode, loop.body, node, appended) ? loop : null;
     }
 
     function inputHasUnknownExtent(node: Node, seen = new Set<Node>()): boolean {
