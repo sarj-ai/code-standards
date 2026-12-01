@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "00ebad778aa639dac0bcc865dc8d7c8160dff189f9bd329af519c1bd410c0368",
-  "cliSha256": "3814fd93f94b2ee5a7252fc38cdc01cdc207ba953f7239b0c62f8ca4d0ebb4d5",
+  "catalogSha256": "ac30ec6c4a0b0bdac3fcef8df43976f25dc4f14937ce3003ab76fd733b997172",
+  "cliSha256": "3f0c257f60d18f61c72442c6cd7d91f493c087fa900e5faf246db56ef6544928",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -25572,6 +25572,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The factory creates an independent list"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:stable-retry-idempotency-key": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/operations.py",
+              "source": "from uuid import uuid7\n\nimport httpx\nfrom tenacity import retry, retry_if_exception_type, stop_after_attempt\n\n\n@retry(retry=retry_if_exception_type(httpx.TransportError), stop=stop_after_attempt(2))\nasync def submit(client: httpx.AsyncClient, operation_key: str) -> httpx.Response:\n    return await client.post(\"/operations\", headers={\"Idempotency-Key\": operation_key})\n\n\nasync def submit_once(client: httpx.AsyncClient) -> httpx.Response:\n    return await submit(client, uuid7().hex)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/operations.py",
+          "id": "uuid-created-before-retry",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The caller allocates a key shared by every attempt"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/operations.py",
+              "source": "from uuid import uuid7\n\nimport httpx\nfrom tenacity import retry, retry_if_exception_type, stop_after_attempt\n\n\n@retry(retry=retry_if_exception_type(httpx.TransportError), stop=stop_after_attempt(2))\nasync def submit(client: httpx.AsyncClient) -> httpx.Response:\n    return await client.post(\"/operations\", headers={\"Idempotency-Key\": uuid7().hex})\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/operations.py",
+          "id": "uuid-regenerated-inside-attempt",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The write sends a different idempotency key on each attempt"
         }
       ],
       "optionsSchemaSource": null

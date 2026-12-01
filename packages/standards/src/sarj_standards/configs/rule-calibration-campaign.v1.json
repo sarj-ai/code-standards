@@ -4055,6 +4055,14 @@
       "state": "pending",
       "evidence": "Provider-free Terraform plans replaced two existing instances when an appended member sorted before them. The keyed migration preserved both prior instance IDs. SARJ227 detected two labeled failures, accepted eight neighboring cases, and reported zero findings in 194 pinned consumer Terraform files.",
       "outcome": "Stage SARJ227 at warning for direct sorted terraform_data replacement triggers. Review explicit state mappings for manual repair and keep broader calibration pending."
+    },
+    {
+      "task": "rule-audit/python/stable-retry-idempotency-key",
+      "family": "python",
+      "ruleId": "stable-retry-idempotency-key",
+      "state": "pending",
+      "evidence": "A fake transport committed a write before losing its response. Three fresh-key fixtures committed twice and passed the pinned gates. One stable-key retry committed once. The candidate detected all three defects, accepted three labeled neighbors, and emitted no new warnings across 137 pinned Python files. Warm native medians were 2.14 seconds before and 2.32 seconds with the additional rule.",
+      "outcome": "Stage SARJ625 at WARNING for proven HTTPX writes using a fresh UUID in a literal idempotency header under a proven Tenacity retry policy. Keep repair manual and broader corpus calibration pending."
     }
   ]
 }

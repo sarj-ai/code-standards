@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("stable-retry-idempotency-key"),
+        module="sarj_python_lint.rules.stable_retry_idempotency_key",
+        class_name="StableRetryIdempotencyKey",
+        code="SARJ625",
+        description="Reuse the same idempotency key when retrying an HTTPX write.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-per-call-type-adapter"),
         module="sarj_python_lint.rules.no_per_call_type_adapter",
         class_name="NoPerCallTypeAdapter",
