@@ -79,8 +79,9 @@ class NoRedundantVariableValidation(Rule):
         summary="Flag Terraform variable validations already guaranteed by the declared type or nullability.",
         rationale=(
             "Terraform applies declared type and nullability constraints before custom validation. Rechecking "
-            "readability, conversion to the declared type, non-nullability, or an exhaustive non-nullable boolean "
-            "domain cannot reject another valid input and obscures actual domain requirements."
+            "readability, conversion to the declared type, non-nullability, nonnegative length of a non-null value, "
+            "or an exhaustive non-nullable boolean domain cannot reject another valid input and obscures actual "
+            "domain requirements."
         ),
         remediation=(
             "Delete only proven redundant validation. The guard-block policy also prohibits substantive validation, "
@@ -95,7 +96,7 @@ class NoRedundantVariableValidation(Rule):
             "Only exact, syntax-parsed tautologies over the validation block's own variable are reported.",
             (
                 "Provider constraints, compound expressions containing a real domain predicate, dynamic types, "
-                "heterogeneous tuples, and validations of another variable are intentionally not inferred."
+                "heterogeneous tuple conversions, and validations of another variable are intentionally not inferred."
             ),
             "Detection covers .tf and .tf.json. Generated paths, fixtures and testdata are excluded. Safe block removal is limited to native .tf syntax.",
         ),
@@ -270,13 +271,12 @@ def _restates_type(
             return True
         if forbids_null and type_kind in _KEY_TYPES and _unary_call(can_argument, "keys") == (variable,):
             return True
-    return (
-        forbids_null
-        and type_kind is _TypeKind.BOOL
-        and (
-            _is_exhaustive_boolean_equality(normalized, variable)
-            or _is_exhaustive_boolean_contains(normalized, variable)
-        )
+    if not forbids_null:
+        return False
+    if type_kind in _LENGTH_TYPES:
+        return _is_nonnegative_length_check(normalized, variable)
+    return type_kind is _TypeKind.BOOL and (
+        _is_exhaustive_boolean_equality(normalized, variable) or _is_exhaustive_boolean_contains(normalized, variable)
     )
 
 
@@ -294,6 +294,16 @@ def _is_non_null_check(condition: tuple[str, ...], variable: str) -> bool:
         and len(operands) == _BINARY_PART_COUNT
         and {strip_outer_parentheses(part) for part in operands} == {(variable,), ("null",)}
     )
+
+
+def _is_nonnegative_length_check(condition: tuple[str, ...], variable: str) -> bool:
+    if (operands := _top_level_split(condition, ">=")) is not None and len(operands) == _BINARY_PART_COUNT:
+        length, bound = operands
+    elif (operands := _top_level_split(condition, "<=")) is not None and len(operands) == _BINARY_PART_COUNT:
+        bound, length = operands
+    else:
+        return False
+    return strip_outer_parentheses(bound) == ("0",) and _unary_call(length, "length") == (variable,)
 
 
 def _unary_call(value: tuple[str, ...], function: str) -> tuple[str, ...] | None:
