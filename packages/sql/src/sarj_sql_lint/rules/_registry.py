@@ -30,6 +30,7 @@ from sarj_sql_lint.rules.no_redundant_nullability import NoRedundantNullability
 from sarj_sql_lint.rules.prefer_constrained_status import PreferConstrainedStatus
 from sarj_sql_lint.rules.prefer_jsonb import PreferJsonb
 from sarj_sql_lint.rules.prefer_text_over_varchar import PreferTextOverVarchar
+from sarj_sql_lint.rules.prefer_timestamp_range_predicate import PreferTimestampRangePredicate
 from sarj_sql_lint.rules.prefer_uuidv7_default import PreferUuidv7Default
 from sarj_sql_lint.rules.require_fk_index import RequireFkIndex
 
@@ -42,6 +43,7 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        PreferTimestampRangePredicate.id: PreferTimestampRangePredicate,
         NoRedundantNullability.id: NoRedundantNullability,
         DeclaredColumnBounds.id: DeclaredColumnBounds,
         NoMigrationComments.id: NoMigrationComments,

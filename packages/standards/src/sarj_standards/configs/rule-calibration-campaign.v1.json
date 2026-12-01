@@ -4039,6 +4039,14 @@
       "state": "pending",
       "evidence": "A synthetic Bash build returned success with partial output after a subshell masked producer exit 42. Pinned ShellCheck and the released bundles missed the reset. The candidate emitted one warning across 15 synthetic files and no findings across 72 tracked shell files. Scoped pipefail and explicit status handling preserved exit 42.",
       "outcome": "Keep SARJ319 at warning for an explicit Bash subshell reset with a proven failing local producer and a plain tee consumer. Preserve intentional status handling through manual remediation."
+    },
+    {
+      "task": "rule-audit/sql/prefer-timestamp-range-predicate",
+      "family": "sql",
+      "ruleId": "prefer-timestamp-range-predicate",
+      "state": "pending",
+      "evidence": "On PostgreSQL 18 the cast and half-open range agreed on 500,006 synthetic rows, including nulls and both day boundaries. The range used the ordinary timestamp B-tree as an index condition. The cast used an index condition when a matching expression index was present.",
+      "outcome": "Stage SARJ134 at WARNING with manual guidance for direct, schema-qualified reads of same-file fresh tables with a proven timestamp type and plain B-tree. Keep broader calibration pending."
     }
   ]
 }
