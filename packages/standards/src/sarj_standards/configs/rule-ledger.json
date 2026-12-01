@@ -241,6 +241,7 @@
       "prefer-walrus-comprehension-filter",
       "prefer-walrus-regex-match",
       "prefer-walrus-stream-loop",
+      "preserve-json-merge-patch-nulls",
       "production-derived-test-cases",
       "psycopg-sql-format-field-mismatch",
       "pytest-fixture-returns-bare-tuple",
@@ -811,7 +812,8 @@
       "SARJ620",
       "SARJ621",
       "SARJ624",
-      "SARJ625"
+      "SARJ625",
+      "SARJ631"
     ],
     "sql": [
       "SARJ101",

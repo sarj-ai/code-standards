@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "8062c27286c02cb69065a9d75565a58703105d83ea3f35b7b3de8124fa8605c9",
-  "cliSha256": "c818196835183182e1312a1a59789b6999dc5e55826952232298b250836359fc",
+  "catalogSha256": "0b4160f9a9d3ecf22d85327a6db7c818df38d4dc93c0b7ab13b27bcdc24b9491",
+  "cliSha256": "cb7fe676112534f61e91db16fdeab495c4fec1c03ce05bb657fe5b57e66c7ef1",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -23901,6 +23901,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Stream loop assigns and then breaks"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:preserve-json-merge-patch-nulls": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/templates.py",
+              "source": "from typing import Annotated\n\nfrom fastapi import APIRouter, Body, Depends\nfrom pydantic import BaseModel\n\n\nclass Template(BaseModel):\n    label: str | None = None\n\n\ndef read_template() -> Template:\n    return Template(label=\"old\")\n\n\nrouter = APIRouter()\n\n\n@router.patch(\"/template\", response_model=Template, response_model_exclude_none=True)\ndef patch_template(\n    body: Annotated[Template, Body(media_type=\"application/merge-patch+json\")],\n    current: Annotated[Template, Depends(read_template)],\n) -> Template:\n    return current.model_copy(\n        update=body.model_dump(exclude_unset=True, exclude_none=True)\n    )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/templates.py",
+          "id": "lost-explicit-merge-patch-null",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A model update drops an explicit clear"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/templates.py",
+              "source": "from typing import Annotated\n\nfrom fastapi import APIRouter, Body, Depends\nfrom pydantic import BaseModel\n\n\nclass Template(BaseModel):\n    label: str | None = None\n\n\ndef read_template() -> Template:\n    return Template(label=\"old\")\n\n\nrouter = APIRouter()\n\n\n@router.patch(\"/template\", response_model=Template, response_model_exclude_none=True)\ndef patch_template(\n    body: Annotated[Template, Body(media_type=\"application/merge-patch+json\")],\n    current: Annotated[Template, Depends(read_template)],\n) -> Template:\n    return current.model_copy(update=body.model_dump(exclude_unset=True))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/templates.py",
+          "id": "preserved-explicit-merge-patch-null",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A model update preserves an explicit clear"
         }
       ],
       "optionsSchemaSource": null
