@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "a2fd323a6b7c57563f585d507c66eabad81b2e6653cdb3e4c27a3f8d1c83ef30",
-  "cliSha256": "af2f75cbf772c8312766cdaadacac59a47eca0881029066d9a7a6febfc17e935",
+  "catalogSha256": "a9912f067e728cb3a40e1dc04c4d8c51d612dc19ca84a1efc90e17f17c20c505",
+  "cliSha256": "943b8bc2fa3837b92702fea468cd270b20ea768d75f0a724b4f94575f1692ff2",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -12082,7 +12082,7 @@
           "files": [
             {
               "path": "app/lifecycle.py",
-              "source": "import asyncio\nfrom contextlib import asynccontextmanager\n\n\n@asynccontextmanager\nasync def lifespan():\n    task = asyncio.create_task(work())\n    try:\n        yield\n    finally:\n        task.cancel()\n"
+              "source": "import asyncio\nfrom contextlib import asynccontextmanager\n\n\n@asynccontextmanager\nasync def lifespan():\n    task = asyncio.create_task(work())\n    try:\n        yield\n    finally:\n        if not task.done():\n            task.cancel()\n"
             }
           ],
           "fixedFiles": [],
@@ -12090,14 +12090,14 @@
           "id": "cancel-without-settlement",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "Cancelling does not wait for the owned child"
+          "title": "Cancelling a pending child does not wait for it"
         },
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "app/lifecycle.py",
-              "source": "import asyncio\nfrom contextlib import asynccontextmanager\n\n\n@asynccontextmanager\nasync def lifespan():\n    task = asyncio.create_task(work())\n    try:\n        yield\n    finally:\n        task.cancel()\n        await asyncio.gather(task, return_exceptions=True)\n"
+              "source": "import asyncio\nfrom contextlib import asynccontextmanager\n\n\n@asynccontextmanager\nasync def lifespan():\n    task = asyncio.create_task(work())\n    try:\n        yield\n    finally:\n        if not task.done():\n            task.cancel()\n        await asyncio.gather(task, return_exceptions=True)\n"
             }
           ],
           "fixedFiles": [],
