@@ -316,6 +316,7 @@ _DIAGNOSTIC_PRECEDENCE = MappingProxyType(
         "SARJ465": frozenset({"SARJ071", "SARJ569"}),
         "SARJ491": frozenset({"SARJ400"}),
         "SARJ573": frozenset({"SARJ530"}),
+        "SARJ579": frozenset({"SARJ592"}),
         "SARJ584": frozenset({"SARJ468"}),
         "SARJ611": frozenset({"SARJ530"}),
         "SARJ613": frozenset({"SARJ530"}),
