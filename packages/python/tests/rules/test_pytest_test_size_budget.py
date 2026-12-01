@@ -80,3 +80,81 @@ def test_statement_budget_excludes_the_docstring(count: int, expected: list[tupl
 def test_counts_nested_statements_but_not_nested_function_bodies() -> None:
     nested = "    def fake():\n" + "        step()\n" * 20 + "    with lock():\n" + "        step()\n" * 14
     assert _check("def test_x():\n" + nested) == [(1, "`test_x` has 16 statements")]
+
+
+@pytest.mark.parametrize(
+    ("imports", "exception", "exit_statement"),
+    [
+        ("", "AssertionError", "return"),
+        ("from builtins import AssertionError as BatchCheckFailed\n", "BatchCheckFailed", "return None"),
+    ],
+)
+def test_describes_the_failed_assertion_instead_of_a_generic_branch(
+    imports: str, exception: str, exit_statement: str
+) -> None:
+    source = (
+        imports + "def test_batch():\n"
+        "    settled = settled_calls()\n"
+        "    try:\n"
+        "        assert settled == 1\n"
+        f"    except {exception}:\n"
+        f"        {exit_statement}\n"
+        "    assert no_calls_pending()\n"
+    )
+
+    assert _check(source) == [
+        (
+            3 + imports.count("\n"),
+            (
+                "`test_batch` can pass after its assertion fails. Let AssertionError propagate to pytest. "
+                "Use pytest.raises around the operation only if raising is the intended outcome."
+            ),
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    ("prefix", "prior_oracle", "body", "expected_line"),
+    [
+        ("", "", "        raise\n", 3),
+        ("", "", "        assert settled_calls_from_store() == 1\n        return\n", 3),
+        ("from service import BatchError as AssertionError\n", "", "        return\n", 4),
+        ("", "    assert batch_started()\n", "        return\n", 4),
+        ("import pytest\n@pytest.mark.xfail(strict=True)\n", "", "        return\n", 5),
+    ],
+    ids=["reraise", "fallback", "shadowed", "prior-assertion", "expected-failure"],
+)
+def test_preserves_the_generic_branch_warning_when_suppression_is_not_proven(
+    prefix: str, prior_oracle: str, body: str, expected_line: int
+) -> None:
+    source = (
+        prefix + "def test_batch():\n" + prior_oracle + "    settled = settled_calls()\n"
+        "    try:\n"
+        "        assert settled == 1\n"
+        "    except AssertionError:\n" + body
+    )
+
+    assert _check(source) == [(expected_line, "`test_batch` uses `try/except`")]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import pytest\ndef test_batch():\n    with pytest.raises(AssertionError):\n        inspect_batch()\n",
+        (
+            "def helper():\n    try:\n        assert settled_calls() == 1\n    except AssertionError:\n        return\n"
+            "def test_batch():\n    start_batch()\n"
+        ),
+        (
+            "from contextlib import suppress\ndef test_batch():\n    with suppress(AssertionError):\n"
+            "        assert settled_calls() == 1\n    assert settled_calls_from_store() == 1\n"
+        ),
+        (
+            "from contextlib import suppress\ndef test_batch(suppress):\n    with suppress(AssertionError):\n"
+            "        assert settled_calls() == 1\n"
+        ),
+    ],
+    ids=["expected-exception", "helper-and-smoke", "separate-oracle", "shadowed-suppress"],
+)
+def test_allows_other_oracles_and_non_test_handlers(source: str) -> None:
+    assert _check(source) == []
