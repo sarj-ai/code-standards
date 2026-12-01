@@ -26,6 +26,7 @@ from sarj_sql_lint.rule_base import (
     source_location,
     split_statements,
 )
+from sarj_sql_lint.rules._dbmate_backfill import locked_backfill
 
 
 if TYPE_CHECKING:
@@ -63,10 +64,11 @@ class MixedMigrationPhases(Rule):
     code = "SARJ119"
     documentation = RuleDocumentation(
         default_level=DefaultLevel.WARNING,
-        summary="Review existing-table migrations that combine backfill, enforcement, and contract phases.",
+        summary="Review mixed migration phases and PostgreSQL backfills under an exclusive schema lock.",
         rationale=(
             "Combining data movement with destructive or enforcing schema changes removes deployment checkpoints and "
-            "makes lock duration, rollback, and compatibility harder to control."
+            "makes lock duration, rollback, and compatibility harder to control. PostgreSQL holds an exclusive "
+            "schema lock through an adjacent backfill in the same dbmate batch."
         ),
         remediation=(
             "Split expand, backfill, enforcement, and contract work into independently deployable migrations. "
@@ -78,7 +80,9 @@ class MixedMigrationPhases(Rule):
             "Only authored production migration forward sections are checked; generated migrations, dumps, tests, fixtures, schemas, and rollback sections are excluded.",
             "Fresh-table seed data, indexes, and constraints are folded into the table's expand phase.",
             "Dollar-quoted procedure and anonymous-block bodies and dynamically executed SQL are intentionally ignored.",
-            "The rule reports BACKFILL plus CONTRACT or three distinct phases; two-phase expand/backfill and backfill/enforce migrations remain reviewable without a finding.",
+            "The general phase check reports BACKFILL plus CONTRACT or three distinct phases.",
+            "In a PostgreSQL dbmate up section, the rule also reports a plain UPDATE immediately after adding an unconstrained column to the same existing table when the UPDATE has no WHERE clause or only checks that an added column IS NULL. Joins, CTEs, other predicates and intervening statements are outside this check.",
+            "dbmate sends a section as a single SQL batch even with transaction:false. Separate sections or files are evaluated separately.",
             "Header comments cannot waive phase findings; operational review belongs in the change description.",
         ),
         examples=(
@@ -96,6 +100,44 @@ class MixedMigrationPhases(Rule):
                 ),
                 focus_path=PurePosixPath("migrations/004_credentials.sql"),
                 expected_count=1,
+                public=True,
+            ),
+            RuleExample(
+                example_id="add-column-and-backfill",
+                scenario="dbmate-lock-lifetime",
+                title="A dbmate backfill extends the exclusive lock from adding a column",
+                outcome=ExampleOutcome.MATCH,
+                files=(
+                    ExampleFile.sql(
+                        "migrations/005_normalized_name.sql",
+                        "-- migrate:up\n"
+                        "ALTER TABLE account ADD COLUMN normalized_name TEXT;\n"
+                        "UPDATE account SET normalized_name = LOWER(name) WHERE normalized_name IS NULL;\n",
+                    ),
+                ),
+                focus_path=PurePosixPath("migrations/005_normalized_name.sql"),
+                expected_count=1,
+                public=True,
+            ),
+            RuleExample(
+                example_id="add-column-before-separate-backfill",
+                scenario="dbmate-lock-lifetime",
+                title="The schema migration commits before the backfill",
+                outcome=ExampleOutcome.NO_MATCH,
+                files=(
+                    ExampleFile.sql(
+                        "migrations/005_normalized_name.sql",
+                        "-- migrate:up\nALTER TABLE account ADD COLUMN normalized_name TEXT;\n",
+                    ),
+                    ExampleFile.sql(
+                        "migrations/006_backfill_normalized_name.sql",
+                        "-- migrate:up\n"
+                        "UPDATE account SET normalized_name = LOWER(name)\n"
+                        "WHERE id >= 1000 AND id < 2000 AND normalized_name IS NULL;\n",
+                    ),
+                ),
+                focus_path=PurePosixPath("migrations/005_normalized_name.sql"),
+                expected_count=0,
                 public=True,
             ),
             RuleExample(
@@ -131,7 +173,7 @@ class MixedMigrationPhases(Rule):
             return []
         forward = _forward_section(source)
         masked = _mask_dollar_bodies(forward, mask_sql_literals_and_comments(forward, mask_dollar_literals=True))
-        return _find_mixed_phase_diagnostic(path, masked, self.code)
+        return _find_mixed_phase_diagnostic(path, masked, self.code) or locked_backfill(path, source, masked, self.code)
 
 
 def _find_mixed_phase_diagnostic(path: Path, masked: str, code: str) -> list[Diagnostic]:
