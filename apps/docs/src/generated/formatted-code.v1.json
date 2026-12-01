@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "04eed5ab919d006ffbdd46b030450fbacfb150d1d02064de5c0a01b852239c9d",
-  "cliSha256": "f93318e24ab466478160e8a8cb86495e856517ab9621e6db4fb5f810271e7adf",
+  "catalogSha256": "714c1542a529461d633670f1ef16a26e496d13f1910497bf51136be7239cd340",
+  "cliSha256": "2f9e9d6002bdd4840f0627fb9a42076fb133be7208656cde37ca69a95e3c972c",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -24042,6 +24042,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "One straight-line test per outcome"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_batch.py",
+              "source": "from contextlib import suppress\n\n\ndef test_settles_one_call():\n    with suppress(AssertionError):\n        assert settled_calls() == 1\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_batch.py",
+          "id": "suppressed-assertion",
+          "outcome": "reject",
+          "scenarioId": "assertion-failure",
+          "title": "Let a failed outcome assertion fail the test"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_batch.py",
+              "source": "def test_settles_one_call():\n    assert settled_calls() == 1\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_batch.py",
+          "id": "visible-assertion-failure",
+          "outcome": "accept",
+          "scenarioId": "assertion-failure",
+          "title": "Assert the observed result directly"
         }
       ],
       "optionsSchemaSource": null

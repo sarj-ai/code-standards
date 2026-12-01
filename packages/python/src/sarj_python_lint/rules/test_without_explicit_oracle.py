@@ -15,21 +15,19 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_names import assigned_values
 from sarj_python_lint.rules._paths import is_test_path
-from sarj_python_lint.rules._pytest import uses_benchmark_fixture
+from sarj_python_lint.rules._pytest import collected_unit_tests, uses_benchmark_fixture
 from sarj_python_lint.rules._test_assertions import names_verification, reads_as_verification
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterator
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
 
 
 type _Function = ast.FunctionDef | ast.AsyncFunctionDef
-_NON_UNIT_MARKS = frozenset({"benchmark", "lto", "lto_judge", "skip", "skipif", "xfail"})
 
 
 @final
@@ -91,7 +89,7 @@ class NoExplicitTestOracle(Rule):
         if not is_test_path(context.path) or context.path.name == "conftest.py" or context.generated:
             return []
         tree = context.tree
-        if tree is None or _opts_out(tree.body) or not _scope_marks(tree.body, context.imports):
+        if tree is None or not (tests := tuple(collected_unit_tests(tree, context.imports))):
             return []
         helpers = _oracle_helpers(tree, context.imports)
         return [
@@ -106,7 +104,7 @@ class NoExplicitTestOracle(Rule):
                     "observe the outcome, reuse existing coverage, or retain an intentional smoke/no-throw test."
                 ),
             )
-            for function in _collected_tests(tree, context.imports)
+            for function in tests
             if not uses_benchmark_fixture(function)
             and not _has_oracle(function, helpers, context.imports)
             and not _calls_fixture(function)
@@ -147,83 +145,6 @@ def _oracle_helpers(tree: ast.Module, imports: ImportIndex) -> frozenset[str]:
         if updated == helpers:
             return helpers
         helpers = updated
-
-
-def _opts_out(statements: Sequence[ast.stmt]) -> bool:
-    return any(
-        isinstance(target, ast.Name)
-        and target.id == "__test__"
-        and (not isinstance(value, ast.Constant) or value.value is not True)
-        for target, value in assigned_values(statements)
-    )
-
-
-def _scope_marks(statements: Sequence[ast.stmt], imports: ImportIndex) -> bool:
-    for target, value in assigned_values(statements):
-        if isinstance(target, ast.Name) and target.id == "pytestmark":
-            marks = value.elts if isinstance(value, (ast.List, ast.Tuple)) else [value]
-            if not _safe_marks(marks, imports):
-                return False
-    return True
-
-
-def _disabled_tests(statements: Sequence[ast.stmt]) -> frozenset[str]:
-    return frozenset(
-        ast.unparse(target.value)
-        for target, value in assigned_values(statements)
-        if (
-            isinstance(target, ast.Attribute)
-            and target.attr == "__test__"
-            and (not isinstance(value, ast.Constant) or value.value is not True)
-        )
-    )
-
-
-def _safe_marks(decorators: Sequence[ast.expr], imports: ImportIndex) -> bool:
-    for decorator in decorators:
-        target = decorator.func if isinstance(decorator, ast.Call) else decorator
-        qualified = imports.resolved_qualified_name(target)
-        if qualified is None or not qualified.startswith("pytest.mark."):
-            return False
-        if qualified.rsplit(".", 1)[-1] in _NON_UNIT_MARKS:
-            return False
-    return True
-
-
-def _collected_tests(tree: ast.Module, imports: ImportIndex) -> Iterator[_Function]:
-    disabled = _disabled_tests(tree.body)
-    for statement in tree.body:
-        if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            if _test_function(statement, disabled, imports):
-                yield statement
-        elif isinstance(statement, ast.ClassDef) and statement.name not in disabled and _test_class(statement, imports):
-            yield from _class_tests(statement, disabled, imports)
-
-
-def _class_tests(node: ast.ClassDef, disabled: frozenset[str], imports: ImportIndex) -> Iterator[_Function]:
-    class_disabled = _disabled_tests(node.body) | frozenset(
-        name.removeprefix(f"{node.name}.") for name in disabled if name.startswith(f"{node.name}.")
-    )
-    for child in node.body:
-        if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) and _test_function(
-            child, class_disabled, imports
-        ):
-            yield child
-
-
-def _test_function(node: _Function, disabled: frozenset[str], imports: ImportIndex) -> bool:
-    return node.name.startswith("test_") and node.name not in disabled and _safe_marks(node.decorator_list, imports)
-
-
-def _test_class(node: ast.ClassDef, imports: ImportIndex) -> bool:
-    if not node.name.startswith("Test") or node.bases or node.keywords or _opts_out(node.body):
-        return False
-    if any(
-        isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) and child.name in {"__init__", "__new__"}
-        for child in node.body
-    ):
-        return False
-    return _safe_marks(node.decorator_list, imports) and _scope_marks(node.body, imports)
 
 
 def _calls_fixture(function: _Function) -> bool:
