@@ -7,9 +7,15 @@ from sarj_rule_contracts.examples import verify_native_rule
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.cancel_owned_task_without_join import CancelOwnedTaskWithoutJoin
+from sarj_python_lint.rules.no_unobserved_task_exception import NoUnobservedTaskException
 
 
 _BASE = "import asyncio\nfrom contextlib import asynccontextmanager\n\n@asynccontextmanager\nasync def lifespan():\n    task = asyncio.create_task(work())\n    try:\n        yield\n    finally:\n        task.cancel()\n"
+_GUARDED = _BASE.replace("        task.cancel()", "        if not task.done():\n            task.cancel()")
+_FLAG = _BASE.replace("lifespan()", "lifespan(*, drain: bool)")
+_JOIN = "await asyncio.gather(task, return_exceptions=True)\n"
+
+
 CASES = (
     EvaluationCase("cancel-without-join", Language.PYTHON, _BASE, ExpectedOutcome.MATCH),
     EvaluationCase(
@@ -42,11 +48,50 @@ CASES = (
         "gather-after-cancel", Language.PYTHON, _BASE + "        await asyncio.gather(task, return_exceptions=True)\n"
     ),
     EvaluationCase("wait-after-cancel", Language.PYTHON, _BASE + "        await asyncio.wait([task])\n"),
-    EvaluationCase("joined-before-cancel", Language.PYTHON, _BASE.replace("    try:", "    await task\n    try:")),
+    EvaluationCase("joined-before-cancel", Language.PYTHON, _GUARDED.replace("    try:", "    await task\n    try:")),
     EvaluationCase(
-        "observed-done",
+        "cancel-while-pending",
         Language.PYTHON,
-        _BASE.replace("        task.cancel()", "        if not task.done():\n            task.cancel()"),
+        _GUARDED,
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "cancel-only-on-settled-path", Language.PYTHON, _GUARDED.replace("if not task.done():", "if task.done():")
+    ),
+    EvaluationCase("join-after-guard-preserves-owner-cancellation", Language.PYTHON, _GUARDED + "        " + _JOIN),
+    EvaluationCase(
+        "join-while-still-pending",
+        Language.PYTHON,
+        _GUARDED + "        if not task.done():\n            await task\n",
+    ),
+    EvaluationCase(
+        "join-on-one-path",
+        Language.PYTHON,
+        _FLAG + "        if drain:\n            " + _JOIN,
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "join-flag-is-always-true",
+        Language.PYTHON,
+        (_FLAG + "        if drain:\n            " + _JOIN)
+        .replace("import asyncio\n", "import asyncio\nfrom typing import Literal\n")
+        .replace("drain: bool", "drain: Literal[True]"),
+    ),
+    EvaluationCase(
+        "join-on-every-cancel-path",
+        Language.PYTHON,
+        _FLAG.replace(
+            "        task.cancel()\n",
+            "        if drain:\n            task.cancel()\n        if drain:\n            " + _JOIN,
+        ),
+    ),
+    EvaluationCase(
+        "taskgroup-owns-settlement",
+        Language.PYTHON,
+        _GUARDED.replace(
+            "    task = asyncio.create_task(work())\n    try:\n        yield\n    finally:\n",
+            "    async with asyncio.TaskGroup() as group:\n        task = group.create_task(work())\n        yield\n",
+        ),
     ),
     EvaluationCase("cleanup-helper", Language.PYTHON, _BASE + "        await finish_task(task)\n"),
     EvaluationCase(
@@ -64,7 +109,16 @@ CASES = (
     EvaluationCase(
         "ensure-existing-future",
         Language.PYTHON,
-        _BASE.replace("asyncio.create_task(work())", "asyncio.ensure_future(existing)"),
+        _GUARDED.replace("asyncio.create_task(work())", "asyncio.ensure_future(existing)"),
+    ),
+    EvaluationCase("shadowed-task-factory", Language.PYTHON, _GUARDED.replace("lifespan()", "lifespan(asyncio)")),
+    EvaluationCase(
+        "opaque-join-with-shadowed-name",
+        Language.PYTHON,
+        (_FLAG + "        if drain:\n            " + _JOIN)
+        .replace("lifespan(*,", "lifespan(gather, *,")
+        .replace("asyncio.gather", "gather")
+        .replace("import asyncio\n", "import asyncio\nfrom asyncio import gather\n"),
     ),
     EvaluationCase("unknown-factory", Language.PYTHON, _BASE.replace("asyncio.create_task(work())", "spawn(work())")),
     EvaluationCase("undecorated", Language.PYTHON, _BASE.replace("@asynccontextmanager\n", "")),
@@ -114,7 +168,9 @@ CASES = (
     EvaluationCase(
         "suppressed",
         Language.PYTHON,
-        _BASE.replace("task.cancel()", "task.cancel()  # sarj-noqa: SARJ536 -- supervisor settles at process boundary"),
+        _GUARDED.replace(
+            "task.cancel()", "task.cancel()  # sarj-noqa: SARJ536 -- supervisor settles at process boundary"
+        ),
     ),
     EvaluationCase("generated", Language.PYTHON, "# @generated\n" + _BASE),
     EvaluationCase(
@@ -142,6 +198,22 @@ def test_ensure_future_requires_a_new_local_coroutine() -> None:
 
 def test_repeated_cancel_reports_the_owned_task_once() -> None:
     assert len(CancelOwnedTaskWithoutJoin().check(Path("app/lifecycle.py"), _BASE + "        task.cancel()\n")) == 1
+
+
+@pytest.mark.parametrize("target", ["task", "task: asyncio.Task[None]"])
+def test_reports_only_the_lifecycle_diagnostic(tmp_path: Path, target: str) -> None:
+    path = tmp_path / "lifecycle.py"
+    source = _GUARDED.replace("task = asyncio.create_task", f"{target} = asyncio.create_task")
+    path.write_text(source)
+    findings = analyze([CancelOwnedTaskWithoutJoin.id, NoUnobservedTaskException.id], [path], root=tmp_path)
+    assert [(finding.code, finding.line, finding.col) for finding in findings] == [("SARJ536", 11, 13)]
+
+
+def test_custom_factory_keeps_the_outcome_diagnostic(tmp_path: Path) -> None:
+    path = tmp_path / "lifecycle.py"
+    path.write_text(_GUARDED.replace("    try:", "    loop.set_task_factory(custom)\n    try:"))
+    findings = analyze([CancelOwnedTaskWithoutJoin.id, NoUnobservedTaskException.id], [path], root=tmp_path)
+    assert [finding.code for finding in findings] == [NoUnobservedTaskException.code]
 
 
 def test_documented_examples() -> None:
