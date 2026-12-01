@@ -540,6 +540,7 @@
       "no-unsafe-command-argument-interpolation",
       "no-wildcard-secret-read-permission",
       "slack-event-text-in-mrkdwn",
+      "subshell-masked-pipeline-failure",
       "workflow-embedded-program"
     ]
   },
@@ -878,7 +879,8 @@
       "SARJ315",
       "SARJ316",
       "SARJ317",
-      "SARJ318"
+      "SARJ318",
+      "SARJ319"
     ]
   },
   "retired": [

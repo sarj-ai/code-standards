@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "5bd3167f723060a30e75a8578a45b3137bc80e340155422dab68189f554b057f",
-  "cliSha256": "c3c542caf9a07fbb1f0d5006e580e588519bc32bc6f61539ab423217e2b65491",
+  "catalogSha256": "ee8ee36007e3f29531651fa84a04eb1e1bf449fb32476ce36ecd9b9566ceeebe",
+  "cliSha256": "ceb1ba99c643432e72a155fb330d640fcc61dc7eb7bdf77e83948b8530371e90",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -28563,6 +28563,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A PR title reaches Slack markup unchanged"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:subshell-masked-pipeline-failure": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "build-worker.sh",
+              "source": "#!/usr/bin/env bash\nset -eo pipefail\n\nassemble_worker() {\n  printf '%s\\n' 'worker:module'\n  return 42\n}\n\n(\n  set +o pipefail\n  assemble_worker | tee worker.manifest\n)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "build-worker.sh",
+          "id": "masked-worker-status",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A subshell reset hides the worker failure"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "build-worker.sh",
+              "source": "#!/usr/bin/env bash\nset -eo pipefail\n\nassemble_worker() {\n  printf '%s\\n' 'worker:module'\n  return 42\n}\n\n(\n  set -o pipefail\n  assemble_worker | tee worker.manifest\n)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "build-worker.sh",
+          "id": "scoped-pipefail",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The subshell propagates the worker failure"
         }
       ],
       "optionsSchemaSource": null
