@@ -1075,6 +1075,8 @@ const RULES = {
   "@eslint-react/web-api-no-leaked-resize-observer": "warn",
   "effects/no-pass-live-state-to-parent": "warn",
   "effects/no-pass-data-to-parent": "warn",
+  // The bundled adapter limits this rule to helpers declared inside the effect.
+  "effects/no-derived-state": "warn",
   "react/iframe-missing-sandbox": "error",
   "@eslint-react/dom-no-unsafe-iframe-sandbox": "error",
   "oxc/bad-min-max-func": "error",
