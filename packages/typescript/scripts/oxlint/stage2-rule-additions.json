@@ -31,6 +31,7 @@
     "@eslint-react/web-api-no-leaked-resize-observer": { "level": "warn", "findings": "6 across the four leak rules, Platform only, one real leak" },
     "effects/no-pass-live-state-to-parent": { "level": "warn" },
     "effects/no-pass-data-to-parent": { "level": "warn" },
+    "effects/no-derived-state": { "level": "warn", "note": "Review state written through a synchronous helper declared and called inside the effect." },
     "react/iframe-missing-sandbox": { "level": "error", "findings": "portal 3" },
     "@eslint-react/dom-no-unsafe-iframe-sandbox": { "level": "error" },
     "oxc/bad-min-max-func": { "level": "error" },
