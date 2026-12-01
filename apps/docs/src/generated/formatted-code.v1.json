@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "b9032af28f6a834c79a9def1092d00ca8aa6a5bfcc63866151d7938ce6c9ed4d",
-  "cliSha256": "70ef0fb416d80895381ce6d17bf4e849fd31c51c482d15607d2d2334d54ef3fe",
+  "catalogSha256": "00ebad778aa639dac0bcc865dc8d7c8160dff189f9bd329af519c1bd410c0368",
+  "cliSha256": "3814fd93f94b2ee5a7252fc38cdc01cdc207ba953f7239b0c62f8ca4d0ebb4d5",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -1922,6 +1922,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Durable-data bucket without a deletion guard"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:unstable-sorted-instance-identity": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"member_ids\" {\n  type = list(string)\n}\n\nresource \"terraform_data\" \"member\" {\n  for_each         = toset(var.member_ids)\n  triggers_replace = each.key\n}\n\nmoved {\n  from = terraform_data.member[0]\n  to   = terraform_data.member[\"api\"]\n}\n\nmoved {\n  from = terraform_data.member[1]\n  to   = terraform_data.member[\"worker\"]\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "keyed-instance-moves",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Stable member keys retain the existing instances"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"member_ids\" {\n  type = list(string)\n}\n\nresource \"terraform_data\" \"member\" {\n  count            = length(sort(var.member_ids))\n  triggers_replace = sort(var.member_ids)[count.index]\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "sorted-count-replacement",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Appending an earlier-sorting member replaces the instances at shifted indices"
         }
       ],
       "optionsSchemaSource": null

@@ -341,7 +341,8 @@
       "no-unused-module-inputs",
       "no-unused-module-outputs",
       "require-deletion-protection",
-      "require-prevent-destroy-on-irreplaceable"
+      "require-prevent-destroy-on-irreplaceable",
+      "unstable-sorted-instance-identity"
     ],
     "oxlint": [
       "directive-no-duplicate-disable",
@@ -864,7 +865,8 @@
       "SARJ222",
       "SARJ223",
       "SARJ224",
-      "SARJ225"
+      "SARJ225",
+      "SARJ227"
     ],
     "text": [
       "SARJ300",
