@@ -1,0 +1,259 @@
+from __future__ import annotations
+
+import ast
+from pathlib import PurePosixPath
+from typing import TYPE_CHECKING, Final, final, override
+
+from sarj_python_lint.rule_base import (
+    AutofixPolicy,
+    Diagnostic,
+    ExampleFile,
+    ExampleOutcome,
+    Rule,
+    RuleCategory,
+    RuleDocumentation,
+    RuleExample,
+    Severity,
+)
+from sarj_python_lint.rules._logging import LOG_METHODS, is_logger_expr
+from sarj_python_lint.rules._paths import is_test_path
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._imports import ImportIndex
+
+
+_PYDANTIC: Final = frozenset({"pydantic", "pydantic_core"})
+_VALIDATION_METHODS: Final = frozenset(
+    {
+        "model_validate",
+        "model_validate_json",
+        "model_validate_strings",
+        "validate_python",
+        "validate_json",
+        "validate_strings",
+    }
+)
+_NON_MESSAGE_KEYWORDS: Final = frozenset({"exc_info", "stack_info", "stacklevel"})
+_SCOPES: Final = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
+_MESSAGE = (
+    "This log call renders the Pydantic validation error `{name}`, whose text or error list repeats the rejected "
+    "input values. Log `{name}.error_count()` or selected fields such as each error's `loc` and `type` instead."
+)
+
+
+@final
+class NoValidationErrorTextInLog(Rule):
+    id = "no-validation-error-text-in-log"
+    code = "SARJ617"
+    documentation = RuleDocumentation(
+        default_level=Severity.WARNING,
+        summary="Do not log the text of a Pydantic validation error, which repeats the rejected input.",
+        rationale=(
+            "A Pydantic v2 ValidationError renders every failing value as `input_value=...`, and `errors()` returns "
+            "each input unless `include_input=False` is passed. Logging the error therefore copies the rejected "
+            "payload, settings or model output into log storage, which has broader readership and longer retention "
+            "than the input. Rejected input is exactly the data nobody has vetted, including credentials and personal "
+            "data."
+        ),
+        remediation=(
+            "Log `exc.error_count()` or selected fields such as each error's `loc` and `type`. "
+            "`errors(include_input=False)` still carries custom messages and context that can repeat the value, "
+            "and `hide_input_in_errors=True` hides the input only from the error text, not from `errors()`."
+        ),
+        category=RuleCategory.SECURITY,
+        autofix=AutofixPolicy.NONE,
+        limitations=(
+            (
+                "Checks `except` handlers that bind a `ValidationError` imported from pydantic or pydantic_core, alone or "
+                "in a tuple, whose `try` body visibly validates: a native validation method such as `model_validate` or "
+                "`validate_python`, or a call to a capitalized class name."
+            ),
+            (
+                "Reports recognized logger calls whose arguments render the bound error: the name itself, `str()`, "
+                "`repr()`, an f-string, `%` or `.format()` interpolation, a container of these, or a whole `errors()` "
+                "list with any arguments, followed through simple local assignments in the handler. A comprehension "
+                "that selects fields from `errors()` is accepted."
+            ),
+            (
+                "A log call that also passes the whole input of a native validation method is accepted as deliberate "
+                "input logging. In files that mention `hide_input_in_errors`, only `errors()` is reported, because "
+                "that setting hides the input from the error text alone. `exc_info` tracebacks, raised exceptions, "
+                "HTTP responses and interprocedural flows are not checked. Pydantic v1 errors do not render input. Tests and generated "
+                "files are excluded."
+            ),
+        ),
+        examples=(
+            RuleExample(
+                example_id="logs-error-text",
+                title="A rejected payload reaches the log through the error text",
+                outcome=ExampleOutcome.MATCH,
+                files=(
+                    ExampleFile.python(
+                        "app/webhooks.py",
+                        "import logging\n\nfrom pydantic import BaseModel, ValidationError\n\n"
+                        "logger = logging.getLogger(__name__)\n\n\n"
+                        "class Event(BaseModel):\n    customer_email: str\n\n\n"
+                        "def parse(payload: dict[str, object]) -> Event | None:\n"
+                        "    try:\n        return Event.model_validate(payload)\n"
+                        "    except ValidationError as exc:\n"
+                        "        logger.warning('invalid event: %s', exc)\n        return None\n",
+                    ),
+                ),
+                focus_path=PurePosixPath("app/webhooks.py"),
+                expected_count=1,
+                public=True,
+            ),
+            RuleExample(
+                example_id="logs-error-locations",
+                title="The log keeps the failing locations without the input",
+                outcome=ExampleOutcome.NO_MATCH,
+                files=(
+                    ExampleFile.python(
+                        "app/webhooks.py",
+                        "import logging\n\nfrom pydantic import BaseModel, ValidationError\n\n"
+                        "logger = logging.getLogger(__name__)\n\n\n"
+                        "class Event(BaseModel):\n    customer_email: str\n\n\n"
+                        "def parse(payload: dict[str, object]) -> Event | None:\n"
+                        "    try:\n        return Event.model_validate(payload)\n"
+                        "    except ValidationError as exc:\n"
+                        "        logger.warning('invalid event: %s', [error['loc'] for error in exc.errors()])\n"
+                        "        return None\n",
+                    ),
+                ),
+                focus_path=PurePosixPath("app/webhooks.py"),
+                expected_count=0,
+                public=True,
+            ),
+        ),
+    )
+    description = documentation.summary
+
+    @override
+    def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        symbols = context.symbol_source
+        if "ValidationError" not in symbols:
+            return []
+        if context.tree is None or context.generated or is_test_path(context.path):
+            return []
+        imports = context.imports
+        hides_text = "hide_input_in_errors" in context.source
+        findings: list[Diagnostic] = []
+        for handler in context.nodes(ast.ExceptHandler):
+            name = handler.name
+            if name is None or not _catches_validation_error(handler.type, imports):
+                continue
+            attempt = context.parents.get(handler)
+            if not isinstance(attempt, (ast.Try, ast.TryStar)):
+                continue
+            inputs = _validated_inputs(attempt.body)
+            if inputs is None:
+                continue
+            findings.extend(
+                Diagnostic(
+                    context.path,
+                    call.lineno,
+                    call.col_offset + 1,
+                    self.code,
+                    _MESSAGE.format(name=name),
+                    severity=Severity.WARNING,
+                )
+                for call in _leaking_log_calls(handler, name, inputs, imports, hides_text=hides_text)
+                if not context.suppressions.is_suppressed(call.lineno, self.code)
+            )
+        return sorted(findings, key=lambda item: (item.line, item.col))
+
+
+def _catches_validation_error(node: ast.expr | None, imports: ImportIndex) -> bool:
+    match node:
+        case ast.Tuple(elts=elements):
+            return any(_catches_validation_error(element, imports) for element in elements)
+        case ast.Name() | ast.Attribute():
+            return imports.resolves(node, sources=_PYDANTIC, symbol="ValidationError")
+        case _:
+            return False
+
+
+def _scope_walk(statements: list[ast.stmt]) -> Iterator[ast.AST]:
+    pending: list[ast.AST] = list(reversed(statements))
+    while pending:
+        node = pending.pop()
+        yield node
+        pending.extend(reversed([child for child in ast.iter_child_nodes(node) if not isinstance(child, _SCOPES)]))
+
+
+def _validated_inputs(body: list[ast.stmt]) -> frozenset[str] | None:
+    validates = False
+    inputs: set[str] = set()
+    for node in _scope_walk(body):
+        if not isinstance(node, ast.Call):
+            continue
+        match node.func:
+            case ast.Attribute(attr=method) if method in _VALIDATION_METHODS:
+                validates = True
+                if node.args:
+                    inputs.add(ast.dump(node.args[0]))
+            case ast.Name(id=callee) | ast.Attribute(attr=callee) if callee[:1].isupper():
+                validates = True
+            case _:
+                pass
+    return frozenset(inputs) if validates else None
+
+
+def _leaking_log_calls(
+    handler: ast.ExceptHandler, name: str, inputs: frozenset[str], imports: ImportIndex, *, hides_text: bool
+) -> Iterator[ast.Call]:
+    tainted: set[str] = set() if hides_text else {name}
+    for node in _scope_walk(handler.body):
+        match node:
+            case ast.Assign(targets=[ast.Name(id=alias)], value=value) if _renders(value, tainted, name, imports):
+                tainted.add(alias)
+            case ast.Call(func=ast.Attribute(value=receiver, attr=method)) if method in LOG_METHODS and is_logger_expr(
+                receiver
+            ):
+                if _log_call_renders_error(node, tainted, name, inputs, imports):
+                    yield node
+            case _:
+                pass
+
+
+def _log_call_renders_error(
+    call: ast.Call, tainted: set[str], name: str, inputs: frozenset[str], imports: ImportIndex
+) -> bool:
+    message_keywords = [keyword.value for keyword in call.keywords if keyword.arg not in _NON_MESSAGE_KEYWORDS]
+    arguments = [*call.args, *message_keywords]
+    if any(ast.dump(argument) in inputs for argument in arguments):
+        return False
+    return any(_renders(argument, tainted, name, imports) for argument in arguments)
+
+
+def _renders(node: ast.expr, tainted: set[str], name: str, imports: ImportIndex) -> bool:
+    match node:
+        case ast.Name(id=local):
+            return local in tainted
+        case ast.Call(func=ast.Name(id="str" | "repr" as builtin), args=[argument]) if imports.builtin_is_unshadowed(
+            builtin
+        ):
+            return _renders(argument, tainted, name, imports)
+        case ast.Call(func=ast.Attribute(value=ast.Name(id=error), attr="errors")) if error == name:
+            return True
+        case ast.Call(func=ast.Attribute(attr="format"), args=arguments, keywords=keywords):
+            return any(_renders(argument, tainted, name, imports) for argument in arguments) or any(
+                _renders(keyword.value, tainted, name, imports) for keyword in keywords
+            )
+        case ast.JoinedStr(values=values):
+            return any(
+                isinstance(value, ast.FormattedValue) and _renders(value.value, tainted, name, imports)
+                for value in values
+            )
+        case ast.BinOp(left=left, op=ast.Mod() | ast.Add(), right=right):
+            return _renders(left, tainted, name, imports) or _renders(right, tainted, name, imports)
+        case ast.Tuple(elts=elements) | ast.List(elts=elements):
+            return any(_renders(element, tainted, name, imports) for element in elements)
+        case ast.Dict(values=values):
+            return any(_renders(value, tainted, name, imports) for value in values)
+        case _:
+            return False

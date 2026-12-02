@@ -4079,6 +4079,22 @@
       "state": "pending",
       "evidence": "An in-process FastAPI fixture returned success while retaining the old value after an explicit null. The pinned Python gates passed the broken fixture. SARJ631 found both direct null-filtering variants and left three valid controls and 57 consumer router files clean. The two missed variants used an intermediate mapping or exclude_defaults.",
       "outcome": "Stage SARJ631 as a warning with a manual repair for direct JSON Merge Patch updates on plain local Pydantic models. Keep broader calibration pending."
+    },
+    {
+      "task": "rule-audit/python/no-nested-pool-acquisition",
+      "family": "python",
+      "ruleId": "no-nested-pool-acquisition",
+      "state": "pending",
+      "evidence": "psycopg_pool 3.3.3 with max_size=1 reproduced the failure: a nested connection() blocked until PoolTimeout while the outer connection was held. An isolated scan of 25,179 files from 373 pinned third-party distributions and 3,187 files from a consumer repository found two nested acquisitions, both in tests that open concurrent sessions on purpose against a fixture pool, which the rule excludes. No production hit, no false positive and no crash were observed.",
+      "outcome": "Ship SARJ616 at WARNING without autofix as a preventive check. Same-receiver lexical nesting only; continue calibration across consumers before promotion."
+    },
+    {
+      "task": "rule-audit/python/no-validation-error-text-in-log",
+      "family": "python",
+      "ruleId": "no-validation-error-text-in-log",
+      "state": "pending",
+      "evidence": "Pydantic 2 renders each failing value as input_value in ValidationError text and returns inputs from errors() by default. An isolated scan of 25,179 files from 373 pinned third-party distributions reported 5 warnings: 4 true positives that log remote or runtime input and 1 false positive whose validated input was a type annotation. A consumer repository reported 8 warnings, all true positives that log webhook payloads, settings, model output or messages. Two consumer handlers were correctly accepted: one also logs the input deliberately and one never validates. No crash was observed.",
+      "outcome": "Ship SARJ617 at WARNING without autofix. Report explicit log rendering of a caught Pydantic ValidationError; leave raised exceptions, HTTP details and exc_info tracebacks out of scope. Continue calibration before promotion. Review round 1 widened the check: a whole errors() list is reported with or without include_input=False, because custom messages and context can repeat the value, and also in files that set hide_input_in_errors, which hides the input only from the error text."
     }
   ]
 }

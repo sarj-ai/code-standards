@@ -8,6 +8,24 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-validation-error-text-in-log"),
+        module="sarj_python_lint.rules.no_validation_error_text_in_log",
+        class_name="NoValidationErrorTextInLog",
+        code="SARJ617",
+        description="Do not log the text of a Pydantic validation error, which repeats the rejected input.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("no-nested-pool-acquisition"),
+        module="sarj_python_lint.rules.no_nested_pool_acquisition",
+        class_name="NoNestedPoolAcquisition",
+        code="SARJ616",
+        description="Do not acquire a second connection from a pool while holding one from it.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("stable-retry-idempotency-key"),
         module="sarj_python_lint.rules.stable_retry_idempotency_key",
         class_name="StableRetryIdempotencyKey",
