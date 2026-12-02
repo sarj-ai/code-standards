@@ -1,5 +1,5 @@
 /**
- * @fileoverview prefer-schema-for-api-payload — reading a field off `response.json()` propagates `any` inward from the network boundary.
+ * @fileoverview prefer-schema-for-api-payload — require runtime validation of external JSON fields and typed HTTP results.
  *
  * Port of the 18.x `prefer-schema-for-api-payload` rule. Same
  * algorithm; the test/script/generated file gate and per-file state reset run
@@ -11,10 +11,11 @@
 
 import { defineRule, type Context, type ESTree, type Node, type Scope, type SourceCode, type TsVariable } from "../types.js";
 import { tsVariable } from "../types.js";
-import { forEachOwnAstChild, isErasedExpression, parentOf } from "../utils/ast.js";
+import { forEachAstChild, forEachOwnAstChild, isErasedExpression, outerExpression, parentOf } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { nativeFetchReference } from "../utils/native-fetch-reference.js";
 import { isGeneratedFile, isScriptFile, isTestFile } from "../utils/paths.js";
+import { stableFunctionDeclaration } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 
 const NAME = "prefer-schema-for-api-payload";
@@ -96,33 +97,69 @@ const RESPONSE_GLOBALS: ReadonlySet<string> = new Set(["Request", "Response"]);
 const isResponseGlobal = (node: Node, context: Context): boolean =>
   node.type === "Identifier" && RESPONSE_GLOBALS.has(node.name) && isUnshadowedGlobal(node, context);
 
-const isResponseSource = (node: Node, context: Context, seen = new Set<Node>()): boolean => {
+type ResponseUse = "field-access" | "typed-return" | "wrapper";
+
+const isResponseSource = (node: Node, context: Context, use: ResponseUse = "field-access", seen = new Set<Node>()): boolean => {
   let current = unwrap(node);
   if (current?.type === "AwaitExpression") current = unwrap(current.argument);
   if (current === null || seen.has(current)) return false;
   seen.add(current);
-  if (current.type === "CallExpression") return nativeFetchReference(current.callee, context.sourceCode);
-  if (current.type === "NewExpression") return isResponseGlobal(current.callee, context);
-  return current.type === "Identifier" && isResponseBinding(current, context, seen);
+  if (current.type === "CallExpression") {
+    return nativeFetchReference(current.callee, context.sourceCode) ||
+      use === "typed-return" && isLocalResponseWrapper(current.callee, context);
+  }
+  if (current.type === "NewExpression") return use === "field-access" && isResponseGlobal(current.callee, context);
+  return current.type === "Identifier" && isResponseBinding(current, context, use, seen);
 };
 
-/** A never-reassigned binding annotated `Request`/`Response`, or a `const` initialized from a response source. */
-const isResponseBinding = (identifier: Identifier, context: Context, seen: Set<Node>): boolean => {
+/** Follow a stable binding, requiring fetch provenance inside wrappers. */
+const isResponseBinding = (identifier: Identifier, context: Context, use: ResponseUse, seen: Set<Node>): boolean => {
   const binding = findVariable(context.sourceCode.getScope(identifier), identifier.name);
   if (binding?.defs.length !== 1 || binding.references.some((reference) => reference.isWrite() && reference.init !== true)) return false;
   const [definition] = binding.defs;
   if (definition === undefined) return false;
-  if (hasResponseAnnotation(definition.name, context)) return true;
+  if ((use === "field-access" || use === "typed-return" && definition.type === "Parameter") &&
+    hasResponseAnnotation(definition.name, context, use === "field-access")) return true;
   if (definition.type !== "Variable" || (definition.parent as ESTree.VariableDeclaration | null)?.kind !== "const") return false;
   const declarator = definition.node as ESTree.VariableDeclarator;
-  return declarator.init !== null && isResponseSource(declarator.init, context, seen);
+  return declarator.init !== null && isResponseSource(declarator.init, context, use, seen);
 };
 
 /** `name: Request` or `name: Response`, naming the globals. */
-const hasResponseAnnotation = (name: Node, context: Context): boolean => {
+const hasResponseAnnotation = (name: Node, context: Context, acceptRequest: boolean): boolean => {
   const annotation = name.type === "Identifier" ? name.typeAnnotation?.typeAnnotation : undefined;
-  return annotation?.type === "TSTypeReference" && isResponseGlobal(annotation.typeName, context);
+  return annotation?.type === "TSTypeReference" && annotation.typeName.type === "Identifier" &&
+    (acceptRequest || annotation.typeName.name === "Response") && isResponseGlobal(annotation.typeName, context);
 };
+
+/** Follow one stable local wrapper with a single final return of a native fetch result. */
+function isLocalResponseWrapper(callee: Node, context: Context): boolean {
+  if (callee.type !== "Identifier") return false;
+  const wrapper = stableFunctionDeclaration(context.sourceCode, callee);
+  if (wrapper === null || wrapper.generator || wrapper.body?.type !== "BlockStatement") return false;
+  const result = wrapper.body.body.at(-1);
+  if (result?.type !== "ReturnStatement" || result.argument === null || !isResponseSource(result.argument, context, "wrapper")) return false;
+  const { visitorKeys } = context.sourceCode;
+  const hasOtherReturn = (node: Node): boolean =>
+    node !== result && !isFunctionNode(node) &&
+    (node.type === "ReturnStatement" || forEachAstChild(node, visitorKeys, hasOtherReturn));
+  return !forEachAstChild(wrapper.body, visitorKeys, hasOtherReturn);
+}
+
+/** A generic native body read can claim a contract without proving it. Match direct returns of that claim. */
+function returnsAssertedResponseJson(call: ESTree.CallExpression, context: Context): boolean {
+  const asserted = call.typeArguments?.params[0];
+  if (asserted === undefined || asserted.type === "TSUnknownKeyword" || asserted.type === "TSAnyKeyword" ||
+    asserted.type === "TSVoidKeyword" || call.arguments.length !== 0) return false;
+  const callee = unwrap(call.callee);
+  if (callee?.type !== "MemberExpression" || getPropertyName(callee) !== "json") return false;
+  const expression = outerExpression(call);
+  const awaited = parentOf(expression);
+  const returned = awaited?.type === "AwaitExpression" ? outerExpression(awaited) : expression;
+  const parent = parentOf(returned);
+  return (parent?.type === "ReturnStatement" || parent?.type === "ArrowFunctionExpression" && parent.body === returned) &&
+    isResponseSource(callee.object, context, "typed-return");
+}
 
 /** Filesystem readers whose result is repo-local text, not a peer's payload. */
 const FILE_READ_RE = /^(readFile|readFileSync|readJson|readJsonSync|readJSON)$/;
@@ -464,13 +501,15 @@ export default defineRule({
     type: "problem",
     docs: {
       description:
-        "Require Zod (or similar) schema validation on `response.json()` / `JSON.parse()` results before property access.",
+        "Validate external JSON before accessing its fields or returning a typed HTTP payload.",
       url: docsUrl(NAME),
     },
     schema: [],
     messages: {
       unparsedJsonAccess:
         "Review property access on parsed JSON without a recognized validation boundary. For external payloads, validate before reading fields; validator implementations need manual review, not a recursive schema rewrite.",
+      assertedResponseReturn:
+        "The type argument on response.json() does not validate the HTTP body. Decode the body with a runtime schema before returning the typed payload.",
     },
   },
   createOnce(context) {
@@ -647,6 +686,7 @@ export default defineRule({
         }
       },
       CallExpression(node) {
+        if (returnsAssertedResponseJson(node, context)) context.report({ node, messageId: "assertedResponseReturn" });
         if (node.callee.type !== "Identifier" || !GUARD_NAME_RE.test(node.callee.name) && !isGuardTestPosition(node)) return;
         const scope = context.sourceCode.getScope(node);
         for (const arg of node.arguments) {
