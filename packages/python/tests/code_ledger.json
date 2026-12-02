@@ -405,5 +405,6 @@
   "SARJ618": "no-pydantic-validator-decorator",
   "SARJ619": "no-isinstance-type-error-guard",
   "SARJ620": "no-per-call-http-client",
-  "SARJ621": "no-per-call-type-adapter"
+  "SARJ621": "no-per-call-type-adapter",
+  "SARJ625": "stable-retry-idempotency-key"
 }

@@ -327,6 +327,7 @@ from sarj_python_lint.rules.require_hidden_settings_input import RequireHiddenSe
 from sarj_python_lint.rules.require_total_enum_mapping import RequireTotalEnumMapping
 from sarj_python_lint.rules.server_proxied_file_upload import ServerProxiedFileUpload
 from sarj_python_lint.rules.service_singleton_delegates_to_bulk import ServiceSingletonDelegatesToBulk
+from sarj_python_lint.rules.stable_retry_idempotency_key import StableRetryIdempotencyKey
 from sarj_python_lint.rules.store_field_update_reuses_upsert import StoreFieldUpdateReusesUpsert
 from sarj_python_lint.rules.store_insert_requires_explicit_conflict_policy import (
     StoreInsertRequiresExplicitConflictPolicy,
@@ -336,6 +337,7 @@ from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOr
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        StableRetryIdempotencyKey.id: StableRetryIdempotencyKey,
         NoPerCallTypeAdapter.id: NoPerCallTypeAdapter,
         NoPydanticValidatorDecorator.id: NoPydanticValidatorDecorator,
         NoIsinstanceTypeErrorGuard.id: NoIsinstanceTypeErrorGuard,

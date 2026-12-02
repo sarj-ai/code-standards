@@ -275,6 +275,7 @@
       "server-proxied-file-upload",
       "service-singleton-delegates-to-bulk",
       "shared-mutable-pydantic-factory",
+      "stable-retry-idempotency-key",
       "stepdown",
       "store-field-update-reuses-upsert",
       "store-get-delegates-to-bulk-read",
@@ -807,7 +808,8 @@
       "SARJ618",
       "SARJ619",
       "SARJ620",
-      "SARJ621"
+      "SARJ621",
+      "SARJ625"
     ],
     "sql": [
       "SARJ101",
