@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "fb7acedf9032c4e0e3b5f05a017cc449f806ea9000f030f72c8deda037e09980",
-  "cliSha256": "320d60bf4ddcdee7eaecb9e560b2be72c2b3706a7a926fa87ff8a32d5b89ed7c",
+  "catalogSha256": "b9032af28f6a834c79a9def1092d00ca8aa6a5bfcc63866151d7938ce6c9ed4d",
+  "cliSha256": "70ef0fb416d80895381ce6d17bf4e849fd31c51c482d15607d2d2334d54ef3fe",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -26732,6 +26732,40 @@
     },
     "sql:mixed-migration-phases": {
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "migrations/005_normalized_name.sql",
+              "source": "-- migrate:up\nALTER TABLE account\nADD COLUMN normalized_name TEXT;\n\nUPDATE account\nSET\n  normalized_name = LOWER(name)\nWHERE\n  normalized_name IS NULL;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/005_normalized_name.sql",
+          "id": "add-column-and-backfill",
+          "outcome": "reject",
+          "scenarioId": "dbmate-lock-lifetime",
+          "title": "A dbmate backfill extends the exclusive lock from adding a column"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "migrations/005_normalized_name.sql",
+              "source": "-- migrate:up\nALTER TABLE account\nADD COLUMN normalized_name TEXT;\n"
+            },
+            {
+              "path": "migrations/006_backfill_normalized_name.sql",
+              "source": "-- migrate:up\nUPDATE account\nSET\n  normalized_name = LOWER(name)\nWHERE\n  id >= 1000\n  AND id < 2000\n  AND normalized_name IS NULL;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/005_normalized_name.sql",
+          "id": "add-column-before-separate-backfill",
+          "outcome": "accept",
+          "scenarioId": "dbmate-lock-lifetime",
+          "title": "The schema migration commits before the backfill"
+        },
         {
           "expectedCount": 0,
           "files": [
