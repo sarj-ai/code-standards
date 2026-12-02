@@ -26,6 +26,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("preserve-json-merge-patch-nulls"),
+        module="sarj_python_lint.rules.preserve_json_merge_patch_nulls",
+        class_name="PreserveJsonMergePatchNulls",
+        code="SARJ631",
+        description="Preserve explicit nulls when applying a Pydantic JSON Merge Patch.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-per-call-type-adapter"),
         module="sarj_python_lint.rules.no_per_call_type_adapter",
         class_name="NoPerCallTypeAdapter",

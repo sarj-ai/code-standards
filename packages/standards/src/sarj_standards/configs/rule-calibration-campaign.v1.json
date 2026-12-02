@@ -4071,6 +4071,14 @@
       "state": "pending",
       "evidence": "A fake transport committed a write before losing its response. Three fresh-key fixtures committed twice and passed the pinned gates. One stable-key retry committed once. The candidate detected all three defects, accepted three labeled neighbors, and emitted no new warnings across 137 pinned Python files. Warm native medians were 2.14 seconds before and 2.32 seconds with the additional rule.",
       "outcome": "Stage SARJ625 at WARNING for proven HTTPX writes using a fresh UUID in a literal idempotency header under a proven Tenacity retry policy. Keep repair manual and broader corpus calibration pending."
+    },
+    {
+      "task": "rule-audit/python/preserve-json-merge-patch-nulls",
+      "family": "python",
+      "ruleId": "preserve-json-merge-patch-nulls",
+      "state": "pending",
+      "evidence": "An in-process FastAPI fixture returned success while retaining the old value after an explicit null. The pinned Python gates passed the broken fixture. SARJ631 found both direct null-filtering variants and left three valid controls and 57 consumer router files clean. The two missed variants used an intermediate mapping or exclude_defaults.",
+      "outcome": "Stage SARJ631 as a warning with a manual repair for direct JSON Merge Patch updates on plain local Pydantic models. Keep broader calibration pending."
     }
   ]
 }
