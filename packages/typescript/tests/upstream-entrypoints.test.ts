@@ -159,6 +159,80 @@ export default {
   );
 });
 
+it("reports local and direct state updates through their respective rules", async () => {
+  await writeFile(
+    join(ROOT, "effects.config.mjs"),
+    `import "./guard.mjs";
+export default {plugins:["react"], categories:{correctness:"off"},
+jsPlugins:[{name:"effects",specifier:"@sarj/eslint-plugin/effects"}],
+rules:${JSON.stringify({
+      "react/set-state-in-effect": MANAGED.rules?.["react/set-state-in-effect"],
+      "effects/no-derived-state": MANAGED.rules?.["effects/no-derived-state"],
+    })}};`,
+  );
+  const source = `import { useEffect as useQueueEffect, useState as useQueueState } from "react";
+
+export function HelperQueue({ items }) {
+  const [rows, setRows] = useQueueState([]);
+  useQueueEffect(() => {
+    const refresh = () => setRows(items.filter((item) => item.ready));
+    refresh(); // The local helper reaches the setter during the effect.
+  }, [items]);
+  return <output>{rows.length}</output>;
+}
+
+export function DirectQueue({ items }) {
+  const [rows, setRows] = useQueueState([]);
+  useQueueEffect(() => {
+    setRows(items.filter((item) => item.ready)); // Native diagnostic.
+  }, [items]);
+  return <output>{rows.length}</output>;
+}
+
+export function EditableQueue({ items }) {
+  const [rows, setRows] = useQueueState([]);
+  useQueueEffect(() => {
+    const refresh = () => setRows(items.filter((item) => item.ready));
+    refresh();
+  }, [items]);
+  return <button onClick={() => setRows([])}>{rows.length}</button>;
+}
+
+export function DeferredQueue({ items }) {
+  const [rows, setRows] = useQueueState([]);
+  useQueueEffect(() => {
+    const refresh = async () => {
+      await Promise.resolve();
+      setRows(items.filter((item) => item.ready));
+    };
+    void refresh();
+  }, [items]);
+  return <output>{rows.length}</output>;
+}
+`;
+  const file = "effects-fixture.tsx";
+  await writeFile(join(ROOT, file), source);
+  const result = spawnSync(
+    process.execPath,
+    ["node_modules/oxlint/bin/oxlint", "-c", "effects.config.mjs", "--format=json", "--fix", file],
+    { cwd: ROOT, encoding: "utf8", timeout: 30_000 },
+  );
+  expect(result.error).toBeUndefined();
+  expect(result.status, result.stderr).toBe(1);
+  const { diagnostics } = JSON.parse(result.stdout) as {
+    diagnostics: { code: string; severity: string; labels: { span: { line: number } }[] }[];
+  };
+  expect(diagnostics.sort((left, right) => left.labels[0]!.span.line - right.labels[0]!.span.line).map(({ code, severity, labels }) => ({
+    code,
+    severity,
+    source: source.split("\n")[labels[0]!.span.line - 1]?.trim(),
+  }))).toEqual([
+    { code: "effects(no-derived-state)", severity: "warning", source: "refresh(); // The local helper reaches the setter during the effect." },
+    { code: "react(set-state-in-effect)", severity: "error", source: "setRows(items.filter((item) => item.ready)); // Native diagnostic." },
+  ]);
+  expect(await readFile(join(ROOT, file), "utf8")).toBe(source);
+});
+
 it("executes the opt-in Next rule from the fresh package under the ESLint import guard", async () => {
   await writeFile(
     join(ROOT, "next.config.mjs"),

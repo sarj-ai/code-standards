@@ -31,8 +31,7 @@ function unwrapComparisonExpression(node: Node): Node {
 
 function jsonStringifyArgument(node: Node, sourceCode: SourceCode): Expression | null {
   const expression = unwrapComparisonExpression(node);
-  if (expression.type !== "CallExpression") return null;
-  if (expression.callee.type === "Super" || !isJsonStringify(expression.callee, sourceCode)) return null;
+  if (expression.type !== "CallExpression" || expression.callee.type === "Super" || !isJsonStringify(expression.callee, sourceCode)) return null;
   const argument = expression.arguments[0];
   return argument !== undefined && argument.type !== "SpreadElement" ? argument : null;
 }
@@ -190,8 +189,7 @@ export default defineRule({
         return undefined;
       },
       BinaryExpression(node) {
-        if (!EQUALITY_OPERATORS.has(node.operator)) return;
-        if ((node.left as Node).type === "PrivateIdentifier") return;
+        if (!EQUALITY_OPERATORS.has(node.operator) || (node.left as Node).type === "PrivateIdentifier") return;
         const sourceCode = context.sourceCode;
         const left = jsonStringifyArgument(node.left, sourceCode);
         const right = left === null ? null : jsonStringifyArgument(node.right, sourceCode);

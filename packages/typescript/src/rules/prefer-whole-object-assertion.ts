@@ -177,8 +177,7 @@ export default defineRule({
     function reportPropertyRun(run: readonly Assertion[]): void {
       const paths: (readonly string[])[] = [];
       for (const assertion of run) {
-        if (assertion.key.kind !== "property" || !assertion.expectedIsLiteral) return;
-        if (!MERGEABLE_MATCHERS.has(assertion.matcher) && !SYNTHETIC_LITERAL_MATCHERS.has(assertion.matcher)) return;
+        if (assertion.key.kind !== "property" || !assertion.expectedIsLiteral || !MERGEABLE_MATCHERS.has(assertion.matcher) && !SYNTHETIC_LITERAL_MATCHERS.has(assertion.matcher)) return;
         paths.push(assertion.key.path);
       }
       const first = run[0];
@@ -204,10 +203,9 @@ export default defineRule({
         }
         indices.add(assertion.key.index);
       }
-      if (indices.size !== run.length || Math.max(...indices) !== run.length - 1) {
+      if (indices.size !== run.length || Math.max(...indices) !== run.length - 1 || isExactLengthAssertion(before, first.receiver) || isExactLengthAssertion(after, first.receiver)) {
         return;
       }
-      if (isExactLengthAssertion(before, first.receiver) || isExactLengthAssertion(after, first.receiver)) return;
       context.report({
         node: first.statement,
         messageId: "assertArrayOnce",

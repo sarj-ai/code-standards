@@ -134,8 +134,7 @@ function declarationEmission(declaration: Node): Emission {
 
 function namespaceEmission(declaration: ESTree.TSModuleDeclaration | ESTree.TSGlobalDeclaration): Emission {
   const { body } = declaration;
-  if (body == null) return "unknown";
-  if (body.body.length === 0) return "unknown";
+  if (body == null || body.body.length === 0) return "unknown";
   let ambiguous = false;
   for (const statement of body.body) {
     if (statement.type === "ExportNamedDeclaration" && statement.exportKind === "type") continue;

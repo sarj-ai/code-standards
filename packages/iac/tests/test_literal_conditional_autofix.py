@@ -279,16 +279,25 @@ def test_closed_literal_fixes_preserve_real_terraform_value_and_type(
     assert _terraform_value(terraform_executable, tmp_path) == before
 
 
-@pytest.mark.parametrize("condition", ["var.value != null", "null != (var.value)", "!(var.value == null)"])
-def test_nonnull_validation_fixes_preserve_real_terraform_value_and_type(
-    tmp_path: Path, terraform_executable: str, condition: str
+@pytest.mark.parametrize(
+    ("type_expression", "default", "condition"),
+    [
+        ("string", '"owned"', "var.value != null"),
+        ("string", '"owned"', "null != (var.value)"),
+        ("string", '"owned"', "!(var.value == null)"),
+        ("map(string)", "{}", "length(var.value) >= 0"),
+        ("list(string)", '["owned"]', "0 <= (length((var.value)))"),
+    ],
+)
+def test_type_validation_fixes_preserve_real_terraform_value_and_type(
+    tmp_path: Path, terraform_executable: str, type_expression: str, default: str, condition: str
 ) -> None:
     source = (
         'variable "value" {\n'
-        '  type = string\n  nullable = false\n  default = "owned"\n'
+        f"  type = {type_expression}\n  nullable = false\n  default = {default}\n"
         "  validation {\n"
         f"    condition = {condition}\n"
-        '    error_message = "Must not be null."\n'
+        '    error_message = "Value must satisfy its declared type."\n'
         "  }\n"
         "}\n"
         "locals {\n  value = var.value\n}\n"
@@ -297,7 +306,8 @@ def test_nonnull_validation_fixes_preserve_real_terraform_value_and_type(
     path.write_text(source, encoding="utf-8")
     before = _terraform_value(terraform_executable, tmp_path)
     fixed = fix_source(Path("variables.tf"), source, rule_ids=["no-redundant-variable-validation"])
-    assert fixed != source
+    assert "validation {" not in fixed
+    assert fix_source(Path("variables.tf"), fixed, rule_ids=["no-redundant-variable-validation"]) == fixed
     path.write_text(fixed, encoding="utf-8")
 
     assert _terraform_value(terraform_executable, tmp_path) == before

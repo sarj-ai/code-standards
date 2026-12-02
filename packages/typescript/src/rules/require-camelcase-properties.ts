@@ -78,8 +78,7 @@ export default defineRule({
       if (signature?.type !== "TSPropertySignature" && signature?.type !== "TSMethodSignature") return null;
       const container = signature.parent;
       const owner = container.parent;
-      if (owner?.type !== "TSInterfaceDeclaration" && owner?.type !== "TSTypeAliasDeclaration") return null;
-      if ((owner.type === "TSInterfaceDeclaration" && owner.extends.length > 0) ||
+      if (owner?.type !== "TSInterfaceDeclaration" && owner?.type !== "TSTypeAliasDeclaration" || (owner.type === "TSInterfaceDeclaration" && owner.extends.length > 0) ||
         !isUnusedPrivateBinding(context.sourceCode, owner, owner.id, context.filename)) return null;
       return { container, owner };
     }

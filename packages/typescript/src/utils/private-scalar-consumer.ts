@@ -94,9 +94,7 @@ export function privateScalarConsumer(native: NativeTypes, node: ScalarConsumerN
     const selected = annotation && native.node(annotation);
     parameter = declaration.parameters.find((entry) => entry.type !== undefined && entry.type === selected);
   }
-  if (!parameter || !independentSignature(ast, declaration, parameter, options.auxiliaryScalars === true)) return null;
-  if (!ast.isExternalModule(declaration.getSourceFile()) || !program.getCompilerOptions().strict) return null;
-  if (!privateDirectCallable(native, node, declaration, sourceCode, exports)) return null;
+  if (!parameter || !independentSignature(ast, declaration, parameter, options.auxiliaryScalars === true) || !ast.isExternalModule(declaration.getSourceFile()) || !program.getCompilerOptions().strict || !privateDirectCallable(native, node, declaration, sourceCode, exports)) return null;
   const signature = checker.getSignatureFromDeclaration(declaration);
   if (!signature || signature.typeParameters?.length || checker.getTypePredicateOfSignature(signature)) return null;
   const expression = returnedExpression(ast, declaration.body);

@@ -5,11 +5,22 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.prefer_defaultdict import PreferDefaultdict
 
 
 if TYPE_CHECKING:
     from sarj_python_lint.rule_base import Rule
+
+
+_SPLIT_GROUP = """\
+def group(rows: list[tuple[str, int]]) -> dict[str, list[int]]:
+    groups: dict[str, list[int]] = {}
+    for key, value in rows:
+        bucket = groups.setdefault(key, [])
+        bucket.append(value)
+    return dict(groups)
+"""
 
 
 @pytest.fixture
@@ -27,6 +38,57 @@ def test_owned_grouping_dictionary(rule: Rule, header: str) -> None:
     findings = rule.check(Path("app/group.py"), source)
     assert len(findings) == 1
     assert findings[0].line == 4
+    assert findings[0].severity is Severity.ERROR
+
+
+def test_split_grouping_supersedes_generic_inline_advice(tmp_path: Path) -> None:
+    path = tmp_path / "group.py"
+    rules = ["prefer-defaultdict", "inline-single-use-local"]
+    path.write_text(_SPLIT_GROUP, encoding="utf-8")
+    findings = analyze(rules, [path])
+    assert [(item.code, item.line, item.col, item.severity) for item in findings] == [
+        ("SARJ579", 4, 9, Severity.WARNING)
+    ]
+
+    leaked = _SPLIT_GROUP.replace("return dict(groups)", "return groups")
+    path.write_text(leaked, encoding="utf-8")
+    assert [item.code for item in analyze(rules, [path])] == ["SARJ592"]
+
+
+def test_annotated_bucket_extends_with_materialized_values(rule: Rule) -> None:
+    source = """\
+def group(rows: list[tuple[str, list[int]]]) -> dict[str, list[int]]:
+    groups: dict[str, list[int]] = {}
+    for key, values in rows:
+        bucket: list[int] = groups.setdefault(key, [])
+        bucket.extend(values)
+    return dict(groups)
+"""
+    findings = rule.check(Path("app/group.py"), source)
+    assert [(item.line, item.severity) for item in findings] == [(4, Severity.WARNING)]
+
+
+@pytest.mark.parametrize(
+    ("original", "replacement"),
+    [
+        ("bucket.append(value)", "bucket = [value]\n        bucket.append(value)"),
+        ("bucket.append(value)", "for bucket in [[value]]:\n            bucket.append(value)"),
+        ("bucket.append(value)", "bucket.append(value)\n        bucket.append(value + 1)"),
+        ("bucket.append(value)", "bucket.append(value)\n        remember(lambda: bucket)"),
+        ("bucket.append(value)", "remember(value)\n        bucket.append(value)"),
+        (
+            "bucket = groups.setdefault(key, [])",
+            "bucket = groups.setdefault(key, [])  # sarj-noqa: SARJ579 -- deliberate local mapping policy",
+        ),
+        ("dict[str, list[int]] = {}", "CustomMapping = CustomMapping()"),
+        ("return dict(groups)", "return groups.get('missing', {})"),
+        ("return dict(groups)", "return groups"),
+        ("setdefault(key, [])", "setdefault(key, [0])"),
+    ],
+)
+def test_split_grouping_requires_a_single_owned_bucket(rule: Rule, original: str, replacement: str) -> None:
+    source = _SPLIT_GROUP.replace(original, replacement)
+    assert rule.check(Path("app/group.py"), source) == []
 
 
 @pytest.mark.parametrize(

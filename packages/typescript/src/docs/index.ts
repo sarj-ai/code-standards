@@ -14,6 +14,7 @@ import { EXCESSIVE_COMMENTARY_DOCUMENTATION } from "./excessive-commentary.js";
 import { IAC_SOURCE_COUPLED_TEST_DOCUMENTATION } from "./iac-source-coupled-test.js";
 import { INTERFACE_CONTRACT_MEMBERS_PRIVATE_DOCUMENTATION } from "./interface-contract-members-private.js";
 import { JSX_NO_FORBIDDEN_NESTING_DOCUMENTATION } from "./jsx-no-forbidden-nesting.js";
+import { MERGE_CONVERGING_ADJACENT_GUARDS_DOCUMENTATION } from "./merge-converging-adjacent-guards.js";
 import { NAMED_CHILD_SCHEMA_TYPE_DOCUMENTATION } from "./named-child-schema-type.js";
 import { NO_ADJACENT_BOOLEAN_PARAMETERS_DOCUMENTATION } from "./no-adjacent-boolean-parameters.js";
 import { NO_BARE_RETURN_FROM_TEST_CATCH_DOCUMENTATION } from "./no-bare-return-from-test-catch.js";
@@ -196,6 +197,7 @@ export const RULE_DOCUMENTATION = {
   "iac-source-coupled-test": IAC_SOURCE_COUPLED_TEST_DOCUMENTATION,
   "interface-contract-members-private": INTERFACE_CONTRACT_MEMBERS_PRIVATE_DOCUMENTATION,
   "jsx-no-forbidden-nesting": JSX_NO_FORBIDDEN_NESTING_DOCUMENTATION,
+  "merge-converging-adjacent-guards": MERGE_CONVERGING_ADJACENT_GUARDS_DOCUMENTATION,
   "named-child-schema-type": NAMED_CHILD_SCHEMA_TYPE_DOCUMENTATION,
   "no-adjacent-boolean-parameters": NO_ADJACENT_BOOLEAN_PARAMETERS_DOCUMENTATION,
   "no-bare-return-from-test-catch": NO_BARE_RETURN_FROM_TEST_CATCH_DOCUMENTATION,

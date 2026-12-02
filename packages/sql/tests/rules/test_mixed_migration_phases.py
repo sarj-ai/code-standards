@@ -187,3 +187,91 @@ def test_dollar_body_section_markers_do_not_hide_forward_phases(newline: str) ->
     source = "DO $body$\nBEGIN\n-- migrate:down\nPERFORM 1;\nEND;\n$body$;\n" + MIXED_PHASES
     [finding] = _check(source.replace("\n", newline))
     assert finding.line == 9
+
+
+@pytest.mark.parametrize(
+    ("section", "update"),
+    [
+        ("-- migrate:up", "UPDATE public.account SET normalized = LOWER(name) WHERE normalized IS NULL;"),
+        ("-- migrate:up transaction:false", "UPDATE public.account SET normalized = LOWER(name);"),
+        ("-- migrate:up", 'UPDATE "public".account AS a SET normalized = LOWER(name) WHERE (a.normalized IS NULL);'),
+    ],
+    ids=("existing-rows", "implicit-dbmate-batch", "qualified-alias"),
+)
+def test_reports_backfill_under_dbmate_schema_lock(section: str, update: str) -> None:
+    source = f"{section}\nALTER TABLE public.account ADD COLUMN IF NOT EXISTS normalized TEXT;\n{update}\n"
+    [finding] = _check(source)
+    assert finding.line == 3
+    assert finding.code == "SARJ119"
+    assert "ACCESS EXCLUSIVE" in finding.message
+
+
+@pytest.mark.parametrize(
+    ("ddl", "update"),
+    [
+        ("ALTER TABLE account ADD COLUMN normalized TEXT;", ""),
+        ("", "UPDATE account SET normalized = LOWER(name) WHERE id >= 5 AND id < 10;"),
+        (
+            "ALTER TABLE account ADD COLUMN normalized TEXT;",
+            "UPDATE account SET normalized = LOWER(name) WHERE id = 1 AND normalized IS NULL;",
+        ),
+        (
+            "ALTER TABLE archive.account ADD COLUMN normalized TEXT;",
+            "UPDATE public.account SET normalized = LOWER(name);",
+        ),
+        ('ALTER TABLE "Account" ADD COLUMN normalized TEXT;', "UPDATE account SET normalized = LOWER(name);"),
+        (
+            "CREATE TABLE account (name TEXT); ALTER TABLE account ADD COLUMN normalized TEXT;",
+            "UPDATE account SET normalized = LOWER(name);",
+        ),
+        (
+            "ALTER TABLE account ADD COLUMN normalized TEXT DEFAULT 'unknown';",
+            "UPDATE account SET normalized = LOWER(name) WHERE normalized IS NULL;",
+        ),
+        (
+            "ALTER TABLE account ADD COLUMN normalized TEXT; COMMIT;",
+            "UPDATE account SET normalized = LOWER(name);",
+        ),
+        (
+            "ALTER TABLE account ADD COLUMN normalized TEXT;\n-- migrate:down",
+            "UPDATE account SET normalized = LOWER(name);",
+        ),
+        (
+            "ALTER TABLE account ADD COLUMN normalized TEXT;",
+            "UPDATE account SET normalized = source.name FROM source WHERE account.id = source.id;",
+        ),
+        ("ALTER TABLE account ADD COLUMN;", "UPDATE account SET normalized = LOWER(name);"),
+    ],
+    ids=(
+        "metadata-only",
+        "separate-backfill",
+        "targeted-update",
+        "other-schema",
+        "other-quoted-table",
+        "fresh-table",
+        "non-null-default",
+        "commit-boundary",
+        "down-section",
+        "joined-update",
+        "malformed-ddl",
+    ),
+)
+def test_lock_check_requires_a_same_transaction_existing_table_backfill(ddl: str, update: str) -> None:
+    assert _check(f"-- migrate:up transaction:false\n{ddl}\n{update}\n") == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            "ALTER TABLE account ADD COLUMN normalized TEXT; UPDATE account SET normalized = name;", id="unmarked"
+        ),
+        pytest.param(
+            "-- dialect: sqlite\n-- migrate:up\n"
+            "ALTER TABLE account ADD COLUMN normalized TEXT; UPDATE account SET normalized = name;",
+            id="sqlite",
+        ),
+    ],
+)
+def test_lock_check_requires_postgresql_dbmate_execution(source: str) -> None:
+    assert _check(source) == []

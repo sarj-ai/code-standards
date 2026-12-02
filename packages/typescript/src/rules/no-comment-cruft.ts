@@ -164,19 +164,14 @@ function isRegionMarker(text: string): boolean {
   if (match === null) return false;
   const title = (match[1] ?? "").trim();
   if (title.length === 0) return true;
-  if (REGION_PROSE_VERB_RE.test(title)) return false;
-  if (!REGION_TITLE_RE.test(title)) return false;
+  if (REGION_PROSE_VERB_RE.test(title) || !REGION_TITLE_RE.test(title)) return false;
   return title.split(/\s+/).length <= REGION_TITLE_MAX_WORDS;
 }
 
 function looksLikeCode(text: string, allowCall = true): boolean {
   const t = text.trim();
-  if (!t) return false;
-  if (PROSE_ASSIGNMENT_RE.test(t)) return false;
-  if (CODE_KEYWORD_RE.test(t) && CODE_TAIL_RE.test(t)) return true;
-  if (DECLARATION_RE.test(t)) return true;
-  if (ASSIGN_RE.test(t)) return true;
-  if (ASSERTION_CODE_RE.test(t)) return true;
+  if (!t || PROSE_ASSIGNMENT_RE.test(t)) return false;
+  if (CODE_KEYWORD_RE.test(t) && CODE_TAIL_RE.test(t) || DECLARATION_RE.test(t) || ASSIGN_RE.test(t) || ASSERTION_CODE_RE.test(t)) return true;
   return allowCall && CALL_RE.test(t);
 }
 
@@ -206,16 +201,11 @@ function isEnumeratedProseItem(text: string): boolean {
 function isProse(text: string): boolean {
   const t = text.trim();
   if (!t) return false;
-  if (t.endsWith(":")) return true;
-  if (
-    /[.!?]$/.test(t) &&
+  if (t.endsWith(":") || /[.!?]$/.test(t) &&
     /\s/.test(t) &&
     /[a-z]/.test(t) &&
     !looksLikeCode(t) &&
-    t.split(/\s+/).length >= 3
-  ) {
-    return true;
-  }
+    t.split(/\s+/).length >= 3) return true;
   return false;
 }
 
@@ -227,9 +217,7 @@ function isRedundantNarration(
   const t = body.trim();
   if (!t || looksLikeCode(t) || hasPseudocode(t)) return false;
   if (!standalone) return restatesStatementHead(t, statementBelow);
-  if (isNarrationPhrase(t) || isDummyTranslation(t, statementBelow)) return true;
-  if (!nested && isSectionLabel(t)) return true;
-  if (isolatedEnumeration && ENUMERATION_RE.test(t)) return true;
+  if (isNarrationPhrase(t) || isDummyTranslation(t, statementBelow) || !nested && isSectionLabel(t) || isolatedEnumeration && ENUMERATION_RE.test(t)) return true;
   return restatesStatementHead(t, statementBelow);
 }
 
@@ -647,9 +635,7 @@ export default defineRule({
       const leading: Comment[] = [];
       let prevLine: number | null = null;
       for (const comment of comments) {
-        if (comment.type !== "Line") break;
-        if (comment.loc.start.line >= firstCodeLine) break;
-        if (!isStandalone(comment)) break;
+        if (comment.type !== "Line" || comment.loc.start.line >= firstCodeLine || !isStandalone(comment)) break;
         const body = stripCommentMarker(comment.value);
         if (isDirective(body) || body.startsWith("!")) continue;
         if (prevLine !== null && comment.loc.start.line !== prevLine + 1) break;

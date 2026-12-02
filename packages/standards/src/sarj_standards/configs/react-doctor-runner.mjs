@@ -80,9 +80,7 @@ function selectedSources(project) {
     .filter((file) => /\.(?:[cm]?[jt]sx?|astro|html)$/i.test(file) && !/\.d\.[cm]?ts$/.test(file))
     .filter((file) => {
       const absolute = resolve(project.root, file);
-      if (!existsSync(absolute) || !lstatSync(absolute).isFile()) return false;
-      if (
-        /\.(?:iife|umd|global|min)\.m?js$/i.test(file) ||
+      if (!existsSync(absolute) || !lstatSync(absolute).isFile() || /\.(?:iife|umd|global|min)\.m?js$/i.test(file) ||
         file
           .split(/[\\/]/)
           .some((part) =>
@@ -97,11 +95,7 @@ function selectedSources(project) {
               "vendor",
               "__generated__",
             ].includes(part),
-          )
-      )
-        return false;
-      if (isExcluded(absolute) || project.excluded.some((path) => contains(path, absolute)))
-        return false;
+          ) || isExcluded(absolute) || project.excluded.some((path) => contains(path, absolute))) return false;
       return project.fullScan || request.paths.some((path) => contains(path, absolute));
     })
     .sort();

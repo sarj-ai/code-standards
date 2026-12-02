@@ -174,8 +174,7 @@ export default defineRule({
     function isGroupLabel(comment: Comment, member: Judged, headsRun: boolean): boolean {
       if (comment.loc.end.line >= member.node.loc.start.line) return false;
       const body = commentBody(comment);
-      if (!BARE_LABEL_RE.test(body)) return false;
-      if (labelStems(body) === labelStems(sourceCode.getText(member.key))) return false;
+      if (!BARE_LABEL_RE.test(body) || labelStems(body) === labelStems(sourceCode.getText(member.key))) return false;
       const lineAbove = sourceCode.lines[comment.loc.start.line - 2];
       return headsRun || (lineAbove !== undefined && lineAbove.trim().length === 0);
     }
@@ -240,8 +239,7 @@ export default defineRule({
     function isTypeMemberGroupLabel(comment: Comment, member: NamedMember, headsRun: boolean): boolean {
       if (comment.loc.end.line >= member.loc.start.line) return false;
       const body = commentBody(comment);
-      if (!BARE_LABEL_RE.test(body)) return false;
-      if (labelStems(body) === labelStems(sourceCode.getText(member.key))) return false;
+      if (!BARE_LABEL_RE.test(body) || labelStems(body) === labelStems(sourceCode.getText(member.key))) return false;
       const lineAbove = sourceCode.lines[comment.loc.start.line - 2];
       return headsRun || (lineAbove !== undefined && lineAbove.trim().length === 0);
     }

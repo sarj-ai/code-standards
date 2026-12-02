@@ -32,12 +32,8 @@ export default defineRule({
         const opening = node.openingElement;
         if (opening.name.type !== "JSXIdentifier" || opening.name.name !== "form") return;
         const method = attributeString(opening, context.sourceCode, ["method"])?.toLowerCase();
-        if (method === undefined || method === "post" || method === "dialog") return;
-        if (
-          attributeString(opening, context.sourceCode, ["action"]) === null ||
-          effectiveAttribute(opening, ["onSubmit", "onSubmitCapture"]) !== undefined
-        )
-          return;
+        if (method === undefined || method === "post" || method === "dialog" || attributeString(opening, context.sourceCode, ["action"]) === null ||
+          effectiveAttribute(opening, ["onSubmit", "onSubmitCapture"]) !== undefined) return;
         if (!hasSubmissionOverride(node) && containsPassword(node.children, context.sourceCode))
           context.report({ node: opening, messageId: "passwordGet" });
       },
@@ -60,8 +56,7 @@ function containsPassword(children: readonly ESTree.JSXChild[], source: SourceCo
       (tag === "fieldset" && mayHaveBooleanAttribute(opening, ["disabled"]))
     )
       continue;
-    if (tag === "input" && isSubmittedPassword(opening, source)) return true;
-    if (containsPassword(child.children, source)) return true;
+    if (tag === "input" && isSubmittedPassword(opening, source) || containsPassword(child.children, source)) return true;
   }
   return false;
 }

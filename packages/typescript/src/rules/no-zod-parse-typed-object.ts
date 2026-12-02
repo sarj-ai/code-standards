@@ -60,8 +60,7 @@ function knownValue(env: Env, type: Type, location: TsNode, seen: Set<number>): 
   const flags = sync.TypeFlags;
   if ((type.flags & env.opaque) !== 0) return false;
   if (type.isUnionType()) return type.getTypes().every((member) => knownValue(env, member, location, seen));
-  if ((type.flags & flags.Object) === 0) return true;
-  if (seen.has(type.id)) return true;
+  if ((type.flags & flags.Object) === 0 || seen.has(type.id)) return true;
   if (seen.size >= 128) return false;
   // The original asks for each of these in turn; one round trip asks for all of them.
   const [calls, constructs, array, properties, indexes] = ask(file, sync.all(

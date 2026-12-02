@@ -140,8 +140,7 @@ function scalarOperation(node: Node, view: ParameterView, jsx: boolean): boolean
 /** Only primitive values cross a local helper call; the parameter object never does. */
 function scalarCall(node: Node & { readonly kind: number }, view: ParameterView): boolean {
   const { ast, checker } = view.native;
-  if (!ast.isCallExpression(node)) return false;
-  if (!view.calls || node.questionDotToken || node.typeArguments?.length || !ast.isIdentifier(node.expression) ||
+  if (!ast.isCallExpression(node) || !view.calls || node.questionDotToken || node.typeArguments?.length || !ast.isIdentifier(node.expression) ||
     !node.arguments.length || node.arguments.some((argument) => ast.isSpreadElement(argument))) return false;
   const declarations = checker.getSymbolAtLocation(node.expression)?.declarations;
   const handle = declarations?.length === 1 ? declarations[0] : undefined;
@@ -149,8 +148,7 @@ function scalarCall(node: Node & { readonly kind: number }, view: ParameterView)
   const declaration = handle && handle.path === node.getSourceFile().path ? declarationNode(view.native, handle) : undefined;
   const helper = declaration && localHelper(ast, declaration);
   if (!helper || helper.getSourceFile() !== node.getSourceFile() || helper.typeParameters?.length || !helper.type ||
-    !node.arguments.every((argument) => scalarView(argument, view))) return false;
-  if (!checkedNativeSource(view.native, node.getSourceFile())) return false;
+    !node.arguments.every((argument) => scalarView(argument, view)) || !checkedNativeSource(view.native, node.getSourceFile())) return false;
   const signature = checker.getResolvedSignature(node);
   const resolved = signature.declaration === undefined ? undefined : declarationNode(view.native, signature.declaration);
   return resolved === helper && !checker.getTypePredicateOfSignature(signature) && scalarType(view.native, checker.getTypeAtLocation(node));
@@ -182,8 +180,7 @@ function scalarLiteral(ast: NativeAst, node: Node): boolean {
 
 function memberRead(node: Node, view: ParameterView): boolean {
   const { ast, checker } = view.native;
-  if (!ast.isPropertyAccessExpression(node) && !ast.isElementAccessExpression(node)) return false;
-  if (!view.root || !ast.isIdentifier(node.expression) || checker.getSymbolAtLocation(node.expression)?.id !== view.root.id) return false;
+  if (!ast.isPropertyAccessExpression(node) && !ast.isElementAccessExpression(node) || !view.root || !ast.isIdentifier(node.expression) || checker.getSymbolAtLocation(node.expression)?.id !== view.root.id) return false;
   const key = ast.isPropertyAccessExpression(node)
     ? (ast.isIdentifier(node.name) ? node.name.text : undefined)
     : node.argumentExpression && (ast.isStringLiteralLikeNode(node.argumentExpression) || ast.isNumericLiteral(node.argumentExpression))
@@ -202,8 +199,7 @@ function jsxView(node: Node, view: ParameterView): boolean {
   const { ast } = view.native;
   if (ast.isJsxFragment(node)) return node.children.every((child) => scalarView(child, view, true));
   if (ast.isJsxElement(node)) return jsxView(node.openingElement, view) && node.children.every((child) => scalarView(child, view, true));
-  if (!ast.isJsxOpeningElement(node) && !ast.isJsxSelfClosingElement(node)) return false;
-  if (!ast.isIdentifier(node.tagName) || !/^[a-z][A-Za-z0-9]*$/u.test(node.tagName.text)) return false;
+  if (!ast.isJsxOpeningElement(node) && !ast.isJsxSelfClosingElement(node) || !ast.isIdentifier(node.tagName) || !/^[a-z][A-Za-z0-9]*$/u.test(node.tagName.text)) return false;
   return node.attributes.properties.every((attribute) => intrinsicAttribute(attribute, view));
 }
 

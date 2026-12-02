@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "2070c4316c3b25fd55e28377ea80070b831b95fd7fa2c9fceb849200e0f93be5",
-  "cliSha256": "68e3dfd0710213c178ca3d025b46a495e04191c8e5c8e976f61c2f14eb3509d4",
+  "catalogSha256": "c07bf5963e301d0cc9b74a2443f199a2b89e49aeaa7268156864a2b2e6ce1aaa",
+  "cliSha256": "040e02c583aa2a79a310ea03e4dd619e7c95e88b1e9a18436d47bd9abc7776cd",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -1926,6 +1926,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:unstable-sorted-instance-identity": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"member_ids\" {\n  type = list(string)\n}\n\nresource \"terraform_data\" \"member\" {\n  for_each         = toset(var.member_ids)\n  triggers_replace = each.key\n}\n\nmoved {\n  from = terraform_data.member[0]\n  to   = terraform_data.member[\"api\"]\n}\n\nmoved {\n  from = terraform_data.member[1]\n  to   = terraform_data.member[\"worker\"]\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "keyed-instance-moves",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Stable member keys retain the existing instances"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"member_ids\" {\n  type = list(string)\n}\n\nresource \"terraform_data\" \"member\" {\n  count            = length(sort(var.member_ids))\n  triggers_replace = sort(var.member_ids)[count.index]\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "sorted-count-replacement",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Appending an earlier-sorting member replaces the instances at shifted indices"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:directive-no-duplicate-disable": {
       "examples": [
         {
@@ -2372,6 +2407,46 @@
           "outcome": "accept",
           "scenarioId": "table-rows",
           "title": "Wrap mapped rows in a table body"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:merge-converging-adjacent-guards": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/select.ts",
+              "source": "export function select(closed: boolean, items: string[]) {\n  if (closed || items.length === 0) return null;\n  return items[0];\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/select.ts",
+          "id": "one-guard",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "One guard owns the shared exit"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/select.ts",
+              "source": "export function select(closed: boolean, items: string[]) {\n  if (closed) return null;\n  if (items.length === 0) return null;\n  return items[0];\n}\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "src/select.ts",
+              "source": "export function select(closed: boolean, items: string[]) {\n  if (closed || items.length === 0) return null;\n  return items[0];\n}\n"
+            }
+          ],
+          "focusPath": "src/select.ts",
+          "id": "repeated-guard-exit",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Adjacent guards return the same value"
         }
       ],
       "optionsSchemaSource": null
@@ -4415,7 +4490,7 @@
           "files": [
             {
               "path": "src/rows.ts",
-              "source": "export function collect(input: string[]) {\n  const rows: string[] = [];\n  for (const row of input) {\n    rows.push(row);\n  }\n  return rows;\n}\n"
+              "source": "export function collect(input: string[], extra: string) {\n  const rows: string[] = [];\n  for (const row of input) {\n    const batch: readonly [string, string] = [row, extra];\n    rows.push(...batch);\n  }\n  return rows;\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -4430,7 +4505,7 @@
           "files": [
             {
               "path": "src/rows.ts",
-              "source": "export function collect(input: string[]) {\n  let rows: string[] = [];\n  for (const row of input) {\n    rows = [...rows, row];\n  }\n  return rows;\n}\n"
+              "source": "export function collect(input: string[], extra: string) {\n  let rows: string[] = [];\n  for (const row of input) {\n    const batch: readonly [string, string] = [row, extra];\n    rows = [...rows, ...batch];\n  }\n  return rows;\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -10072,6 +10147,21 @@
           "files": [
             {
               "path": "src/client.ts",
+              "source": "interface Item {\n  id: string;\n}\nasync function load(response: Response) {\n  return response.json<Item>();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/client.ts",
+          "id": "asserted-response-return",
+          "outcome": "reject",
+          "scenarioId": "typed-response-return",
+          "title": "A type argument does not validate the HTTP body"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/client.ts",
               "source": "import { z } from \"zod\";\nconst UserSchema = z.object({ id: z.string() });\nasync function load(response: Response) {\n  const body = await response.json().finally(UserSchema.safeParse);\n  return body.id;\n}\n"
             }
           ],
@@ -10087,6 +10177,27 @@
           "outcome": "reject",
           "scenarioId": "promise-fulfillment",
           "title": "A cleanup parser does not validate the fulfilled payload"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/client.ts",
+              "source": "import { z } from \"zod\";\nconst ItemSchema = z.object({ id: z.string() });\nasync function load(response: Response) {\n  return ItemSchema.parse(await response.json());\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/client.ts",
+          "id": "decoded-response-return",
+          "installedDependencies": [
+            {
+              "module": "zod",
+              "version": "4.6.7"
+            }
+          ],
+          "outcome": "accept",
+          "scenarioId": "typed-response-return",
+          "title": "Decode a typed response before returning it"
         },
         {
           "expectedCount": 0,
@@ -12042,7 +12153,7 @@
           "files": [
             {
               "path": "app/lifecycle.py",
-              "source": "import asyncio\nfrom contextlib import asynccontextmanager\n\n\n@asynccontextmanager\nasync def lifespan():\n    task = asyncio.create_task(work())\n    try:\n        yield\n    finally:\n        task.cancel()\n"
+              "source": "import asyncio\nfrom contextlib import asynccontextmanager\n\n\n@asynccontextmanager\nasync def lifespan():\n    task = asyncio.create_task(work())\n    try:\n        yield\n    finally:\n        if not task.done():\n            task.cancel()\n"
             }
           ],
           "fixedFiles": [],
@@ -12050,14 +12161,14 @@
           "id": "cancel-without-settlement",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "Cancelling does not wait for the owned child"
+          "title": "Cancelling a pending child does not wait for it"
         },
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "app/lifecycle.py",
-              "source": "import asyncio\nfrom contextlib import asynccontextmanager\n\n\n@asynccontextmanager\nasync def lifespan():\n    task = asyncio.create_task(work())\n    try:\n        yield\n    finally:\n        task.cancel()\n        await asyncio.gather(task, return_exceptions=True)\n"
+              "source": "import asyncio\nfrom contextlib import asynccontextmanager\n\n\n@asynccontextmanager\nasync def lifespan():\n    task = asyncio.create_task(work())\n    try:\n        yield\n    finally:\n        if not task.done():\n            task.cancel()\n        await asyncio.gather(task, return_exceptions=True)\n"
             }
           ],
           "fixedFiles": [],
@@ -14778,6 +14889,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-eager-asyncio-task-fanout": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "jobs/dispatch.py",
+              "source": "from collections.abc import Iterator\nimport asyncio\nfrom itertools import batched\n\n\nasync def send_all(records: Iterator[int], send):\n    semaphore = asyncio.Semaphore(4)\n\n    async def send_one(record: int):\n        async with semaphore:\n            return await send(record)\n\n    results = []\n    for batch in batched(records, 16, strict=False):\n        results.extend(\n            await asyncio.gather(\n                *(asyncio.create_task(send_one(record)) for record in batch),\n                return_exceptions=True,\n            )\n        )\n    return results\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "jobs/dispatch.py",
+          "id": "bounded-task-batches",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Each batch allocates at most 16 tasks"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "jobs/dispatch.py",
+              "source": "from collections.abc import Iterator\nimport asyncio\n\n\nasync def send_all(records: Iterator[int], send):\n    semaphore = asyncio.Semaphore(4)\n\n    async def send_one(record: int):\n        async with semaphore:\n            return await send(record)\n\n    return await asyncio.gather(\n        *(asyncio.create_task(send_one(record)) for record in records),\n        return_exceptions=True,\n    )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "jobs/dispatch.py",
+          "id": "eager-semaphore-guarded-tasks",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The gather allocates a task for every input item"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-enum-literal-comparison": {
       "examples": [
         {
@@ -15995,6 +16141,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-isinstance-type-error-guard": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/ports.py",
+              "source": "def port(value: int) -> int:\n    return value\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ports.py",
+          "id": "declared-type",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The signature admits only the accepted type"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/ports.py",
+              "source": "def port(value: object) -> int:\n    if not isinstance(value, int):\n        raise TypeError(value)\n    return value\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ports.py",
+          "id": "runtime-type-guard",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A parameter accepts a type the function rejects"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-loguru-exc-info": {
       "examples": [
         {
@@ -16505,6 +16686,76 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-per-call-http-client": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/refresher.py",
+              "source": "import httpx\n\n\nclass Refresher:\n    def __init__(self, client: httpx.AsyncClient):\n        self.client = client\n\n    async def refresh(self, url):\n        response = await self.client.post(url)\n        return response.json()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/refresher.py",
+          "id": "injected-client",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Inject a client owned by the composition root"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/refresher.py",
+              "source": "import httpx\n\n\nclass Refresher:\n    async def refresh(self, url):\n        async with httpx.AsyncClient() as client:\n            response = await client.post(url)\n        return response.json()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/refresher.py",
+          "id": "per-call-client",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not open a client for one request"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-per-call-type-adapter": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/parse.py",
+              "source": "from pydantic import TypeAdapter\n\nINTS = TypeAdapter(list[int])\n\n\ndef parse(raw):\n    return INTS.validate_json(raw)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/parse.py",
+          "id": "module-adapter",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Reuse a module-level adapter"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/parse.py",
+              "source": "from pydantic import TypeAdapter\n\n\ndef parse(raw):\n    return TypeAdapter(list[int]).validate_json(raw)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/parse.py",
+          "id": "per-call-adapter",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not build an adapter on every call"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-positional-psycopg-row-escape": {
       "examples": [
         {
@@ -16771,6 +17022,41 @@
           "outcome": "accept",
           "scenarioId": "adapter-validation",
           "title": "An adapter can require strict validation at the call"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-pydantic-validator-decorator": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from typing import Literal\n\nfrom pydantic import BaseModel\n\n\nclass Order(BaseModel):\n    status: Literal[\"open\", \"closed\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "precise-type",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The field type admits only valid values"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from pydantic import BaseModel, field_validator\n\n\nclass Order(BaseModel):\n    status: str\n\n    @field_validator(\"status\")\n    @classmethod\n    def known(cls, status: str) -> str:\n        if status not in {\"open\", \"closed\"}:\n            raise ValueError(status)\n        return status\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "validator-hook",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A validator rejects values the field type accepts"
         }
       ],
       "optionsSchemaSource": null
@@ -23619,6 +23905,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:preserve-json-merge-patch-nulls": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/templates.py",
+              "source": "from typing import Annotated\n\nfrom fastapi import APIRouter, Body, Depends\nfrom pydantic import BaseModel\n\n\nclass Template(BaseModel):\n    label: str | None = None\n\n\ndef read_template() -> Template:\n    return Template(label=\"old\")\n\n\nrouter = APIRouter()\n\n\n@router.patch(\"/template\", response_model=Template, response_model_exclude_none=True)\ndef patch_template(\n    body: Annotated[Template, Body(media_type=\"application/merge-patch+json\")],\n    current: Annotated[Template, Depends(read_template)],\n) -> Template:\n    return current.model_copy(\n        update=body.model_dump(exclude_unset=True, exclude_none=True)\n    )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/templates.py",
+          "id": "lost-explicit-merge-patch-null",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A model update drops an explicit clear"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/templates.py",
+              "source": "from typing import Annotated\n\nfrom fastapi import APIRouter, Body, Depends\nfrom pydantic import BaseModel\n\n\nclass Template(BaseModel):\n    label: str | None = None\n\n\ndef read_template() -> Template:\n    return Template(label=\"old\")\n\n\nrouter = APIRouter()\n\n\n@router.patch(\"/template\", response_model=Template, response_model_exclude_none=True)\ndef patch_template(\n    body: Annotated[Template, Body(media_type=\"application/merge-patch+json\")],\n    current: Annotated[Template, Depends(read_template)],\n) -> Template:\n    return current.model_copy(update=body.model_dump(exclude_unset=True))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/templates.py",
+          "id": "preserved-explicit-merge-patch-null",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A model update preserves an explicit clear"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:production-derived-test-cases": {
       "examples": [
         {
@@ -23862,6 +24183,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "One straight-line test per outcome"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_batch.py",
+              "source": "from contextlib import suppress\n\n\ndef test_settles_one_call():\n    with suppress(AssertionError):\n        assert settled_calls() == 1\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_batch.py",
+          "id": "suppressed-assertion",
+          "outcome": "reject",
+          "scenarioId": "assertion-failure",
+          "title": "Let a failed outcome assertion fail the test"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_batch.py",
+              "source": "def test_settles_one_call():\n    assert settled_calls() == 1\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_batch.py",
+          "id": "visible-assertion-failure",
+          "outcome": "accept",
+          "scenarioId": "assertion-failure",
+          "title": "Assert the observed result directly"
         }
       ],
       "optionsSchemaSource": null
@@ -25295,6 +25646,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:stable-retry-idempotency-key": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/operations.py",
+              "source": "from uuid import uuid7\n\nimport httpx\nfrom tenacity import retry, retry_if_exception_type, stop_after_attempt\n\n\n@retry(retry=retry_if_exception_type(httpx.TransportError), stop=stop_after_attempt(2))\nasync def submit(client: httpx.AsyncClient, operation_key: str) -> httpx.Response:\n    return await client.post(\"/operations\", headers={\"Idempotency-Key\": operation_key})\n\n\nasync def submit_once(client: httpx.AsyncClient) -> httpx.Response:\n    return await submit(client, uuid7().hex)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/operations.py",
+          "id": "uuid-created-before-retry",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The caller allocates a key shared by every attempt"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/operations.py",
+              "source": "from uuid import uuid7\n\nimport httpx\nfrom tenacity import retry, retry_if_exception_type, stop_after_attempt\n\n\n@retry(retry=retry_if_exception_type(httpx.TransportError), stop=stop_after_attempt(2))\nasync def submit(client: httpx.AsyncClient) -> httpx.Response:\n    return await client.post(\"/operations\", headers={\"Idempotency-Key\": uuid7().hex})\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/operations.py",
+          "id": "uuid-regenerated-inside-attempt",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The write sends a different idempotency key on each attempt"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:stepdown": {
       "examples": [
         {
@@ -26487,6 +26873,40 @@
     "sql:mixed-migration-phases": {
       "examples": [
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "migrations/005_normalized_name.sql",
+              "source": "-- migrate:up\nALTER TABLE account\nADD COLUMN normalized_name TEXT;\n\nUPDATE account\nSET\n  normalized_name = LOWER(name)\nWHERE\n  normalized_name IS NULL;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/005_normalized_name.sql",
+          "id": "add-column-and-backfill",
+          "outcome": "reject",
+          "scenarioId": "dbmate-lock-lifetime",
+          "title": "A dbmate backfill extends the exclusive lock from adding a column"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "migrations/005_normalized_name.sql",
+              "source": "-- migrate:up\nALTER TABLE account\nADD COLUMN normalized_name TEXT;\n"
+            },
+            {
+              "path": "migrations/006_backfill_normalized_name.sql",
+              "source": "-- migrate:up\nUPDATE account\nSET\n  normalized_name = LOWER(name)\nWHERE\n  id >= 1000\n  AND id < 2000\n  AND normalized_name IS NULL;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/005_normalized_name.sql",
+          "id": "add-column-before-separate-backfill",
+          "outcome": "accept",
+          "scenarioId": "dbmate-lock-lifetime",
+          "title": "The schema migration commits before the backfill"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -27589,6 +28009,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "sql:prefer-timestamp-range-predicate": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "queries/readings.sql",
+              "source": "CREATE TEMP TABLE readings (\n  id bigint PRIMARY KEY,\n  recorded_at timestamp without time zone\n);\n\nCREATE INDEX readings_recorded_at_idx ON pg_temp.readings (recorded_at);\n\nSELECT\n  id\nFROM\n  pg_temp.readings\nWHERE\n  CAST(recorded_at AS date) = DATE '2030-01-08';\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "queries/readings.sql",
+          "id": "cast-of-indexed-timestamp",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A day filter casts the indexed timestamp"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "queries/readings.sql",
+              "source": "CREATE TEMP TABLE readings (\n  id bigint PRIMARY KEY,\n  recorded_at timestamp without time zone\n);\n\nCREATE INDEX readings_recorded_at_idx ON pg_temp.readings (recorded_at);\n\nSELECT\n  id\nFROM\n  pg_temp.readings\nWHERE\n  recorded_at >= TIMESTAMP '2030-01-08'\n  AND recorded_at < TIMESTAMP '2030-01-09';\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "queries/readings.sql",
+          "id": "half-open-timestamp-range",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A day filter compares the original timestamp"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "sql:prefer-uuidv7-default": {
       "examples": [
         {
@@ -28418,6 +28873,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A PR title reaches Slack markup unchanged"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:subshell-masked-pipeline-failure": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "build-worker.sh",
+              "source": "#!/usr/bin/env bash\nset -eo pipefail\n\nassemble_worker() {\n  printf '%s\\n' 'worker:module'\n  return 42\n}\n\n(\n  set +o pipefail\n  assemble_worker | tee worker.manifest\n)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "build-worker.sh",
+          "id": "masked-worker-status",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A subshell reset hides the worker failure"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "build-worker.sh",
+              "source": "#!/usr/bin/env bash\nset -eo pipefail\n\nassemble_worker() {\n  printf '%s\\n' 'worker:module'\n  return 42\n}\n\n(\n  set -o pipefail\n  assemble_worker | tee worker.manifest\n)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "build-worker.sh",
+          "id": "scoped-pipefail",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The subshell propagates the worker failure"
         }
       ],
       "optionsSchemaSource": null

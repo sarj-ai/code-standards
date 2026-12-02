@@ -121,12 +121,10 @@ function isVacuousTag(tag: TypedTag, signature: Signature, sourceCode: Readonly<
     if (parameter?.type !== "Identifier") return false;
     annotation = parameter.typeAnnotation;
   }
-  if (annotation == null) return false;
-  if (tag.explicitType !== null && (
+  if (annotation == null || tag.explicitType !== null && (
     !/^(?:string|number|boolean|bigint|symbol|unknown|never|void|null|undefined)$/u.test(tag.explicitType) ||
     sourceCode.getText(annotation.typeAnnotation) !== tag.explicitType
-  )) return false;
-  if (/[^\p{L}\p{M}\s.,]/u.test(tag.description)) return false;
+  ) || /[^\p{L}\p{M}\s.,]/u.test(tag.description)) return false;
   const description = words(tag.description).map(canonicalWord);
   if (description.length === 0) return tag.description.length === 0;
   if (tag.name === null) return description.every((word) => RESULT_FILLER.has(word));

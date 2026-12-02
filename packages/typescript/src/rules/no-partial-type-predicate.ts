@@ -63,8 +63,7 @@ function primitivePredicate(candidate: Candidate, native: NativeTypes): Predicat
   const { node, annotation, parameter } = candidate;
   const { ast, checker, sync } = native;
   const tsFunction = functionNode(native, node);
-  if (tsFunction === undefined || ast.isMethodDeclaration(tsFunction)) return undefined;
-  if (hasSeparatePredicateContract(tsFunction, native)) return undefined;
+  if (tsFunction === undefined || ast.isMethodDeclaration(tsFunction) || hasSeparatePredicateContract(tsFunction, native)) return undefined;
   const targetNode = native.outerNode(candidate.target);
   const parameterNode = native.node(parameter);
   if (targetNode === undefined || parameterNode === undefined) return undefined;
@@ -129,8 +128,7 @@ export default defineRule({
         if (refinement === undefined) return undefined;
         witness = rejectedWitness(refinement, predicate, sourceCode);
       }
-      if (witness === undefined) return undefined;
-      if (typeof witness === "number" && !numericWitnessInInput(witness, predicate.input, native)) return undefined;
+      if (witness === undefined || typeof witness === "number" && !numericWitnessInInput(witness, predicate.input, native)) return undefined;
       return { witness, target: predicate.kind };
     }
 

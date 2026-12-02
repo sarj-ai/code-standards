@@ -181,9 +181,11 @@ class _TaskObservation:
             return False
         if self._self_observing(call.args[0], call):
             return False
-        statement = self._parents.get(call)
-        if isinstance(statement, ast.Assign) and any(target in self._lifespan_children for target in statement.targets):
-            return False
+        match self._parents.get(call):
+            case ast.Assign(targets=[target]) | ast.AnnAssign(target=target) if target in self._lifespan_children:
+                return False
+            case _:
+                pass
         initial = self._expression_slots(call, _Kind.TASK)
         if not initial or self._ruff_owned(initial):
             return False

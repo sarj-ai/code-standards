@@ -263,8 +263,7 @@ function primitiveIdentifier(value: Identifier, proof: PrimitiveProof, active: S
 /** A const binding alone does not prevent its object's fields being mutated or exposed. */
 function primitiveMember(node: TsNode, proof: PrimitiveProof, active: Set<TsNode>): boolean {
   const { ast, checker, sync } = proof.native;
-  if (!ast.isPropertyAccessExpression(node) && !ast.isElementAccessExpression(node)) return false;
-  if (!ast.isIdentifier(node.expression)) return false;
+  if (!ast.isPropertyAccessExpression(node) && !ast.isElementAccessExpression(node) || !ast.isIdentifier(node.expression)) return false;
   const key = accessKey(ast, node);
   const symbol = checker.getSymbolAtLocation(node.expression);
   if (!symbol || key === undefined || (symbol.flags & sync.SymbolFlags.Alias) !== 0) return false;

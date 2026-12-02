@@ -71,6 +71,14 @@
       "outcome": "Ship at WARNING. Share the existing closure proof and suggest a total record for the proven key domain. Review fallback and public contract changes manually. Broader calibration remains pending."
     },
     {
+      "task": "rule-audit/typescript/merge-converging-adjacent-guards",
+      "family": "typescript",
+      "ruleId": "merge-converging-adjacent-guards",
+      "state": "pending",
+      "evidence": "A pinned 2,151-file platform TypeScript snapshot yielded 14 warnings, all reviewed as true positives. Applying the fix to 196 guards in this repository converged in four passes and kept 14,304 plugin tests, lint and type checks passing; type narrowing carries across the joined `||` operands.",
+      "outcome": "Ship at WARNING with a safe fix that joins comment-free runs one guard per pass, parenthesizing `??`, conditional, assignment, sequence, yield and arrow operands. Continue calibration before promotion."
+    },
+    {
       "task": "rule-audit/typescript/prefer-named-literal-union",
       "family": "typescript",
       "ruleId": "prefer-named-literal-union",
@@ -149,6 +157,14 @@
       "state": "pending",
       "evidence": "Focused cases distinguish instants from durations and cover stable native model providers plus rebound, shadowed, mutated and decorated provider near misses. Bounded immutable authoring samples and private motivating snapshots do not establish fleet-wide precision or recall; broader per-rule calibration remains pending. Private sources and identifying provenance remain local.",
       "outcome": "Keep SARJ573 at WARNING without autofix. Review unit-bearing model fields for datetime or AwareDatetime instants and timedelta durations, preserving protocol-required numeric boundaries and serialized contracts. Complete broader calibration before considering severity promotion."
+    },
+    {
+      "task": "rule-audit/python/no-eager-asyncio-task-fanout",
+      "family": "python",
+      "ruleId": "no-eager-asyncio-task-fanout",
+      "state": "pending",
+      "evidence": "A 4,096-record lazy-input fixture queued 4,092 tasks behind four active operations. Fixed-size chunks reduced the queue to 12 while preserving ordered outcomes, per-record failure handling and parent cancellation cleanup. The staged consumer Python gate accepted the fixture. SARJ624 reported the eager path and accepted fixed, capped and chunked controls. The detector reported zero findings across 152 consumer Python files. Timings cover one synthetic fixture after the full-profile replay reached its batch limit.",
+      "outcome": "Introduce SARJ624 at WARNING with a manual repair. Require visible eager task creation, a semaphore inside the child and a locally uncapped iterator or iterable. Keep broader field calibration pending."
     },
     {
       "task": "rule-audit/python/no-unobserved-task-exception",
@@ -3985,6 +4001,38 @@
       "outcome": "Ship SARJ615 at WARNING without autofix. Report sibling if statements without else whose AST-identical bodies end in return, raise, continue or break; skip comments, elif chains owned by Ruff SIM114, and generated files. Continue calibration before promotion."
     },
     {
+      "task": "rule-audit/python/no-per-call-http-client",
+      "family": "python",
+      "ruleId": "no-per-call-http-client",
+      "state": "pending",
+      "evidence": "A platform and banking dev corpus yielded 11 warnings, all inspected as true positives: OAuth token exchange and refresh, workload-identity metadata fetches, per-request health checks and an MCP request helper. The new site in platform #14678 is caught. One known miss: a function that rebinds the same name for a second with block is skipped.",
+      "outcome": "Ship SARJ620 at WARNING without autofix. Report httpx AsyncClient or Client opened in with/async with inside an ordinary function and used only to send requests there; skip escaped clients, generator functions and tests. Continue calibration before promotion."
+    },
+    {
+      "task": "rule-audit/python/no-per-call-type-adapter",
+      "family": "python",
+      "ruleId": "no-per-call-type-adapter",
+      "state": "pending",
+      "evidence": "A platform and banking dev corpus yielded 4 warnings, all inspected as true positives, including a banking Redis cache that builds an adapter on every get and set. A generated Speakeasy SDK file is correctly skipped.",
+      "outcome": "Ship SARJ621 at WARNING without autofix. Report pydantic TypeAdapter constructed inside a function or lambda; skip cache-decorated functions, class bodies, generated files and tests. Continue calibration before promotion."
+    },
+    {
+      "task": "rule-audit/python/no-pydantic-validator-decorator",
+      "family": "python",
+      "ruleId": "no-pydantic-validator-decorator",
+      "state": "pending",
+      "evidence": "Platform and banking dev snapshots yield 308 and 60 warnings: 179 model, 84 before or plain and 75 field validator decorators, matching every grep-located decorator, plus 30 class fields with inline validator metadata, all reviewed as true positives. Messages name the kind-specific remedy; 10 model validators that only test which optional fields are set get the required-field union remedy.",
+      "outcome": "Ship SARJ618 at WARNING without autofix. Report import-proven Pydantic validator decorators so invariants move into Literal, Enum, constrained, Annotated or discriminated field types. Continue calibration before promotion."
+    },
+    {
+      "task": "rule-audit/python/no-isinstance-type-error-guard",
+      "family": "python",
+      "ruleId": "no-isinstance-type-error-guard",
+      "state": "pending",
+      "evidence": "Reproduced the review-flagged native runtime guard in a pinned platform pull request. Platform and banking dev snapshots yield 87 and 24 warnings, all reviewed with zero false positives, including TypeIs helpers imported under TYPE_CHECKING and a message assignment before the raise. 29 findings name the guarded parameter. Generated SDK and client sources stay silent.",
+      "outcome": "Ship SARJ619 at WARNING without autofix. Report builtin TypeError raised last on the failure branch of an isinstance or issubclass check, an elif chain's final else, or a wildcard case after class patterns. Continue calibration before promotion."
+    },
+    {
       "task": "rule-audit/typescript/require-branded-id-schema",
       "family": "typescript",
       "ruleId": "require-branded-id-schema",
@@ -3999,6 +4047,46 @@
       "state": "pending",
       "evidence": "A consumer repository created a foreign key without ON DELETE and later shipped a separate migration that dropped and recreated it with ON DELETE CASCADE. An isolated scan of 441 SQL files from that repository found 43 findings in authored PostgreSQL migration up sections; all 43 are foreign keys without a delete action (40 in CREATE or ALTER TABLE statements, 3 in static DDL inside DO blocks). An independent cross-check found 208 up-section foreign keys, 165 with an explicit action, and no missed or extra finding. Fourteen references in migrate:down sections, ClickHouse migrations and a schema dump were excluded. No false positive and no crash were observed.",
       "outcome": "Ship SARJ133 at WARNING without autofix. The rule records that a delete action was chosen and cannot judge the choice; calibrate across more consumers before promotion."
+    },
+    {
+      "task": "rule-audit/text/subshell-masked-pipeline-failure",
+      "family": "text",
+      "ruleId": "subshell-masked-pipeline-failure",
+      "state": "pending",
+      "evidence": "A synthetic Bash build returned success with partial output after a subshell masked producer exit 42. Pinned ShellCheck and the released bundles missed the reset. The candidate emitted one warning across 15 synthetic files and no findings across 72 tracked shell files. Scoped pipefail and explicit status handling preserved exit 42.",
+      "outcome": "Keep SARJ319 at warning for an explicit Bash subshell reset with a proven failing local producer and a plain tee consumer. Preserve intentional status handling through manual remediation."
+    },
+    {
+      "task": "rule-audit/sql/prefer-timestamp-range-predicate",
+      "family": "sql",
+      "ruleId": "prefer-timestamp-range-predicate",
+      "state": "pending",
+      "evidence": "On PostgreSQL 18 the cast and half-open range agreed on 500,006 synthetic rows, including nulls and both day boundaries. The range used the ordinary timestamp B-tree as an index condition. The cast used an index condition when a matching expression index was present.",
+      "outcome": "Stage SARJ134 at WARNING with manual guidance for direct, schema-qualified reads of same-file fresh tables with a proven timestamp type and plain B-tree. Keep broader calibration pending."
+    },
+    {
+      "task": "rule-audit/iac/unstable-sorted-instance-identity",
+      "family": "iac",
+      "ruleId": "unstable-sorted-instance-identity",
+      "state": "pending",
+      "evidence": "Provider-free Terraform plans replaced two existing instances when an appended member sorted before them. The keyed migration preserved both prior instance IDs. SARJ227 detected two labeled failures, accepted eight neighboring cases, and reported zero findings in 194 pinned consumer Terraform files.",
+      "outcome": "Stage SARJ227 at warning for direct sorted terraform_data replacement triggers. Review explicit state mappings for manual repair and keep broader calibration pending."
+    },
+    {
+      "task": "rule-audit/python/stable-retry-idempotency-key",
+      "family": "python",
+      "ruleId": "stable-retry-idempotency-key",
+      "state": "pending",
+      "evidence": "A fake transport committed a write before losing its response. Three fresh-key fixtures committed twice and passed the pinned gates. One stable-key retry committed once. The candidate detected all three defects, accepted three labeled neighbors, and emitted no new warnings across 137 pinned Python files. Warm native medians were 2.14 seconds before and 2.32 seconds with the additional rule.",
+      "outcome": "Stage SARJ625 at WARNING for proven HTTPX writes using a fresh UUID in a literal idempotency header under a proven Tenacity retry policy. Keep repair manual and broader corpus calibration pending."
+    },
+    {
+      "task": "rule-audit/python/preserve-json-merge-patch-nulls",
+      "family": "python",
+      "ruleId": "preserve-json-merge-patch-nulls",
+      "state": "pending",
+      "evidence": "An in-process FastAPI fixture returned success while retaining the old value after an explicit null. The pinned Python gates passed the broken fixture. SARJ631 found both direct null-filtering variants and left three valid controls and 57 consumer router files clean. The two missed variants used an intermediate mapping or exclude_defaults.",
+      "outcome": "Stage SARJ631 as a warning with a manual repair for direct JSON Merge Patch updates on plain local Pydantic models. Keep broader calibration pending."
     }
   ]
 }

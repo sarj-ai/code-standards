@@ -261,9 +261,7 @@ export default defineRule({
       VariableDeclarator(node: ESTree.VariableDeclarator): void {
         if (!isModuleDeclarator(node)) return;
         const init = node.init;
-        if (init === null) return;
-        if (node.id.type !== "Identifier") return;
-        if (!isConfirmedSchema(init)) return;
+        if (init === null || node.id.type !== "Identifier" || !isConfirmedSchema(init)) return;
         const binding = resolvedBinding(node.id);
         if (binding !== null) schemaBindings.add(binding);
         if (PASCAL_SCHEMA_NAME_RE.test(node.id.name)) return;

@@ -79,6 +79,7 @@
       "no-duplicate-dunder-all-entry",
       "no-duplicate-field-validator-body",
       "no-dynamic-builtins",
+      "no-eager-asyncio-task-fanout",
       "no-enum-literal-comparison",
       "no-exception-text-in-500-detail",
       "no-excessive-cognitive-complexity",
@@ -103,6 +104,7 @@
       "no-invalid-argument-name-suppression",
       "no-invalid-pydantic-bypass",
       "no-invalid-pydantic-validator-return",
+      "no-isinstance-type-error-guard",
       "no-loguru-exc-info",
       "no-loguru-printf-format",
       "no-magic-arithmetic",
@@ -115,12 +117,15 @@
       "no-nullable-dependency-fallback",
       "no-offset-pagination",
       "no-partial-type-is",
+      "no-per-call-http-client",
+      "no-per-call-type-adapter",
       "no-positional-psycopg-row-escape",
       "no-positional-tuple-record",
       "no-provably-dead-mock-configuration",
       "no-psycopg-execution-in-loop",
       "no-psycopg-execution-outside-injected-owner",
       "no-pydantic-validation-opt-out",
+      "no-pydantic-validator-decorator",
       "no-random-uuid-in-sql",
       "no-raw-connection-in-tests",
       "no-raw-source-text-test-oracle",
@@ -236,6 +241,7 @@
       "prefer-walrus-comprehension-filter",
       "prefer-walrus-regex-match",
       "prefer-walrus-stream-loop",
+      "preserve-json-merge-patch-nulls",
       "production-derived-test-cases",
       "psycopg-sql-format-field-mismatch",
       "pytest-fixture-returns-bare-tuple",
@@ -271,6 +277,7 @@
       "server-proxied-file-upload",
       "service-singleton-delegates-to-bulk",
       "shared-mutable-pydantic-factory",
+      "stable-retry-idempotency-key",
       "stepdown",
       "store-field-update-reuses-upsert",
       "store-get-delegates-to-bulk-read",
@@ -309,6 +316,7 @@
       "prefer-constrained-status",
       "prefer-jsonb",
       "prefer-text-over-varchar",
+      "prefer-timestamp-range-predicate",
       "prefer-uuidv7-default",
       "require-fk-index",
       "require-fk-on-delete"
@@ -337,7 +345,8 @@
       "no-unused-module-inputs",
       "no-unused-module-outputs",
       "require-deletion-protection",
-      "require-prevent-destroy-on-irreplaceable"
+      "require-prevent-destroy-on-irreplaceable",
+      "unstable-sorted-instance-identity"
     ],
     "oxlint": [
       "directive-no-duplicate-disable",
@@ -350,6 +359,7 @@
       "iac-source-coupled-test",
       "interface-contract-members-private",
       "jsx-no-forbidden-nesting",
+      "merge-converging-adjacent-guards",
       "named-child-schema-type",
       "no-adjacent-boolean-parameters",
       "no-bare-return-from-test-catch",
@@ -536,6 +546,7 @@
       "no-unsafe-command-argument-interpolation",
       "no-wildcard-secret-read-permission",
       "slack-event-text-in-mrkdwn",
+      "subshell-masked-pipeline-failure",
       "workflow-embedded-program"
     ]
   },
@@ -796,7 +807,14 @@
       "SARJ612",
       "SARJ613",
       "SARJ614",
-      "SARJ615"
+      "SARJ615",
+      "SARJ618",
+      "SARJ619",
+      "SARJ620",
+      "SARJ621",
+      "SARJ624",
+      "SARJ625",
+      "SARJ631"
     ],
     "sql": [
       "SARJ101",
@@ -828,7 +846,8 @@
       "SARJ129",
       "SARJ130",
       "SARJ132",
-      "SARJ133"
+      "SARJ133",
+      "SARJ134"
     ],
     "iac": [
       "SARJ201",
@@ -854,7 +873,8 @@
       "SARJ222",
       "SARJ223",
       "SARJ224",
-      "SARJ225"
+      "SARJ225",
+      "SARJ227"
     ],
     "text": [
       "SARJ300",
@@ -871,7 +891,8 @@
       "SARJ315",
       "SARJ316",
       "SARJ317",
-      "SARJ318"
+      "SARJ318",
+      "SARJ319"
     ]
   },
   "retired": [

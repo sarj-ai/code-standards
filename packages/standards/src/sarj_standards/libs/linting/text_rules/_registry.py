@@ -7,6 +7,7 @@ from sarj_standards.libs.linting.text_rules.agent_instruction_budget import Agen
 from sarj_standards.libs.linting.text_rules.cloudbuild_contract import CloudBuildContract
 from sarj_standards.libs.linting.text_rules.concise_shell_prose import ConciseShellProse
 from sarj_standards.libs.linting.text_rules.slack_event_text_in_mrkdwn import SlackEventTextInMrkdwn
+from sarj_standards.libs.linting.text_rules.subshell_masked_pipeline_failure import SubshellMaskedPipelineFailure
 
 
 if TYPE_CHECKING:
@@ -16,6 +17,7 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        SubshellMaskedPipelineFailure.id: SubshellMaskedPipelineFailure,
         AgentInstructionBudget.id: AgentInstructionBudget,
         ConciseShellProse.id: ConciseShellProse,
         SlackEventTextInMrkdwn.id: SlackEventTextInMrkdwn,

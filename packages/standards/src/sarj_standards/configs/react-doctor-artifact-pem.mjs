@@ -152,8 +152,7 @@ function primitiveString(node) {
 function removalPattern(node) {
   if (node.type !== "CallExpression" || node.arguments.length !== 2) return null;
   const member = node.callee;
-  if (member.type !== "MemberExpression" || member.computed || member.optional) return null;
-  if (!["replace", "replaceAll"].includes(member.property.name)) return null;
+  if (member.type !== "MemberExpression" || member.computed || member.optional || !["replace", "replaceAll"].includes(member.property.name)) return null;
   const [pattern, replacement] = node.arguments;
   if (replacement.type !== "Literal" || replacement.value !== "") return null;
   return pattern.regex?.pattern === HEADER ? pattern : null;

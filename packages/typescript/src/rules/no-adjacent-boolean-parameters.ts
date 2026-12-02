@@ -117,8 +117,7 @@ export default defineRule({
       const parent = parentOf(node);
       if ((node.type === "TSMethodSignature" && node.kind === "set") ||
         ((parent?.type === "MethodDefinition" || parent?.type === "TSAbstractMethodDefinition" || parent?.type === "Property") &&
-          parent.kind === "set")) return;
-      if (hasOnlyNarrowOverloads(node, context.sourceCode)) return;
+          parent.kind === "set") || hasOnlyNarrowOverloads(node, context.sourceCode)) return;
       context.report({ node: identifier, messageId: "noAdjacentBooleanParameters" });
     }
 

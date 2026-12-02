@@ -162,8 +162,7 @@ function equivalentPair(comparison: Comparison, left: TsType, right: TsType): bo
   const leftContainer = checker.isArrayType(left) || left.isTupleType();
   const rightContainer = checker.isArrayType(right) || right.isTupleType();
   if (leftContainer || rightContainer) return equivalentContainers(comparison, left, right);
-  if (hasClassDeclaration(comparison.env, left) || hasClassDeclaration(comparison.env, right)) return false;
-  if (!objectLike(comparison.env, left) || !objectLike(comparison.env, right)) return false;
+  if (hasClassDeclaration(comparison.env, left) || hasClassDeclaration(comparison.env, right) || !objectLike(comparison.env, left) || !objectLike(comparison.env, right)) return false;
   return equivalentProperties(comparison, left, right);
 }
 
@@ -254,8 +253,7 @@ function equivalentProperty(comparison: Comparison, left: TsType, right: TsType,
   const { env } = comparison;
   if (opaqueProperty(env, property) || opaqueProperty(env, other)) return false;
   const optional = env.kinds.SymbolFlags["Optional"]!;
-  if ((property.flags & optional) !== (other.flags & optional)) return false;
-  if (propertyReadonlyInType(env, left, property) !== propertyReadonlyInType(env, right, other)) return false;
+  if ((property.flags & optional) !== (other.flags & optional) || propertyReadonlyInType(env, left, property) !== propertyReadonlyInType(env, right, other)) return false;
   // The original reads the type at the property's value (or first) declaration; one must exist.
   if ((property.declarations?.length ?? 0) === 0 || (other.declarations?.length ?? 0) === 0) return false;
   return queuePair(comparison, env.checker.getNonMissingTypeOfSymbol(property), env.checker.getNonMissingTypeOfSymbol(other));
@@ -301,8 +299,7 @@ export function hasAuthoritativeOutputContract(env: Contracts, output: TsNode, c
   if (is(env, callable, "MethodDeclaration", "GetAccessor")) return memberContract(authority, callable);
   const binding = callable.parent;
   if (is(env, binding, "VariableDeclaration", "PropertyDeclaration") && sameNode(binding.initializer, callable) && binding.type !== undefined &&
-    callableContract(authority, checker.getTypeFromTypeNode(binding.type))) return true;
-  if (is(env, binding, "PropertyDeclaration") && sameNode(binding.initializer, callable) && memberContract(authority, binding)) return true;
+    callableContract(authority, checker.getTypeFromTypeNode(binding.type)) || is(env, binding, "PropertyDeclaration") && sameNode(binding.initializer, callable) && memberContract(authority, binding)) return true;
   const contextual = checker.getContextualType(callable);
   return contextual !== undefined && callableContract(authority, contextual, callable);
 }

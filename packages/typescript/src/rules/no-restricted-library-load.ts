@@ -127,8 +127,7 @@ export default defineRule({
         if (source !== null && argument !== undefined) report(argument, source);
       },
       TSImportEqualsDeclaration(node: ESTree.TSImportEqualsDeclaration): void {
-        if (node.importKind === "type") return;
-        if (node.moduleReference.type !== "TSExternalModuleReference") return;
+        if (node.importKind === "type" || node.moduleReference.type !== "TSExternalModuleReference") return;
         const source = staticString(node.moduleReference.expression);
         if (source !== null) report(node.moduleReference.expression, source);
       },

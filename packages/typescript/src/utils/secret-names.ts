@@ -157,10 +157,7 @@ export function isAuthSecretName(identifier: string): boolean {
   }
   const tokens = tokenize(identifier);
   const last = tokens.at(-1);
-  if (last !== undefined && DESCRIPTOR_WORDS.has(last)) {
-    return false;
-  }
-  if (tokens.some((tok) => CATEGORY_WORDS.has(tok))) {
+  if (last !== undefined && DESCRIPTOR_WORDS.has(last) || tokens.some((tok) => CATEGORY_WORDS.has(tok))) {
     return false;
   }
   if (tokens.some((tok) => AUTH_WORDS.has(tok))) {

@@ -18,6 +18,7 @@ import excessiveCommentary from "./rules/excessive-commentary.js";
 import iacSourceCoupledTest from "./rules/iac-source-coupled-test.js";
 import interfaceContractMembersPrivate from "./rules/interface-contract-members-private.js";
 import jsxNoForbiddenNesting from "./rules/jsx-no-forbidden-nesting.js";
+import mergeConvergingAdjacentGuards from "./rules/merge-converging-adjacent-guards.js";
 import namedChildSchemaType from "./rules/named-child-schema-type.js";
 import noAdjacentBooleanParameters from "./rules/no-adjacent-boolean-parameters.js";
 import noBareReturnFromTestCatch from "./rules/no-bare-return-from-test-catch.js";
@@ -200,6 +201,7 @@ const RULES = {
   "iac-source-coupled-test": iacSourceCoupledTest,
   "interface-contract-members-private": interfaceContractMembersPrivate,
   "jsx-no-forbidden-nesting": jsxNoForbiddenNesting,
+  "merge-converging-adjacent-guards": mergeConvergingAdjacentGuards,
   "named-child-schema-type": namedChildSchemaType,
   "no-adjacent-boolean-parameters": noAdjacentBooleanParameters,
   "no-bare-return-from-test-catch": noBareReturnFromTestCatch,

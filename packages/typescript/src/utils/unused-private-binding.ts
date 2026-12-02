@@ -23,12 +23,10 @@ export function isUnusedPrivateBinding(
     .filter((binding) => binding.name === identifier.name);
   if (bindings.length === 0 || bindings.some((binding) => binding.defs.length !== allowedDeclarations.length ||
     binding.defs.some((definition) => !allowedDeclarations.includes(definition.node)) || binding.eslintUsed ||
-    binding.references.some((reference) => reference.isRead() || reference.init !== true))) return false;
-  if (hasIdentifierNamed(sourceCode, "eval")) return false;
+    binding.references.some((reference) => reference.isRead() || reference.init !== true)) || hasIdentifierNamed(sourceCode, "eval")) return false;
   const statement = declaration.type === "VariableDeclarator" ? parentOf(declaration) : declaration;
   const container = statement === null ? null : parentOf(statement);
-  if (container === null) return false;
-  if (container.type === "ExportNamedDeclaration" || container.type === "ExportDefaultDeclaration") return false;
+  if (container === null || container.type === "ExportNamedDeclaration" || container.type === "ExportDefaultDeclaration") return false;
   if (container.type !== "Program") return container.type === "BlockStatement";
   return sourceCode.ast.body.some((node) => node.type === "ImportDeclaration" ||
     node.type === "ExportNamedDeclaration" || node.type === "ExportDefaultDeclaration" ||

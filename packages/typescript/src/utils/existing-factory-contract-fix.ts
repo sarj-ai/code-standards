@@ -33,13 +33,9 @@ export function existingFactoryContractFix(
   )
     return null;
   const operation = contractOperation(contract);
-  if (operation === null || interfaceOperation(worker) !== operation) return null;
-  if (
-    implementation.id === null ||
+  if (operation === null || interfaceOperation(worker) !== operation || implementation.id === null ||
     factory.id === null ||
-    !uniqueDeclarations(sourceCode, [contract, worker, implementation, factory])
-  )
-    return null;
+    !uniqueDeclarations(sourceCode, [contract, worker, implementation, factory])) return null;
   const identifier = implementation.id;
   const field = retainedWorker(sourceCode, implementation, worker);
   if (
