@@ -149,6 +149,36 @@ def test_accepts_static_ddl_inside_do_block_with_delete_action() -> None:
     assert _check(source) == []
 
 
+@pytest.mark.parametrize(
+    "header",
+    [
+        pytest.param("CREATE FUNCTION add_child_fk() RETURNS void LANGUAGE plpgsql AS $$", id="create-function"),
+        pytest.param(
+            "CREATE OR REPLACE PROCEDURE add_child_fk() LANGUAGE plpgsql AS $body$", id="create-or-replace-procedure"
+        ),
+    ],
+)
+def test_ignores_ddl_inside_function_body(header: str) -> None:
+    tag = header.rsplit(" ", 1)[1]
+    source = (
+        f"{header}\nBEGIN\n"
+        "PERFORM 1;\n"
+        "ALTER TABLE child ADD FOREIGN KEY (parent_id) REFERENCES parent (id);\n"
+        f"END {tag};\n"
+    )
+    assert _check(source) == []
+
+
+def test_flags_do_block_after_function_definition() -> None:
+    source = (
+        "CREATE FUNCTION noop() RETURNS void LANGUAGE plpgsql AS $$\nBEGIN\nPERFORM 1;\nEND $$;\n"
+        "DO $$\nBEGIN\nPERFORM 1;\n"
+        "ALTER TABLE child ADD FOREIGN KEY (parent_id) REFERENCES parent (id);\n"
+        "END $$;\n"
+    )
+    assert [finding.line for finding in _check(source)] == [9]
+
+
 def test_ignores_dbmate_down_section_that_restores_previous_constraint() -> None:
     source = (
         "-- migrate:up\n"
@@ -184,6 +214,34 @@ def test_still_checks_dbmate_up_section() -> None:
 )
 def test_ignores_paths_outside_authored_postgres_migrations(path: str) -> None:
     assert _check("CREATE TABLE child (parent_id BIGINT REFERENCES parent);", path) == []
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "migrations/20261130000000_roll_down.sql",
+        "migrations/20261130000000_shutdown.sql",
+        "migrations/20261130000000_cool-down.sql",
+    ],
+)
+def test_checks_up_section_of_migration_whose_name_ends_in_down(path: str) -> None:
+    source = (
+        "-- migrate:up\n"
+        "ALTER TABLE child ADD COLUMN parent_id BIGINT REFERENCES parent (id);\n"
+        "-- migrate:down\n"
+        "ALTER TABLE child DROP COLUMN parent_id;\n"
+    )
+    assert [finding.line for finding in _check(source, path)] == [2]
+
+
+def test_ignores_down_section_of_migration_whose_name_ends_in_down() -> None:
+    source = (
+        "-- migrate:up\n"
+        "ALTER TABLE child DROP COLUMN parent_id;\n"
+        "-- migrate:down\n"
+        "ALTER TABLE child ADD COLUMN parent_id BIGINT REFERENCES parent (id);\n"
+    )
+    assert _check(source, "migrations/20261130000000_roll_down.sql") == []
 
 
 def test_ignores_schema_dump() -> None:

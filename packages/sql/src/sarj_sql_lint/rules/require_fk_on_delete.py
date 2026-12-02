@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from dataclasses import dataclass
+from itertools import starmap
 from pathlib import PurePosixPath
 import re
-from typing import TYPE_CHECKING, final, override
+from typing import TYPE_CHECKING, Self, final, override
 
 from sarj_sql_lint._postgres_ctas import mask_copy_input
 from sarj_sql_lint.rule_base import (
@@ -20,6 +21,7 @@ from sarj_sql_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
     dbmate_section_boundaries,
+    dollar_quoted_spans,
     is_dump_file,
     is_generated_migration,
     is_postgres_migration,
@@ -58,7 +60,8 @@ _TABLE_DDL = re.compile(
     re.IGNORECASE,
 )
 _STATEMENT_END = re.compile(r";")
-_DOWN_FILE = re.compile(r"(?:^|[._-])down\.sql$", re.IGNORECASE)
+_DO_STATEMENT = re.compile(r"\s*DO\b", re.IGNORECASE)
+_DOWN_FILE = re.compile(r"\.down\.sql$", re.IGNORECASE)
 
 _MESSAGE = (
     "Foreign key to {target} has no ON DELETE action, so parent deletes get NO ACTION by omission. "
@@ -150,15 +153,17 @@ class RequireFkOnDelete(Rule):
             return []
         masked = mask_sql_literals_and_comments(source, mask_dollar_literals=True)
         down = _down_sections(source)
-        ends = tuple(match.end() for match in sql_code_matches(_STATEMENT_END, masked))
+        statements = _Statements.scan(source, masked)
         diags: list[Diagnostic] = []
         for match in sql_code_matches(_REFERENCES, masked):
             start = match.start()
-            if any(section.contains(start) for section in down):
-                continue
-            index = bisect_right(ends, start) - 1
-            statement_start = ends[index] if index >= 0 else 0
-            if _TABLE_DDL.match(masked, statement_start) is None or _has_delete_action(masked, match.end()):
+            statement_start = statements.start_unless_in_function_body(start)
+            if (
+                any(section.contains(start) for section in down)
+                or statement_start is None
+                or _TABLE_DDL.match(masked, statement_start) is None
+                or _has_delete_action(masked, match.end())
+            ):
                 continue
             location = source_location(source, start)
             diags.append(
@@ -172,6 +177,33 @@ class RequireFkOnDelete(Rule):
                 )
             )
         return redirect_to_model(diags, model_owned=is_generated_migration(path, source))
+
+
+@dataclass(frozen=True, slots=True)
+class _Statements:
+    masked: str
+    bodies: tuple[_Section, ...]
+    ends: tuple[int, ...]
+    outer_ends: tuple[int, ...]
+
+    @classmethod
+    def scan(cls, source: str, masked: str) -> Self:
+        bodies = tuple(starmap(_Section, dollar_quoted_spans(source)))
+        ends = tuple(match.end() for match in sql_code_matches(_STATEMENT_END, masked))
+        outer_ends = tuple(end for end in ends if not any(body.contains(end - 1) for body in bodies))
+        return cls(masked, bodies, ends, outer_ends)
+
+    def start_unless_in_function_body(self, offset: int) -> int | None:
+        if any(body.contains(offset) for body in self.bodies):
+            outer = _preceding_end(self.outer_ends, offset)
+            if _DO_STATEMENT.match(self.masked, outer) is None:
+                return None
+        return _preceding_end(self.ends, offset)
+
+
+def _preceding_end(ends: tuple[int, ...], offset: int) -> int:
+    index = bisect_right(ends, offset) - 1
+    return ends[index] if index >= 0 else 0
 
 
 def _has_delete_action(masked: str, cursor: int) -> bool:
