@@ -40,8 +40,8 @@ _VALIDATION_METHODS: Final = frozenset(
 _NON_MESSAGE_KEYWORDS: Final = frozenset({"exc_info", "stack_info", "stacklevel"})
 _SCOPES: Final = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 _MESSAGE = (
-    "This log call renders the Pydantic validation error `{name}`, whose text repeats the rejected input values. "
-    "Log `{name}.errors(include_input=False)`, the error count or the failing field locations instead."
+    "This log call renders the Pydantic validation error `{name}`, whose text or error list repeats the rejected "
+    "input values. Log `{name}.error_count()` or selected fields such as each error's `loc` and `type` instead."
 )
 
 
@@ -60,8 +60,9 @@ class NoValidationErrorTextInLog(Rule):
             "data."
         ),
         remediation=(
-            "Log `exc.errors(include_input=False)`, `exc.error_count()` or the failing locations. Set "
-            "`hide_input_in_errors=True` on models whose input must never appear in errors."
+            "Log `exc.error_count()` or selected fields such as each error's `loc` and `type`. "
+            "`errors(include_input=False)` still carries custom messages and context that can repeat the value, "
+            "and `hide_input_in_errors=True` hides the input only from the error text, not from `errors()`."
         ),
         category=RuleCategory.SECURITY,
         autofix=AutofixPolicy.NONE,
@@ -73,14 +74,15 @@ class NoValidationErrorTextInLog(Rule):
             ),
             (
                 "Reports recognized logger calls whose arguments render the bound error: the name itself, `str()`, "
-                "`repr()`, an f-string, `%` or `.format()` interpolation, a container of these, or `errors()` without "
-                "`include_input=False`, followed through simple local assignments in the handler."
+                "`repr()`, an f-string, `%` or `.format()` interpolation, a container of these, or a whole `errors()` "
+                "list with any arguments, followed through simple local assignments in the handler. A comprehension "
+                "that selects fields from `errors()` is accepted."
             ),
             (
                 "A log call that also passes the whole input of a native validation method is accepted as deliberate "
-                "input logging. Files "
-                "that mention `hide_input_in_errors`, `exc_info` tracebacks, raised exceptions, HTTP responses and "
-                "interprocedural flows are not checked. Pydantic v1 errors do not render input. Tests and generated "
+                "input logging. In files that mention `hide_input_in_errors`, only `errors()` is reported, because "
+                "that setting hides the input from the error text alone. `exc_info` tracebacks, raised exceptions, "
+                "HTTP responses and interprocedural flows are not checked. Pydantic v1 errors do not render input. Tests and generated "
                 "files are excluded."
             ),
         ),
@@ -118,7 +120,7 @@ class NoValidationErrorTextInLog(Rule):
                         "def parse(payload: dict[str, object]) -> Event | None:\n"
                         "    try:\n        return Event.model_validate(payload)\n"
                         "    except ValidationError as exc:\n"
-                        "        logger.warning('invalid event: %s', exc.errors(include_input=False))\n"
+                        "        logger.warning('invalid event: %s', [error['loc'] for error in exc.errors()])\n"
                         "        return None\n",
                     ),
                 ),
@@ -133,11 +135,12 @@ class NoValidationErrorTextInLog(Rule):
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         symbols = context.symbol_source
-        if "ValidationError" not in symbols or "hide_input_in_errors" in context.source:
+        if "ValidationError" not in symbols:
             return []
         if context.tree is None or context.generated or is_test_path(context.path):
             return []
         imports = context.imports
+        hides_text = "hide_input_in_errors" in context.source
         findings: list[Diagnostic] = []
         for handler in context.nodes(ast.ExceptHandler):
             name = handler.name
@@ -158,7 +161,7 @@ class NoValidationErrorTextInLog(Rule):
                     _MESSAGE.format(name=name),
                     severity=Severity.WARNING,
                 )
-                for call in _leaking_log_calls(handler, name, inputs, imports)
+                for call in _leaking_log_calls(handler, name, inputs, imports, hides_text=hides_text)
                 if not context.suppressions.is_suppressed(call.lineno, self.code)
             )
         return sorted(findings, key=lambda item: (item.line, item.col))
@@ -201,9 +204,9 @@ def _validated_inputs(body: list[ast.stmt]) -> frozenset[str] | None:
 
 
 def _leaking_log_calls(
-    handler: ast.ExceptHandler, name: str, inputs: frozenset[str], imports: ImportIndex
+    handler: ast.ExceptHandler, name: str, inputs: frozenset[str], imports: ImportIndex, *, hides_text: bool
 ) -> Iterator[ast.Call]:
-    tainted = {name}
+    tainted: set[str] = set() if hides_text else {name}
     for node in _scope_walk(handler.body):
         match node:
             case ast.Assign(targets=[ast.Name(id=alias)], value=value) if _renders(value, tainted, name, imports):
@@ -235,8 +238,8 @@ def _renders(node: ast.expr, tainted: set[str], name: str, imports: ImportIndex)
             builtin
         ):
             return _renders(argument, tainted, name, imports)
-        case ast.Call(func=ast.Attribute(value=ast.Name(id=error), attr="errors"), keywords=keywords) if error == name:
-            return _errors_call_keeps_input(keywords)
+        case ast.Call(func=ast.Attribute(value=ast.Name(id=error), attr="errors")) if error == name:
+            return True
         case ast.Call(func=ast.Attribute(attr="format"), args=arguments, keywords=keywords):
             return any(_renders(argument, tainted, name, imports) for argument in arguments) or any(
                 _renders(keyword.value, tainted, name, imports) for keyword in keywords
@@ -254,10 +257,3 @@ def _renders(node: ast.expr, tainted: set[str], name: str, imports: ImportIndex)
             return any(_renders(value, tainted, name, imports) for value in values)
         case _:
             return False
-
-
-def _errors_call_keeps_input(keywords: list[ast.keyword]) -> bool:
-    return not any(
-        keyword.arg == "include_input" and isinstance(keyword.value, ast.Constant) and keyword.value.value is False
-        for keyword in keywords
-    )

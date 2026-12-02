@@ -29,6 +29,24 @@ def _handler(body: str, *, attempt: str = "Event.model_validate(payload)", caugh
         pytest.param(_handler("        logger.exception('bad', errors=exc.errors())\n"), [8], id="errors-with-input"),
         pytest.param(_handler("        logger.warning('bad', extra={'error': str(exc)})\n"), [8], id="extra-mapping"),
         pytest.param(
+            _handler("        logger.warning('bad', errors=exc.errors(include_input=False))\n"),
+            [8],
+            id="errors-without-input-keeps-messages-and-context",
+        ),
+        pytest.param(
+            _handler(
+                "        details = exc.errors(include_input=False, include_context=False)\n        logger.warning(details)\n"
+            ),
+            [9],
+            id="errors-alias-without-input-or-context",
+        ),
+        pytest.param(
+            "class Event(BaseModel, hide_input_in_errors=True):\n    email: str\n"
+            + _handler("        logger.warning('bad', errors=exc.errors())\n"),
+            [10],
+            id="hidden-input-still-in-errors-list",
+        ),
+        pytest.param(
             _handler("        message = f'bad: {exc}'\n        logger.warning(message)\n"), [9], id="local-alias"
         ),
         pytest.param(
@@ -66,8 +84,11 @@ def test_logged_validation_errors(source: str, lines: list[int]) -> None:
     "source",
     [
         pytest.param(
-            _IMPORTS + _handler("        logger.warning('bad', errors=exc.errors(include_input=False))\n"),
-            id="errors-without-input",
+            _IMPORTS
+            + _handler(
+                "        logger.warning('bad', fields=[(error['loc'], error['type']) for error in exc.errors()])\n"
+            ),
+            id="selected-fields",
         ),
         pytest.param(
             _IMPORTS
@@ -107,7 +128,13 @@ def test_logged_validation_errors(source: str, lines: list[int]) -> None:
             _IMPORTS
             + "class Event(BaseModel, hide_input_in_errors=True):\n    email: str\n"
             + _handler("        logger.warning('bad', error=str(exc))\n"),
-            id="hidden-input",
+            id="hidden-input-text",
+        ),
+        pytest.param(
+            _IMPORTS
+            + "class Event(BaseModel, hide_input_in_errors=True):\n    email: str\n"
+            + _handler("        logger.warning('bad', count=exc.error_count(), error=f'{exc}')\n"),
+            id="hidden-input-count-and-text",
         ),
         pytest.param(
             _IMPORTS
