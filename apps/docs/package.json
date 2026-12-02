@@ -53,7 +53,8 @@
     "http-cache-semantics": "4.3.0",
     "sharp": "0.35.5",
     "miniflare": {
-      "undici": "8.13.1"
+      "undici": "8.13.1",
+      "ws": "8.23.0"
     },
     "@sarj/design": {
       "@astrojs/starlight": "$@astrojs/starlight"
