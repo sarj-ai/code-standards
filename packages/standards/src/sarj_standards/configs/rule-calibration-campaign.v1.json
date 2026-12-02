@@ -159,6 +159,14 @@
       "outcome": "Keep SARJ573 at WARNING without autofix. Review unit-bearing model fields for datetime or AwareDatetime instants and timedelta durations, preserving protocol-required numeric boundaries and serialized contracts. Complete broader calibration before considering severity promotion."
     },
     {
+      "task": "rule-audit/python/no-eager-asyncio-task-fanout",
+      "family": "python",
+      "ruleId": "no-eager-asyncio-task-fanout",
+      "state": "pending",
+      "evidence": "A 4,096-record lazy-input fixture queued 4,092 tasks behind four active operations. Fixed-size chunks reduced the queue to 12 while preserving ordered outcomes, per-record failure handling and parent cancellation cleanup. The staged consumer Python gate accepted the fixture. SARJ624 reported the eager path and accepted fixed, capped and chunked controls. The detector reported zero findings across 152 consumer Python files. Timings cover one synthetic fixture after the full-profile replay reached its batch limit.",
+      "outcome": "Introduce SARJ624 at WARNING with a manual repair. Require visible eager task creation, a semaphore inside the child and a locally uncapped iterator or iterable. Keep broader field calibration pending."
+    },
+    {
       "task": "rule-audit/python/no-unobserved-task-exception",
       "family": "python",
       "ruleId": "no-unobserved-task-exception",

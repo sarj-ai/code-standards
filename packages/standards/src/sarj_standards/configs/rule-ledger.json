@@ -79,6 +79,7 @@
       "no-duplicate-dunder-all-entry",
       "no-duplicate-field-validator-body",
       "no-dynamic-builtins",
+      "no-eager-asyncio-task-fanout",
       "no-enum-literal-comparison",
       "no-exception-text-in-500-detail",
       "no-excessive-cognitive-complexity",
@@ -809,6 +810,7 @@
       "SARJ619",
       "SARJ620",
       "SARJ621",
+      "SARJ624",
       "SARJ625"
     ],
     "sql": [

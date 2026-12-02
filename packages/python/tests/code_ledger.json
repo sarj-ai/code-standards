@@ -406,5 +406,6 @@
   "SARJ619": "no-isinstance-type-error-guard",
   "SARJ620": "no-per-call-http-client",
   "SARJ621": "no-per-call-type-adapter",
+  "SARJ624": "no-eager-asyncio-task-fanout",
   "SARJ625": "stable-retry-idempotency-key"
 }
