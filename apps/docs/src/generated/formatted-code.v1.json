@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "0b4160f9a9d3ecf22d85327a6db7c818df38d4dc93c0b7ab13b27bcdc24b9491",
-  "cliSha256": "cb7fe676112534f61e91db16fdeab495c4fec1c03ce05bb657fe5b57e66c7ef1",
+  "catalogSha256": "c07bf5963e301d0cc9b74a2443f199a2b89e49aeaa7268156864a2b2e6ce1aaa",
+  "cliSha256": "040e02c583aa2a79a310ea03e4dd619e7c95e88b1e9a18436d47bd9abc7776cd",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -28110,6 +28110,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Foreign key without a child-table index"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "sql:require-fk-on-delete": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "migrations/002_order_line.sql",
+              "source": "-- migrate:up\nALTER TABLE order_line\nADD CONSTRAINT order_line_order_fk FOREIGN KEY (order_id) REFERENCES purchase_order (id) ON DELETE CASCADE NOT VALID;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/002_order_line.sql",
+          "id": "explicit-delete-action",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Foreign key with a stated delete action"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "migrations/002_order_line.sql",
+              "source": "-- migrate:up\nALTER TABLE order_line\nADD CONSTRAINT order_line_order_fk FOREIGN KEY (order_id) REFERENCES purchase_order (id) NOT VALID;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/002_order_line.sql",
+          "id": "implicit-delete-action",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Foreign key without a delete action"
         }
       ],
       "optionsSchemaSource": null

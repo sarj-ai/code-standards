@@ -4041,6 +4041,14 @@
       "outcome": "Warn when named identifier schemas or direct primitive aliases lose their domain, or when a direct Zod object mixes branded and raw identifiers or shares a scalar carrier across distinct raw roles. Branding changes the output type, so remediation is manual."
     },
     {
+      "task": "rule-audit/sql/require-fk-on-delete",
+      "family": "sql",
+      "ruleId": "require-fk-on-delete",
+      "state": "pending",
+      "evidence": "A consumer repository created a foreign key without ON DELETE and later shipped a separate migration that dropped and recreated it with ON DELETE CASCADE. An isolated scan of 441 SQL files from that repository found 43 findings in authored PostgreSQL migration up sections; all 43 are foreign keys without a delete action (40 in CREATE or ALTER TABLE statements, 3 in static DDL inside DO blocks). An independent cross-check found 208 up-section foreign keys, 165 with an explicit action, and no missed or extra finding. Fourteen references in migrate:down sections, ClickHouse migrations and a schema dump were excluded. No false positive and no crash were observed.",
+      "outcome": "Ship SARJ133 at WARNING without autofix. The rule records that a delete action was chosen and cannot judge the choice; calibrate across more consumers before promotion."
+    },
+    {
       "task": "rule-audit/text/subshell-masked-pipeline-failure",
       "family": "text",
       "ruleId": "subshell-masked-pipeline-failure",
