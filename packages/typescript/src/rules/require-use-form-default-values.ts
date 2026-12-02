@@ -205,8 +205,7 @@ export default defineRule({
         context.report({ node, messageId: "requireUseFormDefaultValues" });
       },
       JSXOpeningElement(node) {
-        if (node.name.type !== "JSXIdentifier" || importedKind(node.name) !== "Controller") return;
-        if (node.attributes.some((attribute) => attribute.type === "JSXSpreadAttribute")) return;
+        if (node.name.type !== "JSXIdentifier" || importedKind(node.name) !== "Controller" || node.attributes.some((attribute) => attribute.type === "JSXSpreadAttribute")) return;
         const control = jsxAttribute(node, "control");
         if (control?.value?.type !== "JSXExpressionContainer" || control.value.expression.type === "JSXEmptyExpression" || !isUninitializedControl(control.value.expression)) return;
         const defaultValue = jsxAttribute(node, "defaultValue");

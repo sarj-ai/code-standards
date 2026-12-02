@@ -116,13 +116,7 @@ function isLiteralOnly(node: Node, depth: number): boolean {
     }
     case "ObjectExpression": {
       return inner.properties.every((prop) => {
-        if (prop.type !== "Property") {
-          return false;
-        }
-        if (prop.shorthand || prop.method || prop.kind !== "init") {
-          return false;
-        }
-        if (prop.computed && prop.key.type !== "Literal") {
+        if (prop.type !== "Property" || prop.shorthand || prop.method || prop.kind !== "init" || prop.computed && prop.key.type !== "Literal") {
           return false;
         }
         return isLiteralOnly(prop.value, depth + 1);
@@ -139,10 +133,7 @@ function classify(init: Node, checkRegex: boolean, sourceCode: SourceCode): Cand
   const node = unwrapObjectFreeze(init, sourceCode);
   const regex = literalRegex(node);
   if (regex !== undefined) {
-    if (!checkRegex) {
-      return null;
-    }
-    if (HAS_STATEFUL_FLAG_RE.test(regex.flags)) {
+    if (!checkRegex || HAS_STATEFUL_FLAG_RE.test(regex.flags)) {
       return null;
     }
     return { kind: "regex", size: 1 };
@@ -368,8 +359,7 @@ export default defineRule({
         minElements = options.minElements ?? DEFAULT_MIN_ELEMENTS;
         checkRegex = options.checkRegex ?? true;
         const ignoreTestFiles = options.ignoreTestFiles ?? true;
-        if (isIgnoredFile(context.filename, sourceCode.getText())) return false;
-        if (ignoreTestFiles && isLocalFixtureFile({ filename: context.filename, cwd: context.cwd })) return false;
+        if (isIgnoredFile(context.filename, sourceCode.getText()) || ignoreTestFiles && isLocalFixtureFile({ filename: context.filename, cwd: context.cwd })) return false;
         return undefined;
       },
       VariableDeclarator(node: ESTree.VariableDeclarator): void {
@@ -379,8 +369,7 @@ export default defineRule({
         const owner = enclosingFunction(node);
         if (owner === null || isImmediatelyInvoked(owner)) return;
         const candidate = classify(node.init, checkRegex, sourceCode);
-        if (candidate === null || (candidate.kind !== "regex" && candidate.size < minElements)) return;
-        if (!allReferencesAreSafeReads(node)) return;
+        if (candidate === null || (candidate.kind !== "regex" && candidate.size < minElements) || !allReferencesAreSafeReads(node)) return;
         const fix = literalLookupHoistFix(sourceCode, node);
         context.report({
           node: node.id,

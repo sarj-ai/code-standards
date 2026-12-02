@@ -94,13 +94,8 @@ function tupleExpression(
   node: Node,
   aliases: TypeAliases,
 ): ESTree.ArrayExpression | null {
-  if (node.type !== "TSAsExpression" && node.type !== "TSSatisfiesExpression") {
-    return null;
-  }
-  if (
-    node.expression.type !== "ArrayExpression" ||
-    node.expression.elements.length < MIN_ELEMENTS
-  ) {
+  if (node.type !== "TSAsExpression" && node.type !== "TSSatisfiesExpression" || node.expression.type !== "ArrayExpression" ||
+    node.expression.elements.length < MIN_ELEMENTS) {
     return null;
   }
   if (node.type === "TSAsExpression" && isConstReference(node.typeAnnotation))

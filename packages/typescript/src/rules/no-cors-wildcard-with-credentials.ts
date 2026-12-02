@@ -174,8 +174,7 @@ export default defineRule({
       },
       CallExpression(node: ESTree.CallExpression): void {
         // Only imported `cors` bindings count, and imports are recorded on `Program`.
-        if (importedCors.size === 0 && importedNamespaces.size === 0) return;
-        if (node.optional || node.arguments.length !== 1 || !officialCors(node.callee)) return;
+        if (importedCors.size === 0 && importedNamespaces.size === 0 || node.optional || node.arguments.length !== 1 || !officialCors(node.callee)) return;
         if (wildcardCredentialedOptions(node.arguments[0])) context.report({ node, messageId: "corsWildcardWithCredentials" });
       },
       ObjectExpression(node: ESTree.ObjectExpression): void {

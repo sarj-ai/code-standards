@@ -194,8 +194,13 @@ def test_flags_exhaustive_boolean_validation_when_null_is_forbidden(tmp_path: Pa
         ("string", 'contains(["dev", "prod"], var.value)'),
         ("number", "var.value >= 1 && var.value <= 10"),
         ("list(string)", "length(var.value) > 0"),
+        ("list(string)", "1 <= length(var.value)"),
         ("map(string)", 'contains(keys(var.value), "owner")'),
+        ("map(string)", 'length(var.value) >= 0 && contains(keys(var.value), "owner")'),
+        ("map(string)", 'length(var.value["owner"]) >= 0'),
+        ("map(string)", "length(var.other) >= 0"),
         ("object({ start = number, end = number })", "var.value.start < var.value.end"),
+        ("any", "length(var.value) >= 0"),
     ],
 )
 def test_preserves_domain_validations(tmp_path: Path, type_expression: str, condition: str) -> None:
@@ -203,6 +208,7 @@ def test_preserves_domain_validations(tmp_path: Path, type_expression: str, cond
         tmp_path,
         'variable "value" {\n'
         f"  type = {type_expression}\n"
+        "  nullable = false\n"
         "  validation {\n"
         f"    condition = {condition}\n"
         '    error_message = "Domain invariant."\n'
@@ -218,6 +224,7 @@ def test_preserves_domain_validations(tmp_path: Path, type_expression: str, cond
     [
         ("string", "can(length(var.value))"),
         ("map(string)", "can(keys(var.value))"),
+        ("map(string)", "length(var.value) >= 0"),
         ("bool", "var.value == true || var.value == false"),
         ("bool", "contains([true, false], var.value)"),
     ],

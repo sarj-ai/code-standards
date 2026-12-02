@@ -5,6 +5,38 @@ import { ruleTester } from "./_tester.js";
 ruleTester().run("prefer-schema-for-api-payload", rule, {
   valid: [
     {
+      name: "returns a response body as unknown for another boundary to decode",
+      code: "async function load(response: Response) { return response.json<unknown>(); }",
+    },
+    {
+      name: "decodes a polymorphic response before returning it",
+      code: "import { z } from 'zod'; const Result = z.discriminatedUnion('kind', [z.object({ kind: z.literal('one'), id: z.string() }), z.object({ kind: z.literal('many'), ids: z.array(z.string()) })]); async function load(response: Response) { return Result.parse(await response.json()); }",
+    },
+    {
+      name: "returns already decoded data from an opaque client",
+      code: "import { client } from './decoded-client'; async function load() { return client.json<Item>(); }",
+    },
+    {
+      name: "passes a type argument to an opaque wrapper with the same method name",
+      code: "import { request } from './client'; async function load() { const response = await request(); return response.json<Item>(); }",
+    },
+    {
+      name: "does not infer fetch provenance from a local wrapper's annotations",
+      code: "import { request } from './client'; async function wrapper(): Promise<Response> { const response: Response = await request(); return response; } async function load() { const response = await wrapper(); return response.json<Item>(); }",
+    },
+    {
+      name: "allows round-tripping a typed value through a locally constructed response",
+      code: "function load(item: Item) { const response: Response = new Response(JSON.stringify(item)); return response.json<Item>(); }",
+    },
+    {
+      name: "abstains when a local wrapper can return a different response",
+      code: "async function request(local: boolean) { if (local) return decodedResponse(); const response = await fetch('/items'); return response; } async function load(local: boolean) { const response = await request(local); return response.json<Item>(); }",
+    },
+    {
+      name: "does not confuse a shadowed Response annotation with a platform type",
+      code: "type Response = { json<T>(): Promise<T> }; async function load(response: Response) { return response.json<Item>(); }",
+    },
+    {
       name: "validates payloads fetched through a destructured native alias",
       code: "const {fetch: transport} = globalThis; async function load() { const response = await transport('/items'); const body = ItemSchema.parse(await response.json()); return body.id; }",
     },
@@ -233,6 +265,21 @@ ruleTester().run("prefer-schema-for-api-payload", rule, {
     { name: "documented example unvalidated-payload-dynamic-member", filename: "src/client.ts", code: "async function load(response: Response) { const body = await response[auditDynamicMember](); return body[auditDynamicMember]; }" },
   ],
   invalid: [
+    {
+      name: "reports a generic JSON return from a local native-fetch wrapper",
+      code: "async function request(path: string): Promise<Response> { const response = await fetch(path); if (!response.ok) throw new Error('Request failed'); return response; } async function load() { const response = await request('/items'); return response.json<Item>(); }",
+      errors: [{ messageId: "assertedResponseReturn" }],
+    },
+    {
+      name: "reports a directly awaited JSON return from a native response",
+      code: "async function load(response: Response) { return await response.json<Item>(); }",
+      errors: [{ messageId: "assertedResponseReturn" }],
+    },
+    {
+      name: "reports a typed JSON result from a concise arrow",
+      code: "const load = (response: Response) => response.json<Item>();",
+      errors: [{ messageId: "assertedResponseReturn" }],
+    },
     {
       name: "rejection parsing does not validate successful response JSON",
       code: "async function f(r: Response) { const d = await r.json().catch(ZUser.parse); return d.name; }",

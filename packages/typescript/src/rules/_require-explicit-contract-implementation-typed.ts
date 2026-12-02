@@ -338,14 +338,12 @@ export function contractFindings(file: TsrsFile, cwd: string, call: RemoteNode, 
     const actualType = checker.getTypeAtLocation(argument);
     if (!checker.isTypeAssignableTo(actualType, contractType)) return null;
     const implementation = ownedClass(argument);
-    if (implementation === null) return null;
-    if (nominallyInherits(implementation, contractSymbol, new Set()) !== false) return null;
+    if (implementation === null || nominallyInherits(implementation, contractSymbol, new Set()) !== false) return null;
     return { implementation, contractSymbol };
   }
 
   function nominallyInherits(declaration: RemoteNode, target: Symbol, seen: Set<number>): boolean | null {
-    if (decorators(declaration).length > 0) return null;
-    if (hasPrototypeMutation(sourceOf(declaration)) || (declaration["members"] as List ?? []).some((member) =>
+    if (decorators(declaration).length > 0 || hasPrototypeMutation(sourceOf(declaration)) || (declaration["members"] as List ?? []).some((member) =>
       a.isConstructorDeclaration(member) || a.isClassStaticBlockDeclaration(member) ||
       (a.isPropertyDeclaration(member) && member["initializer"] !== undefined))) return null;
     const name = declaration["name"] as Field;
@@ -395,9 +393,7 @@ export function contractFindings(file: TsrsFile, cwd: string, call: RemoteNode, 
 
   function hasNominalRejectionGuard(signature: Signature, parameter: Symbol, contract: Symbol): boolean {
     const declaration = signature.declaration?.resolve();
-    if (declaration === undefined || !a.isConstructorDeclaration(declaration)) return false;
-    if (declaration.parent !== undefined && decorators(declaration.parent).length > 0) return false;
-    if (hasPrototypeMutation(sourceOf(declaration))) return false;
+    if (declaration === undefined || !a.isConstructorDeclaration(declaration) || declaration.parent !== undefined && decorators(declaration.parent).length > 0 || hasPrototypeMutation(sourceOf(declaration))) return false;
     const comparison = rejectedInstanceCheck(declaration);
     if (comparison === null || canonicalSymbol(comparison["left"] as RemoteNode)?.id !== parameter.id ||
       canonicalSymbol(comparison["right"] as RemoteNode)?.id !== contract.id) return false;

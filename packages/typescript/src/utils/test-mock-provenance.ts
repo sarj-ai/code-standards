@@ -119,8 +119,7 @@ function runtimeImportBinding(
     declaration.importKind === "type") return null;
   const specifier = definition.node;
   if (specifier.type !== "ImportSpecifier" && specifier.type !== "ImportDefaultSpecifier" &&
-    specifier.type !== "ImportNamespaceSpecifier") return null;
-  if (specifier.type === "ImportSpecifier" && specifier.importKind === "type") return null;
+    specifier.type !== "ImportNamespaceSpecifier" || specifier.type === "ImportSpecifier" && specifier.importKind === "type") return null;
   return { module: declaration.source.value, specifier };
 }
 

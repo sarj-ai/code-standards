@@ -91,8 +91,7 @@ export function incompatibleWrite(
     if ((type.flags & (flags.Union | flags.Intersection)) !== 0) return type.getTypes().every((part) => definiteType(part, seen));
     const reference = type.isTypeReference();
     const typeArguments = reference ? checker.getTypeArguments(type) : type.getAliasTypeArguments();
-    if (!typeArguments.every((argument) => definiteType(argument, seen))) return false;
-    if (!definiteSignatures(type, seen)) return false;
+    if (!typeArguments.every((argument) => definiteType(argument, seen)) || !definiteSignatures(type, seen)) return false;
     if (reference || (type.flags & flags.Object) === 0) return true;
     return type.getProperties().every((property) =>
       declarationOf(property) !== undefined && definiteType(checker.getNonMissingTypeOfSymbol(property), seen));
@@ -136,8 +135,7 @@ export function incompatibleWrite(
   function propertyWriteType(target: Type, property: Symbol): Type {
     const exposed = checker.getTypeOfSymbolAtLocation(property, targetNode);
     if (!exactOptionalPropertyTypes || (property.flags & SymbolFlags.Optional) === 0 ||
-      (property.flags & SymbolFlags.Transient) !== 0) return exposed;
-    if (target.getAliasTypeArguments().length > 0 ||
+      (property.flags & SymbolFlags.Transient) !== 0 || target.getAliasTypeArguments().length > 0 ||
       (target.isTypeReference() && checker.getTypeArguments(target).length > 0) ||
       (target.isObjectType() && (target.objectFlags & (ObjectFlags.Mapped | ObjectFlags.Instantiated)) !== 0)) return exposed;
     const declaration = propertyDeclaration(property);

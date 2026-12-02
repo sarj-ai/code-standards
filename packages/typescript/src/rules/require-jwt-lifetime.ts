@@ -35,8 +35,7 @@ export default defineRule({
       if (input === null) return;
       let node = unwrapExpression(input);
       if (node.type === "AwaitExpression") node = unwrapExpression(node.argument);
-      if (node.type !== "CallExpression" || !isVerifier(node.callee)) return;
-      if (!missingLifetime(node.arguments[2])) return;
+      if (node.type !== "CallExpression" || !isVerifier(node.callee) || !missingLifetime(node.arguments[2])) return;
       context.report({ node, messageId: "lifetime" });
     }
     function isVerifier(node: Node): boolean {

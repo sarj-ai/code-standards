@@ -180,18 +180,11 @@ function reachesValidation(
 /** Prove only an exact runtime identity, without interpreting arbitrary loader bodies. */
 function identityFunction(node: Node): boolean {
   const value = unwrapExpression(node);
-  if (
-    value.type !== "ArrowFunctionExpression" &&
+  if (value.type !== "ArrowFunctionExpression" &&
     value.type !== "FunctionExpression" &&
-    value.type !== "FunctionDeclaration"
-  )
-    return false;
-  if (
-    value.async ||
+    value.type !== "FunctionDeclaration" || value.async ||
     (value.type !== "ArrowFunctionExpression" && value.generator) ||
-    value.params.length !== 1
-  )
-    return false;
+    value.params.length !== 1) return false;
   const [parameter] = value.params;
   if (parameter?.type !== "Identifier" || value.body === null) return false;
   let returned: Node = value.body;
@@ -216,20 +209,13 @@ function isClosedIdentityAdapter(node: ESTree.CallExpression, sourceCode: Source
   const receiver = member === null ? callee : unwrapExpression(member.object);
   const method = member === null ? null : getPropertyName(member);
   const output = parentOf(outerExpression(node));
-  if (
-    node.arguments.length !== 1 ||
+  if (node.arguments.length !== 1 ||
     node.arguments[0]?.type === "SpreadElement" ||
     node.optional ||
     member?.optional ||
     output?.type === "AwaitExpression" ||
-    output?.type === "ChainExpression"
-  )
-    return false;
-  if (
-    receiver.type !== "Identifier" ||
-    (member === null ? receiver.name !== "createEnv" : method !== "parse" && method !== "safeParse")
-  )
-    return false;
+    output?.type === "ChainExpression" || receiver.type !== "Identifier" ||
+    (member === null ? receiver.name !== "createEnv" : method !== "parse" && method !== "safeParse")) return false;
   const variable = findVariable(sourceCode.getScope(receiver), receiver.name);
   if (
     variable?.defs.length !== 1 ||
@@ -240,8 +226,7 @@ function isClosedIdentityAdapter(node: ESTree.CallExpression, sourceCode: Source
   const value = privateIdentityValue(variable);
   if (value === null) return false;
   const methods = member === null ? null : identityMethods(value);
-  if (member !== null && (methods === null || !methods.has(method ?? ""))) return false;
-  if (member === null && !identityFunction(value)) return false;
+  if (member !== null && (methods === null || !methods.has(method ?? "")) || member === null && !identityFunction(value)) return false;
   return identityReferences(variable, methods) && closedIdentityModule(sourceCode);
 }
 
@@ -296,9 +281,7 @@ function closedIdentityModule(sourceCode: SourceCode): boolean {
   let remaining = 512;
   for (const scope of sourceCode.scopeManager.scopes) {
     for (const reference of scope.references) {
-      if (remaining-- <= 0) return false;
-      if (reference.identifier.name === "eval" && !typeOnlyReference(tsReference(reference)))
-        return false;
+      if (remaining-- <= 0 || reference.identifier.name === "eval" && !typeOnlyReference(tsReference(reference))) return false;
     }
   }
   return true;

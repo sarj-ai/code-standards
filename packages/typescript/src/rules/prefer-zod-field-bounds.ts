@@ -80,8 +80,7 @@ function fieldRead(node: Node, parameter: string): string | null {
 
 function meaningfulBound(operator: string, bound: number): boolean {
   if (operator === ">") return bound < Number.MAX_SAFE_INTEGER;
-  if (operator === ">=") return bound > Number.MIN_SAFE_INTEGER;
-  if (operator === "<") return bound > Number.MIN_SAFE_INTEGER;
+  if (operator === ">=" || operator === "<") return bound > Number.MIN_SAFE_INTEGER;
   return operator === "<=" && bound < Number.MAX_SAFE_INTEGER;
 }
 

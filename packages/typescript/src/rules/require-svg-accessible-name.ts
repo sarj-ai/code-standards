@@ -50,12 +50,8 @@ export default defineRule({
         const opening = node.openingElement;
         if (opening.name.type !== "JSXIdentifier" || opening.name.name !== "svg") return;
         const sourceCode = context.sourceCode;
-        if (isPassedAsProp(node, sourceCode) || hasHiddenAncestor(node, sourceCode)) return;
-        if (
-          isHidden(opening, sourceCode) ||
-          DECORATIVE_ROLES.has(attributeText(opening, "role") ?? "")
-        ) return;
-        if (attributeNameStatus(opening, NAME_ATTRIBUTES) !== "empty") return;
+        if (isPassedAsProp(node, sourceCode) || hasHiddenAncestor(node, sourceCode) || isHidden(opening, sourceCode) ||
+          DECORATIVE_ROLES.has(attributeText(opening, "role") ?? "") || attributeNameStatus(opening, NAME_ATTRIBUTES) !== "empty") return;
         const namedTitle = node.children.some(
           (child) =>
             child.type === "JSXElement" &&

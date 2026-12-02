@@ -83,11 +83,8 @@ function isPureCall(node: ESTree.CallExpression): boolean {
 
 function synchronousCallbackCanThrow(node: ESTree.CallExpression): boolean {
   return node.arguments.some((argument) => {
-    if (
-      argument.type !== "ArrowFunctionExpression" &&
-      argument.type !== "FunctionExpression"
-    ) return false;
-    if (argument.async || argument.body === null) return false;
+    if (argument.type !== "ArrowFunctionExpression" &&
+      argument.type !== "FunctionExpression" || argument.async || argument.body === null) return false;
     return subtreeMatches(
       argument.body,
       (current) =>
@@ -451,16 +448,7 @@ export default defineRule({
       TryStatement(node: ESTree.TryStatement): void {
         // A catchless try/finally is normally resource cleanup. A catch plus a
         // finally is still an error boundary and must not evade this rule.
-        if (node.finalizer !== null && node.handler === null) {
-          return;
-        }
-        if (handlerRethrows(node.handler)) {
-          return;
-        }
-        if (isSimpleCatchFinallyOrchestration(node)) {
-          return;
-        }
-        if (isTerminalErrorBoundary(node)) {
+        if (node.finalizer !== null && node.handler === null || handlerRethrows(node.handler) || isSimpleCatchFinallyOrchestration(node) || isTerminalErrorBoundary(node)) {
           return;
         }
 

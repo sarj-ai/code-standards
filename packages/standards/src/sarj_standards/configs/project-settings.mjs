@@ -209,8 +209,7 @@ function extraCapabilities(dependencies, root) {
 }
 
 function resolveReactRuntime(root, dependencies) {
-  if (dependencies.react || dependencies.preact) return;
-  if (!PACKAGES.react.some((name) => dependencies[name])) return;
+  if (dependencies.react || dependencies.preact || !PACKAGES.react.some((name) => dependencies[name])) return;
   try {
     const require = createRequire(join(root, "package.json"));
     dependencies.react = JSON.parse(

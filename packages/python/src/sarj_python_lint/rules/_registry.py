@@ -71,6 +71,7 @@ from sarj_python_lint.rules.no_injected_module_loader import NoInjectedModuleLoa
 from sarj_python_lint.rules.no_input_model_mutation import NoInputModelMutation
 from sarj_python_lint.rules.no_interpreter_source_arguments import NoInterpreterSourceArguments
 from sarj_python_lint.rules.no_invalid_argument_name_suppression import NoInvalidArgumentNameSuppression
+from sarj_python_lint.rules.no_isinstance_type_error_guard import NoIsinstanceTypeErrorGuard
 from sarj_python_lint.rules.no_loguru_exc_info import NoLoguruExcInfo
 from sarj_python_lint.rules.no_loguru_printf_format import NoLoguruPrintfFormat
 from sarj_python_lint.rules.no_mocked_pydantic_value_object import NoMockedPydanticValueObject
@@ -248,6 +249,7 @@ from sarj_python_lint.rules.no_defaulted_environment_setting import NoDefaultedE
 from sarj_python_lint.rules.no_discarded_tagged_outcome import NoDiscardedTaggedOutcome
 from sarj_python_lint.rules.no_duplicate_field_validator_body import NoDuplicateFieldValidatorBody
 from sarj_python_lint.rules.no_dynamic_builtins import NoDynamicBuiltins
+from sarj_python_lint.rules.no_eager_asyncio_task_fanout import NoEagerAsyncioTaskFanout
 from sarj_python_lint.rules.no_enum_literal_comparison import NoEnumLiteralComparison
 from sarj_python_lint.rules.no_exception_text_in_500_detail import NoExceptionTextIn500Detail
 from sarj_python_lint.rules.no_failure_conflated_with_absence import NoFailureConflatedWithAbsence
@@ -263,8 +265,11 @@ from sarj_python_lint.rules.no_nested_pool_acquisition import NoNestedPoolAcquis
 from sarj_python_lint.rules.no_nominal_rebrand import NoNominalRebrand
 from sarj_python_lint.rules.no_nonlocal_statement import NoNonlocalStatement
 from sarj_python_lint.rules.no_partial_type_is import NoPartialTypeIs
+from sarj_python_lint.rules.no_per_call_http_client import NoPerCallHttpClient
+from sarj_python_lint.rules.no_per_call_type_adapter import NoPerCallTypeAdapter
 from sarj_python_lint.rules.no_psycopg_execution_in_loop import NoPsycopgExecutionInLoop
 from sarj_python_lint.rules.no_pydantic_validation_opt_out import NoPydanticValidationOptOut
+from sarj_python_lint.rules.no_pydantic_validator_decorator import NoPydanticValidatorDecorator
 from sarj_python_lint.rules.no_recording_store import NoRecordingStore
 from sarj_python_lint.rules.no_redundant_local_alias import NoRedundantLocalAlias
 from sarj_python_lint.rules.no_redundant_sql_alias import NoRedundantSqlAlias
@@ -316,6 +321,7 @@ from sarj_python_lint.rules.prefer_typed_cli import PreferTypedCli
 from sarj_python_lint.rules.prefer_typed_mapping_get import PreferTypedMappingGet
 from sarj_python_lint.rules.prefer_typed_settings_field import PreferTypedSettingsField
 from sarj_python_lint.rules.prefer_validated_uuid_comparison import PreferValidatedUuidComparison
+from sarj_python_lint.rules.preserve_json_merge_patch_nulls import PreserveJsonMergePatchNulls
 from sarj_python_lint.rules.pytest_fixture_returns_closed_resource import PytestFixtureReturnsClosedResource
 from sarj_python_lint.rules.pytest_test_size_budget import PytestTestSizeBudget
 from sarj_python_lint.rules.redundant_test_constructor_forwarder import RedundantTestConstructorForwarder
@@ -325,6 +331,7 @@ from sarj_python_lint.rules.require_hidden_settings_input import RequireHiddenSe
 from sarj_python_lint.rules.require_total_enum_mapping import RequireTotalEnumMapping
 from sarj_python_lint.rules.server_proxied_file_upload import ServerProxiedFileUpload
 from sarj_python_lint.rules.service_singleton_delegates_to_bulk import ServiceSingletonDelegatesToBulk
+from sarj_python_lint.rules.stable_retry_idempotency_key import StableRetryIdempotencyKey
 from sarj_python_lint.rules.store_field_update_reuses_upsert import StoreFieldUpdateReusesUpsert
 from sarj_python_lint.rules.store_insert_requires_explicit_conflict_policy import (
     StoreInsertRequiresExplicitConflictPolicy,
@@ -336,6 +343,13 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
         NoValidationErrorTextInLog.id: NoValidationErrorTextInLog,
         NoNestedPoolAcquisition.id: NoNestedPoolAcquisition,
+        StableRetryIdempotencyKey.id: StableRetryIdempotencyKey,
+        NoEagerAsyncioTaskFanout.id: NoEagerAsyncioTaskFanout,
+        PreserveJsonMergePatchNulls.id: PreserveJsonMergePatchNulls,
+        NoPerCallTypeAdapter.id: NoPerCallTypeAdapter,
+        NoPydanticValidatorDecorator.id: NoPydanticValidatorDecorator,
+        NoIsinstanceTypeErrorGuard.id: NoIsinstanceTypeErrorGuard,
+        NoPerCallHttpClient.id: NoPerCallHttpClient,
         MergeConvergingAdjacentGuards.id: MergeConvergingAdjacentGuards,
         NoPydanticValidationOptOut.id: NoPydanticValidationOptOut,
         PreferSecretFieldType.id: PreferSecretFieldType,

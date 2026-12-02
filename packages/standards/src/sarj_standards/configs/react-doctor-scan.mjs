@@ -159,8 +159,7 @@ function scanRule(file, entry, config, content) {
   const override = severityOverride(entry, config);
   return entry.rule.scan({ ...file, content }).flatMap((finding) => {
     const severity = override ?? finding.severity ?? entry.rule.severity;
-    if (hideWarning(severity, override, config)) return [];
-    if (ignoredFinding(file, finding, entry.key, config)) return [];
+    if (hideWarning(severity, override, config) || ignoredFinding(file, finding, entry.key, config)) return [];
     return [
       {
         filePath: file.relativePath,
@@ -196,8 +195,7 @@ export function ignoredFinding(file, finding, key, config) {
   if (ignoredByConfig(file.relativePath, key, config)) return true;
   if (config.respectInlineDisables === false) return false;
   const lines = file.content.split(/\r?\n/);
-  if (suppressionMatches(lines[finding.line - 1], "line", key)) return true;
-  if (suppressedAbove(lines, finding.line, key)) return true;
+  if (suppressionMatches(lines[finding.line - 1], "line", key) || suppressedAbove(lines, finding.line, key)) return true;
   return (
     file.openers?.some(
       (opener) =>

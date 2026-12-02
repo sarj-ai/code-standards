@@ -253,8 +253,7 @@ function runtimeBindingIdentity(value: Node, symbol: TsSymbol, alias: boolean, a
   const handle: NodeHandle | undefined = symbol.valueDeclaration;
   // A Program's script/global declaration is not a runtime import. Its source
   // may never execute, and an ambient global can instead be supplied by a getter.
-  if (handle && !alias && handle.path !== value.getSourceFile().path) return "incomplete";
-  if (handle && DECLARATION_FILE.test(handle.path)) return "incomplete";
+  if (handle && !alias && handle.path !== value.getSourceFile().path || handle && DECLARATION_FILE.test(handle.path)) return "incomplete";
   const declaration = handle && declarationNode(analysis.native, handle);
   if (declaration && (declaration.getSourceFile().isDeclarationFile ||
     (ast.getCombinedModifierFlags(declaration as Parameters<typeof ast.getCombinedModifierFlags>[0]) & ast.ModifierFlags.Ambient) !== 0)) return "incomplete";
@@ -267,10 +266,7 @@ function nonValueName(value: Node & { readonly text: string }, analysis: Analysi
   const { ast } = analysis.native;
   const parent = value.parent;
   if ((ast.isPropertyAccessExpression(parent) || ast.isPropertyAssignment(parent) || ast.isJsxAttribute(parent) || ast.isEnumDeclaration(parent) ||
-    ast.isEnumMember(parent)) && parent.name === value) return true;
-  if (ast.isBindingElement(parent) && parent.propertyName === value) return true;
-  if ((ast.isLabeledStatement(parent) || ast.isBreakStatement(parent) || ast.isContinueStatement(parent)) && parent.label === value) return true;
-  if (ast.isJsxNamespacedName(parent)) return true;
+    ast.isEnumMember(parent)) && parent.name === value || ast.isBindingElement(parent) && parent.propertyName === value || (ast.isLabeledStatement(parent) || ast.isBreakStatement(parent) || ast.isContinueStatement(parent)) && parent.label === value || ast.isJsxNamespacedName(parent)) return true;
   return (ast.isJsxOpeningElement(parent) || ast.isJsxSelfClosingElement(parent) || ast.isJsxClosingElement(parent)) &&
     parent.tagName === value && (/^[a-z]/u.test(value.text) || value.text.includes("-"));
 }
@@ -350,9 +346,7 @@ function moduleDependency(node: Node, imports: FileKey[], analysis: Analysis): b
   // Verbatim emit retains an empty import/export for per-specifier type names.
   const erasesNamedBindings = !analysis.program.getCompilerOptions().verbatimModuleSyntax;
   if (erasesNamedBindings && ast.isImportDeclaration(node) && clause && ast.isNamedImports(clause) && !node.importClause?.name &&
-    clause.elements.length && clause.elements.every((item) => item.isTypeOnly)) return true;
-  if (erasesNamedBindings && clause && ast.isNamedExports(clause) && clause.elements.length && clause.elements.every((item) => item.isTypeOnly)) return true;
-  if (!node.moduleSpecifier) return true;
+    clause.elements.length && clause.elements.every((item) => item.isTypeOnly) || erasesNamedBindings && clause && ast.isNamedExports(clause) && clause.elements.length && clause.elements.every((item) => item.isTypeOnly) || !node.moduleSpecifier) return true;
   return resolvedDependency(node.moduleSpecifier, imports, analysis);
 }
 

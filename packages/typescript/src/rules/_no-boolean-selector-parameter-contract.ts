@@ -192,8 +192,7 @@ function hasCallbackReference(binding: TsVariable, authority: Authority, sourceC
     if (!reference.isRead()) return false;
     const value = outerExpression(reference.identifier);
     const parent = parentOf(value);
-    if (isContractedCallback(value, authority)) return true;
-    if (parent?.type === "CallExpression" && parent.callee === value && forwardedCallbackParameter(parent, authority, sourceCode)) return true;
+    if (isContractedCallback(value, authority) || parent?.type === "CallExpression" && parent.callee === value && forwardedCallbackParameter(parent, authority, sourceCode)) return true;
     let selected = value;
     let branches = 0;
     for (let conditional = parentOf(selected); conditional?.type === "ConditionalExpression" &&

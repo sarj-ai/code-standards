@@ -217,11 +217,15 @@ for (const [alias, name, subpath] of PLUGINS) {
       : directRules
         ? `const rules=${rawRules};`
         : `import plugin from ${JSON.stringify(name)};const rules=Object.fromEntries(${JSON.stringify(rules)}.map(id=>{if(!plugin.rules[id])throw new Error("Missing upstream rule: "+id);return [id,plugin.rules[id]]}));`;
+  const effectsAdapter = alias === "effects" && rules.includes("no-derived-state")
+    ? `import { localDerivedState } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-derived-state.ts"))};\nrules["no-derived-state"]=localDerivedState(rules["no-derived-state"]);`
+    : "";
   const result = await build({
     stdin: {
       contents: [
         ...(directRules ? imports : []),
         conversion,
+        effectsAdapter,
         `export default {meta:${JSON.stringify({ name: upstream.name, version: upstream.version })},rules};`,
       ].join("\n"),
       resolveDir: sourceRoot,

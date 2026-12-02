@@ -403,5 +403,12 @@
   "SARJ614": "no-pydantic-validation-opt-out",
   "SARJ615": "merge-converging-adjacent-guards",
   "SARJ616": "no-nested-pool-acquisition",
-  "SARJ617": "no-validation-error-text-in-log"
+  "SARJ617": "no-validation-error-text-in-log",
+  "SARJ618": "no-pydantic-validator-decorator",
+  "SARJ619": "no-isinstance-type-error-guard",
+  "SARJ620": "no-per-call-http-client",
+  "SARJ621": "no-per-call-type-adapter",
+  "SARJ624": "no-eager-asyncio-task-fanout",
+  "SARJ625": "stable-retry-idempotency-key",
+  "SARJ631": "preserve-json-merge-patch-nulls"
 }

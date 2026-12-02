@@ -422,9 +422,7 @@ function optionalMemberLengthOf(node: Node, access: Access): boolean {
 function hasEquivalentLeadingGuard(fn: FunctionNode, access: Access, visitorKeys: VisitorKeys): boolean {
   if (fn.body?.type !== "BlockStatement") return false;
   const first = fn.body.body[0];
-  if (first?.type !== "IfStatement") return false;
-  if (!exits(first.consequent)) return false;
-  if (contains(first.consequent, visitorKeys, (node) => sameAccess(node, access))) return false;
+  if (first?.type !== "IfStatement" || !exits(first.consequent) || contains(first.consequent, visitorKeys, (node) => sameAccess(node, access))) return false;
   if (first.test.type === "UnaryExpression" && first.test.operator === "!" &&
     optionalMemberLengthOf(first.test.argument, access)) return true;
   return (

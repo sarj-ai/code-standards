@@ -52,8 +52,7 @@ function table(node: Node, sourceCode: SourceCode): ESTree.ArrayExpression | nul
   const definition = variable?.defs[0];
   if (variable?.defs.length !== 1 || definition?.node.type !== "VariableDeclarator" ||
       definition.node.id.type !== "Identifier" || (definition.node.parent as ESTree.VariableDeclaration).kind !== "const" ||
-      definition.node.init === null || definition.node.init.range[1] > node.range[0]) return null;
-  if (!variable.references.every((reference) => {
+      definition.node.init === null || definition.node.init.range[1] > node.range[0] || !variable.references.every((reference) => {
     if (reference.init) return true;
     if (reference.identifier.type !== "Identifier") return false;
     const use = outerExpression(reference.identifier);

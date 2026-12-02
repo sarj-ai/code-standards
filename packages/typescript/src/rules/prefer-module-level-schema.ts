@@ -102,14 +102,9 @@ function schemaExpression(node: ESTree.CallExpression): Node {
   let current: Node = node;
   for (;;) {
     const parent = parentOf(current);
-    if (parent === null) return current;
-    if (
-      parent.type === "MemberExpression" &&
+    if (parent === null || parent.type === "MemberExpression" &&
       parent.object === current &&
-      TERMINAL_METHODS.has(getPropertyName(parent) ?? "")
-    ) {
-      return current;
-    }
+      TERMINAL_METHODS.has(getPropertyName(parent) ?? "")) return current;
     if (
       (parent.type === "MemberExpression" && parent.object === current) ||
       (parent.type === "CallExpression" && parent.callee === current) ||
@@ -307,14 +302,9 @@ export default defineRule({
     function isHoistable(expression: Node, enclosing: Node): boolean {
       if (readsReceiver(expression) || buildsLocalizedText(expression)) return false;
       const outermost = outermostSchemaExpression(expression);
-      if (hasEagerComputation(outermost)) return false;
-      if (
-        outermost !== expression &&
+      if (hasEagerComputation(outermost) || outermost !== expression &&
         (readsReceiver(outermost) || buildsLocalizedText(outermost) ||
-          !closesOverNothing(context.sourceCode, outermost, enclosing, isZodNamespace))
-      ) {
-        return false;
-      }
+          !closesOverNothing(context.sourceCode, outermost, enclosing, isZodNamespace))) return false;
       return closesOverNothing(context.sourceCode, expression, enclosing, isZodNamespace);
     }
 
@@ -333,20 +323,13 @@ export default defineRule({
     function isCovered(node: ESTree.CallExpression): boolean {
       let current = parentOf(node);
       while (current !== null) {
-        if (
-          current !== node &&
+        if (current !== node &&
           current.type === "CallExpression" &&
           isZodCall(current) &&
           current.callee.type === "MemberExpression" &&
-          propertyNameIn(current.callee, factories)
-        ) {
-          return true;
-        }
-        if (
-          current.type === "CallExpression" &&
+          propertyNameIn(current.callee, factories) || current.type === "CallExpression" &&
           ((current.callee.type === "Identifier" && memoCallees.has(current.callee.name)) ||
-            (current.callee.type === "MemberExpression" && propertyNameIn(current.callee, memoCallees)))
-        ) {
+            (current.callee.type === "MemberExpression" && propertyNameIn(current.callee, memoCallees)))) {
           return true;
         }
         current = parentOf(current);
@@ -400,8 +383,7 @@ export default defineRule({
         minProperties = options?.minProperties ?? DEFAULT_MIN_PROPERTIES;
         zodNamespaces.clear();
         const file = { filename: context.filename, cwd: context.cwd };
-        if (isGeneratedFile(file, context.sourceCode.text)) return false;
-        if (ignoreTestFiles && isTestFile(file)) return false;
+        if (isGeneratedFile(file, context.sourceCode.text) || ignoreTestFiles && isTestFile(file)) return false;
         return undefined;
       },
       ImportDeclaration(node: ESTree.ImportDeclaration): void {
@@ -422,11 +404,9 @@ export default defineRule({
         const factory = getPropertyName(callee);
         if (factory === null || !factories.has(factory)) return;
         const enclosing = outermostEnclosingFunction(node);
-        if (enclosing === undefined) return;
-        if (isCovered(node)) return;
+        if (enclosing === undefined || isCovered(node)) return;
         const shape = node.arguments[0];
-        if (shape !== undefined && shape.type === "ObjectExpression" && shape.properties.length < minProperties) return;
-        if (!isHoistable(schemaExpression(node), enclosing)) return;
+        if (shape !== undefined && shape.type === "ObjectExpression" && shape.properties.length < minProperties || !isHoistable(schemaExpression(node), enclosing)) return;
         context.report({
           node,
           messageId: "hoistSchema",

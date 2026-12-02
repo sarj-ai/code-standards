@@ -152,8 +152,7 @@ function skipWhitespace(source: string, offset: number, direction: -1 | 1): numb
 function isProjectionStar(sql: string, match: RegExpExecArray, previous: string, projection: Projection): boolean {
   if (match[0] !== "*" || projection.exists) return false;
   const { prefix } = projection;
-  if (previous === ".") return true;
-  if (!projection.strictSuffix && (prefix.length === 0 || previous === ",")) return true;
+  if (previous === "." || !projection.strictSuffix && (prefix.length === 0 || previous === ",")) return true;
   if (!endsProjection(sql, match.index + 1)) return false;
   return previous === "SELECT" || previous === "," || SELECT_PREFIX_WORDS.has(previous) ||
     (previous === ")" && ((prefix[0] === "DISTINCT" && prefix[1] === "ON") || prefix[0] === "TOP"));

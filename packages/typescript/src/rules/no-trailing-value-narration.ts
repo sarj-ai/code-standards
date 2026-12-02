@@ -47,8 +47,7 @@ interface Narration {
 
 /** Body-only screen, run before any token or AST lookup. */
 function narration(body: string): Narration | null {
-  if (body.length === 0 || DIRECTIVE_RE.test(body) || hasExternalReference(body)) return null;
-  if (/[^\p{L}\p{M}\p{N}\s.,:()_]/u.test(body)) return null;
+  if (body.length === 0 || DIRECTIVE_RE.test(body) || hasExternalReference(body) || /[^\p{L}\p{M}\p{N}\s.,:()_]/u.test(body)) return null;
   const words = (body.match(WORD_RE) ?? []).map((word) => word.toLowerCase());
   const numbers = numbersIn(body);
   return numbers.size > 0 && words.some((word) => UNIT_WORDS.has(word)) ? { words, numbers } : null;

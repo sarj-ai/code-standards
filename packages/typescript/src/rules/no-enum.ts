@@ -53,8 +53,7 @@ export default defineRule({
         const ignoreFiles = (context.options[0] as Options | undefined)?.ignoreFiles ?? [];
         const filename = context.filename;
         // `ignoreFiles` adds repository-specific paths to shared generated-file detection.
-        if (ignoreFiles.length > 0 && matchesAnyPattern(filename, ignoreFiles)) return false;
-        if (isGeneratedFile({ filename, cwd: context.cwd }, context.sourceCode.text)) return false;
+        if (ignoreFiles.length > 0 && matchesAnyPattern(filename, ignoreFiles) || isGeneratedFile({ filename, cwd: context.cwd }, context.sourceCode.text)) return false;
         return undefined;
       },
       TSEnumDeclaration(node: ESTree.TSEnumDeclaration): void {

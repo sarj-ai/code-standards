@@ -247,9 +247,7 @@ export default defineRule({
         const owner = nearestFunction(node);
         if ((owner?.type !== "ArrowFunctionExpression" && owner?.type !== "FunctionExpression") || !isDirectTestCallback(owner, sourceCode)) return;
         const catchClause = enclosingCatchClause(node, owner);
-        if (catchClause === null || assertsCaughtError(node, catchClause, sourceCode)) return;
-        if (hasDominatingExplicitSkip(node, owner, sourceCode)) return;
-        if (owner.body === null || !walkOwnScope(owner.body, (current) => current.range[0] > node.range[1] && isAssertion(current, sourceCode))) return;
+        if (catchClause === null || assertsCaughtError(node, catchClause, sourceCode) || hasDominatingExplicitSkip(node, owner, sourceCode) || owner.body === null || !walkOwnScope(owner.body, (current) => current.range[0] > node.range[1] && isAssertion(current, sourceCode))) return;
         context.report({ node, messageId: "bareReturnFromTestCatch" });
       },
     };
