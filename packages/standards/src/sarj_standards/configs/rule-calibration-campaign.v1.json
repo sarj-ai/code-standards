@@ -4041,6 +4041,54 @@
       "outcome": "Warn when named identifier schemas or direct primitive aliases lose their domain, or when a direct Zod object mixes branded and raw identifiers or shares a scalar carrier across distinct raw roles. Branding changes the output type, so remediation is manual."
     },
     {
+      "task": "rule-audit/typescript/no-client-server-action-error-inspection",
+      "family": "typescript",
+      "ruleId": "no-client-server-action-error-inspection",
+      "state": "pending",
+      "evidence": "A consumer corpus of 1,976 frontend files produced 0 hits after the rule was narrowed to a try block whose only throwing call is the action; the earlier broader form reported 9 catch sites, and the sampled sites also called a prop callback in the same try, so the caught error need not come from the action. Fixtures cover aliased and namespace imports, optional chaining, assertions, destructured catch parameters, promise catch handlers, nested closures, mixed try blocks and one report per catch.",
+      "outcome": "Ship at WARNING with no autofix. The remediation is an `{ ok: false }` result from the action, so it is manual. Action modules are recognised by import path convention (an `actions` last segment or an `actions` folder below `app`, never `store` or `redux` folders); continue calibration with other module layouts before promotion."
+    },
+    {
+      "task": "rule-audit/typescript/no-stale-search-params-in-timer",
+      "family": "typescript",
+      "ruleId": "no-stale-search-params-in-timer",
+      "state": "pending",
+      "evidence": "A consumer corpus of 1,976 frontend files produced 0 hits: 11 files combined a search params hook with a timer or debounce helper, and none read the render's binding inside the delayed callback; the hooks that call the latest callback are no longer checked. The repository's own docs application, which has no such hooks, also produced 0 hits.",
+      "outcome": "Ship at WARNING with no autofix. Precision rests on fixtures (setTimeout, window.setTimeout, debounce helpers, same-file callbacks, hooks that re-arm on the binding or a value derived from it, setInterval) until a consumer produces live hits."
+    },
+    {
+      "task": "rule-audit/typescript/no-search-param-filter-read-outside-parser",
+      "family": "typescript",
+      "ruleId": "no-search-param-filter-read-outside-parser",
+      "state": "pending",
+      "evidence": "With one surface configured (six filter keys and its parser module) over a consumer corpus of 1,976 frontend files, the rule produced 1 hit, a true positive, and 0 false positives; the parser module itself was exempt. An unscoped key list produced hits only where unrelated surfaces share a key name.",
+      "outcome": "Ship at WARNING with no autofix. The rule reports nothing until `filterKeys` is configured; scope the configuration per surface with overrides so shared key names do not collide."
+    },
+    {
+      "task": "rule-audit/typescript/no-time-derived-list-key",
+      "family": "typescript",
+      "ruleId": "no-time-derived-list-key",
+      "state": "pending",
+      "evidence": "A consumer corpus of 1,976 frontend files produced 0 hits among its live-updating list modules; key attributes there use stable identifiers. Fixtures cover timestamp, created-at, sent-at, start-time and Date.now keys, wrapped conversions, template literals, whole-segment path matching and Map keys held in refs or typed parameters.",
+      "outcome": "Ship at WARNING with no autofix. Precision rests on fixtures until a consumer produces live hits."
+    },
+    {
+      "task": "rule-audit/typescript/require-draggable-keyboard-alternative",
+      "family": "typescript",
+      "ruleId": "require-draggable-keyboard-alternative",
+      "state": "pending",
+      "evidence": "A consumer corpus of 1,976 frontend files produced 0 hits because no element there uses the `draggable` attribute. Fixtures cover bare, boolean and expression values, memo-wrapped components, key handlers on the element or its row, spread keyboard props and move controls in the same component.",
+      "outcome": "Ship at WARNING with no autofix. Precision rests on fixtures until a consumer produces live hits; drag libraries with built-in keyboard sensors are out of scope."
+    },
+    {
+      "task": "rule-audit/typescript/require-hook-memo-justification",
+      "family": "typescript",
+      "ruleId": "require-hook-memo-justification",
+      "state": "pending",
+      "evidence": "A consumer corpus of 1,976 frontend files produced 20 hits after memos used in a dependency array, a provider value, a memo child or a hook return were exempted and the comment block and marker words were widened (57 before). Reviewed by their use, about 8 of the 20 are derived values with no stated need; the rest are handlers or values passed to child components that may need a stable identity, which one file cannot show. Fixtures cover aliased, namespace and default React imports, comment blocks, the exemptions and a configurable marker.",
+      "outcome": "Export the rule but keep it out of the strict preset: well under 80% of the remaining hits are memos that truly lack a reason, so it is opt-in. The marker pattern is configurable per consumer."
+    },
+    {
       "task": "rule-audit/text/subshell-masked-pipeline-failure",
       "family": "text",
       "ruleId": "subshell-masked-pipeline-failure",

@@ -26,6 +26,7 @@ import noBespokeApiCaseConversion from "./rules/no-bespoke-api-case-conversion.j
 import noBlockedInputPaste from "./rules/no-blocked-input-paste.js";
 import noBooleanSelectorParameter from "./rules/no-boolean-selector-parameter.js";
 import noBroadReturnType from "./rules/no-broad-return-type.js";
+import noClientServerActionErrorInspection from "./rules/no-client-server-action-error-inspection.js";
 import noClientSideDataFetching from "./rules/no-client-side-data-fetching.js";
 import noCommentCruft from "./rules/no-comment-cruft.js";
 import noConditionalEmptyObjectSpread from "./rules/no-conditional-empty-object-spread.js";
@@ -92,6 +93,7 @@ import noRestrictedLibraryLoad from "./rules/no-restricted-library-load.js";
 import noReturnDisposedResource from "./rules/no-return-disposed-resource.js";
 import noRouterRefreshPolling from "./rules/no-router-refresh-polling.js";
 import noRuntimeTypeof from "./rules/no-runtime-typeof.js";
+import noSearchParamFilterReadOutsideParser from "./rules/no-search-param-filter-read-outside-parser.js";
 import noSecretInLog from "./rules/no-secret-in-log.js";
 import noSelectStar from "./rules/no-select-star.js";
 import noSentinelReturnOnCatch from "./rules/no-sentinel-return-on-catch.js";
@@ -100,10 +102,12 @@ import noServerFileUploads from "./rules/no-server-file-uploads.js";
 import noSharedMutableZodDefault from "./rules/no-shared-mutable-zod-default.js";
 import noSilentPromiseCatch from "./rules/no-silent-promise-catch.js";
 import noSleepInTestBody from "./rules/no-sleep-in-test-body.js";
+import noStaleSearchParamsInTimer from "./rules/no-stale-search-params-in-timer.js";
 import noStorageInStatelessModules from "./rules/no-storage-in-stateless-modules.js";
 import noStringConcatInLoop from "./rules/no-string-concat-in-loop.js";
 import noTautologicalExpect from "./rules/no-tautological-expect.js";
 import noTestComments from "./rules/no-test-comments.js";
+import noTimeDerivedListKey from "./rules/no-time-derived-list-key.js";
 import noTrailingValueNarration from "./rules/no-trailing-value-narration.js";
 import noTypedDocSections from "./rules/no-typed-doc-sections.js";
 import noUnionInComment from "./rules/no-union-in-comment.js";
@@ -170,9 +174,11 @@ import requireBrandedIdSchema from "./rules/require-branded-id-schema.js";
 import requireButtonAccessibleName from "./rules/require-button-accessible-name.js";
 import requireCamelcaseProperties from "./rules/require-camelcase-properties.js";
 import requireConstrainedSchemaInteger from "./rules/require-constrained-schema-integer.js";
+import requireDraggableKeyboardAlternative from "./rules/require-draggable-keyboard-alternative.js";
 import requireExplicitContractImplementation from "./rules/require-explicit-contract-implementation.js";
 import requireExplicitServiceContract from "./rules/require-explicit-service-contract.js";
 import requireFetchTimeout from "./rules/require-fetch-timeout.js";
+import requireHookMemoJustification from "./rules/require-hook-memo-justification.js";
 import requireImeSafeEnterHandler from "./rules/require-ime-safe-enter-handler.js";
 import requireJwtLifetime from "./rules/require-jwt-lifetime.js";
 import requirePascalCaseZodSchemaName from "./rules/require-pascal-case-zod-schema-name.js";
@@ -209,6 +215,7 @@ const RULES = {
   "no-blocked-input-paste": noBlockedInputPaste,
   "no-boolean-selector-parameter": noBooleanSelectorParameter,
   "no-broad-return-type": noBroadReturnType,
+  "no-client-server-action-error-inspection": noClientServerActionErrorInspection,
   "no-client-side-data-fetching": noClientSideDataFetching,
   "no-comment-cruft": noCommentCruft,
   "no-conditional-empty-object-spread": noConditionalEmptyObjectSpread,
@@ -275,6 +282,7 @@ const RULES = {
   "no-return-disposed-resource": noReturnDisposedResource,
   "no-router-refresh-polling": noRouterRefreshPolling,
   "no-runtime-typeof": noRuntimeTypeof,
+  "no-search-param-filter-read-outside-parser": noSearchParamFilterReadOutsideParser,
   "no-secret-in-log": noSecretInLog,
   "no-select-star": noSelectStar,
   "no-sentinel-return-on-catch": noSentinelReturnOnCatch,
@@ -283,10 +291,12 @@ const RULES = {
   "no-shared-mutable-zod-default": noSharedMutableZodDefault,
   "no-silent-promise-catch": noSilentPromiseCatch,
   "no-sleep-in-test-body": noSleepInTestBody,
+  "no-stale-search-params-in-timer": noStaleSearchParamsInTimer,
   "no-storage-in-stateless-modules": noStorageInStatelessModules,
   "no-string-concat-in-loop": noStringConcatInLoop,
   "no-tautological-expect": noTautologicalExpect,
   "no-test-comments": noTestComments,
+  "no-time-derived-list-key": noTimeDerivedListKey,
   "no-trailing-value-narration": noTrailingValueNarration,
   "no-typed-doc-sections": noTypedDocSections,
   "no-union-in-comment": noUnionInComment,
@@ -353,9 +363,11 @@ const RULES = {
   "require-button-accessible-name": requireButtonAccessibleName,
   "require-camelcase-properties": requireCamelcaseProperties,
   "require-constrained-schema-integer": requireConstrainedSchemaInteger,
+  "require-draggable-keyboard-alternative": requireDraggableKeyboardAlternative,
   "require-explicit-contract-implementation": requireExplicitContractImplementation,
   "require-explicit-service-contract": requireExplicitServiceContract,
   "require-fetch-timeout": requireFetchTimeout,
+  "require-hook-memo-justification": requireHookMemoJustification,
   "require-ime-safe-enter-handler": requireImeSafeEnterHandler,
   "require-jwt-lifetime": requireJwtLifetime,
   "require-pascal-case-zod-schema-name": requirePascalCaseZodSchemaName,
