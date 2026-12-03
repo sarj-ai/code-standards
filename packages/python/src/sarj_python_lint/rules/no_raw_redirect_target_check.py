@@ -20,7 +20,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterable, Iterator
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -30,6 +30,7 @@ _NESTED: Final = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDe
 _SINKS: Final = frozenset({"RedirectResponse", "HttpResponseRedirect", "HttpResponsePermanentRedirect", "redirect"})
 _SINK_KEYWORDS: Final = frozenset({"url", "location", "redirect_to", "to"})
 _PARSERS: Final = frozenset({"urlparse", "urlsplit"})
+_TEST_OWNERS: Final = (ast.If, ast.IfExp, ast.While, ast.Assert)
 _MESSAGE = (
     "`{name}` reaches a redirect after a raw {check} check. Browsers normalize targets such as `//evil.example`, "
     "`/\\evil.example` and `https:///evil.example` to another host, and these pass a `startswith('/')` or a parsed "
@@ -73,13 +74,13 @@ class NoRawRedirectTargetCheck(Rule):
         limitations=(
             (
                 "Reports a name that, within one function, is checked with `.startswith('/')` (or a tuple containing "
-                "'/') or whose `urlparse`/`urlsplit` result's `netloc` is compared, and is then passed to "
-                "`RedirectResponse`, `HttpResponseRedirect`, `redirect` or assigned to a `Location` header, alone or "
-                "as the leading part of an f-string or `+` concatenation. A target that starts with a fixed origin is "
-                "not reported."
+                "'/') or whose `urlparse`/`urlsplit` result's `netloc` is compared or tested for truth, and is then "
+                "passed to `RedirectResponse`, `HttpResponseRedirect`, `redirect` or set as a `Location` header "
+                "(subscript or dict literal), alone, through `str()`, in a conditional expression or as the leading "
+                "part of an f-string or `+` concatenation. A target that starts with a fixed origin is not reported."
             ),
             (
-                "A function that also rejects `//` or a backslash on the same name is accepted. Checks and redirects "
+                "A function that also rejects both `//` and a backslash on the same name is accepted. Checks and redirects "
                 "in different functions, values copied to another name, and other redirect sinks are not traced; "
                 "a check inside a shared helper is the intended form and is not reported."
             ),
@@ -125,14 +126,13 @@ class NoRawRedirectTargetCheck(Rule):
                 continue
             for redirect in _redirected_names(function):
                 check = checks.get(redirect.name)
-                sink = redirect.node
-                if check is None or context.suppressions.is_suppressed(sink.lineno, self.code):
+                if check is None or context.suppressions.is_suppressed(redirect.line, self.code):
                     continue
                 findings.append(
                     Diagnostic(
                         context.path,
-                        sink.lineno,
-                        sink.col_offset + 1,
+                        redirect.line,
+                        redirect.col + 1,
                         self.code,
                         _MESSAGE.format(name=redirect.name, check=check),
                         severity=Severity.WARNING,
@@ -152,35 +152,56 @@ def _own_nodes(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[ast
 def _raw_checks(function: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[str, str]:
     parsed = _parsed_names(function)
     checks: dict[str, str] = {}
-    hardened: set[str] = set()
+    hardening: dict[str, set[str]] = {}
     for node in _own_nodes(function):
         match node:
             case ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr="startswith"), args=[prefix, *_]):
-                _record_prefix_check(name, _string_literals(prefix), checks, hardened)
+                literals = _string_literals(prefix)
+                hardening.setdefault(name, set()).update(_hardening(literals))
+                if "/" in literals:
+                    checks.setdefault(name, "`startswith('/')`")
             case ast.Compare(
                 left=ast.Constant(value=str() as text), ops=[ast.In() | ast.NotIn()], comparators=[ast.Name(id=name)]
-            ) if _hardening(text):
-                hardened.add(name)
+            ):
+                hardening.setdefault(name, set()).update(_hardening((text,)))
             case ast.Compare():
-                checks.update(
-                    (name, "`netloc`")
-                    for side in (node.left, *node.comparators)
-                    if (name := _netloc_owner(side, parsed)) is not None and name not in checks
-                )
+                _record_netloc(checks, (node.left, *node.comparators), parsed)
+            case _ if isinstance(node, _TEST_OWNERS):
+                _record_netloc(checks, _truth_tested(node.test), parsed)
             case _:
                 pass
-    return {name: check for name, check in checks.items() if name not in hardened}
+    return {name: check for name, check in checks.items() if hardening.get(name, set()) != _BOTH}
 
 
-def _record_prefix_check(name: str, literals: tuple[str, ...], checks: dict[str, str], hardened: set[str]) -> None:
-    if any(_hardening(text) for text in literals):
-        hardened.add(name)
-    elif "/" in literals:
-        checks.setdefault(name, "`startswith('/')`")
+_BOTH: Final = frozenset({"scheme-relative", "backslash"})
 
 
-def _hardening(text: str) -> bool:
-    return text.startswith("//") or "\\" in text
+def _hardening(literals: tuple[str, ...]) -> set[str]:
+    kinds: set[str] = set()
+    for text in literals:
+        if text.startswith("//"):
+            kinds.add("scheme-relative")
+        if "\\" in text:
+            kinds.add("backslash")
+    return kinds
+
+
+def _record_netloc(checks: dict[str, str], sides: Iterable[ast.expr], parsed: dict[str, str]) -> None:
+    for side in sides:
+        name = _netloc_owner(side, parsed)
+        if name is not None:
+            checks.setdefault(name, "`netloc`")
+
+
+def _truth_tested(node: ast.expr) -> Iterator[ast.expr]:
+    match node:
+        case ast.UnaryOp(op=ast.Not(), operand=operand):
+            yield from _truth_tested(operand)
+        case ast.BoolOp(values=values):
+            for value in values:
+                yield from _truth_tested(value)
+        case _:
+            yield node
 
 
 def _string_literals(node: ast.expr) -> tuple[str, ...]:
@@ -230,21 +251,30 @@ def _netloc_owner(node: ast.expr, parsed: dict[str, str]) -> str | None:
 
 @dataclass(frozen=True, slots=True)
 class _Redirect:
-    node: ast.Call | ast.Assign
+    line: int
+    col: int
     name: str
 
 
 def _redirected_names(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[_Redirect]:
     for node in _own_nodes(function):
-        match node:
-            case ast.Call(func=ast.Name(id=sink) | ast.Attribute(attr=sink)) if sink in _SINKS:
-                targets = _sink_targets(node)
-            case ast.Assign(targets=headers, value=value) if any(_is_location_header(item) for item in headers):
-                targets = [value]
-            case _:
-                continue
-        for target in targets:
-            yield from (_Redirect(node, name) for name in _names_in(target))
+        targets = _redirect_targets(node)
+        if targets and isinstance(node, (ast.expr, ast.stmt)):
+            yield from (
+                _Redirect(node.lineno, node.col_offset, name) for target in targets for name in _names_in(target)
+            )
+
+
+def _redirect_targets(node: ast.AST) -> list[ast.expr]:
+    match node:
+        case ast.Call(func=ast.Name(id=sink) | ast.Attribute(attr=sink)) if sink in _SINKS:
+            return _sink_targets(node)
+        case ast.Assign(targets=headers, value=value) if any(_is_location_header(item) for item in headers):
+            return [value]
+        case ast.Dict(keys=keys, values=values):
+            return [value for key, value in zip(keys, values, strict=True) if _is_location_key(key)]
+        case _:
+            return []
 
 
 def _sink_targets(call: ast.Call) -> list[ast.expr]:
@@ -252,11 +282,11 @@ def _sink_targets(call: ast.Call) -> list[ast.expr]:
 
 
 def _is_location_header(node: ast.expr) -> bool:
-    match node:
-        case ast.Subscript(slice=ast.Constant(value=str() as key)):
-            return key.lower() == "location"
-        case _:
-            return False
+    return isinstance(node, ast.Subscript) and _is_location_key(node.slice)
+
+
+def _is_location_key(node: ast.expr | None) -> bool:
+    return isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.lower() == "location"
 
 
 def _names_in(node: ast.expr) -> Iterator[str]:
@@ -267,5 +297,10 @@ def _names_in(node: ast.expr) -> Iterator[str]:
             yield name
         case ast.BinOp(op=ast.Add(), left=left):
             yield from _names_in(left)
+        case ast.IfExp(body=body, orelse=orelse):
+            yield from _names_in(body)
+            yield from _names_in(orelse)
+        case ast.Call(func=ast.Name(id="str"), args=[inner], keywords=[]):
+            yield from _names_in(inner)
         case _:
             pass

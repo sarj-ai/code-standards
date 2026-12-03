@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from pathlib import PurePosixPath
+import re
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
@@ -23,6 +24,7 @@ if TYPE_CHECKING:
 
 
 _FASTAPI: Final = frozenset({"fastapi", "fastapi.params", "fastapi.param_functions"})
+_CALLBACK_NAME: Final = re.compile(r"callback|oauth|oidc|authori[sz]|sso|consent", re.IGNORECASE)
 _INJECTIONS: Final = ("Depends", "Security", "Body", "Header", "Cookie", "Form", "File", "Path")
 _REQUIRED_CODE = (
     "This authorization callback requires `code`, so a provider that redirects back with `error` (for example after "
@@ -71,12 +73,14 @@ class RequireOauthCallbackErrorParams(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
-                "A source-proven FastAPI route is treated as an authorization callback when it declares both `code` "
-                "and `state` as plain request parameters. Parameters injected with Depends, Security, Body, Header, "
-                "Cookie, Form, File or Path are not counted."
+                "A source-proven FastAPI GET route is treated as an authorization callback when it declares both "
+                "`code` and `state` as plain request parameters (by name or `Query` alias) and its path or function "
+                "name mentions callback, oauth, oidc, authorize, sso or consent. Parameters injected with Depends, "
+                "Security, Body, Header, Cookie, Form, File or Path are not counted."
             ),
             (
-                "Reports a required `code` (no default, or a `Query` default without a value) and a missing `error` "
+                "Reports a required `code` (no default, or a `Query` without a default or `default_factory`) and a "
+                "missing `error` "
                 "parameter. A missing `error_description` alone is not reported. Callbacks that read the raw query "
                 "string through `Request` are not inspected."
             ),
@@ -114,7 +118,7 @@ class RequireOauthCallbackErrorParams(Rule):
         findings: list[Diagnostic] = []
         for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
             message = _callback_message(function, context)
-            if message is None or not context.fastapi.routes(function):
+            if message is None or not _is_callback_route(function, context):
                 continue
             if context.suppressions.is_suppressed(function.lineno, self.code):
                 continue
@@ -129,6 +133,11 @@ class RequireOauthCallbackErrorParams(Rule):
                 )
             )
         return findings
+
+
+def _is_callback_route(function: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext) -> bool:
+    routes = [route for route in context.fastapi.routes(function) if route.method == "get"]
+    return any(_CALLBACK_NAME.search(f"{function.name} {route.path or ''}") for route in routes)
 
 
 def _callback_message(function: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext) -> str | None:
@@ -163,9 +172,20 @@ def _request_parameters(
     parameters: dict[str, tuple[ast.arg, ast.expr | None]] = {}
     for argument in (*positional, *function.args.kwonlyargs):
         default = defaults.get(argument.arg)
-        if not any(_is_injection(part, context) for part in (argument.annotation, default) if part is not None):
-            parameters[argument.arg] = (argument, default)
+        parts = [part for part in (argument.annotation, default) if part is not None]
+        if not any(_is_injection(part, context) for part in parts):
+            parameters[_query_alias(parts, context) or argument.arg] = (argument, default)
     return parameters
+
+
+def _query_alias(parts: list[ast.expr], context: PythonFileContext) -> str | None:
+    for part in parts:
+        for item in ast.walk(part):
+            if isinstance(item, ast.Call) and _is_query(item.func, context):
+                for keyword in item.keywords:
+                    if keyword.arg in {"alias", "validation_alias"} and isinstance(keyword.value, ast.Constant):
+                        return str(keyword.value.value)
+    return None
 
 
 def _is_injection(node: ast.expr, context: PythonFileContext) -> bool:
@@ -200,5 +220,7 @@ def _is_query(node: ast.expr, context: PythonFileContext) -> bool:
 
 
 def _query_call_has_default(call: ast.Call) -> bool:
+    if any(keyword.arg == "default_factory" for keyword in call.keywords):
+        return True
     values = [*call.args[:1], *(keyword.value for keyword in call.keywords if keyword.arg == "default")]
     return any(not (isinstance(value, ast.Constant) and value.value is Ellipsis) for value in values)

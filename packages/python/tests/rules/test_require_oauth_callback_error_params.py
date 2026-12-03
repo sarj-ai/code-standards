@@ -90,6 +90,26 @@ def test_reports_callback_on_router_built_in_method() -> None:
             f"{RequireOauthCallbackErrorParams.code} -- provider never returns errors here\n",
             id="suppressed",
         ),
+        pytest.param(
+            f"{_HEADER}@router.get('/regions')\nasync def regions(state: str, code: str) -> None: ...\n",
+            id="non-callback-path",
+        ),
+        pytest.param(
+            f"{_HEADER}@router.post('/oauth/callback')\nasync def callback(code: str, state: str) -> None: ...\n",
+            id="post-handler",
+        ),
+        pytest.param(
+            f"{_HEADER}@router.get('/callback')\n"
+            "async def callback(state: str, code: str | None = None, "
+            "provider_error: str | None = Query(None, alias='error')) -> None: ...\n",
+            id="error-declared-by-alias",
+        ),
+        pytest.param(
+            f"{_HEADER}@router.get('/callback')\n"
+            "async def callback(state: str, code: str = Query(default_factory=str), "
+            "error: str | None = None) -> None: ...\n",
+            id="code-default-factory",
+        ),
     ],
 )
 def test_near_misses(source: str) -> None:

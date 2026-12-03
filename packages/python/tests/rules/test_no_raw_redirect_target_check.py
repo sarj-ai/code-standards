@@ -59,6 +59,55 @@ _HEADER = "from urllib.parse import urlparse, urlsplit\nfrom starlette.responses
             [7],
             id="framework-redirect",
         ),
+        pytest.param(
+            "def finish(target: str):\n"
+            "    if target.startswith('/') and not target.startswith('//'):\n"
+            "        return RedirectResponse(target)\n",
+            [5],
+            id="double-slash-rejected-but-backslash-passes",
+        ),
+        pytest.param(
+            "def finish(target: str):\n"
+            "    if not target.startswith('/') or '\\\\' in target:\n"
+            "        target = '/'\n"
+            "    return RedirectResponse(target)\n",
+            [6],
+            id="backslash-rejected-but-double-slash-passes",
+        ),
+        pytest.param(
+            "def finish(target: str):\n"
+            "    if urlparse(target).netloc:\n"
+            "        target = '/'\n"
+            "    return RedirectResponse(target)\n",
+            [6],
+            id="netloc-truthiness",
+        ),
+        pytest.param(
+            "def finish(target: str):\n"
+            "    parts = urlsplit(target)\n"
+            "    if not parts.netloc and parts.path:\n"
+            "        return RedirectResponse(target)\n",
+            [6],
+            id="negated-bound-netloc",
+        ),
+        pytest.param(
+            "def finish(target: str):\n    return RedirectResponse(target if target.startswith('/') else '/')\n",
+            [4],
+            id="conditional-expression-target",
+        ),
+        pytest.param(
+            "def finish(target: str):\n    if target.startswith('/'):\n        return RedirectResponse(str(target))\n",
+            [5],
+            id="str-wrapped-target",
+        ),
+        pytest.param(
+            "from starlette.responses import Response\n"
+            "def finish(target: str):\n"
+            "    if target.startswith('/'):\n"
+            "        return Response(status_code=302, headers={'Location': target})\n",
+            [6],
+            id="location-header-dict",
+        ),
     ],
 )
 def test_reports_raw_checks(body: str, lines: list[int]) -> None:
@@ -77,6 +126,19 @@ def test_reports_raw_checks(body: str, lines: list[int]) -> None:
             "        target = '/'\n"
             "    return RedirectResponse(target)\n",
             id="hardened-in-function",
+        ),
+        pytest.param(
+            "def finish(target: str):\n"
+            "    if not target.startswith('/') or target.startswith(('//', '/\\\\')):\n"
+            "        target = '/'\n"
+            "    return RedirectResponse(target)\n",
+            id="hardened-by-tuple-prefix",
+        ),
+        pytest.param(
+            "def finish(target: str, host: str):\n"
+            "    netloc = urlparse(target).netloc\n"
+            "    return RedirectResponse(target, headers={'X-Host': netloc})\n",
+            id="netloc-read-outside-a-test",
         ),
         pytest.param(
             "def finish(target: str):\n    return RedirectResponse(safe_redirect_target(target))\n",

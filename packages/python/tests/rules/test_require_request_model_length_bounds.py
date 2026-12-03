@@ -39,6 +39,12 @@ def _check(model: str, route: str = _ROUTE) -> list[str]:
             "name: Annotated[str, StringConstraints(min_length=1)] | None = None", "max_length", id="annotated-union"
         ),
         pytest.param("name: 'str | None' = None", "min_length or max_length", id="string-annotation"),
+        pytest.param("name: constr(min_length=1)", "max_length", id="constr-min-only"),
+        pytest.param("tags: pydantic.conlist(str, max_length=5)", "min_length", id="conlist-max-only"),
+        pytest.param("ids: Sequence[int]", "min_length or max_length", id="sequence"),
+        pytest.param("ids: frozenset[int]", "min_length or max_length", id="frozenset"),
+        pytest.param("name: str = Field(pattern=r'^[^\\x00]*$')", "min_length or max_length", id="unbounded-pattern"),
+        pytest.param("name: str = Field(pattern=NO_NUL)", "min_length or max_length", id="pattern-by-name"),
     ],
 )
 def test_reports_unbounded_fields(field: str, missing: str) -> None:
@@ -107,6 +113,37 @@ def test_follows_nested_and_base_models() -> None:
             "    name: str\n",
             id="model-config",
         ),
+        pytest.param(
+            "class Payload(BaseModel):\n"
+            "    model_config: ClassVar[ConfigDict] = ConfigDict(str_min_length=1, str_max_length=99)\n"
+            "    name: str\n",
+            id="annotated-model-config",
+        ),
+        pytest.param(
+            "class Payload(BaseModel):\n"
+            "    model_config = {'str_min_length': 1, 'str_max_length': 99}\n"
+            "    name: str\n",
+            id="dict-model-config",
+        ),
+        pytest.param(
+            "class Base(BaseModel):\n"
+            "    model_config = ConfigDict(str_min_length=1, str_max_length=99)\n"
+            "class Payload(Base):\n"
+            "    name: str\n",
+            id="inherited-model-config",
+        ),
+        pytest.param(
+            "class Payload(BaseModel, str_min_length=1, str_max_length=99):\n    name: str\n",
+            id="class-keyword-config",
+        ),
+        pytest.param(
+            "class Payload(BaseModel):\n    _cache: list[str] = PrivateAttr(default_factory=list)\n",
+            id="private-attribute",
+        ),
+        pytest.param(
+            "class Payload(BaseModel):\n    currency: str = Field(pattern=r'^[A-Z]{3}$')\n", id="pattern-bounded"
+        ),
+        pytest.param("class Payload(BaseModel):\n    name: constr(min_length=1, max_length=9)\n", id="constr-bounded"),
         pytest.param(
             "class Payload(BaseModel):\n    count: int\n    flag: bool\n    data: dict[str, int]\n", id="unsized-types"
         ),
