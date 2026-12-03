@@ -7,10 +7,10 @@
  */
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
-import { unwrapExpression } from "../utils/ast.js";
+import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile, matchesAnyPattern, scopedFilename } from "../utils/paths.js";
-import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
+import { findVariable, getPropertyName, scopedStaticString } from "../utils/static-string.js";
 import { isImportedCall } from "./_import-binding.js";
 
 const NAME = "no-search-param-filter-read-outside-parser";
@@ -56,6 +56,10 @@ export default defineRule({
       if (receiver.type !== "Identifier") return isSearchParamsValue(receiver);
       const definition = findVariable(sourceCode.getScope(receiver), receiver.name)?.defs[0];
       if (definition === undefined) return false;
+      if (definition.node.type === "VariableDeclarator" && definition.node.id.type === "ObjectPattern") {
+        const property = parentOf(definition.name);
+        return property?.type === "Property" && getPropertyName(property) === "searchParams";
+      }
       if (definition.node.type === "VariableDeclarator") return definition.node.init !== null && isSearchParamsValue(definition.node.init);
       const declared = definition.name;
       return definition.type === "Parameter" && declared.type === "Identifier" && declared.typeAnnotation != null &&
@@ -72,6 +76,41 @@ export default defineRule({
       return value.type === "MemberExpression" && getPropertyName(value) === "searchParams";
     }
 
+    /** A plain object of the params: the page `searchParams` prop, or `Object.fromEntries` of a params object. */
+    function isParamsRecord(node: Node): boolean {
+      const value = withoutAwait(node);
+      if (value.type === "MemberExpression") {
+        if (getPropertyName(value) !== "searchParams") return false;
+        const owner = withoutAwait(value.object);
+        return owner.type === "Identifier" && findVariable(sourceCode.getScope(owner), owner.name)?.defs[0]?.type === "Parameter";
+      }
+      if (value.type === "CallExpression") {
+        const callee = unwrapExpression(value.callee);
+        const [source] = value.arguments;
+        if (callee.type !== "MemberExpression" || getPropertyName(callee) !== "fromEntries" || source === undefined) return false;
+        const entries = unwrapExpression(source);
+        const params = entries.type === "CallExpression" && unwrapExpression(entries.callee).type === "MemberExpression" ? unwrapExpression(entries.callee) : null;
+        return isSearchParamsReceiver(params !== null && params.type === "MemberExpression" && getPropertyName(params) === "entries" ? params.object : entries);
+      }
+      if (value.type !== "Identifier") return false;
+      const definition = findVariable(sourceCode.getScope(value), value.name)?.defs[0];
+      if (definition === undefined) return false;
+      if (definition.type === "Parameter") return value.name === "searchParams";
+      if (definition.node.type === "VariableDeclarator" && definition.node.id.type === "Identifier") {
+        return definition.node.init !== null && definition.node.init !== undefined && isParamsRecord(definition.node.init);
+      }
+      return false;
+    }
+
+    function withoutAwait(node: Node): Node {
+      const value = unwrapExpression(node);
+      return value.type === "AwaitExpression" ? withoutAwait(value.argument) : value;
+    }
+
+    function report(node: Node, key: string): void {
+      context.report({ node, messageId: "noSearchParamFilterRead", data: { key } });
+    }
+
     return {
       before() {
         sourceCode = context.sourceCode;
@@ -85,9 +124,23 @@ export default defineRule({
         const callee = unwrapExpression(node.callee);
         if (callee.type !== "MemberExpression") return;
         const method = getPropertyName(callee);
-        const key = staticString(node.arguments[0]);
+        const [argument] = node.arguments;
+        const key = argument === undefined ? null : scopedStaticString(argument, sourceCode);
         if (method === null || !READ_METHODS.has(method) || key === null || !filterKeys.has(key)) return;
-        if (isSearchParamsReceiver(callee.object)) context.report({ node, messageId: "noSearchParamFilterRead", data: { key } });
+        if (isSearchParamsReceiver(callee.object)) report(node, key);
+      },
+      MemberExpression(node: ESTree.MemberExpression) {
+        const key = node.computed ? scopedStaticString(node.property, sourceCode) : getPropertyName(node);
+        if (key === null || !filterKeys.has(key) || !isParamsRecord(node.object)) return;
+        report(node, key);
+      },
+      VariableDeclarator(node: ESTree.VariableDeclarator) {
+        if (node.id.type !== "ObjectPattern" || node.init === null || node.init === undefined || !isParamsRecord(node.init)) return;
+        for (const property of node.id.properties) {
+          if (property.type !== "Property") continue;
+          const key = property.computed ? scopedStaticString(property.key, sourceCode) : getPropertyName(property);
+          if (key !== null && filterKeys.has(key)) report(property, key);
+        }
       },
     };
   },

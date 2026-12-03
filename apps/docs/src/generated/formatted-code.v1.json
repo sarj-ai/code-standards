@@ -2759,7 +2759,7 @@
     "oxlint:no-client-server-action-error-inspection": {
       "examples": [
         {
-          "expectedCount": 2,
+          "expectedCount": 1,
           "files": [
             {
               "path": "src/form.tsx",
@@ -7922,12 +7922,12 @@
           "expectedCount": 0,
           "files": [
             {
-              "path": "src/live-tail/rows.tsx",
+              "path": "src/feed/rows.tsx",
               "source": "export function Rows({ events }: { events: { id: string; text: string }[] }) {\n  return events.map((event) => <p key={event.id}>{event.text}</p>);\n}\n"
             }
           ],
           "fixedFiles": [],
-          "focusPath": "src/live-tail/rows.tsx",
+          "focusPath": "src/feed/rows.tsx",
           "id": "event-id-key",
           "outcome": "accept",
           "scenarioId": "primary",
@@ -7937,19 +7937,19 @@
           "expectedCount": 1,
           "files": [
             {
-              "path": "src/live-tail/rows.tsx",
+              "path": "src/feed/rows.tsx",
               "source": "export function Rows({ events }: { events: { timestamp: number; text: string }[] }) {\n  return events.map((event) => <p key={event.timestamp}>{event.text}</p>);\n}\n"
             }
           ],
           "fixedFiles": [],
-          "focusPath": "src/live-tail/rows.tsx",
+          "focusPath": "src/feed/rows.tsx",
           "id": "timestamp-key",
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Key rows by timestamp"
         }
       ],
-      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"pathPatterns\": {\n      \"description\": \"Glob patterns, relative to the working directory, of the live-tail and transcript modules to check.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"pathPatterns\": {\n      \"description\": \"Glob patterns, relative to the working directory, of the live-updating list modules to check.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-trailing-value-narration": {
       "examples": [

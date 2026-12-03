@@ -1,7 +1,7 @@
 /**
  * @fileoverview no-stale-search-params-in-timer — a delayed callback keeps the search params of the render that created it.
  *
- * A callback handed to `setTimeout` or a debounce helper closes over the component-scope
+ * A callback handed to `setTimeout`, `setInterval` or a debounce helper closes over the component-scope
  * `useSearchParams()` binding of one render. By the time it fires the URL may have
  * changed, and writing a URL built from the old value drops newer filters.
  */
@@ -16,11 +16,11 @@ import { isImportedCall } from "./_import-binding.js";
 const NAME = "no-stale-search-params-in-timer";
 const NAVIGATION_MODULES: ReadonlySet<string> = new Set(["next/navigation"]);
 const SEARCH_PARAMS_HOOKS: ReadonlySet<string> = new Set(["useSearchParams"]);
-const EFFECT_HOOKS: ReadonlySet<string> = new Set(["useEffect", "useLayoutEffect"]);
+const REARMING_HOOKS: ReadonlySet<string> = new Set(["useEffect", "useLayoutEffect", "useMemo", "useCallback"]);
 const REACT_MODULES: ReadonlySet<string> = new Set(["react"]);
 const GLOBAL_RECEIVERS: ReadonlySet<string> = new Set(["window", "globalThis", "self"]);
 const HELPER_RECEIVERS: ReadonlySet<string> = new Set(["_", "lodash"]);
-const DEFAULT_DEBOUNCERS = ["debounce", "throttle", "useDebouncedCallback", "useThrottledCallback"] as const;
+const DEFAULT_DEBOUNCERS = ["debounce", "throttle"] as const;
 
 type Options = readonly [{ debounceFunctions?: readonly string[] }];
 type Callback = ESTree.ArrowFunctionExpression | ESTree.Function;
@@ -33,7 +33,7 @@ export default defineRule({
   meta: {
     defaultOptions: [{ debounceFunctions: [...DEFAULT_DEBOUNCERS] }],
     type: "problem",
-    docs: { description: "Do not read a render's search params binding inside a timer or debounce callback.", url: docsUrl(NAME) },
+    docs: { description: "Do not read a render's search params binding inside a timer or debounce callback, where it may be stale.", url: docsUrl(NAME) },
     schema: [{
       type: "object",
       additionalProperties: false,
@@ -64,7 +64,7 @@ export default defineRule({
     function isDelayedCall(node: ESTree.CallExpression): boolean {
       const callee = unwrapExpression(node.callee);
       if (callee.type === "Identifier") {
-        if (callee.name !== "setTimeout") return debouncers.has(callee.name);
+        if (callee.name !== "setTimeout" && callee.name !== "setInterval") return debouncers.has(callee.name);
         const variable = findVariable(sourceCode.getScope(callee), callee.name);
         return variable === null || variable.defs.length === 0;
       }
@@ -72,7 +72,7 @@ export default defineRule({
       const receiver = unwrapExpression(callee.object);
       const name = getPropertyName(callee);
       if (receiver.type !== "Identifier" || name === null) return false;
-      if (GLOBAL_RECEIVERS.has(receiver.name)) return name === "setTimeout";
+      if (GLOBAL_RECEIVERS.has(receiver.name)) return name === "setTimeout" || name === "setInterval";
       return HELPER_RECEIVERS.has(receiver.name) && debouncers.has(name);
     }
 
@@ -89,14 +89,25 @@ export default defineRule({
     }
 
     function readsVariable(node: Node, variable: TsVariable): boolean {
-      if (node.type === "Identifier") return findVariable(sourceCode.getScope(node), node.name) === variable;
-      return forEachOwnAstChild(node, (child) => readsVariable(child, variable));
+      return readsVariableWithin(node, variable, 0);
     }
 
-    /** An effect that lists the binding as a dependency re-runs, and so re-creates its timer, when the params change. */
+    /** Reads the binding directly, or through a local value derived from it (`const q = sp.get('q')`). */
+    function readsVariableWithin(node: Node, variable: TsVariable, depth: number): boolean {
+      if (node.type === "Identifier") {
+        const resolved = findVariable(sourceCode.getScope(node), node.name);
+        if (resolved === variable) return true;
+        const definition = depth < 3 && resolved?.defs.length === 1 ? resolved.defs[0] : undefined;
+        const init = definition?.node.type === "VariableDeclarator" ? definition.node.init : null;
+        return init !== null && init !== undefined && readsVariableWithin(init, variable, depth + 1);
+      }
+      return forEachOwnAstChild(node, (child) => readsVariableWithin(child, variable, depth));
+    }
+
+    /** A hook that lists the binding (or a value derived from it) as a dependency re-runs, and so re-creates its timer, when the params change. */
     function effectRearms(call: Node, variable: TsVariable): boolean {
       for (let ancestor = parentOf(call); ancestor !== null; ancestor = parentOf(ancestor)) {
-        if (ancestor.type !== "CallExpression" || !isImportedCall(sourceCode, ancestor, EFFECT_HOOKS, REACT_MODULES)) continue;
+        if (ancestor.type !== "CallExpression" || !isImportedCall(sourceCode, ancestor, REARMING_HOOKS, REACT_MODULES)) continue;
         const dependencies = ancestor.arguments[1];
         if (dependencies?.type !== "ArrayExpression") continue;
         const listed = dependencies.elements.some((element) => element !== null && readsVariable(element, variable));

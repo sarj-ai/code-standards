@@ -11,9 +11,9 @@ export const NO_CLIENT_SERVER_ACTION_ERROR_INSPECTION_DOCUMENTATION = {
   category: "correctness",
   requiresTypeInformation: false,
   limitations: [
-    "Only `\"use client\"` modules are checked, and an action is recognised by its import specifier matching `actionModules` (default: a last path segment named `actions`, `*-actions` or `*.actions`); a Server Action reached through another module name is not seen.",
+    "Only `\"use client\"` modules are checked, and an action is recognised by its import specifier matching `actionModules` (default: a last path segment named `actions`, `*-actions` or `*.actions`, or an `actions` folder below an `app` folder such as `@/app/actions/user`; modules under `store`, `redux`, `reducers`, `slices` or `state` folders are not treated as Server Actions); a Server Action reached through another module name is not seen.",
     "Direct `.message` reads, `instanceof` tests and a destructured `{ message }` on the caught parameter are reported, including through assertions, optional chaining and nested callbacks; copies of the error into another variable are not followed.",
-    "A try block is matched when an action call appears in it outside nested functions; a `.catch()` handler is matched when it follows an action call, optionally through `.then()`.",
+    "A try block is matched only when the action call is the one call, `new` or `throw` in it outside nested functions (calls to `console`, `toast`, `router` and `set...` state setters are ignored), so a catch that may hold client-side errors (a parse or fetch beside the action) is left alone, and each catch reports once; a `.catch()` handler is matched when it follows an action call, optionally through `.then()`.",
   ],
   examples: [
     {
@@ -37,7 +37,7 @@ export const NO_CLIENT_SERVER_ACTION_ERROR_INSPECTION_DOCUMENTATION = {
         source: "\"use client\";\nimport { save } from \"./actions\";\n\nexport async function submit(): Promise<void> {\n  try {\n    await save();\n  } catch (error) {\n    show(error instanceof Error ? error.message : \"failed\");\n  }\n}\n",
       }],
       focusPath: "src/form.tsx",
-      expectedCount: 2,
+      expectedCount: 1,
       public: true,
     },
   ],

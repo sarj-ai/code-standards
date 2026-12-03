@@ -3,19 +3,24 @@
  *
  * `useMemo` and `useCallback` add dependency bookkeeping and stale-value risk. Precompute on
  * the server, or write down why the memo is needed (a profiling result, a referential-identity
- * dependency) in an adjacent comment that matches the configured marker.
+ * dependency) in an adjacent comment block that matches the configured marker. A memo whose result is used
+ * by identity (a dependency array, a context provider value, a `React.memo` child or a custom hook's return)
+ * needs no comment.
  */
 
-import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
-import { parentOf } from "../utils/ast.js";
+import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
+import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { findVariable } from "../utils/static-string.js";
 import { isImportedCall } from "./_import-binding.js";
 
 const NAME = "require-hook-memo-justification";
 const HOOKS: ReadonlySet<string> = new Set(["useMemo", "useCallback"]);
 const REACT_MODULES: ReadonlySet<string> = new Set(["react"]);
-const DEFAULT_MARKER = String.raw`\b(?:profil\w*|referential\w*|reference[- ](?:equality|stability)|stable (?:identity|reference|callback|value)|identity|memo\s*:|why\s*:)`;
+const MEMO_WRAPPERS: ReadonlySet<string> = new Set(["memo"]);
+// A reason in words: a measurement, a referential-identity need, or a stated memo, stability or performance cost.
+const DEFAULT_MARKER = String.raw`\b(?:profil\w*|referential\w*|reference[- ](?:equality|stability)|memo(?:i[sz]ed|i[sz]ation)?\b|expensive|perf\w*|stable\b|why\s*:)`;
 
 type Options = readonly [{ marker?: string }];
 
@@ -35,6 +40,33 @@ function compile(pattern: string): RegExp {
   } catch {
     return new RegExp(DEFAULT_MARKER, "iu");
   }
+}
+
+function functionOf(node: Node): Node | null {
+  for (let parent = parentOf(node); parent !== null; parent = parentOf(parent)) {
+    if (parent.type === "FunctionDeclaration" || parent.type === "FunctionExpression" || parent.type === "ArrowFunctionExpression") return parent;
+  }
+  return null;
+}
+
+/** The name a function is declared or assigned under. */
+function functionName(fn: Node): string | null {
+  if ((fn.type === "FunctionDeclaration" || fn.type === "FunctionExpression") && fn.id !== null) return fn.id.name;
+  const parent = parentOf(fn);
+  return parent?.type === "VariableDeclarator" && parent.id.type === "Identifier" ? parent.id.name : null;
+}
+
+/** Walk out of object and array literals, a conditional or a wrapper, toward what the value is used for. */
+function usageRoot(node: Node): { readonly root: Node } {
+  let child = outerExpression(node);
+  for (let parent = parentOf(child); parent !== null; parent = parentOf(child)) {
+    const transparent = parent.type === "Property" || parent.type === "ObjectExpression" || parent.type === "ArrayExpression" ||
+      parent.type === "SpreadElement" || parent.type === "JSXExpressionContainer" || parent.type === "ConditionalExpression" ||
+      parent.type === "LogicalExpression" || parent.type === "AwaitExpression" || (parent.type === "MemberExpression" && parent.object === child);
+    if (!transparent) return { root: parent };
+    child = parent;
+  }
+  return { root: child };
 }
 
 export default defineRule({
@@ -63,12 +95,72 @@ export default defineRule({
 
     function justified(call: ESTree.CallExpression): boolean {
       const statement = enclosingStatement(call);
-      const candidates = [...sourceCode.getCommentsBefore(statement).filter((comment) => comment.loc.end.line >= statement.loc.start.line - 1)];
+      const candidates = blockAbove(statement);
       const [first] = call.arguments;
       if (first !== undefined) candidates.push(...sourceCode.getCommentsBefore(first));
       const line = call.loc.start.line;
       candidates.push(...sourceCode.getAllComments().filter((comment) => comment.loc.start.line === line));
       return candidates.some((comment) => marker.test(comment.value));
+    }
+
+    /** Whether one use of the memoized value is a use that needs a stable identity. */
+    function stableUse(use: Node): boolean {
+      // A dependency array: `useEffect(fn, [value])`.
+      const array = parentOf(outerExpression(use));
+      if (array?.type === "ArrayExpression" && parentOf(array)?.type === "CallExpression") return true;
+      const { root } = usageRoot(use);
+      if (root.type === "JSXAttribute") {
+        const opening = parentOf(root);
+        if (opening?.type !== "JSXOpeningElement") return false;
+        return (root.name.type === "JSXIdentifier" && root.name.name === "value" && providerName(opening.name)) || isMemoComponent(opening.name);
+      }
+      if (root.type === "ReturnStatement" || root.type === "ArrowFunctionExpression") {
+        const owner = root.type === "ReturnStatement" ? functionOf(root) : root;
+        return owner !== null && /^use[A-Z0-9]/u.test(functionName(owner) ?? "");
+      }
+      return false;
+    }
+
+    function isMemoComponent(name: Node): boolean {
+      if (name.type !== "JSXIdentifier") return false;
+      const variable = findVariable(sourceCode.getScope(name), name.name);
+      const definition = variable?.defs[0];
+      const init = definition?.node.type === "VariableDeclarator" ? definition.node.init : null;
+      if (init !== null && init !== undefined) {
+        const value = unwrapExpression(init);
+        if (value.type === "CallExpression" && isImportedCall(sourceCode, value, MEMO_WRAPPERS, REACT_MODULES)) return true;
+      }
+      return (variable?.references ?? []).some((reference) => {
+        const call = parentOf(reference.identifier);
+        return call?.type === "CallExpression" && call.arguments[0] === reference.identifier && isImportedCall(sourceCode, call, MEMO_WRAPPERS, REACT_MODULES);
+      });
+    }
+
+    function providerName(name: Node): boolean {
+      const text = name.type === "JSXMemberExpression" ? name.property.name : name.type === "JSXIdentifier" ? name.name : "";
+      return /Provider$|Context$/u.test(text);
+    }
+
+    /** The memo result is needed by identity: used in a dependency array, a provider value, a memo child or a hook's return. */
+    function identityUse(call: ESTree.CallExpression): boolean {
+      if (stableUse(call)) return true;
+      const holder = parentOf(outerExpression(call));
+      if (holder?.type !== "VariableDeclarator" || holder.id.type !== "Identifier") return false;
+      const variable: TsVariable | null = findVariable(context.sourceCode.getScope(call), holder.id.name);
+      return (variable?.references ?? []).some((reference) => reference.identifier !== holder.id && stableUse(reference.identifier));
+    }
+
+    /** The comment block ending on the line above the statement; an `eslint-disable` line inside it does not break it. */
+    function blockAbove(statement: Node): ESTree.Comment[] {
+      const comments = sourceCode.getCommentsBefore(statement);
+      const block: ESTree.Comment[] = [];
+      let nextLine = statement.loc.start.line;
+      for (const comment of comments.toReversed()) {
+        if (comment.loc.end.line < nextLine - 1) break;
+        block.push(comment);
+        nextLine = comment.loc.start.line;
+      }
+      return block;
     }
 
     return {
@@ -80,7 +172,7 @@ export default defineRule({
         return !(isTestFile(file) || isGeneratedFile(file, sourceCode.text));
       },
       CallExpression(node: ESTree.CallExpression) {
-        if (!isImportedCall(sourceCode, node, HOOKS, REACT_MODULES) || justified(node)) return;
+        if (!isImportedCall(sourceCode, node, HOOKS, REACT_MODULES) || justified(node) || identityUse(node)) return;
         const callee = node.callee;
         const hook = callee.type === "MemberExpression" && callee.property.type === "Identifier" ? callee.property.name : sourceCode.getText(callee);
         context.report({ node, messageId: "requireMemoJustification", data: { hook } });

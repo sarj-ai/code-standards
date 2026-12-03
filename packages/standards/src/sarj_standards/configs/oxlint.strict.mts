@@ -1041,7 +1041,6 @@ const RULES = {
   "@sarj/require-explicit-contract-implementation": "error",
   "@sarj/require-explicit-service-contract": "error",
   "@sarj/require-fetch-timeout": ["error", {}],
-  "@sarj/require-hook-memo-justification": "warn",
   "@sarj/require-jwt-lifetime": "error",
   "@sarj/require-pascal-case-zod-schema-name": "error",
   "@sarj/require-port-for-service": "error",

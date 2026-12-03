@@ -11,8 +11,10 @@ export const REQUIRE_HOOK_MEMO_JUSTIFICATION_DOCUMENTATION = {
   category: "maintainability",
   requiresTypeInformation: false,
   limitations: [
+    "Exported but not enabled in the strict preset: consumer calibration found most hits were derived values or handlers whose child components may need a stable identity, which a single file cannot tell. Enable it per project when memoization is reviewed by hand.",
     "Only `useMemo` and `useCallback` imported from `react` (named, aliased, default or namespace) are checked.",
-    "The justification is a comment ending on the line above the statement, before the first argument, or on the call's first line, matching `marker` (default words: profiling, referential or reference equality, stable identity, identity, `memo:`, `why:`). Comments elsewhere in the callback do not count.",
+    "A memo is accepted without a comment when its result is used by identity: listed in a hook dependency array, passed as a context provider `value`, passed to a same-file `memo()` component, or returned from a custom hook (a function named `use...`). Uses in other files are not followed.",
+    "The justification is the contiguous comment block ending on the line above the statement (an `eslint-disable` line inside it does not break the block), a comment before the first argument, or a comment on the call's first line, matching `marker` (default words: profiling, referential or reference equality, memo, memoized, expensive, perf, stable, `why:`). Comments elsewhere in the callback do not count.",
   ],
   examples: [
     {

@@ -3,7 +3,7 @@
  *
  * Two events can share a millisecond, and a replayed or reordered event keeps its time
  * while the item it replaces does not. A React `key` or a `Map` key built only from
- * `timestamp`, `time` or `created_at` then merges, drops or remounts rows in a live view.
+ * `timestamp`, `time`, `created_at` or `Date.now()` then merges, drops or remounts rows in a live view.
  */
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
@@ -13,9 +13,15 @@ import { isGeneratedFile, isTestFile, matchesAnyPattern, scopedFilename } from "
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 
 const NAME = "no-time-derived-list-key";
-const DEFAULT_PATHS = ["**/*live*", "**/*live*/**", "**/*tail*", "**/*tail*/**", "**/*transcript*", "**/*transcript*/**"] as const;
-const TIME_NAMES: ReadonlySet<string> = new Set(["timestamp", "timestampms", "time", "timems", "createdat", "createdon", "ts"]);
-const IDENTITY_NAME = /(?:^|[a-z])(?:id|uuid|index|idx|seq|sequence)$|^[in]$/u;
+const LIVE_SEGMENTS = ["feed", "stream", "streaming", "live", "realtime", "timeline", "log", "logs"] as const;
+// Whole path segments only: `live/`, `live.tsx`, `live-feed/`, `live-feed.tsx`; never `delivery/`.
+const DEFAULT_PATHS = LIVE_SEGMENTS.flatMap((segment) => [`**/${segment}/**`, `**/${segment}.*`, `**/${segment}-*`, `**/${segment}-*/**`]);
+const TIME_NAMES: ReadonlySet<string> = new Set([
+  "timestamp", "timestampms", "time", "timems", "createdat", "createdon", "ts", "sentat", "receivedat", "occurredat", "updatedat",
+  "starttime", "startedat", "endtime", "date.now", "gettime",
+]);
+// Matched on the written name, so the camel-case boundary survives: `eventId` and `event_id` are identities, `valid` is not.
+const IDENTITY_NAME = /^(?:id|uuid|seq|sequence)$|[a-z0-9](?:Id|Uuid|Seq|Sequence)$|[_-](?:id|uuid|seq|sequence)$|[a-z0-9]ID$/u;
 
 type Options = readonly [{ pathPatterns?: readonly string[] }];
 
@@ -29,7 +35,11 @@ function keyNames(node: Node, names: string[] = []): string[] {
   if (node.type === "Identifier") names.push(node.name);
   if (node.type === "MemberExpression") {
     const property = getPropertyName(node);
-    if (property !== null) names.push(property);
+    const object = unwrapExpression(node.object);
+    if (property !== null) names.push(object.type === "Identifier" && object.name === "Date" ? `Date.${property}` : property);
+    // The receiver of a member read (`i.timestamp`) is not a key part of its own; its own reads still count.
+    if (object.type !== "Identifier") keyNames(object, names);
+    return names;
   }
   forEachOwnAstChild(node, (child) => {
     keyNames(child, names);
@@ -38,8 +48,8 @@ function keyNames(node: Node, names: string[] = []): string[] {
 }
 
 function timeDerivedOnly(expression: Node): boolean {
-  const names = keyNames(expression).map(normalized);
-  return names.some((name) => TIME_NAMES.has(name)) && !names.some((name) => IDENTITY_NAME.test(name));
+  const names = keyNames(expression);
+  return names.some((name) => TIME_NAMES.has(normalized(name))) && !names.some((name) => IDENTITY_NAME.test(name));
 }
 
 export default defineRule({
@@ -52,7 +62,7 @@ export default defineRule({
       additionalProperties: false,
       properties: {
         pathPatterns: {
-          description: "Glob patterns, relative to the working directory, of the live-tail and transcript modules to check.",
+          description: "Glob patterns, relative to the working directory, of the live-updating list modules to check.",
           type: "array",
           items: { type: "string", minLength: 1 },
           uniqueItems: true,
@@ -71,7 +81,14 @@ export default defineRule({
       if (receiver.type === "MemberExpression") return getPropertyName(receiver) === "current" && isMapReceiver(receiver.object);
       if (receiver.type !== "Identifier") return false;
       const definition = findVariable(sourceCode.getScope(receiver), receiver.name)?.defs[0];
-      return definition?.node.type === "VariableDeclarator" && isMapValue(definition.node.init);
+      if (definition?.type === "Parameter") return isMapType(definition.name);
+      if (definition?.node.type !== "VariableDeclarator") return false;
+      return isMapType(definition.node.id) || isMapValue(definition.node.init);
+    }
+
+    function isMapType(binding: Node): boolean {
+      const annotation = binding.type === "Identifier" ? binding.typeAnnotation : null;
+      return annotation !== null && annotation !== undefined && /\b(?:Readonly|Weak)?Map\s*</u.test(sourceCode.getText(annotation));
     }
 
     function isMapValue(node: Node | null | undefined): boolean {

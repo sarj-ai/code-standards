@@ -14,8 +14,13 @@ import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { hasDirective, importBinding } from "./_import-binding.js";
 
 const NAME = "no-client-server-action-error-inspection";
-// The last path segment of the module names actions: `actions`, `user-actions`, `team.actions`, `actions.ts`.
-const DEFAULT_ACTION_MODULES = String.raw`(?:^|/)(?:[\w.-]*[-.])?actions?(?:\.[cm]?[jt]sx?)?$`;
+// Server Action modules by path convention: a last segment named `actions`, `*-actions` or `*.actions`, or any
+// `actions` folder below an `app` folder (`@/app/actions/user`). Redux-style `store/actions` modules are not actions.
+const NOT_STATE_MODULE = String.raw`^(?!.*(?:^|/)(?:stores?|redux|reducers?|slices?|state)/)`;
+const DEFAULT_ACTION_MODULES = [
+  String.raw`${NOT_STATE_MODULE}(?:.*/)?(?:[\w.-]*[-.])?actions?(?:\.[cm]?[jt]sx?)?$`,
+  String.raw`${NOT_STATE_MODULE}(?:^|.*/)app/(?:[^/]+/)*actions?/`,
+] as const;
 
 type Options = readonly [{ actionModules?: readonly string[] }];
 
@@ -35,7 +40,7 @@ function compilePatterns(patterns: readonly string[]): readonly RegExp[] {
 
 export default defineRule({
   meta: {
-    defaultOptions: [{ actionModules: [DEFAULT_ACTION_MODULES] }],
+    defaultOptions: [{ actionModules: [...DEFAULT_ACTION_MODULES] }],
     type: "problem",
     docs: { description: "Do not read a caught Server Action error's message or class in a client module.", url: docsUrl(NAME) },
     schema: [{
@@ -68,9 +73,29 @@ export default defineRule({
       return callee.type === "Identifier" ? binding.imported !== "*" : binding.imported === "*";
     }
 
-    function containsActionCall(node: Node): boolean {
-      if (isActionCall(node)) return true;
-      return forEachOwnAstChild(node, (child) => !isFunction(child) && containsActionCall(child));
+    /** Every call, `new` and `throw` in the block outside nested functions: what could throw besides the action. */
+    function collectThrowers(node: Node, found: Node[] = []): Node[] {
+      if (node.type === "CallExpression" || node.type === "NewExpression" || node.type === "ThrowStatement" || node.type === "ImportExpression") found.push(node);
+      forEachOwnAstChild(node, (child) => {
+        if (!isFunction(child)) collectThrowers(child, found);
+      });
+      return found;
+    }
+
+    /** Calls that report to the user or set local state; they do not throw the errors a catch inspects. */
+    function isQuietCall(node: Node): boolean {
+      if (node.type !== "CallExpression") return false;
+      const callee = unwrapExpression(node.callee);
+      if (callee.type === "Identifier") return /^set[A-Z]/u.test(callee.name);
+      if (callee.type !== "MemberExpression") return false;
+      const receiver = unwrapExpression(callee.object);
+      return receiver.type === "Identifier" && (receiver.name === "console" || receiver.name === "toast" || receiver.name === "router");
+    }
+
+    /** The action call is the only thing in the block that can throw, so the caught error can only be the action's. */
+    function onlyActionThrows(block: Node): boolean {
+      const throwers = collectThrowers(block).filter((thrower) => !isQuietCall(thrower));
+      return throwers.length === 1 && throwers.every(isActionCall);
     }
 
     function reportReads(param: Node | null, body: Node): void {
@@ -81,22 +106,22 @@ export default defineRule({
       }
       if (param?.type !== "Identifier") return;
       const variable = findVariable(sourceCode.getScope(body), param.name);
-      for (const reference of variable?.references ?? []) {
-        const read = errorRead(reference.identifier);
-        if (read !== null) context.report({ node: read.node, messageId: "noServerActionErrorInspection", data: { read: read.label } });
-      }
+      const reads = (variable?.references ?? []).flatMap((reference) => errorRead(reference.identifier) ?? []);
+      const [first] = reads.toSorted((a, b) => a.node.range[0] - b.node.range[0]);
+      // One report per catch: the first read stands for the rest.
+      if (first !== undefined) context.report({ node: first.node, messageId: "noServerActionErrorInspection", data: { read: first.label } });
     }
 
     return {
       before() {
         sourceCode = context.sourceCode;
         const [options] = context.options as unknown as Options;
-        modules = compilePatterns(options.actionModules ?? [DEFAULT_ACTION_MODULES]);
+        modules = compilePatterns(options.actionModules ?? DEFAULT_ACTION_MODULES);
         const file = { filename: context.filename, cwd: context.cwd };
         return hasDirective(sourceCode.ast, "use client") && !isTestFile(file) && !isGeneratedFile(file, sourceCode.text);
       },
       TryStatement(node: ESTree.TryStatement) {
-        if (node.handler === null || !containsActionCall(node.block)) return;
+        if (node.handler === null || !onlyActionThrows(node.block)) return;
         reportReads(node.handler.param, node.handler.body);
       },
       CallExpression(node: ESTree.CallExpression) {

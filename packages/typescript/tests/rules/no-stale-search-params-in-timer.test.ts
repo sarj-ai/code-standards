@@ -16,6 +16,9 @@ ruleTester().run("no-stale-search-params-in-timer", rule, {
     { name: "hook from another module", code: "import { useSearchParams } from './local';\nfunction F() { const sp = useSearchParams(); setTimeout(() => save(sp.get('q')), 300); }" },
     { name: "effect re-arms when params change", code: `${HEAD}function F() { const sp = useSearchParams(); useEffect(() => { const id = setTimeout(() => save(sp.get('q')), 300); return () => clearTimeout(id); }, [sp]); }` },
     { name: "dependency derived from the binding", code: `${HEAD}function F() { const sp = useSearchParams(); useEffect(() => { const id = setTimeout(() => save(sp.get('q')), 300); return () => clearTimeout(id); }, [sp.toString()]); }` },
+    { name: "useDebouncedCallback calls the latest callback", code: "import { useSearchParams } from 'next/navigation';\nimport { useDebouncedCallback } from 'use-debounce';\nfunction F() { const sp = useSearchParams(); const apply = useDebouncedCallback(() => save(sp.get('q')), 300); }" },
+    { name: "effect dependency derived from the binding", code: `${HEAD}function F() { const sp = useSearchParams(); const q = sp.get('q'); useEffect(() => { const id = setTimeout(() => save(sp.get('a')), 300); return () => clearTimeout(id); }, [q]); }` },
+    { name: "useMemo debounce re-created with the binding", code: "import { useSearchParams } from 'next/navigation';\nimport { useMemo } from 'react';\nimport { debounce } from './debounce';\nfunction F() { const sp = useSearchParams(); const apply = useMemo(() => debounce(() => save(sp.get('q')), 300), [sp]); }" },
     { name: "shadowed setTimeout", code: `${HEAD}function F(setTimeout) { const sp = useSearchParams(); setTimeout(() => save(sp.get('q')), 300); }` },
     { name: "unrelated callee", code: `${HEAD}function F() { const sp = useSearchParams(); schedule(() => save(sp.get('q')), 300); }` },
     { name: "shadowed binding inside callback", code: `${HEAD}function F() { const sp = useSearchParams(); setTimeout((sp) => save(sp.get('q')), 300); }` },
@@ -32,8 +35,9 @@ ruleTester().run("no-stale-search-params-in-timer", rule, {
     { name: "assertion around the binding", code: `${HEAD}function F() { const sp = useSearchParams(); setTimeout(() => save((sp as URLSearchParams).get('q')), 300); }`, errors: stale },
     { name: "effect without the dependency", code: `${HEAD}function F() { const sp = useSearchParams(); useEffect(() => { setTimeout(() => save(sp.get('q')), 300); }, []); }`, errors: stale },
     { name: "one report per binding", code: `${HEAD}function F() { const sp = useSearchParams(); setTimeout(() => { save(sp.get('a')); save(sp.get('b')); }, 300); }`, errors: stale },
+    { name: "setInterval", code: `${HEAD}function F() { const sp = useSearchParams(); setInterval(() => save(sp.get('q')), 300); }`, errors: stale },
+    { name: "window setInterval", code: `${HEAD}function F() { const sp = useSearchParams(); window.setInterval(() => save(sp.get('q')), 300); }`, errors: stale },
     { name: "configured helper", options: [{ debounceFunctions: ["later"] }], code: `${HEAD}function F() { const sp = useSearchParams(); later(() => save(sp.get('q')), 300); }`, errors: stale },
-    { name: "useDebouncedCallback", code: "import { useSearchParams } from 'next/navigation';\nimport { useDebouncedCallback } from 'use-debounce';\nfunction F() { const sp = useSearchParams(); const apply = useDebouncedCallback(() => save(sp.get('q')), 300); }", errors: stale },
   ],
 });
 

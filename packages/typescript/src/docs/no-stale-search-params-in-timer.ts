@@ -4,16 +4,16 @@ import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_STALE_SEARCH_PARAMS_IN_TIMER_DOCUMENTATION = {
   defaultLevel: "warning",
-  summary: "Do not read a render's search params binding inside a timer or debounce callback.",
+  summary: "Do not read a render's search params binding inside a timer or debounce callback, where it may be stale.",
   rationale:
-    "A callback passed to `setTimeout` or a debounce helper keeps the `useSearchParams()` value of the render that created it. When it fires after the URL changed, a URL built from that old value silently drops the newer filters.",
+    "A callback passed to `setTimeout`, `setInterval` or a debounce helper keeps the `useSearchParams()` value of the render that created it. When it fires after the URL changed, any read of that binding sees the old value, and a URL built from it silently drops the newer filters.",
   remediation: "Read the live URL inside the callback, for example `new URLSearchParams(window.location.search)`, or keep the latest value in a ref.",
   category: "correctness",
   requiresTypeInformation: false,
   limitations: [
     "Only a binding declared as `const x = useSearchParams()` with the hook imported from `next/navigation` is tracked; copies, destructuring and values derived outside the callback are not followed.",
-    "Callbacks given to `setTimeout`, `window.setTimeout` and the configured `debounceFunctions` (default `debounce`, `throttle`, `useDebouncedCallback`, `useThrottledCallback`) are checked, as are same-file functions passed by name.",
-    "A timer created inside an effect that lists the binding in its dependency array is accepted, because the effect runs again when the value changes.",
+    "Callbacks given to `setTimeout`, `setInterval`, their `window` forms and the configured `debounceFunctions` (default `debounce`, `throttle`; hooks such as `useDebouncedCallback` call the latest callback and are not checked unless configured) are checked, as are same-file functions passed by name.",
+    "A timer created inside an effect, `useMemo` or `useCallback` that lists the binding, or a value derived from it, in its dependency array is accepted, because the hook runs again when the value changes.",
   ],
   examples: [
     {

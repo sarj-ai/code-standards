@@ -14,7 +14,8 @@ export const NO_SEARCH_PARAM_FILTER_READ_OUTSIDE_PARSER_DOCUMENTATION = {
   requiresTypeInformation: false,
   limitations: [
     "The rule is inactive until `filterKeys` is set; `parserModules` lists the glob patterns, relative to the working directory, of the files allowed to read those keys.",
-    "A receiver counts as search params when it is bound to `useSearchParams()` from `next/navigation`, `new URLSearchParams(...)`, a `.searchParams` member, or a parameter typed with a `SearchParams` name. Only `get`, `getAll` and `has` calls with a literal key are checked.",
+    "A receiver counts as search params when it is bound to `useSearchParams()` from `next/navigation`, `new URLSearchParams(...)`, a `.searchParams` member (also destructured, as in `const { searchParams } = new URL(url)`), or a parameter typed with a `SearchParams` name. `get`, `getAll` and `has` calls are checked when the key is a literal or a same-file `const` string.",
+    "The page `searchParams` prop, awaited or not, and `Object.fromEntries` of a params object are treated as plain records: a member read or destructure of a filter key is reported.",
   ],
   examples: [
     {
