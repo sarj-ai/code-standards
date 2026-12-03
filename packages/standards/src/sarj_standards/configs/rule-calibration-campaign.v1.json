@@ -4079,6 +4079,38 @@
       "state": "pending",
       "evidence": "An in-process FastAPI fixture returned success while retaining the old value after an explicit null. The pinned Python gates passed the broken fixture. SARJ631 found both direct null-filtering variants and left three valid controls and 57 consumer router files clean. The two missed variants used an intermediate mapping or exclude_defaults.",
       "outcome": "Stage SARJ631 as a warning with a manual repair for direct JSON Merge Patch updates on plain local Pydantic models. Keep broader calibration pending."
+    },
+    {
+      "task": "rule-audit/text/no-collapsed-secrets-baseline",
+      "family": "text",
+      "ruleId": "no-collapsed-secrets-baseline",
+      "state": "pending",
+      "evidence": "A synthetic attributes file marked a secrets baseline generated and size-excluded, which collapses new entries in review diffs. The candidate flagged 12 hiding forms and passed 14 visible or unrelated forms in unit probes. One consumer repository scan and the public repository scan found no hits.",
+      "outcome": "Keep SARJ320 at warning for hiding attributes on a pattern that names the secrets baseline. Remediation is manual."
+    },
+    {
+      "task": "rule-audit/text/test-file-outside-testpaths",
+      "family": "text",
+      "ruleId": "test-file-outside-testpaths",
+      "state": "pending",
+      "evidence": "A synthetic project with configured testpaths kept a test file outside every root, so a default pytest run never collected it. The first public-repository scan reported six source modules named like tests; requiring a test definition removed all six. After that change one consumer repository scan and the public repository scan found no hits.",
+      "outcome": "Keep SARJ321 at warning for test files outside configured testpaths. Explicit CI path arguments stay out of scope."
+    },
+    {
+      "task": "rule-audit/text/baseline-gate-regeneration-command",
+      "family": "text",
+      "ruleId": "baseline-gate-regeneration-command",
+      "state": "pending",
+      "evidence": "A synthetic gate printed that its baseline may only shrink with no regeneration command. The first scans reported three consumer hits and three public hits; excluding docstrings and files that spell an update option removed the false positives. The final scans reported one consumer hit and no public hits.",
+      "outcome": "Keep SARJ322 at warning for shrink-only baseline text with no nearby command or update option. Remediation is manual."
+    },
+    {
+      "task": "rule-audit/text/repeated-instruction-text",
+      "family": "text",
+      "ruleId": "repeated-instruction-text",
+      "state": "pending",
+      "evidence": "A synthetic instruction file repeated one sentence under two headings. The candidate reported the repeat once and ignored code fences, tables, headings, comments and front matter. One consumer repository scan of 140 Markdown files and the public repository scan found no hits at ten words.",
+      "outcome": "Keep SARJ323 at warning for exact repeated paragraphs and sentences of at least ten words. Remediation is manual."
     }
   ]
 }

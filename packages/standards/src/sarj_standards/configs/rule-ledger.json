@@ -532,6 +532,7 @@
     ],
     "text": [
       "agent-instruction-budget",
+      "baseline-gate-regeneration-command",
       "cloudbuild-contract",
       "commented-out-config",
       "concise-shell-prose",
@@ -542,10 +543,13 @@
       "hidden-markdown-heading",
       "iac-source-coupled-test",
       "large-shell-program",
+      "no-collapsed-secrets-baseline",
       "no-unsafe-command-argument-interpolation",
       "no-wildcard-secret-read-permission",
+      "repeated-instruction-text",
       "slack-event-text-in-mrkdwn",
       "subshell-masked-pipeline-failure",
+      "test-file-outside-testpaths",
       "workflow-embedded-program"
     ]
   },
@@ -890,7 +894,11 @@
       "SARJ316",
       "SARJ317",
       "SARJ318",
-      "SARJ319"
+      "SARJ319",
+      "SARJ320",
+      "SARJ321",
+      "SARJ322",
+      "SARJ323"
     ]
   },
   "retired": [

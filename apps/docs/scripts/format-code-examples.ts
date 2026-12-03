@@ -219,7 +219,11 @@ async function formatCode(
   }
 
   let formatted;
-  if (lower.endsWith("/.git/keep") || lower === ".git/keep") {
+  if (
+    lower.endsWith("/.git/keep") ||
+    lower === ".git/keep" ||
+    basename(lower) === ".gitattributes"
+  ) {
     formatted = normalize(source);
   } else if (lower.endsWith(".py") || lower.endsWith(".pyi")) {
     formatted = runFormatter(
