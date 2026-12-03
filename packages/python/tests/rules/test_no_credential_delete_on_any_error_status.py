@@ -10,7 +10,11 @@ from sarj_python_lint.rules.no_credential_delete_on_any_error_status import NoCr
 
 
 _HEAD = """\
+import http
+from http import HTTPStatus
+
 import httpx
+import requests
 
 
 async def refresh(client: httpx.AsyncClient, store, connection_id: str) -> None:
@@ -66,7 +70,8 @@ CASES = (
     ),
     _case(
         "    if response.status_code >= 500:\n        await store.delete_credential(connection_id)\n",
-        "server-error-threshold-not-modeled",
+        "server-error-threshold",
+        ExpectedOutcome.MATCH,
     ),
     _case(
         "    if response.is_error:\n        await store.mark_credential_stale(connection_id)\n", "non-destructive-call"
@@ -107,6 +112,112 @@ CASES = (
     _case(
         "    if response.is_error:\n        creds.append(connection_id)\n        await store.delete_credential(connection_id)\n",
         "container-and-delete",
+        ExpectedOutcome.MATCH,
+    ),
+    _case(
+        "    if response.status_code != 400:\n        await store.delete_credential(connection_id)\n",
+        "not-equal-400-inverts",
+        ExpectedOutcome.MATCH,
+    ),
+    _case(
+        "    if response.status_code == 400:\n        return\n    else:\n        await store.delete_credential(connection_id)\n",
+        "else-of-equal-400",
+        ExpectedOutcome.MATCH,
+    ),
+    _case(
+        "    if response.is_error:\n        if response.status_code != 400:\n            return\n        await store.delete_credential(connection_id)\n",
+        "equal-400-in-error-else-guard",
+    ),
+    _case(
+        "    if response.is_error:\n        print(response.text[:400])\n        await store.delete_credential(connection_id)\n",
+        "400-only-in-slice",
+        ExpectedOutcome.MATCH,
+    ),
+    _case(
+        "    if response.status_code != 200:\n        await store.delete_credential(connection_id)\n",
+        "not-equal-200",
+        ExpectedOutcome.MATCH,
+    ),
+    _case(
+        "    if response.is_error and connection_id:\n        await store.delete_credential(connection_id)\n",
+        "and-combination",
+        ExpectedOutcome.MATCH,
+    ),
+    _case(
+        "    if response.is_error or response.status_code >= 500:\n        await store.delete_credential(connection_id)\n",
+        "or-all-errors",
+        ExpectedOutcome.MATCH,
+    ),
+    _case(
+        "    if response.is_success:\n        return\n    else:\n        await store.delete_credential(connection_id)\n",
+        "else-of-success",
+        ExpectedOutcome.MATCH,
+    ),
+    _case(
+        "    if response.status_code == 200:\n        pass\n    else:\n        await store.delete_credential(connection_id)\n",
+        "else-of-ok-equality",
+        ExpectedOutcome.MATCH,
+    ),
+    _case(
+        "    if response.is_success:\n        return\n    await store.delete_credential(connection_id)\n",
+        "early-return",
+        ExpectedOutcome.MATCH,
+    ),
+    _case(
+        "    if 400 <= response.status_code:\n        await store.delete_credential(connection_id)\n",
+        "reversed-compare",
+        ExpectedOutcome.MATCH,
+    ),
+    _case(
+        "    if response.status_code in (429, 503):\n        await store.delete_credential(connection_id)\n",
+        "rate-limit-in",
+        ExpectedOutcome.MATCH,
+    ),
+    _case(
+        "    if response.status_code >= http.HTTPStatus.BAD_REQUEST:\n        await store.delete_credential(connection_id)\n",
+        "statuserror-attribute",
+        ExpectedOutcome.MATCH,
+    ),
+    _case(
+        "    if response.is_error:\n        if response.status_code == 401:\n            await store.delete_credential(connection_id)\n",
+        "401-permanent",
+    ),
+    _case(
+        "    if response.is_error:\n        if response.status_code in (401, 403):\n            await store.delete_credential(connection_id)\n",
+        "403-in-tuple-permanent",
+    ),
+    _case(
+        "    if response.is_error:\n        if response.status_code == HTTPStatus.UNAUTHORIZED:\n            await store.delete_credential(connection_id)\n",
+        "httpstatus-unauthorized",
+    ),
+    _case(
+        "    if response.is_error:\n        if 'invalid_grant' in response.text:\n            await store.delete_credential(connection_id)\n",
+        "invalid-grant-in-text",
+    ),
+    _case(
+        "    if response.is_error:\n        if response.status_code != 400:\n            return\n        else:\n            await store.delete_credential(connection_id)\n",
+        "else-of-not-equal-400",
+    ),
+    _case(
+        "    if response.is_error:\n        self._token_cache.invalidate()\n",
+        "cache-invalidate",
+    ),
+    _case(
+        "    if response.is_error:\n        cancellation_token.remove_callback(connection_id)\n",
+        "cancellation-token-callback",
+    ),
+    _case(
+        "    if response.is_error:\n        await oauth_client.delete(url)\n",
+        "oauth-client-delete",
+    ),
+    _case(
+        "    try:\n        response.raise_for_status()\n    except requests.RequestException:\n        await store.delete_credential(connection_id)\n",
+        "requests-exception",
+        ExpectedOutcome.MATCH,
+    ),
+    _case(
+        "    try:\n        response.raise_for_status()\n    except* httpx.HTTPStatusError:\n        await store.delete_credential(connection_id)\n",
+        "except-star",
         ExpectedOutcome.MATCH,
     ),
     EvaluationCase(

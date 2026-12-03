@@ -171,7 +171,7 @@
       "family": "python",
       "ruleId": "no-transport-error-text-in-log",
       "state": "pending",
-      "evidence": "Focused cases cover logger calls and raised exceptions that render a caught HTTP client exception or a response body, with accepted type-only, status-only and chained forms. Consumer corpus of 3,076 Python files: 22 hits, 1 false positive. Third-party corpus of 22,206 files from 374 pinned distributions: 76 hits; 59 sit in HTTP transport layers that translate errors by design, so precision there is not meaningful. Private sources and identifying provenance remain local.",
+      "evidence": "Focused cases cover logger calls and raised exceptions that render a caught HTTP client exception or a response body, with accepted type-only, status-only and chained forms. Consumer corpus of 3,291 Python files: 57 hits; 31 are boilerplate in generated HTTP client code, and of the other 26, 25 are true positives and 1 is a false positive. Third-party corpus of 22,206 files from 374 pinned distributions: 120 hits; 59 sit in HTTP transport layers that translate errors by design, so precision there is not meaningful, and the other 61 were not read by hand. Private sources and identifying provenance remain local.",
       "outcome": "Introduce SARJ660 at WARNING without autofix. Log the status code and exception type, or a fixed message, and keep the cause with raise from. Complete broader calibration before considering severity promotion."
     },
     {
@@ -179,7 +179,7 @@
       "family": "python",
       "ruleId": "no-credential-delete-on-any-error-status",
       "state": "pending",
-      "evidence": "Focused cases cover error-status branches and status-error handlers that delete or revoke a credential, with accepted permanent-rejection tests and unrelated deletes. Consumer corpus: 0 hits. Third-party corpus: 0 hits. Precision and recall are unmeasured on live code. Private sources and identifying provenance remain local.",
+      "evidence": "Focused cases cover error-status branches, success-test else branches, early returns and status-error handlers that delete or revoke a credential, with accepted permanent-rejection tests (400, 401, 403, invalid_grant) and unrelated deletes. Consumer corpus: 0 hits. Third-party corpus: 0 hits. Precision and recall are unmeasured on live code. Private sources and identifying provenance remain local.",
       "outcome": "Introduce SARJ661 at WARNING without autofix as a preventive check. Delete a stored credential only after a permanent rejection such as status 400 with invalid_grant. Keep broader calibration pending."
     },
     {
@@ -187,7 +187,7 @@
       "family": "python",
       "ruleId": "no-chained-logger-bind",
       "state": "pending",
-      "evidence": "Focused cases cover loguru bind chained into one call with scalar values, with accepted reused bound loggers, placeholder messages, structured values and other logger libraries. Consumer corpus of 3,076 Python files: 9 hits, 0 false positives after list, dict and comprehension values were excluded. Third-party corpus: 0 hits. The rule is stylistic, so its value rests on reviewer convention. Private sources and identifying provenance remain local.",
+      "evidence": "Focused cases cover loguru bind chained into one call with scalar values, with accepted reused bound loggers, placeholder messages, structured values and other logger libraries. Consumer corpus of 3,291 Python files: 11 hits, 0 false positives after list, dict, comprehension and all-constant routing values were excluded. Third-party corpus: 0 hits. The rule is stylistic, so its value rests on reviewer convention. Private sources and identifying provenance remain local.",
       "outcome": "Introduce SARJ662 at WARNING without autofix. Put scalar values in the message with placeholders, or reuse a bound logger. Keep broader calibration pending."
     },
     {

@@ -138,7 +138,121 @@ CASES = (
     ),
     _case(
         "    except httpx.HTTPError as exc:\n        logger.warning('failed: %s', {'error': exc}['error'])\n",
-        "subscript-not-followed",
+        "dict-literal-subscript",
+        ExpectedOutcome.MATCH,
+    ),
+    _case(
+        "    except httpx.HTTPError as exc:\n        logger.warning('failed: %s', str(exc)[:200])\n",
+        "slice-of-str",
+        ExpectedOutcome.MATCH,
+    ),
+    _case(
+        "    except httpx.HTTPError as exc:\n        logger.warning('failed: %s', exc.response.text[:200])\n",
+        "slice-of-response-text",
+        ExpectedOutcome.MATCH,
+    ),
+    _case(
+        "    except httpx.HTTPError as exc:\n        logger.warning('failed: %s', exc.request.url)\n",
+        "request-url",
+        ExpectedOutcome.MATCH,
+    ),
+    _case(
+        "    except httpx.HTTPError as exc:\n        logger.warning('failed: %s', exc.args[0])\n",
+        "exception-args",
+        ExpectedOutcome.MATCH,
+    ),
+    _case(
+        "    except httpx.HTTPError as exc:\n        logger.warning('failed: %s', exc.response.json())\n",
+        "response-json",
+        ExpectedOutcome.MATCH,
+    ),
+    _case(
+        "    except httpx.HTTPError as exc:\n        logger.warning('failed: %s', str(exc) if exc else '')\n",
+        "conditional-expression",
+        ExpectedOutcome.MATCH,
+    ),
+    _case(
+        "    except httpx.HTTPError as exc:\n        logger.warning('failed: %s', (message := str(exc)))\n",
+        "inline-walrus",
+        ExpectedOutcome.MATCH,
+    ),
+    _case(
+        "    except aiohttp.ClientError as exc:\n        logger.warning('failed: %s', exc.message)\n",
+        "aiohttp-message",
+        ExpectedOutcome.MATCH,
+        head=_HEAD.replace("import httpx\n", "import httpx\nimport aiohttp\n"),
+    ),
+    _case(
+        "    except httpx.HTTPError:\n        async with session.get('https://api.example.test/x') as resp:\n            body = await resp.text()\n        logger.warning('body %s', body)\n",
+        "aiohttp-body-call",
+        ExpectedOutcome.MATCH,
+    ),
+    _case(
+        "    except urllib3.exceptions.HTTPError as exc:\n        logger.warning('failed: %s', exc)\n",
+        "urllib3-handler",
+        ExpectedOutcome.MATCH,
+        head=_HEAD.replace("import httpx\n", "import httpx\nimport urllib3\n"),
+    ),
+    _case(
+        "    except httpcore.ConnectError as exc:\n        logger.warning('failed: %s', exc)\n",
+        "httpcore-handler",
+        ExpectedOutcome.MATCH,
+        head=_HEAD.replace("import httpx\n", "import httpx\nimport httpcore\n"),
+    ),
+    _case(
+        "    except httpx.HTTPError as exc:\n        logger.warning('failed: {}'.format(exc))\n",
+        "format-method",
+        ExpectedOutcome.MATCH,
+    ),
+    _case(
+        "    except httpx.HTTPError as exc:\n        logger.warning('failed: %s' % exc)\n",
+        "percent-format",
+        ExpectedOutcome.MATCH,
+    ),
+    _case(
+        "    except* httpx.HTTPError as exc:\n        logger.warning('failed: %s', exc)\n",
+        "except-star",
+        ExpectedOutcome.MATCH,
+    ),
+    _case(
+        "    except httpx.TooManyRedirects as exc:\n        logger.warning('failed: %s', exc)\n",
+        "too-many-redirects",
+        ExpectedOutcome.MATCH,
+    ),
+    _case(
+        "    except httpx.HTTPError as exc:\n        reply: httpx.Response = await client.get('https://api.example.test/x')\n        logger.warning('body %s', reply.text)\n",
+        "annotated-response",
+        ExpectedOutcome.MATCH,
+    ),
+    _case(
+        "    except httpx.HTTPError as exc:\n        if (reply := await client.get('https://api.example.test/x')):\n            logger.warning('body %s', reply.content)\n",
+        "walrus-response",
+        ExpectedOutcome.MATCH,
+    ),
+    _case(
+        "    except httpx.HTTPError:\n        async with httpx.AsyncClient() as c:\n            reply = await c.get(build())\n        logger.warning('body %s', reply.text)\n",
+        "client-from-context-manager",
+        ExpectedOutcome.MATCH,
+    ),
+    _case(
+        "    except httpx.HTTPError as exc:\n        message = str(exc)\n        message = 'fixed'\n        logger.warning(message)\n",
+        "taint-cleared-by-constant",
+    ),
+    _case(
+        "    except httpx.HTTPError as exc:\n        try:\n            parse()\n        except ValueError as exc:\n            logger.warning('bad: %s', exc)\n",
+        "nested-handler-rebinds-name",
+    ),
+    _case(
+        "    except httpx.HTTPError:\n        message = db_session.get(Message, 1)\n        logger.warning('x %s', message.content)\n",
+        "db-session-get",
+    ),
+    _case(
+        "    except httpx.HTTPError:\n        cached = redis_client.get('key')\n        logger.warning('x %s', cached.text)\n",
+        "redis-client-get",
+    ),
+    _case(
+        "    except httpx.HTTPError:\n        logger.warning('x %s', llm_client.send(prompt).text)\n",
+        "llm-client-send",
     ),
     EvaluationCase(
         "no-http-library",

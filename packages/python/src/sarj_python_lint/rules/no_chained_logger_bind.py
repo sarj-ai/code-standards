@@ -78,9 +78,9 @@ class NoChainedLoggerBind(Rule):
         limitations=(
             (
                 "Checks `logger.bind(...).<level>(...)` (not the generic `log` method) where `logger` is imported from loguru, the bind call has "
-                "only scalar keyword values, and the log message is a literal with no `{}` placeholder."
+                "only scalar keyword values and at least one is not a constant, and the log message is a literal with no `{}` placeholder."
             ),
-            "Bound loggers kept in variables, `**` unpacking, list, dict and comprehension values, and messages that already use placeholders are accepted.",
+            "Bound loggers kept in variables, `**` unpacking, list, dict and comprehension literals, bind calls whose values are all constants (the sink-routing idiom, such as `bind(audit=True)`), and messages that already use placeholders are accepted. A name that holds a list, or `dict(...)`, is not recognized as structured. `bind().bind()` and `opt().bind()` chains are not followed.",
             "Tests and generated files are excluded.",
         ),
         examples=(
@@ -135,6 +135,7 @@ def _chained_bind(call: ast.Call, imports: ImportIndex) -> bool:
             and level != "log"
             and fields
             and all(item.arg is not None and _scalar(item.value) for item in fields)
+            and any(not isinstance(item.value, ast.Constant) for item in fields)
             and "{" not in message
         ):
             return imports.resolved_qualified_name(root) == _LOGURU_LOGGER

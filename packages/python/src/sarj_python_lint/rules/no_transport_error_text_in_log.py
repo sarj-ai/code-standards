@@ -32,10 +32,17 @@ _ERROR_SUFFIXES: Final = ("Error", "Exception", "Timeout")
 _NON_MESSAGE_KEYWORDS: Final = frozenset({"exc_info", "exception", "stack_info", "stacklevel"})
 _HTTP_VERBS: Final = frozenset({"get", "post", "put", "patch", "delete", "request", "send"})
 _BODY_ATTRIBUTES: Final = frozenset({"text", "content"})
+_BODY_METHODS: Final = frozenset({"text", "read", "json", "content"})
+_ERROR_ATTRIBUTES: Final = frozenset({"text", "content", "args", "message", "url", "request", "body"})
+_ERROR_NAMES: Final = frozenset(
+    {"TooManyRedirects", "InvalidURL", "InvalidSchema", "MissingSchema", "UnsupportedProtocol"}
+)
+_CLIENT_SUFFIXES: Final = ("Client", "Session", "Pool", "Manager")
+_URL_PREFIXES: Final = ("http://", "https://", "/")
 _SCOPES: Final = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 _MESSAGE = (
     "This {sink} renders an HTTP exception or response body, which can carry the request URL, the response body or a recipient identifier "
-    "past the log masker. Log the status code and the exception type, or a fixed message."
+    "past log masking. Log the status code and the exception type, or a fixed message."
 )
 _REJECTED = """\
 import logging
@@ -77,17 +84,19 @@ class NoTransportErrorTextInLog(Rule):
             (
                 "Checks an `except` handler that names an exception class imported from httpx, requests, aiohttp, "
                 "urllib3 or httpcore, and logger calls or `raise` expressions inside it that pass the bound "
-                "exception (directly, through str, repr, an f-string, `%`, `format` or a local alias) or the "
-                "`text`/`content` of its `response`."
+                "exception (directly, through str, repr, an f-string, `%`, `format`, a slice, a conditional, a "
+                "walrus or a local alias), its `args`, `message`, `request` or `url`, or the body of its `response` "
+                "(`text`, `content`, `json()`)."
             ),
             (
-                "Also checks the same sinks for the `text` or `content` of a local variable assigned from an HTTP "
-                "verb call (get, post, put, patch, delete, request, send) in a file that imports one of those "
-                "libraries."
+                "Also checks the same sinks for the body (`text`, `content`, `text()`, `read()`, `json()`) of a "
+                "local variable that holds an HTTP response: assigned from a call on a client created by one of those "
+                "libraries or annotated with its type, or from a call on a client-like name whose first argument "
+                "looks like a URL, in a file that imports one of those libraries."
             ),
             (
                 "A handler for a broad `Exception`, or for a wrapper error type, is not followed back to the call "
-                "that failed. Tests and generated files are excluded."
+                "that failed. Taint is followed in source order without branch analysis. Tests and generated files are excluded."
             ),
         ),
         examples=(
@@ -126,7 +135,7 @@ class NoTransportErrorTextInLog(Rule):
                 continue
             findings.extend(_diagnostics(context, handler.body, handler.name, _MESSAGE))
         for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
-            findings.extend(_diagnostics(context, function.body, None, _MESSAGE))
+            findings.extend(_diagnostics(context, function.body, None, _MESSAGE, function.args))
         unique = {(item.line, item.col): item for item in findings}
         return sorted(unique.values(), key=lambda item: (item.line, item.col))
 
@@ -151,15 +160,19 @@ def _catches_transport_error(node: ast.expr | None, imports: ImportIndex) -> boo
             if qualified is None:
                 return False
             module, _, symbol = qualified.rpartition(".")
-            return module.split(".", maxsplit=1)[0] in _HTTP_LIBRARIES and symbol.endswith(_ERROR_SUFFIXES)
+            return module.split(".", maxsplit=1)[0] in _HTTP_LIBRARIES and (
+                symbol.endswith(_ERROR_SUFFIXES) or symbol in _ERROR_NAMES
+            )
         case _:
             return False
 
 
-def _scope_walk(statements: list[ast.stmt]) -> Iterator[ast.AST]:
+def _scope_walk(statements: list[ast.stmt], *, shadowed: str | None = None) -> Iterator[ast.AST]:
     pending: list[ast.AST] = [item for item in reversed(statements) if not isinstance(item, _SCOPES)]
     while pending:
         node = pending.pop()
+        if shadowed is not None and isinstance(node, ast.ExceptHandler) and node.name == shadowed:
+            continue
         yield node
         pending.extend(reversed([child for child in ast.iter_child_nodes(node) if not isinstance(child, _SCOPES)]))
 
@@ -172,15 +185,21 @@ class _Sink:
 
 
 def _diagnostics(
-    context: PythonFileContext, statements: list[ast.stmt], error: str | None, template: str
+    context: PythonFileContext,
+    statements: list[ast.stmt],
+    error: str | None,
+    template: str,
+    arguments: ast.arguments | None = None,
 ) -> Iterator[Diagnostic]:
     tainted: set[str] = set() if error is None else {error}
-    bodies = _response_names(statements)
-    for node in _scope_walk(statements):
+    bodies = _response_names(statements, context.imports, arguments)
+    for node in _scope_walk(statements, shadowed=error):
         alias = _alias(node)
         if alias is not None:
             if _renders(alias[1], tainted, error, bodies):
                 tainted.add(alias[0])
+            elif isinstance(alias[1], ast.Constant):
+                tainted.discard(alias[0])
             continue
         sink = _sink(node)
         if sink is None or not any(_renders(item, tainted, error, bodies) for item in sink.arguments):
@@ -235,31 +254,69 @@ def _bound_values(receiver: ast.expr) -> Iterator[ast.expr]:
         current = current.func.value
 
 
-def _response_names(statements: list[ast.stmt]) -> frozenset[str]:
-    names: set[str] = set()
+def _response_names(
+    statements: list[ast.stmt], imports: ImportIndex, arguments: ast.arguments | None
+) -> frozenset[str]:
+    bodies: set[str] = set()
+    clients: set[str] = set()
+
+    def record(name: str, value: ast.expr | None, annotation: ast.expr | None = None) -> None:
+        for kind in (_http_kind(annotation, imports), _http_kind(value, imports)):
+            if kind == "client":
+                clients.add(name)
+            elif kind == "response":
+                bodies.add(name)
+        if value is not None and _is_http_call(value, clients):
+            bodies.add(name)
+
+    if arguments is not None:
+        for argument in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs):
+            record(argument.arg, None, argument.annotation)
     for node in _scope_walk(statements):
         match node:
-            case ast.Assign(targets=[ast.Name(id=name)], value=value) if _is_http_call(value):
-                names.add(name)
+            case (
+                ast.Assign(targets=[ast.Name(id=name)], value=value)
+                | ast.NamedExpr(target=ast.Name(id=name), value=value)
+            ):
+                record(name, value)
+            case ast.AnnAssign(target=ast.Name(id=name), annotation=annotation, value=value):
+                record(name, value, annotation)
             case ast.With(items=items) | ast.AsyncWith(items=items):
-                names.update(
-                    item.optional_vars.id
-                    for item in items
-                    if isinstance(item.optional_vars, ast.Name) and _is_http_call(item.context_expr)
-                )
+                for item in items:
+                    if isinstance(item.optional_vars, ast.Name):
+                        record(item.optional_vars.id, item.context_expr)
             case _:
                 pass
-    return frozenset(names)
+    return frozenset(bodies)
 
 
-def _is_http_call(value: ast.expr) -> bool:
+def _http_kind(node: ast.expr | None, imports: ImportIndex) -> str | None:
+    if node is None:
+        return None
+    inner = node.value if isinstance(node, ast.Await) else node
+    is_call = isinstance(inner, ast.Call)
+    target = inner.func if isinstance(inner, ast.Call) else inner
+    if not isinstance(target, (ast.Name, ast.Attribute)):
+        return None
+    qualified = imports.resolved_qualified_name(target)
+    if qualified is None:
+        return None
+    module, _, symbol = qualified.rpartition(".")
+    if module.split(".", maxsplit=1)[0] not in _HTTP_LIBRARIES:
+        return None
+    if symbol.endswith("Response") or (is_call and symbol in _HTTP_VERBS):
+        return "response"
+    return "client" if symbol.endswith(_CLIENT_SUFFIXES) else None
+
+
+def _is_http_call(value: ast.expr, clients: set[str]) -> bool:
     inner = value.value if isinstance(value, ast.Await) else value
-    return (
-        isinstance(inner, ast.Call)
-        and isinstance(inner.func, ast.Attribute)
-        and inner.func.attr in _HTTP_VERBS
-        and _client_like(inner.func.value)
-    )
+    if not (isinstance(inner, ast.Call) and isinstance(inner.func, ast.Attribute) and inner.func.attr in _HTTP_VERBS):
+        return False
+    receiver = inner.func.value
+    if isinstance(receiver, ast.Name) and receiver.id in clients:
+        return True
+    return _client_like(receiver) and _url_like(inner)
 
 
 def _client_like(receiver: ast.expr) -> bool:
@@ -271,20 +328,49 @@ def _client_like(receiver: ast.expr) -> bool:
             return False
 
 
+def _url_like(call: ast.Call) -> bool:
+    argument = call.args[0] if call.args else next((k.value for k in call.keywords if k.arg in {"url", "uri"}), None)
+    match argument:
+        case ast.Constant(value=str() as text):
+            return text.startswith(_URL_PREFIXES)
+        case ast.JoinedStr(values=[ast.Constant(value=str() as text), *_]):
+            return text.startswith(_URL_PREFIXES)
+        case ast.JoinedStr(values=[ast.FormattedValue(value=value), *_]):
+            return _urlish_name(value)
+        case ast.BinOp(left=ast.Constant(value=str() as text)):
+            return text.startswith(_URL_PREFIXES)
+        case ast.BinOp(left=left):
+            return _urlish_name(left)
+        case ast.expr():
+            return _urlish_name(argument)
+        case _:
+            return False
+
+
+def _urlish_name(node: ast.expr) -> bool:
+    match node:
+        case ast.Name(id=name) | ast.Attribute(attr=name):
+            return any(part in name.lower() for part in ("url", "uri", "endpoint"))
+        case _:
+            return False
+
+
 def _renders(node: ast.expr, tainted: set[str], error: str | None, bodies: frozenset[str]) -> bool:
     match node:
         case ast.Name(id=local):
             return local in tainted
-        case ast.Attribute(value=ast.Name(id=owner), attr=attribute) if attribute in _BODY_ATTRIBUTES:
-            return owner in bodies
-        case ast.Attribute(value=ast.Attribute(value=ast.Name(id=owner), attr="response"), attr=attribute) if (
-            attribute in _BODY_ATTRIBUTES
-        ):
-            return error is not None and owner == error
+        case ast.Attribute(value=owner, attr=attribute):
+            return _renders_attribute(owner, attribute, error, bodies)
         case ast.Call(func=ast.Name(id="str" | "repr"), args=[argument]):
             return _renders(argument, tainted, error, bodies)
         case ast.Call(func=ast.Attribute(attr="format"), args=arguments, keywords=keywords):
             return any(_renders(item, tainted, error, bodies) for item in (*arguments, *(k.value for k in keywords)))
+        case ast.Call(func=ast.Attribute(value=owner, attr=method)) if method in _BODY_METHODS:
+            return _rooted_in(owner, error, bodies)
+        case ast.Await(value=value) | ast.NamedExpr(value=value) | ast.Subscript(value=value):
+            return _renders(value, tainted, error, bodies)
+        case ast.IfExp(body=body, orelse=orelse):
+            return _renders(body, tainted, error, bodies) or _renders(orelse, tainted, error, bodies)
         case ast.JoinedStr(values=values):
             return any(
                 isinstance(value, ast.FormattedValue) and _renders(value.value, tainted, error, bodies)
@@ -298,3 +384,29 @@ def _renders(node: ast.expr, tainted: set[str], error: str | None, bodies: froze
             return any(_renders(item, tainted, error, bodies) for item in values)
         case _:
             return False
+
+
+def _chain_root(node: ast.expr) -> str | None:
+    current = node
+    while True:
+        match current:
+            case ast.Attribute(value=inner) | ast.Subscript(value=inner) | ast.Await(value=inner):
+                current = inner
+            case ast.Call(func=inner):
+                current = inner
+            case ast.Name(id=name):
+                return name
+            case _:
+                return None
+
+
+def _rooted_in(owner: ast.expr, error: str | None, bodies: frozenset[str]) -> bool:
+    root = _chain_root(owner)
+    return root is not None and (root == error or root in bodies)
+
+
+def _renders_attribute(owner: ast.expr, attribute: str, error: str | None, bodies: frozenset[str]) -> bool:
+    root = _chain_root(owner)
+    if root is None:
+        return False
+    return (root == error and attribute in _ERROR_ATTRIBUTES) or (root in bodies and attribute in _BODY_ATTRIBUTES)
