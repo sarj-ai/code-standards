@@ -811,8 +811,9 @@ def test_changed_line_query_handles_literal_paths_and_oversized_scope(
 
 
 @pytest.mark.parametrize("staged", [True, False], ids=("staged", "committed"))
+@pytest.mark.parametrize("edit", [True, False], ids=("edited", "identical"))
 def test_scoped_changed_lines_preserve_distant_baselines_after_a_rename(
-    git_root: Path, monkeypatch: pytest.MonkeyPatch, *, staged: bool
+    git_root: Path, monkeypatch: pytest.MonkeyPatch, *, staged: bool, edit: bool
 ) -> None:
     lines = [f"value{index} = {index}\n" for index in range(100)]
     (git_root / "old.py").write_text("".join(lines), encoding="utf-8")
@@ -820,8 +821,9 @@ def test_scoped_changed_lines_preserve_distant_baselines_after_a_rename(
     subprocess.run(("git", "commit", "-qm", "base"), cwd=git_root, check=True)
     base = subprocess.check_output(("git", "rev-parse", "HEAD"), cwd=git_root, text=True).strip()
     subprocess.run(("git", "mv", "old.py", "new.py"), cwd=git_root, check=True)
-    lines[90] = "value90 = 100\n"
-    (git_root / "new.py").write_text("".join(lines), encoding="utf-8")
+    if edit:
+        lines[90] = "value90 = 100\n"
+        (git_root / "new.py").write_text("".join(lines), encoding="utf-8")
     subprocess.run(("git", "add", "."), cwd=git_root, check=True)
     if not staged:
         subprocess.run(("git", "commit", "-qm", "head"), cwd=git_root, check=True)
@@ -832,9 +834,22 @@ def test_scoped_changed_lines_preserve_distant_baselines_after_a_rename(
     edited = replace(distant, location=Location("new.py", position=Position(90, 0, 1000)))
 
     assert isinstance(scope, baseline.KnownChangedLines)
-    assert scope.lines == {"new.py": frozenset({91})}
     assert not baseline.touches_changed_lines(distant, scope)
-    assert baseline.touches_changed_lines(edited, scope)
+    assert baseline.touches_changed_lines(edited, scope) is edit
+
+
+def test_rename_with_an_executable_mode_change_keeps_the_finding_active(git_root: Path) -> None:
+    (git_root / "old.sh").write_text("echo hello\n", encoding="utf-8")
+    subprocess.run(("git", "add", "old.sh"), cwd=git_root, check=True)
+    subprocess.run(("git", "update-index", "--chmod=-x", "old.sh"), cwd=git_root, check=True)
+    subprocess.run(("git", "commit", "-qm", "base"), cwd=git_root, check=True)
+    subprocess.run(("git", "mv", "old.sh", "new.sh"), cwd=git_root, check=True)
+    subprocess.run(("git", "update-index", "--chmod=+x", "new.sh"), cwd=git_root, check=True)
+
+    scope = baseline.changed_line_scope(git_root, staged=True)
+    finding = Diagnostic("X", "old", Severity.ERROR, "shellcheck", Location("new.sh", position=Position(0, 0, 0)))
+
+    assert baseline.touches_changed_lines(finding, scope)
 
 
 def test_changed_line_timeout_keeps_findings_active(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -959,8 +974,8 @@ def test_non_utf8_git_paths_preserve_byte_identity(monkeypatch: pytest.MonkeyPat
         assert capture_output
         assert timeout == 30
         output = (
-            b"M\0raw-\xff.py\0"
-            if "--name-status" in arguments
+            b":100644 100644 " + b"a" * 40 + b" " + b"b" * 40 + b" M\0raw-\xff.py\0"
+            if "--raw" in arguments
             else b'diff --git "a/raw-\\377.py" "b/raw-\\377.py"\n'
             b'--- "a/raw-\\377.py"\n+++ "b/raw-\\377.py"\n@@ -2 +2 @@\n-old\n+changed\n'
         )

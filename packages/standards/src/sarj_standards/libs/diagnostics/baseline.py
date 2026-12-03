@@ -47,6 +47,7 @@ class KnownChangedLines:
     failed: ClassVar[Literal[False]] = False
     paths: frozenset[str]
     lines: dict[str, frozenset[int]]
+    identical_renames: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +62,7 @@ type ChangedLineScope = KnownChangedLines | UnavailableChangedLines
 class _ChangedPaths:
     paths: frozenset[str]
     renamed: bool
+    identical_renames: frozenset[str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,7 +146,7 @@ def _read_changed_scope(
 ) -> ChangedLineScope:
     try:
         names = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed Git argv with literal repository-relative paths.
-            (*common, "--name-status", "-z", "--"),
+            (*common, "--raw", "--no-abbrev", "-z", "--"),
             cwd=root,
             env=environment,
             check=False,
@@ -172,7 +174,9 @@ def _read_changed_scope(
         return UnavailableChangedLines()
     affected = changes.paths & frozenset(selected) if selected else changes.paths
     return KnownChangedLines(
-        affected, _changed_lines_from_patch(patch.stdout.decode("utf-8", errors="surrogateescape"))
+        affected,
+        _changed_lines_from_patch(patch.stdout.decode("utf-8", errors="surrogateescape")),
+        changes.identical_renames,
     )
 
 
@@ -180,7 +184,9 @@ def _changed_paths(payload: bytes) -> _ChangedPaths:
     records = iter(payload.split(b"\0"))
     paths: set[str] = set()
     renamed = False
-    while status := next(records, b""):
+    identical_renames: set[str] = set()
+    while header := next(records, b""):
+        old_mode, new_mode, old_blob, new_blob, status = header.removeprefix(b":").split()
         path = next(records, b"")
         if status.startswith((b"R", b"C")):
             path = next(records, b"")
@@ -188,8 +194,11 @@ def _changed_paths(payload: bytes) -> _ChangedPaths:
         if not path:
             msg = "Git changed-path output is incomplete"
             raise ValueError(msg)
-        paths.add(path.decode("utf-8", errors="surrogateescape"))
-    return _ChangedPaths(frozenset(paths), renamed)
+        destination = path.decode("utf-8", errors="surrogateescape")
+        paths.add(destination)
+        if status == b"R100" and old_mode == new_mode and old_blob == new_blob:
+            identical_renames.add(destination)
+    return _ChangedPaths(frozenset(paths), renamed, frozenset(identical_renames))
 
 
 def _changed_lines_from_patch(patch: str) -> dict[str, frozenset[int]]:
@@ -242,6 +251,8 @@ def touches_changed_lines(diagnostic: Diagnostic, scope: ChangedLineScope | None
     if diagnostic.source == "shfmt" and diagnostic.rule_id == "format":
         return True
     changed = scope.lines.get(path)
+    if path in scope.identical_renames and not changed:
+        return diagnostic.location.region is None and diagnostic.location.position is None
     if not changed:
         return True
     location = diagnostic.location
