@@ -8,6 +8,42 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-method-contradicting-route"),
+        module="sarj_python_lint.rules.no_method_contradicting_route",
+        class_name="NoMethodContradictingRoute",
+        code="SARJ690",
+        description="A route's path and handler name must not contradict its HTTP method.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("no-http-exception-not-found"),
+        module="sarj_python_lint.rules.no_http_exception_not_found",
+        class_name="NoHttpExceptionNotFound",
+        code="SARJ691",
+        description="Raise a not-found domain exception instead of `HTTPException` with status 404.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("http-exception-detail-is-code"),
+        module="sarj_python_lint.rules.http_exception_detail_is_code",
+        class_name="HttpExceptionDetailIsCode",
+        code="SARJ692",
+        description="`HTTPException` detail is a machine code, not a human sentence, and 403 and 500 always carry one.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("no-blob-bytes-response"),
+        module="sarj_python_lint.rules.no_blob_bytes_response",
+        class_name="NoBlobBytesResponse",
+        code="SARJ694",
+        description="Routes do not return blob bytes through `Response`, `StreamingResponse` or `FileResponse`.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("stable-retry-idempotency-key"),
         module="sarj_python_lint.rules.stable_retry_idempotency_key",
         class_name="StableRetryIdempotencyKey",
