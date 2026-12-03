@@ -4065,6 +4065,38 @@
       "outcome": "Stage SARJ227 at warning for direct sorted terraform_data replacement triggers. Review explicit state mappings for manual repair and keep broader calibration pending."
     },
     {
+      "task": "rule-audit/iac/no-reserved-serverless-env-name",
+      "family": "iac",
+      "ruleId": "no-reserved-serverless-env-name",
+      "state": "pending",
+      "evidence": "Labeled cases cover reserved service, job and function names, the legacy service resource, environment maps, lookalike names, case, other resources, dynamic names and unparseable input. The detector reported zero findings across 311 consumer Terraform files, so no true or false positive was observed. No public Terraform corpus was available locally. Private sources and identifying provenance remain local.",
+      "outcome": "Introduce SARJ228 at WARNING without autofix as a preventive check. Keep broader field calibration pending, since no live defect exists in the sampled sources."
+    },
+    {
+      "task": "rule-audit/iac/no-literal-identity-in-allowlist",
+      "family": "iac",
+      "ruleId": "no-literal-identity-in-allowlist",
+      "state": "pending",
+      "evidence": "Labeled cases cover module arguments, resource attributes, variable defaults, object keys, literal audiences and the accepted forms: resource references, interpolated audiences, IAM member strings, fully literal accounts and unrelated names. The first version reported three findings across 311 consumer Terraform files: one true positive and two false positives. The final rule requires an interpolated project in the email and an http(s) audience, and reports one true positive with no inspected false positive. Private sources and identifying provenance remain local.",
+      "outcome": "Introduce SARJ229 at WARNING without autofix. Keep broader field calibration pending; fully literal accounts are not reported because they cannot be told apart from accounts outside the repository."
+    },
+    {
+      "task": "rule-audit/iac/no-literal-secret-version",
+      "family": "iac",
+      "ruleId": "no-literal-secret-version",
+      "state": "pending",
+      "evidence": "Labeled cases cover literal values, literal container paths, variable, generated and module-output values, data source containers, empty and interpolated values, and a placeholder protected by an ignore_changes lifecycle. The first version reported one false positive across 311 consumer Terraform files; the lifecycle exemption removes it, leaving zero findings. Private sources and identifying provenance remain local.",
+      "outcome": "Introduce SARJ230 at WARNING without autofix as a preventive check. Keep broader field calibration pending, since no live defect exists in the sampled sources."
+    },
+    {
+      "task": "rule-audit/iac/no-increase-over-log-metric",
+      "family": "iac",
+      "ruleId": "no-increase-over-log-metric",
+      "state": "pending",
+      "evidence": "Labeled cases cover string and heredoc queries, dynamic condition blocks, the PromQL metric spelling, interpolated metric names, a metric reached through a local of the same file, and accepted sum_over_time, native counter, mixed and unresolved forms. Consumer corpus: 3 hits across 311 Terraform files, 0 false positives. Private sources and identifying provenance remain local.",
+      "outcome": "Introduce SARJ231 at WARNING without autofix. Keep broader field calibration pending."
+    },
+    {
       "task": "rule-audit/python/stable-retry-idempotency-key",
       "family": "python",
       "ruleId": "stable-retry-idempotency-key",
