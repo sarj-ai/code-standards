@@ -4057,6 +4057,22 @@
       "outcome": "Stage SARJ134 at WARNING with manual guidance for direct, schema-qualified reads of same-file fresh tables with a proven timestamp type and plain B-tree. Keep broader calibration pending."
     },
     {
+      "task": "rule-audit/sql/require-org-composite-fk",
+      "family": "sql",
+      "ruleId": "require-org-composite-fk",
+      "state": "pending",
+      "evidence": "Reject and accept fixtures cover inline, table-level, named, quoted, schema-qualified and ALTER references, parent keys added by constraint, unique index and DO block, parents declared in earlier migrations, SET NULL actions and down sections. A read-only run over 454 SQL files in a consumer repository reported 1 finding: a single-column reference to a parent that already exposed the composite key, from a table pinned to one organization by a CHECK. It is a true positive of low severity; the sample is too small to measure precision. Without the requirement that the parent already exposes the composite key, 15 findings were produced and 8 pointed at a parent that may be shared across organizations, so that variant was not shipped.",
+      "outcome": "Introduce SARJ135 at WARNING without autofix. Require a child with an organization column, a single-column reference to a parent that exposes UNIQUE (organization_id, id) in the same or an earlier migration, and no composite reference for the same column. Keep broader calibration pending."
+    },
+    {
+      "task": "rule-audit/sql/require-org-column-on-child",
+      "family": "sql",
+      "ruleId": "require-org-column-on-child",
+      "state": "pending",
+      "evidence": "Reject and accept fixtures cover inline and table-level references, schema qualification, quoting, parents declared in earlier migrations or by ALTER, nullable parent organization columns, LIKE definitions, self references, primary-key references and down sections. A read-only run over 454 SQL files in a consumer repository reported 11 findings: 10 true positives and 1 false positive, a content-addressed cache whose rows are shared across organizations by design. Earlier runs also reported references to a parent whose organization column is nullable, LIKE copies and one-to-one extension tables keyed by the parent id; those were excluded in the detector.",
+      "outcome": "Introduce SARJ136 at WARNING without autofix. Require a new CREATE TABLE with a visible reference to a parent whose organization_id is NOT NULL and no organization_id column of its own. Keep broader calibration pending."
+    },
+    {
       "task": "rule-audit/iac/unstable-sorted-instance-identity",
       "family": "iac",
       "ruleId": "unstable-sorted-instance-identity",
