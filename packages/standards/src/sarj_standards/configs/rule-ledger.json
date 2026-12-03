@@ -152,9 +152,11 @@
       "no-swallowed-asyncio-cancellation",
       "no-swallowed-exception",
       "no-sys-path-mutation",
+      "no-task-spawn-in-constructor",
       "no-test-comments",
       "no-test-method-grafting",
       "no-trailing-numeric-unit-assignment-comment",
+      "no-uninspected-speech-handle-await",
       "no-unique-violation-message-match",
       "no-unknown-pydantic-validator-field",
       "no-unnecessary-docstring",
@@ -813,7 +815,9 @@
       "SARJ621",
       "SARJ624",
       "SARJ625",
-      "SARJ631"
+      "SARJ631",
+      "SARJ650",
+      "SARJ651"
     ],
     "sql": [
       "SARJ101",

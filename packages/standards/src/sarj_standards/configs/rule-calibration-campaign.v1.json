@@ -167,6 +167,22 @@
       "outcome": "Introduce SARJ624 at WARNING with a manual repair. Require visible eager task creation, a semaphore inside the child and a locally uncapped iterator or iterable. Keep broader field calibration pending."
     },
     {
+      "task": "rule-audit/python/no-task-spawn-in-constructor",
+      "family": "python",
+      "ruleId": "no-task-spawn-in-constructor",
+      "state": "pending",
+      "evidence": "Labeled cases cover discarded and local-name tasks, direct-import aliases, module init and post-init functions, and accepted attribute, container, awaited, returned, nested and start-method forms. A first version that flagged every constructor spawn reported 2 of 2 consumer hits and about 50 third-party hits that all kept the task handle on the object with a close method, so it was narrowed to tasks nothing owns. The narrowed rule reports zero findings across 3,291 consumer Python files and across 970 third-party files that mention task creation. Private sources and identifying provenance remain local.",
+      "outcome": "Introduce SARJ650 at WARNING without autofix as a preventive check. Keep broader field calibration pending, since no live defect exists in the sampled sources."
+    },
+    {
+      "task": "rule-audit/python/no-uninspected-speech-handle-await",
+      "family": "python",
+      "ruleId": "no-uninspected-speech-handle-await",
+      "state": "pending",
+      "evidence": "Labeled cases cover discarded and named say and generate_reply waits, annotated and walrus handles, wait_for_playout, later inspection by attribute, helper call or return, loops, nested functions and suppression. The detector reported 7 findings across 3,291 consumer Python files: 6 spoken prompts awaited and dropped, and 1 sound effect awaited and dropped. Across 3,098 third-party files that mention task creation or livekit it reported 2 distinct findings (8 copies) inside the library itself, both a reply awaited on purpose and not inspected, counted as false positives. Three further consumer hits and one third-party hit were false positives of the first version (helper-based inspection and realtime-model futures) and are excluded by the final rule. The started-speaking half of the review rule is not enforced. Private sources and identifying provenance remain local.",
+      "outcome": "Introduce SARJ651 at WARNING without autofix. Treat any later read of the handle as inspection. Keep broader field calibration pending."
+    },
+    {
       "task": "rule-audit/python/no-unobserved-task-exception",
       "family": "python",
       "ruleId": "no-unobserved-task-exception",

@@ -99,10 +99,12 @@ from sarj_python_lint.rules.no_service_behavior_in_settings import NoServiceBeha
 from sarj_python_lint.rules.no_shallow_container_type_guard import NoShallowContainerTypeGuard
 from sarj_python_lint.rules.no_string_concat_in_loop import NoStringConcatInLoop
 from sarj_python_lint.rules.no_swallowed_asyncio_cancellation import NoSwallowedAsyncioCancellation
+from sarj_python_lint.rules.no_task_spawn_in_constructor import NoTaskSpawnInConstructor
 from sarj_python_lint.rules.no_tautological_expect import NoTautologicalExpect
 from sarj_python_lint.rules.no_test_comments import NoTestComments
 from sarj_python_lint.rules.no_test_method_grafting import NoTestMethodGrafting
 from sarj_python_lint.rules.no_typed_doc_sections import NoTypedDocSections
+from sarj_python_lint.rules.no_uninspected_speech_handle_await import NoUninspectedSpeechHandleAwait
 from sarj_python_lint.rules.no_unique_violation_message_match import (
     NoUniqueViolationMessageMatch,
 )
@@ -340,6 +342,8 @@ from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOr
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
         StableRetryIdempotencyKey.id: StableRetryIdempotencyKey,
+        NoTaskSpawnInConstructor.id: NoTaskSpawnInConstructor,
+        NoUninspectedSpeechHandleAwait.id: NoUninspectedSpeechHandleAwait,
         NoEagerAsyncioTaskFanout.id: NoEagerAsyncioTaskFanout,
         PreserveJsonMergePatchNulls.id: PreserveJsonMergePatchNulls,
         NoPerCallTypeAdapter.id: NoPerCallTypeAdapter,
