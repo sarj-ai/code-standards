@@ -4057,6 +4057,22 @@
       "outcome": "Stage SARJ134 at WARNING with manual guidance for direct, schema-qualified reads of same-file fresh tables with a proven timestamp type and plain B-tree. Keep broader calibration pending."
     },
     {
+      "task": "rule-audit/sql/no-transaction-clock-after-lock",
+      "family": "sql",
+      "ruleId": "no-transaction-clock-after-lock",
+      "state": "pending",
+      "evidence": "Reject and accept fixtures cover row locks in subqueries and CTEs, advisory and table locks, function bodies, migration files, upsert SET lists, INSERT VALUES, clock_timestamp, column defaults, share locks and down sections. A read-only run over 454 SQL files in a consumer repository reported 0 findings, because its queries live in application strings. Running the rule over the 233 SQL string literals extracted from that repository's Python source that mention locks, upserts or multiple updates reported 6 findings, all true positives: two queue claim stamps, one batch claim stamp and three updated_at stamps, each written with the transaction start time after a row lock. The first draft also flagged 7 clock comparisons in WHERE clauses; those were excluded because the harm is in stored values.",
+      "outcome": "Introduce SARJ140 at WARNING without autofix. Report NOW, CURRENT_TIMESTAMP, LOCALTIMESTAMP and transaction_timestamp written by an UPDATE or upsert SET list or INSERT VALUES after a row, table or advisory lock in the same statement, function body or migration. Keep broader calibration pending."
+    },
+    {
+      "task": "rule-audit/sql/no-file-metadata-outside-files-table",
+      "family": "sql",
+      "ruleId": "no-file-metadata-outside-files-table",
+      "state": "pending",
+      "evidence": "Reject and accept fixtures cover ALTER TABLE ADD COLUMN lists, CREATE TABLE, quoted and qualified names, the shared table, constraints that only mention the names, single columns and down sections. A read-only run over 454 SQL files in a consumer repository reported 0 findings: its tables spell the columns filename, storage_path, byte_size and content_type. Widening the names to those spellings reported 2 tables, one true positive and one disputable (a revision table whose rows own their stored object), so the widening was not shipped.",
+      "outcome": "Introduce SARJ141 at WARNING without autofix, as a preventive check on the five exact column names (file_name, size, mime_type, path, storage_key), two or more in one statement, outside a table named file or files. Keep broader calibration pending."
+    },
+    {
       "task": "rule-audit/iac/unstable-sorted-instance-identity",
       "family": "iac",
       "ruleId": "unstable-sorted-instance-identity",
