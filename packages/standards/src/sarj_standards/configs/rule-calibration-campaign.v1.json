@@ -4041,6 +4041,54 @@
       "outcome": "Warn when named identifier schemas or direct primitive aliases lose their domain, or when a direct Zod object mixes branded and raw identifiers or shares a scalar carrier across distinct raw roles. Branding changes the output type, so remediation is manual."
     },
     {
+      "task": "rule-audit/typescript/no-hardcoded-model-render-condition",
+      "family": "typescript",
+      "ruleId": "no-hardcoded-model-render-condition",
+      "state": "pending",
+      "evidence": "A consumer corpus of 1,976 frontend files produced 2 hits, both true positives, and 0 false positives. Comparisons against a provider name are off by default because a union of provider forms legitimately switches on it. Fixtures cover disabled, hidden and readOnly attributes, && and ternary children, includes() on a literal list and configurable name patterns.",
+      "outcome": "Ship at WARNING with no autofix. The remediation is to read the capability from backend model metadata, so it is manual."
+    },
+    {
+      "task": "rule-audit/typescript/no-hardcoded-model-id-list",
+      "family": "typescript",
+      "ruleId": "no-hardcoded-model-id-list",
+      "state": "pending",
+      "evidence": "A consumer corpus of 1,976 frontend files produced 0 hits outside test files. The first version flagged its own prefix constants, so a string must now be longer than its prefix. Fixtures cover mixed providers, template literals, Set arguments, spreads, minimum counts and catalog path exemptions.",
+      "outcome": "Ship at WARNING with no autofix. Precision rests on fixtures until a consumer produces live hits; catalog modules are exempted with allowedPaths."
+    },
+    {
+      "task": "rule-audit/typescript/no-default-on-nullable-override",
+      "family": "typescript",
+      "ruleId": "no-default-on-nullable-override",
+      "state": "pending",
+      "evidence": "A consumer corpus of 1,976 frontend files produced 0 hits. Fixtures cover both chain orders, intermediate methods, namespace and subpath imports and configurable name patterns.",
+      "outcome": "Ship at WARNING with no autofix. The rule keys on the field or schema name, so it reports nothing for overrides named otherwise; widen overrideNames per consumer."
+    },
+    {
+      "task": "rule-audit/typescript/no-one-sided-normalized-comparison",
+      "family": "typescript",
+      "ruleId": "no-one-sided-normalized-comparison",
+      "state": "pending",
+      "evidence": "A consumer corpus of 1,976 frontend files produced 2 hits in the first version, both false positives; two exemptions (comparing with the normalizer's own input, and with a ref's current value) brought it to 0 hits. The repository's own plugin source produced 6 false positives from names and constants in the first version, now 0. Fixtures cover bindings, optional and awaited calls, member operands and custom patterns.",
+      "outcome": "Ship at WARNING with no autofix. Precision beyond the exemptions rests on fixtures; JSON.stringify is not a normalizer unless configured."
+    },
+    {
+      "task": "rule-audit/typescript/no-placeholder-analytics-id",
+      "family": "typescript",
+      "ruleId": "no-placeholder-analytics-id",
+      "state": "pending",
+      "evidence": "A consumer corpus of 1,976 frontend files produced 0 hits among 112 analytics call sites in non-test files. Fixtures cover literals, nullish and or fallbacks, conditional branches, quoted and camel-case keys, member and optional calls and configurable callees and placeholders.",
+      "outcome": "Ship at WARNING with no autofix. Values built in a separate variable are not followed; continue calibration once a consumer produces live hits."
+    },
+    {
+      "task": "rule-audit/typescript/require-analytics-position-context",
+      "family": "typescript",
+      "ruleId": "require-analytics-position-context",
+      "state": "pending",
+      "evidence": "A consumer corpus of 1,976 frontend files produced 0 hits. Fixtures cover position, index and rank keys, accepted page siblings in either case style, spreads, and page-like keys that are not pagination.",
+      "outcome": "Ship at WARNING with no autofix. Precision rests on fixtures until a consumer produces live hits."
+    },
+    {
       "task": "rule-audit/text/subshell-masked-pipeline-failure",
       "family": "text",
       "ruleId": "subshell-masked-pipeline-failure",
