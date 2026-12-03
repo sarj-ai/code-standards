@@ -250,6 +250,7 @@ from sarj_python_lint.rules.no_discarded_tagged_outcome import NoDiscardedTagged
 from sarj_python_lint.rules.no_duplicate_field_validator_body import NoDuplicateFieldValidatorBody
 from sarj_python_lint.rules.no_dynamic_builtins import NoDynamicBuiltins
 from sarj_python_lint.rules.no_eager_asyncio_task_fanout import NoEagerAsyncioTaskFanout
+from sarj_python_lint.rules.no_empty_string_default import NoEmptyStringDefault
 from sarj_python_lint.rules.no_enum_literal_comparison import NoEnumLiteralComparison
 from sarj_python_lint.rules.no_exception_text_in_500_detail import NoExceptionTextIn500Detail
 from sarj_python_lint.rules.no_failure_conflated_with_absence import NoFailureConflatedWithAbsence
@@ -260,9 +261,11 @@ from sarj_python_lint.rules.no_impossible_pydantic_field_bounds import NoImpossi
 from sarj_python_lint.rules.no_injected_dependency_close import NoInjectedDependencyClose
 from sarj_python_lint.rules.no_invalid_pydantic_bypass import NoInvalidPydanticBypass
 from sarj_python_lint.rules.no_invalid_pydantic_validator_return import NoInvalidPydanticValidatorReturn
+from sarj_python_lint.rules.no_json_schema_example_values import NoJsonSchemaExampleValues
 from sarj_python_lint.rules.no_magic_arithmetic import NoMagicArithmetic
 from sarj_python_lint.rules.no_nominal_rebrand import NoNominalRebrand
 from sarj_python_lint.rules.no_nonlocal_statement import NoNonlocalStatement
+from sarj_python_lint.rules.no_optional_status_enum_field import NoOptionalStatusEnumField
 from sarj_python_lint.rules.no_partial_type_is import NoPartialTypeIs
 from sarj_python_lint.rules.no_per_call_http_client import NoPerCallHttpClient
 from sarj_python_lint.rules.no_per_call_type_adapter import NoPerCallTypeAdapter
@@ -278,6 +281,7 @@ from sarj_python_lint.rules.no_shared_mutable_default import NoSharedMutableDefa
 from sarj_python_lint.rules.no_slash_collection_root_under_prefix import NoSlashCollectionRootUnderPrefix
 from sarj_python_lint.rules.no_swallowed_exception import NoSwallowedException
 from sarj_python_lint.rules.no_sys_path_mutation import NoSysPathMutation
+from sarj_python_lint.rules.no_type_checking_only_model_annotation import NoTypeCheckingOnlyModelAnnotation
 from sarj_python_lint.rules.no_unknown_pydantic_validator_field import NoUnknownPydanticValidatorField
 from sarj_python_lint.rules.no_unobserved_task_exception import NoUnobservedTaskException
 from sarj_python_lint.rules.no_unscoped_async_client_factory import NoUnscopedAsyncClientFactory
@@ -325,7 +329,9 @@ from sarj_python_lint.rules.pytest_test_size_budget import PytestTestSizeBudget
 from sarj_python_lint.rules.redundant_test_constructor_forwarder import RedundantTestConstructorForwarder
 from sarj_python_lint.rules.repeated_unimplemented_test_contract import RepeatedUnimplementedTestContract
 from sarj_python_lint.rules.require_exp_on_jwt_decode import RequireExpOnJwtDecode
+from sarj_python_lint.rules.require_explicit_frozen_settings_model import RequireExplicitFrozenSettingsModel
 from sarj_python_lint.rules.require_hidden_settings_input import RequireHiddenSettingsInput
+from sarj_python_lint.rules.require_none_default_in_override_settings import RequireNoneDefaultInOverrideSettings
 from sarj_python_lint.rules.require_total_enum_mapping import RequireTotalEnumMapping
 from sarj_python_lint.rules.server_proxied_file_upload import ServerProxiedFileUpload
 from sarj_python_lint.rules.service_singleton_delegates_to_bulk import ServiceSingletonDelegatesToBulk
@@ -339,6 +345,12 @@ from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOr
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoJsonSchemaExampleValues.id: NoJsonSchemaExampleValues,
+        RequireExplicitFrozenSettingsModel.id: RequireExplicitFrozenSettingsModel,
+        RequireNoneDefaultInOverrideSettings.id: RequireNoneDefaultInOverrideSettings,
+        NoOptionalStatusEnumField.id: NoOptionalStatusEnumField,
+        NoEmptyStringDefault.id: NoEmptyStringDefault,
+        NoTypeCheckingOnlyModelAnnotation.id: NoTypeCheckingOnlyModelAnnotation,
         StableRetryIdempotencyKey.id: StableRetryIdempotencyKey,
         NoEagerAsyncioTaskFanout.id: NoEagerAsyncioTaskFanout,
         PreserveJsonMergePatchNulls.id: PreserveJsonMergePatchNulls,

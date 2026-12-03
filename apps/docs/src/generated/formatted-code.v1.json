@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "0b4160f9a9d3ecf22d85327a6db7c818df38d4dc93c0b7ab13b27bcdc24b9491",
-  "cliSha256": "cb7fe676112534f61e91db16fdeab495c4fec1c03ce05bb657fe5b57e66c7ef1",
+  "catalogSha256": "a75239cc3202a652ee34b4fef424e9231ea3f32ec4c47582574eaa3f2f75c39e",
+  "cliSha256": "040e02c583aa2a79a310ea03e4dd619e7c95e88b1e9a18436d47bd9abc7776cd",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -14924,6 +14924,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-empty-string-default": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from pydantic import BaseModel\n\n\nclass Account(BaseModel):\n    customer_id: str = \"\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "empty-string-field-default",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A model field uses an empty string as unset"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from pydantic import BaseModel\n\n\nclass Account(BaseModel):\n    customer_id: str | None = None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "optional-field-default",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The field is optional and tested with is None"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-enum-literal-comparison": {
       "examples": [
         {
@@ -16176,6 +16211,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-json-schema-example-values": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from pydantic import BaseModel, Field\n\n\nclass Greeting(BaseModel):\n    text: str = Field(json_schema_extra={\"examples\": [\"hello\"]})\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "examples-in-schema-extra",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Examples are placed in json_schema_extra"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from pydantic import BaseModel, Field\n\n\nclass Greeting(BaseModel):\n    text: str = Field(examples=[\"hello\"])\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "field-examples",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Examples use the Field examples argument"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-loguru-exc-info": {
       "examples": [
         {
@@ -16587,6 +16657,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Page selected with an offset"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-optional-status-enum-field": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from enum import StrEnum\nfrom pydantic import BaseModel\n\n\nclass JobStatus(StrEnum):\n    PENDING = \"pending\"\n    ACTIVE = \"active\"\n    ENDED = \"ended\"\n\n\nclass Job(BaseModel):\n    status: JobStatus = JobStatus.PENDING\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "explicit-initial-status",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The initial state is an explicit member"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from enum import StrEnum\nfrom pydantic import BaseModel\n\n\nclass JobStatus(StrEnum):\n    ACTIVE = \"active\"\n    ENDED = \"ended\"\n\n\nclass Job(BaseModel):\n    status: JobStatus | None = None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "optional-status-enum",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An optional status enum adds a hidden state"
         }
       ],
       "optionsSchemaSource": null
@@ -18580,6 +18685,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Typed value carries the unit"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-type-checking-only-model-annotation": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from decimal import Decimal\nfrom pydantic import BaseModel\n\n\nclass Invoice(BaseModel):\n    total: Decimal\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "runtime-field-type",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The field type is imported at runtime"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from typing import TYPE_CHECKING\nfrom pydantic import BaseModel\n\nif TYPE_CHECKING:\n    from decimal import Decimal\n\n\nclass Invoice(BaseModel):\n    total: Decimal\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "type-checking-only-field-type",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A model field uses a name imported only for type checking"
         }
       ],
       "optionsSchemaSource": null
@@ -24682,6 +24822,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:require-explicit-frozen-settings-model": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/config.py",
+              "source": "from pydantic import BaseModel, ConfigDict\n\n\nclass RetryConfig(BaseModel):\n    model_config = ConfigDict(frozen=True)\n    attempts: int\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/config.py",
+          "id": "config-with-frozen",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The configuration model is frozen explicitly"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/config.py",
+              "source": "from pydantic import BaseModel\n\n\nclass RetryConfig(BaseModel):\n    attempts: int\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/config.py",
+          "id": "config-without-frozen",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A configuration model leaves frozen unset"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:require-explicit-psycopg-transaction": {
       "examples": [
         {
@@ -25018,6 +25193,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Raw splitter without NoDecode"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:require-none-default-in-override-settings": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from pydantic import BaseModel\n\n\nclass RetrySettingsOverride(BaseModel):\n    max_attempts: int | None = None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "override-field-defaults-to-none",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Every override field defaults to None"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from pydantic import BaseModel\n\n\nclass RetrySettingsOverride(BaseModel):\n    max_attempts: int = 3\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "override-field-with-default",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An override field has a concrete default"
         }
       ],
       "optionsSchemaSource": null
