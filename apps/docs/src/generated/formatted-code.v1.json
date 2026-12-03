@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "0b4160f9a9d3ecf22d85327a6db7c818df38d4dc93c0b7ab13b27bcdc24b9491",
-  "cliSha256": "cb7fe676112534f61e91db16fdeab495c4fec1c03ce05bb657fe5b57e66c7ef1",
+  "catalogSha256": "7bcdd7569cfc6a0e6a9935330d32f78e25ad1ea72b62ddef3bb7e8251f4a936f",
+  "cliSha256": "040e02c583aa2a79a310ea03e4dd619e7c95e88b1e9a18436d47bd9abc7776cd",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -941,6 +941,111 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:no-increase-over-log-metric": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_monitoring_alert_policy\" \"errors\" {\n  conditions {\n    condition_prometheus_query_language {\n      query = \"sum(increase({\\\"logging.googleapis.com/user/errors\\\"}[10m])) > 0\"\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "increase-over-log-metric",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An alert applies increase to a log-based metric"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_monitoring_alert_policy\" \"errors\" {\n  conditions {\n    condition_prometheus_query_language {\n      query = \"sum(sum_over_time({\\\"logging.googleapis.com/user/errors\\\"}[10m])) > 0\"\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "sum-over-time",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "An alert sums the log-based metric over the window"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:no-literal-identity-in-allowlist": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "module \"api\" {\n  source          = \"./api\"\n  allowed_callers = [\"caller@${var.project}.iam.gserviceaccount.com\"]\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "literal-email",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An allowlist spells out a service account email"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "module \"api\" {\n  source          = \"./api\"\n  allowed_callers = [google_service_account.caller.email]\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "resource-reference",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "An allowlist references the service account"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:no-literal-secret-version": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_secret_manager_secret_version\" \"token\" {\n  secret      = google_secret_manager_secret.token.id\n  secret_data = \"s3cr3t-value\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "literal-value",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A secret version holds a literal value"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_secret_manager_secret_version\" \"token\" {\n  secret      = google_secret_manager_secret.token.id\n  secret_data = var.token\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "value-from-variable",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A secret version takes its value from a sensitive variable"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:no-managed-service-account-key": {
       "examples": [
         {
@@ -1312,6 +1417,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "String validation enforces a narrower domain format"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:no-reserved-serverless-env-name": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  template {\n    containers {\n      env {\n        name  = \"APP_PORT\"\n        value = \"8080\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "application-setting",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A service sets an application-specific name"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  template {\n    containers {\n      env {\n        name  = \"PORT\"\n        value = \"8080\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "reserved-port",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A service sets the reserved port variable"
         }
       ],
       "optionsSchemaSource": null

@@ -1,0 +1,99 @@
+from pathlib import Path
+
+import pytest
+from sarj_rule_contracts.examples import verify_native_rule
+
+from sarj_iac_lint.__main__ import analyze
+from sarj_iac_lint.rules.no_literal_identity_in_allowlist import NoLiteralIdentityInAllowlist
+
+
+def _lines(source: str, path: str = "main.tf") -> list[int]:
+    return [finding.line for finding in NoLiteralIdentityInAllowlist().check(Path(path), source)]
+
+
+def test_documented_examples() -> None:
+    verify_native_rule(NoLiteralIdentityInAllowlist, analyze)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            'module "m" {\n  allowed_emails = ["a@${var.project}.iam.gserviceaccount.com"]\n}\n', id="module-argument"
+        ),
+        pytest.param(
+            'resource "x" "y" {\n  allowed_emails = "a@${local.project}.iam.gserviceaccount.com"\n}\n',
+            id="resource-attribute",
+        ),
+        pytest.param(
+            'variable "allowed_callers" {\n  default = ["a@${var.project}.iam.gserviceaccount.com"]\n}\n',
+            id="variable-default",
+        ),
+        pytest.param(
+            'locals {\n  config = {\n    callerAllowedEmails = "${local.a};b@${var.p}.iam.gserviceaccount.com"\n'
+            "    other = 1\n  }\n}\n",
+            id="object-key",
+        ),
+        pytest.param('module "m" {\n  oidc_audience = "https://svc-abc.a.run.app"\n}\n', id="literal-audience"),
+    ],
+)
+def test_reports_literals(source: str) -> None:
+    assert len(_lines(source)) == 1
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param('module "m" {\n  allowed_emails = [google_service_account.a.email]\n}\n', id="email-reference"),
+        pytest.param('module "m" {\n  oidc_audience = google_cloud_run_v2_service.a.uri\n}\n', id="uri-reference"),
+        pytest.param('module "m" {\n  oidc_audience = "https://${var.domain}"\n}\n', id="interpolated-audience"),
+        pytest.param(
+            'resource "google_project_iam_member" "x" {\n  member = "serviceAccount:a@p.iam.gserviceaccount.com"\n}\n',
+            id="iam-member-is-not-an-allowlist",
+        ),
+        pytest.param('module "m" {\n  allowed_origins = ["https://app.example.com"]\n}\n', id="origin-is-not-audience"),
+        pytest.param(
+            'module "m" {\n  allowed_emails = ["logpush@vendor-project.iam.gserviceaccount.com"]\n}\n',
+            id="fully-literal-external-account",
+        ),
+        pytest.param('module "m" {\n  audience = ["api://AzureADTokenExchange"]\n}\n', id="non-http-audience"),
+        pytest.param('variable "region" {\n  default = "a@p.iam.gserviceaccount.com"\n}\n', id="unrelated-variable"),
+        pytest.param(
+            "locals {\n  config = {\n    allowedEmails = [google_service_account.a.email]\n"
+            '    other = "a@p.iam.gserviceaccount.com"\n  }\n}\n',
+            id="literal-outside-allowlist-key",
+        ),
+    ],
+)
+def test_accepts_references_and_other_names(source: str) -> None:
+    assert _lines(source) == []
+
+
+def test_ignores_non_terraform_and_invalid_sources() -> None:
+    assert _lines('module "m" {\n  allowed = "a@p.iam.gserviceaccount.com"\n}\n', "main.tfvars") == []
+    assert _lines('module "m" {\n  allowed = ["a@p.iam.gserviceaccount.com"') == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            'module "m" {\n  for_each = var.x\n  allowed_emails = ["a@${var.p}.iam.gserviceaccount.com"]\n}\n',
+            id="for-each-module",
+        ),
+        pytest.param(
+            'locals {\n  allowed = join(",", ["a@${var.p}.iam.gserviceaccount.com", google_service_account.x.email])\n}\n',
+            id="inside-join",
+        ),
+        pytest.param(
+            'variable "allowed_audience" {\n  type    = string\n  default = "https://svc.example.run.app"\n}\n',
+            id="variable-default-audience",
+        ),
+    ],
+)
+def test_reports_tricky_forms(source: str) -> None:
+    assert len(_lines(source)) == 1
+
+
+def test_format_built_email_is_not_followed() -> None:
+    assert _lines('locals {\n  allowed = format("a@%s.iam.gserviceaccount.com", var.p)\n}\n') == []
