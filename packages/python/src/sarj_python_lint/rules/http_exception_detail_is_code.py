@@ -16,8 +16,13 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._api_contract import call_argument, http_exception_calls
-from sarj_python_lint.rules._route_shapes import http_status
+from sarj_python_lint.rules._api_contract import (
+    call_argument,
+    http_exception_calls,
+    in_service_module,
+    resolved_http_status,
+)
+from sarj_python_lint.rules.no_exception_text_in_500_detail import exposes_exception_text
 
 
 if TYPE_CHECKING:
@@ -25,8 +30,9 @@ if TYPE_CHECKING:
 
 
 _CODE_REQUIRED: Final = frozenset({403, 500})
-_CODE_LITERAL: Final = re.compile(r"[a-z0-9]+(?:[._:-][a-z0-9]+)*")
-_PROSE: Final = re.compile(r"\s|[A-Z]")
+_CODE_LITERAL: Final = re.compile(r"[A-Za-z0-9]+(?:[._:/-][A-Za-z0-9]+)*")
+_SINGLE_WORD: Final = re.compile(r"[A-Z][a-z]+")
+_WHITESPACE: Final = re.compile(r"\s")
 _HUMAN_TEXT = (
     "The `HTTPException` detail is a human-readable string. Clients branch on a stable machine code, so use a "
     "`StrEnum` member (or a structured detail that carries one) and keep wording in the client."
@@ -72,13 +78,20 @@ class HttpExceptionDetailIsCode(Rule):
         limitations=(
             (
                 "Reports a FastAPI or Starlette `HTTPException` whose `detail` is a string literal, f-string, "
-                "`%` format, `+` concatenation or `.format()` on a literal whose text contains whitespace or capitals, or that is a whole literal other than a lowercase code. "
-                "A literal such as `ticket_not_found` is treated as a code and accepted, although a `StrEnum` "
-                "member is the target form."
+                "`%` format, `+` concatenation or `.format()` on a literal whose text contains whitespace, or that is a whole literal "
+                "other than a whitespace-free code. Codes in snake case, UPPER_SNAKE, camelCase, dotted or path-like "
+                "form (`ticket_closed`, `TICKET_CLOSED`, `ticketClosed`, `tickets/closed`) are accepted, although a "
+                "`StrEnum` member is the target form. A single capitalized word such as `Forbidden` is prose."
             ),
             (
-                "A 403 or 500 status (integer, `HTTPStatus` or Starlette constant) with no `detail` is reported. "
-                "Names, calls and attributes are never reported because their values are not visible."
+                "A 403 or 500 status (integer, `HTTPStatus` or Starlette constant, read through the file's imports) with "
+                "no `detail`, or `detail=None`, is reported. Names, calls and attributes are never reported because "
+                "their values are not visible. Classes in the same file that subclass `HTTPException` are checked too."
+            ),
+            (
+                "Files under a `services` directory are skipped (`no-http-exception-in-services` reports every "
+                "`HTTPException` there), and a 500 whose detail carries exception text is left to "
+                "`no-exception-text-in-500-detail`."
             ),
             "Tests and generated files are excluded.",
         ),
@@ -107,9 +120,11 @@ class HttpExceptionDetailIsCode(Rule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        if in_service_module(context):
+            return []
         findings: list[Diagnostic] = []
         for call in http_exception_calls(context):
-            message = _message(call)
+            message = _message(call, context)
             if message is None or context.suppressions.is_suppressed(call.lineno, self.code):
                 continue
             findings.append(
@@ -120,22 +135,23 @@ class HttpExceptionDetailIsCode(Rule):
         return findings
 
 
-def _message(call: ast.Call) -> str | None:
+def _message(call: ast.Call, context: PythonFileContext) -> str | None:
+    if exposes_exception_text(call, context):
+        return None
     detail = call_argument(call, 1, "detail")
-    if detail is None:
+    if detail is None or (isinstance(detail, ast.Constant) and detail.value is None):
         has_unpack = any(keyword.arg is None for keyword in call.keywords) or any(
             isinstance(argument, ast.Starred) for argument in call.args
         )
-        if not has_unpack and http_status(call_argument(call, 0, "status_code")) in _CODE_REQUIRED:
-            return _MISSING_CODE
-        return None
+        status = resolved_http_status(call_argument(call, 0, "status_code"), context.imports)
+        return _MISSING_CODE if not has_unpack and status in _CODE_REQUIRED else None
     return _HUMAN_TEXT if _is_human_text(detail) else None
 
 
 def _is_human_text(node: ast.expr) -> bool:
     match node:
         case ast.Constant(value=str() as text):
-            return _CODE_LITERAL.fullmatch(text) is None
+            return _CODE_LITERAL.fullmatch(text) is None or _SINGLE_WORD.fullmatch(text) is not None
         case ast.JoinedStr(values=parts):
             return any(_has_prose(part) for part in parts)
         case ast.BinOp(op=ast.Mod() | ast.Add(), left=left, right=right):
@@ -149,6 +165,6 @@ def _is_human_text(node: ast.expr) -> bool:
 def _has_prose(node: ast.expr) -> bool:
     match node:
         case ast.Constant(value=str() as text):
-            return _PROSE.search(text) is not None
+            return _WHITESPACE.search(text) is not None
         case _:
             return False

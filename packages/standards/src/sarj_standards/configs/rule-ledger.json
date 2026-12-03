@@ -276,7 +276,6 @@
       "require-pydantic-for-mapping-shape",
       "require-pydantic-for-structured-payload",
       "require-pydantic-ordinal-lower-bound",
-      "require-schema-hidden-excluded-field",
       "require-total-enum-mapping",
       "restated-test-docstring",
       "server-proxied-file-upload",
@@ -822,7 +821,6 @@
       "SARJ690",
       "SARJ691",
       "SARJ692",
-      "SARJ693",
       "SARJ694"
     ],
     "sql": [

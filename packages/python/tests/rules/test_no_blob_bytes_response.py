@@ -117,5 +117,61 @@ def test_file_exclusions(path: str, prefix: str) -> None:
     assert not _check(body, Path(path), prefix + _HEADER)
 
 
+@pytest.mark.parametrize(
+    "expression",
+    [
+        pytest.param("StreamingResponse(stream_events(recording_id), media_type=kind)", id="argument-names-blob"),
+        pytest.param("Response(content=json_bytes, media_type=kind)", id="json-bytes"),
+        pytest.param("Response(content=dumps(image_urls), media_type=kind)", id="image-urls"),
+        pytest.param("Response(content=subimages_count, media_type=kind)", id="substring-only"),
+    ],
+)
+def test_blob_word_must_be_the_content_terminal_on_word_boundaries(expression: str) -> None:
+    assert not _check(f"@router.get('/x')\nasync def f(x):\n    return {expression}\n")
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        pytest.param("Response(content=audio_bytes, media_type=kind)", id="snake"),
+        pytest.param("Response(content=self.recordingData, media_type=kind)", id="camel-attribute"),
+        pytest.param("Response(content=await image.read(), media_type=kind)", id="read-receiver"),
+    ],
+)
+def test_blob_named_terminal_is_reported(expression: str) -> None:
+    assert _check(f"@router.get('/x')\nasync def f(x):\n    return {expression}\n")
+
+
+@pytest.mark.parametrize(
+    "media_type",
+    [
+        "application/yaml",
+        "application/x-yaml",
+        "application/jsonl",
+        "application/json-seq",
+        "application/sdp",
+        "application/openmetrics-text; version=1.0.0",
+        "application/x-www-form-urlencoded",
+        "text/csv",
+        "text/event-stream",
+        "application/vnd.api+json",
+    ],
+)
+def test_text_like_media_types_are_accepted(media_type: str) -> None:
+    assert not _check(f"@router.get('/x')\nasync def f(x):\n    return Response(x, media_type='{media_type}')\n")
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["'static/index.html'", "'/app/favicon.ico'", "Path(__file__).parent / 'static' / 'logo.png'", "'dist/index.html'"],
+)
+def test_file_response_for_literal_static_path_is_accepted(path: str) -> None:
+    assert not _check(f"@router.get('/x')\nasync def f():\n    return FileResponse({path})\n")
+
+
+def test_file_response_for_a_computed_path_is_reported() -> None:
+    assert _check("@router.get('/x')\nasync def f(p):\n    return FileResponse(p)\n")
+
+
 def test_documented_examples() -> None:
     verify_native_rule(NoBlobBytesResponse, analyze)

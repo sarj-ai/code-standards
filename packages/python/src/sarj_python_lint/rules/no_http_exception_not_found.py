@@ -14,8 +14,12 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._api_contract import call_argument, http_exception_calls
-from sarj_python_lint.rules._route_shapes import http_status
+from sarj_python_lint.rules._api_contract import (
+    call_argument,
+    http_exception_calls,
+    in_service_module,
+    resolved_http_status,
+)
 
 
 if TYPE_CHECKING:
@@ -61,7 +65,13 @@ class NoHttpExceptionNotFound(Rule):
             (
                 "Reports a FastAPI or Starlette `HTTPException` call whose status is the integer 404, "
                 "`HTTPStatus.NOT_FOUND` or a Starlette `HTTP_404_*` constant. A status held in a variable is not "
-                "resolved. The exception handler that builds the final response is not inspected."
+                "resolved. The status is read through the file's imports (aliases, a bare imported "
+                "`HTTP_404_*`, `.value`), and classes in the same file that subclass `HTTPException` are checked too. "
+                "The exception handler that builds the final response is not inspected."
+            ),
+            (
+                "Files under a `services` directory are skipped, because `no-http-exception-in-services` already "
+                "reports every `HTTPException` there."
             ),
             "Tests and generated files are excluded.",
         ),
@@ -90,9 +100,11 @@ class NoHttpExceptionNotFound(Rule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        if in_service_module(context):
+            return []
         return [
             Diagnostic(context.path, call.lineno, call.col_offset + 1, self.code, _MESSAGE, severity=Severity.WARNING)
             for call in http_exception_calls(context)
-            if http_status(call_argument(call, 0, "status_code")) == _NOT_FOUND
+            if resolved_http_status(call_argument(call, 0, "status_code"), context.imports) == _NOT_FOUND
             and not context.suppressions.is_suppressed(call.lineno, self.code)
         ]

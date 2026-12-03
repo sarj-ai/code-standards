@@ -211,7 +211,6 @@ from sarj_python_lint.rules.require_pydantic_for_structured_payload import Requi
 from sarj_python_lint.rules.require_pydantic_ordinal_lower_bound import (
     RequirePydanticOrdinalLowerBound,
 )
-from sarj_python_lint.rules.require_schema_hidden_excluded_field import RequireSchemaHiddenExcludedField
 from sarj_python_lint.rules.restated_test_docstring import RestatedTestDocstring
 from sarj_python_lint.rules.shared_mutable_pydantic_factory import SharedMutablePydanticFactory
 from sarj_python_lint.rules.stepdown import Stepdown
@@ -347,7 +346,6 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoMethodContradictingRoute.id: NoMethodContradictingRoute,
         NoHttpExceptionNotFound.id: NoHttpExceptionNotFound,
         HttpExceptionDetailIsCode.id: HttpExceptionDetailIsCode,
-        RequireSchemaHiddenExcludedField.id: RequireSchemaHiddenExcludedField,
         NoBlobBytesResponse.id: NoBlobBytesResponse,
         StableRetryIdempotencyKey.id: StableRetryIdempotencyKey,
         NoEagerAsyncioTaskFanout.id: NoEagerAsyncioTaskFanout,

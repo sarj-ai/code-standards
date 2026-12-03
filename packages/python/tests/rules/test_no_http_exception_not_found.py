@@ -98,5 +98,56 @@ def test_file_exclusions(path: str, prefix: str) -> None:
     assert not _check(source, Path(path))
 
 
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            "from fastapi import HTTPException, status as st\nraise HTTPException(status_code=st.HTTP_404_NOT_FOUND)\n",
+            id="aliased-status",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\nfrom starlette.status import HTTP_404_NOT_FOUND\n"
+            "raise HTTPException(status_code=HTTP_404_NOT_FOUND)\n",
+            id="bare-constant",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\nfrom http import HTTPStatus\n"
+            "raise HTTPException(status_code=HTTPStatus.NOT_FOUND.value)\n",
+            id="value",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\nimport http\nraise HTTPException(status_code=http.HTTPStatus.NOT_FOUND)\n",
+            id="module-attribute",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\nclass Gone(HTTPException): ...\nraise Gone(status_code=404)\n",
+            id="local-subclass",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\nclass Gone(HTTPException): ...\nclass Deeper(Gone): ...\n"
+            "raise Deeper(404)\n",
+            id="nested-subclass",
+        ),
+    ],
+)
+def test_reports_status_spellings_resolved_through_imports(source: str) -> None:
+    assert _check(source)
+
+
+def test_local_object_named_status_is_not_the_status_module() -> None:
+    source = (
+        "from fastapi import HTTPException\nclass Codes:\n    HTTP_404_NOT_FOUND = 404\nstatus = Codes()\n"
+        "raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)\n"
+    )
+
+    assert not _check(source)
+
+
+def test_service_modules_are_left_to_the_services_rule() -> None:
+    source = "from fastapi import HTTPException\nraise HTTPException(status_code=404)\n"
+
+    assert not _check(source, Path("app/services/tickets.py"))
+
+
 def test_documented_examples() -> None:
     verify_native_rule(NoHttpExceptionNotFound, analyze)

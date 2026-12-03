@@ -22,7 +22,6 @@ def _check(body: str, path: Path = _PATH, header: str = _HEADER) -> list[int]:
     "body",
     [
         pytest.param("@router.put('/tickets/create')\nasync def save() -> None: ...\n", id="put-create-path"),
-        pytest.param("@router.put('/tickets/create-batch')\nasync def save() -> None: ...\n", id="put-create-prefix"),
         pytest.param("@router.put('/tickets/create/')\nasync def save() -> None: ...\n", id="put-trailing-slash"),
         pytest.param(
             "@router.delete('/tickets/{id}')\nasync def update_ticket(id: str) -> None: ...\n", id="delete-update"
@@ -51,7 +50,7 @@ def test_reports_contradictions(body: str) -> None:
 
 def test_reports_through_alias_and_nested_router() -> None:
     header = "import fastapi as api\nouter = api.APIRouter()\nrouter = api.APIRouter(prefix='/v1')\nouter.include_router(router)\n"
-    body = "@router.delete('/tickets/{id}')\nasync def set_ticket(id: str) -> None: ...\n"
+    body = "@router.delete('/tickets/{id}')\nasync def update_ticket(id: str) -> None: ...\n"
 
     assert _check(body, header=header) == [5]
 
@@ -114,6 +113,29 @@ def test_file_exclusions(path: str, prefix: str) -> None:
     body = "@router.put('/tickets/create')\nasync def save() -> None: ...\n"
 
     assert not _check(body, Path(path), prefix + _HEADER)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(
+            "@router.patch('/tickets/{i}/hold')\nasync def put_on_hold(i: str) -> None: ...\n", id="patch-put-on-hold"
+        ),
+        pytest.param(
+            "@router.delete('/tickets/{i}')\nasync def post_delete_cleanup(i: str) -> None: ...\n",
+            id="delete-post-cleanup",
+        ),
+        pytest.param(
+            "@router.delete('/tickets/{i}')\nasync def set_aside(i: str) -> None: ...\n", id="delete-set-aside"
+        ),
+        pytest.param(
+            "@router.put('/tickets/create-or-update')\nasync def upsert() -> None: ...\n", id="put-create-or-update"
+        ),
+        pytest.param("@router.put('/tickets/create-batch')\nasync def save() -> None: ...\n", id="put-create-batch"),
+    ],
+)
+def test_verbs_that_do_not_contradict(body: str) -> None:
+    assert not _check(body)
 
 
 def test_documented_examples() -> None:

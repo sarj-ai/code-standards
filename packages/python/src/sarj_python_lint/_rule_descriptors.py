@@ -35,15 +35,6 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
-        rule_id=RuleId("require-schema-hidden-excluded-field"),
-        module="sarj_python_lint.rules.require_schema_hidden_excluded_field",
-        class_name="RequireSchemaHiddenExcludedField",
-        code="SARJ693",
-        description="A Pydantic field declared with `exclude=True` is also hidden from the JSON schema.",
-        aliases=(),
-        enabled_by_default=True,
-    ),
-    RuleDescriptor(
         rule_id=RuleId("no-blob-bytes-response"),
         module="sarj_python_lint.rules.no_blob_bytes_response",
         class_name="NoBlobBytesResponse",

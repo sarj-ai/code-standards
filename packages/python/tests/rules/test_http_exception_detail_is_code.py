@@ -90,5 +90,49 @@ def test_file_exclusions(path: str, prefix: str) -> None:
     assert not HttpExceptionDetailIsCode().check(Path(path), source)
 
 
+@pytest.mark.parametrize(
+    "detail",
+    [
+        pytest.param("'TICKET_CLOSED'", id="upper-snake"),
+        pytest.param("'ticketClosed'", id="camel-case"),
+        pytest.param("'tickets/closed'", id="path-like"),
+        pytest.param("'tickets.closed'", id="dotted"),
+    ],
+)
+def test_whitespace_free_codes_are_accepted(detail: str) -> None:
+    assert not _check(f"raise HTTPException(status_code=400, detail={detail})\n")
+
+
+def test_single_capitalized_word_is_prose() -> None:
+    assert _check("raise HTTPException(status_code=400, detail='Forbidden')\n")
+
+
+def test_detail_none_counts_as_missing() -> None:
+    assert _check("raise HTTPException(status_code=403, detail=None)\n")
+    assert not _check("raise HTTPException(status_code=400, detail=None)\n")
+
+
+def test_status_is_resolved_through_imports() -> None:
+    source = "from http import HTTPStatus as H\nraise HTTPException(status_code=H.FORBIDDEN)\n"
+
+    assert _check(source)
+
+
+def test_exception_text_in_500_is_left_to_the_500_detail_rule() -> None:
+    source = (
+        "try:\n    work()\nexcept ValueError as exc:\n"
+        "    raise HTTPException(status_code=500, detail=f'Failed: {exc}') from exc\n"
+    )
+
+    assert not _check(source)
+
+
+def test_service_modules_are_left_to_the_services_rule() -> None:
+    source = "raise HTTPException(status_code=400, detail='Ticket is closed')\n"
+
+    assert not _check(source, Path("app/services/tickets.py"))
+    assert _check(source)
+
+
 def test_documented_examples() -> None:
     verify_native_rule(HttpExceptionDetailIsCode, analyze)

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "9b017d6c58c0fb666f9fbbd3811313e30fcd75b7c2efd90dbc05cbabfeae929b",
+  "catalogSha256": "81313e0530e319832be0cc4866755eca528aebdd8a18ba447c198cc1f1497252",
   "cliSha256": "040e02c583aa2a79a310ea03e4dd619e7c95e88b1e9a18436d47bd9abc7776cd",
   "formatterVersions": {
     "prettier": "3.10.1",
@@ -25577,41 +25577,6 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "An unqualified ordinal origin lacks a lower bound"
-        }
-      ],
-      "optionsSchemaSource": null
-    },
-    "python:require-schema-hidden-excluded-field": {
-      "examples": [
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/models.py",
-              "source": "from pydantic import BaseModel, Field\nfrom pydantic.json_schema import SkipJsonSchema\n\n\nclass Ticket(BaseModel):\n    internal_note: SkipJsonSchema[str | None] = Field(default=None, exclude=True)\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/models.py",
-          "id": "excluded-and-schema-hidden",
-          "outcome": "accept",
-          "scenarioId": "primary",
-          "title": "The excluded field is also skipped in the schema"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app/models.py",
-              "source": "from pydantic import BaseModel, Field\n\n\nclass Ticket(BaseModel):\n    internal_note: str | None = Field(default=None, exclude=True)\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/models.py",
-          "id": "excluded-visible-in-schema",
-          "outcome": "reject",
-          "scenarioId": "primary",
-          "title": "An excluded field still appears in the schema"
         }
       ],
       "optionsSchemaSource": null
