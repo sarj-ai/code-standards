@@ -3,11 +3,11 @@
   "catalogSha256": "d0f41bba62f75f30e5fa294ad9a97f3707c59170e122043c7f495e8092824a8d",
   "cliSha256": "040e02c583aa2a79a310ea03e4dd619e7c95e88b1e9a18436d47bd9abc7776cd",
   "formatterVersions": {
-    "prettier": "3.9.10",
+    "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
-    "prettierPluginToml": "3.0.2",
+    "prettierPluginToml": "4.1.0",
     "ruff": "0.17.6",
-    "sqlFormatter": "15.9.0",
+    "sqlFormatter": "15.10.0",
     "terraform": "1.17.2"
   },
   "rules": {
