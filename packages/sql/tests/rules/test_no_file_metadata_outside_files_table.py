@@ -77,6 +77,11 @@ def test_flags_file_metadata_on_other_table(body: str) -> None:
             "CREATE TABLE invoice (id BIGINT, CONSTRAINT size_ok CHECK (size > 0), UNIQUE (path, file_name));",
             id="names-only-in-constraints",
         ),
+        pytest.param("CREATE TEMP TABLE staging (path TEXT, size INT);", id="temp-table"),
+        pytest.param("CREATE TABLE public.files (path TEXT, size INT);", id="public-files"),
+        pytest.param(
+            "-- ADD COLUMN path TEXT, ADD COLUMN size INT\nCREATE TABLE tile (id INT);", id="keywords-in-comment"
+        ),
         pytest.param("CREATE TABLE tile (id BIGINT, size INT, label TEXT);", id="one-generic-column"),
         pytest.param(
             "ALTER TABLE invoice ADD CONSTRAINT size_path CHECK (size > 0 AND path <> '');", id="constraint-only"
@@ -104,3 +109,17 @@ def test_names_the_columns_found() -> None:
 
     assert "invoice" in findings[0].message
     assert "mime_type, storage_key" in findings[0].message
+
+
+def test_other_schema_files_table_is_not_the_shared_table() -> None:
+    assert len(_check("CREATE TABLE auth.files (path TEXT, size INT);")) == 1
+
+
+def test_later_migration_alter_is_checked_on_its_own() -> None:
+    assert len(_check("ALTER TABLE invoice ADD COLUMN path TEXT, ADD COLUMN size INT;", "migrations/10_later.sql")) == 1
+
+
+def test_down_migration_files_are_excluded() -> None:
+    assert (
+        _check("CREATE TABLE attachment (path TEXT, size INT);", "migrations/20260101000000_attachment.down.sql") == []
+    )

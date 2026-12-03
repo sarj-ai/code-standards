@@ -146,3 +146,24 @@ def test_dump_files_are_skipped() -> None:
     source = "-- PostgreSQL database dump\nSELECT 1 FROM t FOR UPDATE;\nUPDATE t SET a = NOW();\n"
 
     assert _check(source) == []
+
+
+def test_down_migration_files_are_excluded() -> None:
+    body = "SELECT 1 FROM job FOR UPDATE;\nUPDATE job SET claimed_at = NOW();\n"
+
+    assert _check(body, "migrations/20260101000000_job.down.sql") == []
+
+
+def test_keywords_in_comments_do_not_lock() -> None:
+    source = "-- SELECT 1 FROM job FOR UPDATE\n/* pg_advisory_xact_lock(1) */\nUPDATE job SET claimed_at = NOW();"
+
+    assert _check(source) == []
+
+
+def test_schema_qualified_function_lock_is_seen() -> None:
+    source = (
+        "CREATE FUNCTION f() RETURNS void AS $$\nBEGIN\n  PERFORM pg_advisory_xact_lock(1);\n"
+        "  UPDATE public.job SET claimed_at = NOW();\nEND;\n$$ LANGUAGE plpgsql;"
+    )
+
+    assert len(_check(source)) == 1

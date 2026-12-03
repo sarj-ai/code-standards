@@ -30,12 +30,13 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-FILES_TABLES = frozenset({"file", "files"})
+FILES_TABLES = frozenset({"file", "files", "public.file", "public.files"})
+_DOWN_FILE = re.compile(r"\.down\.sql$", re.IGNORECASE)
 FILE_METADATA_COLUMNS = frozenset({"file_name", "size", "mime_type", "path", "storage_key"})
 _MIN_COLUMNS = 2
 
 _CREATE_TABLE = re.compile(
-    rf"\bCREATE\s+(?:(?:UNLOGGED|TEMP(?:ORARY)?)\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?P<table>{QUALIFIED_NAME})\s*\(",
+    rf"\bCREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?P<table>{QUALIFIED_NAME})\s*\(",
     re.IGNORECASE,
 )
 _ALTER_TABLE = re.compile(
@@ -95,7 +96,7 @@ class NoFileMetadataOutsideFilesTable(Rule):
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Only authored PostgreSQL migrations are checked, and the shared table is assumed to be named `file` or `files`.",
+            "Only authored PostgreSQL migrations are checked, and the shared table is assumed to be named `file` or `files` (also in the public schema), temporary tables and *.down.sql files are skipped.",
             (
                 "The columns are matched by exact name (file_name, size, mime_type, path, storage_key); two of them in "
                 "one CREATE TABLE or ADD COLUMN statement are required. Other spellings are not matched."
@@ -138,7 +139,7 @@ class NoFileMetadataOutsideFilesTable(Rule):
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
         source = mask_copy_input(source)
-        if is_dump_file(source, path) or not is_postgres_migration(path, source):
+        if is_dump_file(source, path) or _DOWN_FILE.search(path.name) or not is_postgres_migration(path, source):
             return []
         masked = mask_sql_literals_and_comments(source, mask_dollar_literals=True)
         down = _DOWN_MARKER.search(source)
@@ -170,10 +171,10 @@ class NoFileMetadataOutsideFilesTable(Rule):
         for create in sql_code_matches(_CREATE_TABLE, masked):
             parsed = _created_columns(masked, create.end() - 1)
             if parsed is not None:
-                table = normalize_sql_identifier(create.group("table"), unqualified=True)
+                table = normalize_sql_identifier(create.group("table"))
                 found.append((create.start(), table, parsed))
         for alter in sql_code_matches(_ALTER_TABLE, masked):
             names = _added_columns(masked, alter.end())
-            table = normalize_sql_identifier(alter.group("table"), unqualified=True)
+            table = normalize_sql_identifier(alter.group("table"))
             found.append((alter.start(), table, names))
         return found

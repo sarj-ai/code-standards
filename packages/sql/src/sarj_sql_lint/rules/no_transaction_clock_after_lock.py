@@ -168,7 +168,7 @@ class NoTransactionClockAfterLock(Rule):
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
         source = mask_copy_input(source)
-        if is_dump_file(source, path):
+        if is_dump_file(source, path) or path.name.lower().endswith(".down.sql"):
             return []
         masked = mask_sql_literals_and_comments(source, mask_dollar_literals=True)
         migration = is_migration_source(path, source)

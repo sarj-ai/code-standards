@@ -4061,7 +4061,7 @@
       "family": "sql",
       "ruleId": "no-transaction-clock-after-lock",
       "state": "pending",
-      "evidence": "Reject and accept fixtures cover row locks in subqueries and CTEs, advisory and table locks, function bodies, migration files, upsert SET lists, INSERT VALUES, clock_timestamp, column defaults, share locks and down sections. A read-only run over 454 SQL files in a consumer repository reported 0 findings, because its queries live in application strings. Running the rule over the 233 SQL string literals extracted from that repository's Python source that mention locks, upserts or multiple updates reported 6 findings, all true positives: two queue claim stamps, one batch claim stamp and three updated_at stamps, each written with the transaction start time after a row lock. The first draft also flagged 7 clock comparisons in WHERE clauses; those were excluded because the harm is in stored values.",
+      "evidence": "Reject and accept fixtures cover row locks in subqueries and CTEs, advisory and table locks, function bodies, migration files, upsert SET lists, INSERT VALUES, clock_timestamp, column defaults, share locks, comments, down sections and down files. Consumer corpus: 0 hits over 454 SQL files; 6 hits, 0 false positives over 233 extracted SQL string literals. A variant that also flagged WHERE-clause comparisons produced 7 more hits and was not shipped.",
       "outcome": "Introduce SARJ140 at WARNING without autofix. Report NOW, CURRENT_TIMESTAMP, LOCALTIMESTAMP and transaction_timestamp written by an UPDATE or upsert SET list or INSERT VALUES after a row, table or advisory lock in the same statement, function body or migration. Keep broader calibration pending."
     },
     {
@@ -4069,7 +4069,7 @@
       "family": "sql",
       "ruleId": "no-file-metadata-outside-files-table",
       "state": "pending",
-      "evidence": "Reject and accept fixtures cover ALTER TABLE ADD COLUMN lists, CREATE TABLE, quoted and qualified names, the shared table, constraints that only mention the names, single columns and down sections. A read-only run over 454 SQL files in a consumer repository reported 0 findings: its tables spell the columns filename, storage_path, byte_size and content_type. Widening the names to those spellings reported 2 tables, one true positive and one disputable (a revision table whose rows own their stored object), so the widening was not shipped.",
+      "evidence": "Reject and accept fixtures cover ALTER TABLE ADD COLUMN lists, CREATE TABLE, quoted, qualified and temporary tables, the shared table, constraints that only mention the names, single columns, down sections and down files. Consumer corpus: 0 hits, 0 false positives over 454 SQL files. A variant matching common alternative spellings produced 2 hits, 1 disputable, and was not shipped.",
       "outcome": "Introduce SARJ141 at WARNING without autofix, as a preventive check on the five exact column names (file_name, size, mime_type, path, storage_key), two or more in one statement, outside a table named file or files. Keep broader calibration pending."
     },
     {
