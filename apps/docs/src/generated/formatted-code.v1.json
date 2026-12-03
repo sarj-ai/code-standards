@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "0b4160f9a9d3ecf22d85327a6db7c818df38d4dc93c0b7ab13b27bcdc24b9491",
-  "cliSha256": "cb7fe676112534f61e91db16fdeab495c4fec1c03ce05bb657fe5b57e66c7ef1",
+  "catalogSha256": "142a7c3edcad5bfd7f7128e3352bf6812f5d4139c0e25523b46040db629850d5",
+  "cliSha256": "040e02c583aa2a79a310ea03e4dd619e7c95e88b1e9a18436d47bd9abc7776cd",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -13656,6 +13656,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-chained-logger-bind": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "jobs/report.py",
+              "source": "from loguru import logger\n\n\ndef report(sent: int, failed: int) -> None:\n    logger.bind(sent=sent, failed=failed).info(\"batch finished\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "jobs/report.py",
+          "id": "bind-for-one-call",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Values are bound for a single log call"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "jobs/report.py",
+              "source": "from loguru import logger\n\n\ndef report(sent: int, failed: int) -> None:\n    logger.info(\"batch finished: {} sent, {} failed\", sent, failed)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "jobs/report.py",
+          "id": "values-in-message",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Values are part of the message"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-comment-cruft": {
       "examples": [
         {
@@ -14000,6 +14035,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A POST route repeats the verb in its path"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-credential-delete-on-any-error-status": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "auth/refresh.py",
+              "source": "import httpx\n\n\nasync def refresh(\n    client: httpx.AsyncClient, store, connection_id: str, payload: dict[str, str]\n) -> None:\n    response = await client.post(\"https://auth.example.test/token\", data=payload)\n    if response.is_error:\n        await store.delete_credential(connection_id)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "auth/refresh.py",
+          "id": "delete-on-any-error",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The credential is deleted for every error response"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "auth/refresh.py",
+              "source": "import httpx\n\n\nasync def refresh(\n    client: httpx.AsyncClient, store, connection_id: str, payload: dict[str, str]\n) -> None:\n    response = await client.post(\"https://auth.example.test/token\", data=payload)\n    if response.is_error:\n        if (\n            response.status_code == 400\n            and response.json().get(\"error\") == \"invalid_grant\"\n        ):\n            await store.delete_credential(connection_id)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "auth/refresh.py",
+          "id": "delete-on-permanent-rejection",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The credential is deleted only for a permanent rejection"
         }
       ],
       "optionsSchemaSource": null
@@ -18580,6 +18650,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Typed value carries the unit"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-transport-error-text-in-log": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "sync/contacts.py",
+              "source": "import logging\n\nimport httpx\n\nlogger = logging.getLogger(__name__)\n\n\nasync def push(client: httpx.AsyncClient, payload: dict[str, str]) -> None:\n    try:\n        await client.post(\"https://api.example.test/contacts\", json=payload)\n    except httpx.HTTPError as exc:\n        logger.warning(\"contact sync failed: %s\", type(exc).__name__)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "sync/contacts.py",
+          "id": "logs-error-type",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The log line carries only the exception type"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "sync/contacts.py",
+              "source": "import logging\n\nimport httpx\n\nlogger = logging.getLogger(__name__)\n\n\nasync def push(client: httpx.AsyncClient, payload: dict[str, str]) -> None:\n    try:\n        await client.post(\"https://api.example.test/contacts\", json=payload)\n    except httpx.HTTPError as exc:\n        logger.warning(\"contact sync failed: %s\", str(exc))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "sync/contacts.py",
+          "id": "logs-transport-error-text",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The log line renders the HTTP client exception"
         }
       ],
       "optionsSchemaSource": null

@@ -8,6 +8,33 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-transport-error-text-in-log"),
+        module="sarj_python_lint.rules.no_transport_error_text_in_log",
+        class_name="NoTransportErrorTextInLog",
+        code="SARJ660",
+        description="Do not log or raise the text of an HTTP transport error or a response body.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("no-credential-delete-on-any-error-status"),
+        module="sarj_python_lint.rules.no_credential_delete_on_any_error_status",
+        class_name="NoCredentialDeleteOnAnyErrorStatus",
+        code="SARJ661",
+        description="Do not delete a stored credential on every error response.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("no-chained-logger-bind"),
+        module="sarj_python_lint.rules.no_chained_logger_bind",
+        class_name="NoChainedLoggerBind",
+        code="SARJ662",
+        description="Put values in the loguru message instead of binding them for one log call.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("stable-retry-idempotency-key"),
         module="sarj_python_lint.rules.stable_retry_idempotency_key",
         class_name="StableRetryIdempotencyKey",

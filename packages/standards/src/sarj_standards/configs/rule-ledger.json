@@ -60,6 +60,7 @@
       "no-before-validator-input-mutation",
       "no-blanket-suppression",
       "no-broad-keyword-capture",
+      "no-chained-logger-bind",
       "no-comment-cruft",
       "no-conflicting-pydantic-alias-validation",
       "no-conftest-test-module-import",
@@ -67,6 +68,7 @@
       "no-copied-inherited-docstring",
       "no-cors-wildcard-with-credentials",
       "no-create-verb-in-post-path",
+      "no-credential-delete-on-any-error-status",
       "no-custom-control-flow-exception",
       "no-database-programmability",
       "no-defaulted-environment-setting",
@@ -155,6 +157,7 @@
       "no-test-comments",
       "no-test-method-grafting",
       "no-trailing-numeric-unit-assignment-comment",
+      "no-transport-error-text-in-log",
       "no-unique-violation-message-match",
       "no-unknown-pydantic-validator-field",
       "no-unnecessary-docstring",
@@ -813,7 +816,10 @@
       "SARJ621",
       "SARJ624",
       "SARJ625",
-      "SARJ631"
+      "SARJ631",
+      "SARJ660",
+      "SARJ661",
+      "SARJ662"
     ],
     "sql": [
       "SARJ101",
