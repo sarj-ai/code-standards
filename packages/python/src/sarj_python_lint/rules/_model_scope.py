@@ -1,0 +1,208 @@
+from __future__ import annotations
+
+import ast
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Final
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from sarj_python_lint._file_context import PythonFileContext
+
+
+_MODEL_SOURCES: Final = frozenset({"pydantic", "pydantic.main"})
+_SETTINGS_SOURCES: Final = frozenset({"pydantic_settings", "pydantic_settings.main"})
+
+
+SPREAD: Final = "**"
+_CONFIG_CALLS: Final = frozenset({"ConfigDict", "SettingsConfigDict", "dict"})
+
+
+@dataclass(frozen=True, slots=True)
+class ModelClass:
+    node: ast.ClassDef
+    settings: bool
+
+
+def tail_name(node: ast.expr) -> str | None:
+    match node:
+        case ast.Name(id=name) | ast.Attribute(attr=name):
+            return name
+        case _:
+            return None
+
+
+def pydantic_models(context: PythonFileContext) -> dict[str, ModelClass]:
+    tree = context.tree
+    if tree is None:
+        return {}
+    models: dict[str, ModelClass] = {}
+    for node in tree.body:
+        if not isinstance(node, ast.ClassDef):
+            continue
+        settings = False
+        found = False
+        for base in node.bases:
+            if context.module_imports.resolves(base, sources=_SETTINGS_SOURCES, symbol="BaseSettings"):
+                found = settings = True
+            elif context.module_imports.resolves(base, sources=_MODEL_SOURCES, symbol="BaseModel"):
+                found = True
+            elif isinstance(base, ast.Name) and base.id in models:
+                found = True
+                settings = settings or models[base.id].settings
+        if found:
+            models[node.name] = ModelClass(node, settings)
+    return models
+
+
+def field_statements(model: ast.ClassDef) -> Iterator[ast.AnnAssign]:
+    for statement in model.body:
+        if (
+            isinstance(statement, ast.AnnAssign)
+            and isinstance(statement.target, ast.Name)
+            and not statement.target.id.startswith("_")
+            and not is_classvar(statement.annotation)
+        ):
+            yield statement
+
+
+def is_classvar(annotation: ast.expr) -> bool:
+    target = annotation.value if isinstance(annotation, ast.Subscript) else annotation
+    if isinstance(target, ast.Constant) and isinstance(target.value, str):
+        return target.value.lstrip().startswith(("ClassVar", "typing.ClassVar"))
+    return tail_name(target) == "ClassVar"
+
+
+def parse_annotation(annotation: ast.expr) -> ast.expr | None:
+    if isinstance(annotation, ast.Constant) and isinstance(annotation.value, str):
+        try:
+            return ast.parse(annotation.value.strip(), mode="eval").body
+        except SyntaxError:
+            return None
+    return annotation
+
+
+def union_members(node: ast.expr) -> Iterator[ast.expr]:
+    match node:
+        case ast.BinOp(op=ast.BitOr(), left=left, right=right):
+            yield from union_members(left)
+            yield from union_members(right)
+        case ast.Subscript(value=value, slice=inner) if tail_name(value) in {"Optional", "Union"}:
+            for member in inner.elts if isinstance(inner, ast.Tuple) else [inner]:
+                yield from union_members(member)
+            if tail_name(value) == "Optional":
+                yield ast.Constant(value=None)
+        case _:
+            yield node
+
+
+def is_none(node: ast.expr) -> bool:
+    return isinstance(node, ast.Constant) and node.value is None
+
+
+@dataclass(frozen=True, slots=True)
+class UnwrappedAnnotation:
+    core: ast.expr | None
+    optional: bool
+
+
+def unwrap_annotation(annotation: ast.expr) -> UnwrappedAnnotation:
+    node = parse_annotation(annotation)
+    optional = False
+    while node is not None:
+        match node:
+            case ast.Subscript(value=value, slice=ast.Tuple(elts=[first, *_])) if tail_name(value) == "Annotated":
+                node = parse_annotation(first)
+            case _:
+                members = list(union_members(node))
+                if len(members) == 1:
+                    return UnwrappedAnnotation(node, optional)
+                kept = [member for member in members if not is_none(member)]
+                optional = optional or len(kept) != len(members)
+                if len(kept) != 1:
+                    return UnwrappedAnnotation(None, optional)
+                node = parse_annotation(kept[0])
+    return UnwrappedAnnotation(None, optional)
+
+
+def field_call(value: ast.expr | None) -> ast.Call | None:
+    if isinstance(value, ast.Call) and tail_name(value.func) == "Field":
+        return value
+    return None
+
+
+def field_default(value: ast.expr | None) -> ast.expr | None:
+    call = field_call(value)
+    if call is None:
+        return value
+    for keyword in call.keywords:
+        if keyword.arg == "default":
+            return keyword.value
+    first = call.args[0] if call.args else None
+    return None if first is None or _is_ellipsis(first) else first
+
+
+def has_default_factory(value: ast.expr | None) -> bool:
+    call = field_call(value)
+    return call is not None and any(keyword.arg == "default_factory" for keyword in call.keywords)
+
+
+def _is_ellipsis(node: ast.expr) -> bool:
+    return isinstance(node, ast.Constant) and node.value is Ellipsis
+
+
+def config_entries(model: ast.ClassDef, models: dict[str, ModelClass]) -> dict[str, ast.expr]:
+    entries: dict[str, ast.expr] = {}
+    seen: set[str] = set()
+    pending = [model]
+    while pending:
+        current = pending.pop()
+        if current.name in seen:
+            continue
+        seen.add(current.name)
+        for key, value in _own_config(current):
+            entries.setdefault(key, value)
+        pending.extend(
+            models[base.id].node for base in current.bases if isinstance(base, ast.Name) and base.id in models
+        )
+    return entries
+
+
+def _own_config(model: ast.ClassDef) -> Iterator[tuple[str, ast.expr]]:
+    for keyword in model.keywords:
+        if keyword.arg is not None:
+            yield keyword.arg, keyword.value
+    for statement in model.body:
+        value = _config_value(statement)
+        if value is not None:
+            yield from _entries(value)
+
+
+def _config_value(statement: ast.stmt) -> ast.expr | None:
+    match statement:
+        case (
+            ast.Assign(targets=[ast.Name(id="model_config")], value=assigned)
+            | ast.AnnAssign(target=ast.Name(id="model_config"), value=assigned)
+        ):
+            return assigned
+        case _:
+            return None
+
+
+def _entries(value: ast.expr) -> Iterator[tuple[str, ast.expr]]:
+    match value:
+        case ast.Call(func=function, keywords=keywords) if tail_name(function) in _CONFIG_CALLS:
+            for keyword in keywords:
+                yield SPREAD if keyword.arg is None else keyword.arg, keyword.value
+        case ast.Dict(keys=keys, values=values):
+            for key, item in zip(keys, values, strict=True):
+                match key:
+                    case ast.Constant(value=str() as name):
+                        yield name, item
+                    case None:
+                        yield SPREAD, item
+                    case _:
+                        continue
+        case _:
+            yield SPREAD, value
