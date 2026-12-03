@@ -20,7 +20,7 @@ _PARENT = "CREATE TABLE note (id UUID PRIMARY KEY, organization_id UUID NOT NULL
 
 def _check(tmp_path: Path, source: str, *, earlier: str | None = None) -> list[tuple[str, int]]:
     root = tmp_path / "migrations"
-    root.mkdir()
+    root.mkdir(parents=True)
     if earlier is not None:
         (root / "001_parent.sql").write_text("-- migrate:up\n" + earlier, encoding="utf-8")
     path = root / "002_child.sql"
@@ -84,10 +84,6 @@ def test_parent_organization_added_by_alter(tmp_path: Path) -> None:
             "CREATE TABLE tag (note_id UUID NOT NULL REFERENCES note (id), PRIMARY KEY (note_id));\n",
             id="table-primary-key",
         ),
-        pytest.param(
-            "CREATE TABLE tag (note_id UUID NOT NULL REFERENCES note (id), seq INT NOT NULL, PRIMARY KEY (note_id, seq));\n",
-            id="composite-primary-key-with-parent-column",
-        ),
     ],
 )
 def test_accepts_tables_addressed_by_the_parent_key(tmp_path: Path, source: str) -> None:
@@ -138,3 +134,47 @@ def test_skips_dumps(tmp_path: Path) -> None:
     text = "-- migrate:up\n" + _PARENT + "CREATE TABLE tag (note_id UUID REFERENCES note (id));\n"
     dump.write_text(text, encoding="utf-8")
     assert _RULE.check(dump, text) == []
+
+
+@pytest.mark.parametrize(
+    "child",
+    [
+        pytest.param(
+            "CREATE TABLE tag (note_id UUID NOT NULL REFERENCES note (id), seq INT NOT NULL, PRIMARY KEY (note_id, seq));\n",
+            id="item-table",
+        ),
+        pytest.param(
+            "CREATE TABLE tag (note_id UUID NOT NULL REFERENCES note (id), tag_id UUID NOT NULL, PRIMARY KEY (note_id, tag_id));\n",
+            id="join-table",
+        ),
+    ],
+)
+def test_key_that_only_contains_the_parent_column_is_still_checked(tmp_path: Path, child: str) -> None:
+    assert [code for code, _ in _check(tmp_path, _PARENT + child)] == ["SARJ136"]
+
+
+def test_parent_in_another_schema_is_a_different_table(tmp_path: Path) -> None:
+    assert _check(tmp_path, "CREATE TABLE tag (note_id UUID REFERENCES auth.note (id));\n", earlier=_PARENT) == []
+    assert _check(
+        tmp_path / "q", "CREATE TABLE tag (note_id UUID REFERENCES public.note (id));\n", earlier=_PARENT
+    ) == [("SARJ136", 2)]
+
+
+def test_migrations_are_ordered_numerically_and_down_files_are_ignored(tmp_path: Path) -> None:
+    root = tmp_path / "migrations"
+    root.mkdir(parents=True)
+    (root / "2_parent.sql").write_text("-- migrate:up\n" + _PARENT, encoding="utf-8")
+    (root / "10_child.up.sql").write_text("-- migrate:up\n", encoding="utf-8")
+    child = root / "10_child.sql"
+    text = "-- migrate:up\nCREATE TABLE tag (note_id UUID REFERENCES note (id));\n"
+    child.write_text(text, encoding="utf-8")
+    assert [hit.code for hit in _RULE.check(child, text)] == ["SARJ136"]
+    (root / "2_parent.sql").unlink()
+    (root / "05_parent.down.sql").write_text("-- migrate:up\n" + _PARENT, encoding="utf-8")
+    assert _RULE.check(child, text) == []
+
+
+def test_organization_added_by_alter_in_the_same_file_or_temporary_table(tmp_path: Path) -> None:
+    added = "CREATE TABLE tag (note_id UUID REFERENCES note (id));\nALTER TABLE tag ADD COLUMN organization_id UUID;\n"
+    assert _check(tmp_path, _PARENT + added) == []
+    assert _check(tmp_path / "q", _PARENT + "CREATE TEMP TABLE tag (note_id UUID REFERENCES note (id));\n") == []

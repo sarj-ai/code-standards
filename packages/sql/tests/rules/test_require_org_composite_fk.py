@@ -20,7 +20,7 @@ _PARENT = "CREATE TABLE template (id UUID PRIMARY KEY, organization_id UUID NOT 
 
 def _check(tmp_path: Path, source: str, *, earlier: str | None = None) -> list[tuple[str, int]]:
     root = tmp_path / "migrations"
-    root.mkdir()
+    root.mkdir(parents=True)
     if earlier is not None:
         (root / "001_parent.sql").write_text("-- migrate:up\n" + earlier, encoding="utf-8")
     path = root / "002_child.sql"
@@ -152,7 +152,7 @@ def test_accepts_scoped_or_unknown_references(tmp_path: Path, source: str) -> No
 
 def test_later_parent_key_does_not_count(tmp_path: Path) -> None:
     root = tmp_path / "migrations"
-    root.mkdir()
+    root.mkdir(parents=True)
     (root / "009_later.sql").write_text("-- migrate:up\n" + _PARENT, encoding="utf-8")
     path = root / "002_child.sql"
     text = "-- migrate:up\nCREATE TABLE child (organization_id UUID NOT NULL, t UUID REFERENCES template (id));\n"
@@ -171,3 +171,58 @@ def test_skips_dumps_and_fixture_paths(tmp_path: Path) -> None:
     fixture.parent.mkdir(parents=True)
     fixture.write_text(text, encoding="utf-8")
     assert _RULE.check(fixture, text) == []
+
+
+def test_later_migration_adding_a_reference_without_mentioning_organization(tmp_path: Path) -> None:
+    root = tmp_path / "migrations"
+    root.mkdir(parents=True)
+    (root / "001_parent.sql").write_text(
+        "-- migrate:up\n" + _PARENT + "CREATE TABLE child (organization_id UUID NOT NULL);\n", encoding="utf-8"
+    )
+    path = root / "002_later.sql"
+    text = "-- migrate:up\nALTER TABLE child ADD COLUMN t UUID REFERENCES template (id);\n"
+    path.write_text(text, encoding="utf-8")
+    assert [hit.code for hit in _RULE.check(path, text)] == ["SARJ135"]
+
+
+def test_parent_in_another_schema_is_a_different_table(tmp_path: Path) -> None:
+    child = "CREATE TABLE child (organization_id UUID NOT NULL, t UUID REFERENCES auth.template (id));\n"
+    assert _check(tmp_path, child, earlier=_PARENT) == []
+    other = "CREATE TABLE child (organization_id UUID NOT NULL, t UUID REFERENCES public.template (id));\n"
+    assert _check(tmp_path / "q", other, earlier=_PARENT) == [("SARJ135", 2)]
+
+
+def test_composite_key_added_by_alter_matches_the_schema_qualified_child(tmp_path: Path) -> None:
+    source = (
+        _PARENT
+        + "CREATE TABLE public.child (organization_id UUID NOT NULL, t UUID REFERENCES template (id));\n"
+        + "ALTER TABLE child ADD FOREIGN KEY (organization_id, t) REFERENCES template (organization_id, id);\n"
+    )
+    assert _check(tmp_path, source) == []
+
+
+def test_migrations_are_ordered_numerically_and_down_files_are_ignored(tmp_path: Path) -> None:
+    root = tmp_path / "migrations"
+    root.mkdir(parents=True)
+    (root / "2_parent.sql").write_text("-- migrate:up\n" + _PARENT, encoding="utf-8")
+    child = root / "10_child.sql"
+    text = "-- migrate:up\nCREATE TABLE child (organization_id UUID NOT NULL, t UUID REFERENCES template (id));\n"
+    child.write_text(text, encoding="utf-8")
+    assert [hit.code for hit in _RULE.check(child, text)] == ["SARJ135"]
+    (root / "2_parent.sql").unlink()
+    (root / "05_parent.down.sql").write_text("-- migrate:up\n" + _PARENT, encoding="utf-8")
+    assert _RULE.check(child, text) == []
+
+
+def test_parent_key_in_a_do_block_comment_or_partial_index_does_not_count(tmp_path: Path) -> None:
+    commented = (
+        "CREATE TABLE template (id UUID PRIMARY KEY, organization_id UUID NOT NULL);\n"
+        "DO $$ BEGIN\n  -- ALTER TABLE template ADD CONSTRAINT k UNIQUE (organization_id, id);\nEND $$;\n"
+    )
+    child = "CREATE TABLE child (organization_id UUID NOT NULL, t UUID REFERENCES template (id));\n"
+    assert _check(tmp_path, commented + child) == []
+    partial = (
+        "CREATE TABLE template (id UUID PRIMARY KEY, organization_id UUID NOT NULL);\n"
+        "CREATE UNIQUE INDEX k ON template (organization_id, id) WHERE id IS NOT NULL;\n"
+    )
+    assert _check(tmp_path / "q", partial + child) == []

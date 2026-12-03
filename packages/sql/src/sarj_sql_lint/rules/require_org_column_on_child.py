@@ -20,6 +20,7 @@ from sarj_sql_lint.rules._org_schema import (
     ORG_COLUMN,
     is_authored_migration,
     known_org_tables,
+    relation_key,
     relation_name,
     table_facts,
 )
@@ -50,7 +51,7 @@ class RequireOrgColumnOnChild(Rule):
         limitations=(
             "Only CREATE TABLE in authored PostgreSQL migrations is checked; dumps, generated migrations and fixtures are excluded.",
             "The referenced table must be known to declare a NOT NULL organization_id in the same file or a sibling migration under the same migrations directory; unknown parents are silent.",
-            "References made by primary key columns are skipped: one-to-one extension tables and tables addressed through the parent key need no organization column of their own. Tables defined with LIKE are skipped because their columns are not visible. The column name organization_id is fixed. Tables that are deliberately organization-agnostic need a suppression with a reason.",
+            "References made by the whole primary key are skipped: one-to-one extension tables need no organization column of their own; join and item tables whose key merely includes the parent column are still checked. Temporary tables, and tables that gain organization_id through an ALTER TABLE in the same file, are skipped. Tables defined with LIKE are skipped because their columns are not visible. The column name organization_id is fixed. Tables that are deliberately organization-agnostic need a suppression with a reason.",
         ),
         examples=(
             RuleExample(
@@ -100,16 +101,24 @@ class RequireOrgColumnOnChild(Rule):
             return []
         org_tables = known_org_tables(path, source)
         findings: list[Diagnostic] = []
-        for fact in table_facts(source):
-            if not fact.created or fact.copies_columns or ORG_COLUMN in fact.columns:
+        facts = tuple(table_facts(source))
+        scoped_later = {relation_key(fact.table) for fact in facts if not fact.created and ORG_COLUMN in fact.columns}
+        for fact in facts:
+            if (
+                not fact.created
+                or fact.temporary
+                or fact.copies_columns
+                or ORG_COLUMN in fact.columns
+                or relation_key(fact.table) in scoped_later
+            ):
                 continue
             parent = next(
                 (
                     relation_name(key.target)
                     for key in fact.foreign_keys
-                    if not set(key.columns) <= set(fact.primary_key)
-                    and relation_name(key.target) in org_tables.required
-                    and relation_name(key.target) != relation_name(fact.table)
+                    if set(key.columns) != set(fact.primary_key)
+                    and relation_key(key.target) in org_tables.required
+                    and relation_key(key.target) != relation_key(fact.table)
                 ),
                 None,
             )

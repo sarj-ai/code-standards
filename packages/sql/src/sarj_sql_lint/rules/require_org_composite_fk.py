@@ -23,6 +23,7 @@ from sarj_sql_lint.rules._org_schema import (
     TableFacts,
     is_authored_migration,
     known_org_tables,
+    relation_key,
     relation_name,
     table_facts,
 )
@@ -104,14 +105,14 @@ class RequireOrgCompositeFk(Rule):
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
         source = mask_copy_input(source)
-        if ORG_COLUMN not in source.casefold() or not is_authored_migration(path, source):
+        if "references" not in source.casefold() or not is_authored_migration(path, source):
             return []
         facts = tuple(table_facts(source))
         org_tables = known_org_tables(path, source)
         findings: list[Diagnostic] = []
         for fact in facts:
             name = relation_name(fact.table)
-            if name not in org_tables.declared:
+            if relation_key(fact.table) not in org_tables.declared:
                 continue
             for key in fact.foreign_keys:
                 if _is_unscoped(key, fact, facts, org_tables):
@@ -123,7 +124,7 @@ class RequireOrgCompositeFk(Rule):
                             location.column,
                             self.code,
                             f"Foreign key `{key.columns[0]}` on `{name}` references organization-scoped "
-                            f"`{relation_name(key.target)}` by id alone; use a composite foreign key "
+                            f"`{relation_name(key.target)}` by a single column; use a composite foreign key "
                             f"(`{ORG_COLUMN}`, `{key.columns[0]}`) to (`{ORG_COLUMN}`, id) so the parent row "
                             "must belong to the same organization.",
                             DefaultLevel.WARNING,
@@ -137,14 +138,14 @@ def _is_unscoped(key: ForeignKey, fact: TableFacts, facts: tuple[TableFacts, ...
         key.set_null
         or len(key.columns) != 1
         or key.columns[0] == ORG_COLUMN
-        or relation_name(key.target) not in org_tables.keyed
+        or relation_key(key.target) not in org_tables.keyed
     ):
         return False
     return not any(
         ORG_COLUMN in other.columns
         and key.columns[0] in other.columns
-        and relation_name(other.target) == relation_name(key.target)
+        and relation_key(other.target) == relation_key(key.target)
         for sibling in facts
-        if sibling.table == fact.table
+        if relation_key(sibling.table) == relation_key(fact.table)
         for other in sibling.foreign_keys
     )

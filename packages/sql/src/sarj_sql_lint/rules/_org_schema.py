@@ -45,6 +45,9 @@ _NON_PRODUCTION = frozenset({"test", "tests", "testing", "__tests__", "fixtures"
 _MAX_TREE_FILES = 2_000
 _MAX_FILE_BYTES = 1_000_000
 _COMPOSITE_KEY_SIZE = 2
+_QUALIFIED_PARTS = 2
+_DIGIT_WIDTH = 20
+_DIGITS = re.compile(r"(\d+)")
 _LEADING_COLUMN = re.compile(r'\s*("(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)')
 _BODY_KEY = re.compile(
     r"\bALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(?P<table>[\w.\"]+)\s+ADD\s+(?:CONSTRAINT\s+[\w\"]+\s+)?"
@@ -77,6 +80,7 @@ class TableFacts:
     unique_keys: tuple[tuple[str, ...], ...] = ()
     copies_columns: bool = False
     primary_key: tuple[str, ...] = ()
+    temporary: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,7 +155,8 @@ def _create_facts(statement: Statement) -> TableFacts | None:
     cursor = 1
     if any(consume(tokens, cursor, word) for word in ("GLOBAL", "LOCAL")):
         cursor += 1
-    if any(consume(tokens, cursor, word) for word in ("TEMP", "TEMPORARY", "UNLOGGED")):
+    temporary = any(consume(tokens, cursor, word) for word in ("TEMP", "TEMPORARY"))
+    if temporary or consume(tokens, cursor, "UNLOGGED"):
         cursor += 1
     if not consume(tokens, cursor, "TABLE"):
         return None
@@ -170,7 +175,7 @@ def _create_facts(statement: Statement) -> TableFacts | None:
     items = split_actions(tokens[opening + 1 : closing])
     if items is None:
         return None
-    return _facts_from_items(table, items, statement, created=True)
+    return replace(_facts_from_items(table, items, statement, created=True), temporary=temporary)
 
 
 def _alter_facts(statement: Statement) -> TableFacts | None:
@@ -329,12 +334,17 @@ def relation_name(table: TableKey) -> str:
     return table[len(table) - 1]
 
 
+def relation_key(table: TableKey) -> str:
+    parts = table[-2:]
+    return ".".join(parts) if len(parts) == _QUALIFIED_PARTS else f"public.{parts[0]}"
+
+
 def org_scoped_tables(source: str) -> OrgTables:
     declared: set[str] = set()
     required: set[str] = set()
     keyed: set[str] = set()
     for facts in table_facts(source):
-        name = relation_name(facts.table)
+        name = relation_key(facts.table)
         if ORG_COLUMN in facts.columns:
             declared.add(name)
         if ORG_COLUMN in facts.not_null:
@@ -352,8 +362,9 @@ def org_scoped_tables(source: str) -> OrgTables:
 
 
 def _body_keyed_tables(source: str) -> Iterator[str]:
+    code = mask_sql_literals_and_comments(source)
     for start, end in dollar_quoted_spans(source):
-        for match in _BODY_KEY.finditer(source[start:end]):
+        for match in _BODY_KEY.finditer(code[start:end]):
             if _is_org_id_key((match.group("first").casefold(), match.group("second").casefold())):
                 yield relation_of(match.group("table"))
 
@@ -363,7 +374,7 @@ def _is_org_id_key(columns: tuple[str, ...]) -> bool:
 
 
 def relation_of(table: str) -> str:
-    return normalize_sql_identifier(table.rsplit(".", 1)[-1])
+    return relation_key(tuple(normalize_sql_identifier(part) for part in table.split(".")))
 
 
 def leading_column(key: str) -> str:
@@ -386,6 +397,12 @@ def _file_org_tables(version: _FileVersion) -> OrgTables:
         return OrgTables(frozenset(), frozenset(), frozenset())
 
 
+def natural_order(relative: str) -> tuple[str, ...]:
+    return tuple(
+        chunk.zfill(_DIGIT_WIDTH) if chunk.isdigit() else chunk.casefold() for chunk in _DIGITS.split(relative) if chunk
+    )
+
+
 def migration_root(path: Path) -> Path | None:
     return next((parent for parent in path.parents if parent.name.lower() in _MIGRATION_ROOT_NAMES), None)
 
@@ -398,7 +415,7 @@ def known_org_tables(path: Path, source: str) -> OrgTables:
     try:
         current = path.resolve()
         candidates = sorted(root.rglob("*.sql"))[:_MAX_TREE_FILES]
-        position = path.relative_to(root).as_posix()
+        position = natural_order(path.relative_to(root).as_posix())
     except OSError:
         return tables
     for candidate in candidates:
@@ -406,7 +423,8 @@ def known_org_tables(path: Path, source: str) -> OrgTables:
             stat = candidate.stat()
             if (
                 candidate.resolve() == current
-                or candidate.relative_to(root).as_posix() > position
+                or candidate.name.casefold().endswith(".down.sql")
+                or natural_order(candidate.relative_to(root).as_posix()) > position
                 or stat.st_size > _MAX_FILE_BYTES
             ):
                 continue
