@@ -412,5 +412,6 @@
   "SARJ690": "no-method-contradicting-route",
   "SARJ691": "no-http-exception-not-found",
   "SARJ692": "http-exception-detail-is-code",
+  "SARJ693": "require-schema-hidden-excluded-field",
   "SARJ694": "no-blob-bytes-response"
 }
