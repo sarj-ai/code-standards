@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "0b4160f9a9d3ecf22d85327a6db7c818df38d4dc93c0b7ab13b27bcdc24b9491",
-  "cliSha256": "cb7fe676112534f61e91db16fdeab495c4fec1c03ce05bb657fe5b57e66c7ef1",
+  "catalogSha256": "2fc6792c483b59ce9b63ce4e842534b85fbec9c417f6b33b82e623fc8a87060e",
+  "cliSha256": "040e02c583aa2a79a310ea03e4dd619e7c95e88b1e9a18436d47bd9abc7776cd",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -3255,6 +3255,41 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"maxNovelWords\": {\n      \"description\": \"Most content words a comment may add beyond its member's own source and still count as a restatement.\",\n      \"minimum\": 0,\n      \"type\": \"integer\"\n    },\n    \"minCommentedMembers\": {\n      \"description\": \"Fewest commented members that can count as a wall.\",\n      \"minimum\": 2,\n      \"type\": \"integer\"\n    },\n    \"minCommentedRatio\": {\n      \"description\": \"Least share of the members that must be commented; below it the comments are group labels.\",\n      \"maximum\": 1,\n      \"minimum\": 0,\n      \"type\": \"number\"\n    },\n    \"minRestatedRatio\": {\n      \"description\": \"Least share of the member comments that must be restatements.\",\n      \"maximum\": 1,\n      \"minimum\": 0,\n      \"type\": \"number\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:no-default-on-nullable-override": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "import { z } from \"zod\";\n\nexport const Patch = z.object({ timeoutOverride: z.number().nullable().default(30) });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "default-on-override",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Default a nullable override"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "import { z } from \"zod\";\n\nexport const Patch = z.object({ timeoutOverride: z.number().nullish() });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "nullish-override",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Keep inherit and clear apart"
+        }
+      ],
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"overrideNames\": {\n      \"description\": \"Regular expression, matched case-insensitively against the field or schema name, that marks an override field.\",\n      \"minLength\": 1,\n      \"type\": \"string\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
     "oxlint:no-detached-global-fetch": {
       "examples": [
         {
@@ -4588,6 +4623,76 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-hardcoded-model-id-list": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/models.ts",
+              "source": "export function pick(models: readonly string[]): string | undefined {\n  return models[0];\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/models.ts",
+          "id": "fetched-list",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use the list the backend returns"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/models.ts",
+              "source": "export const MODELS = [\"gpt-5\", \"gpt-5-mini\"];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/models.ts",
+          "id": "model-id-array",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "List model ids by hand"
+        }
+      ],
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allowedPaths\": {\n      \"description\": \"Glob patterns, relative to the working directory, of the catalog modules allowed to list model ids, added to the built-in exemptions (stories, mocks, fixtures, config, scripts, docs).\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    },\n    \"minimumIds\": {\n      \"description\": \"How many model ids an array needs before it is reported.\",\n      \"minimum\": 1,\n      \"type\": \"integer\"\n    },\n    \"prefixes\": {\n      \"description\": \"Prefixes that mark a string as a model id; the rest of the id must carry a digit or end in `-latest` or `-preview`.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
+    "oxlint:no-hardcoded-model-render-condition": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/picker.tsx",
+              "source": "export function Picker({ model }: { model: { supportsStreaming: boolean } }) {\n  return <button disabled={!model.supportsStreaming}>Voice</button>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/picker.tsx",
+          "id": "capability-flag",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Branch on a capability from metadata"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/picker.tsx",
+              "source": "export function Picker({ model }: { model: string }) {\n  return <button disabled={model !== \"model-x\"}>Voice</button>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/picker.tsx",
+          "id": "model-literal",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Compare the model name to a literal"
+        }
+      ],
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"attributes\": {\n      \"description\": \"JSX attributes whose value is a condition.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    },\n    \"names\": {\n      \"description\": \"Regular expression matched against the last name of a compared value (for example `model`, `selectedModel`). Add `provider` to also check provider names.\",\n      \"minLength\": 1,\n      \"type\": \"string\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
     "oxlint:no-impossible-zod-literal-bounds": {
       "examples": [
         {
@@ -5620,6 +5725,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-one-sided-normalized-comparison": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/dirty.ts",
+              "source": "declare function normalize(value: string): string;\n\nexport function isDirty(draft: string, saved: string): boolean {\n  return normalize(draft) !== normalize(saved);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/dirty.ts",
+          "id": "both-normalized",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Normalize both operands"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/dirty.ts",
+              "source": "declare function normalize(value: string): string;\n\nexport function isDirty(draft: string, saved: string): boolean {\n  return normalize(draft) !== saved;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/dirty.ts",
+          "id": "one-side-normalized",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Normalize one operand"
+        }
+      ],
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"normalizers\": {\n      \"description\": \"Regular expression, matched case-insensitively against a callee name, that marks a normalize or serialize call.\",\n      \"minLength\": 1,\n      \"type\": \"string\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
     "oxlint:no-oxlint-directive": {
       "examples": [
         {
@@ -5771,6 +5911,41 @@
         }
       ],
       "optionsSchemaSource": null
+    },
+    "oxlint:no-placeholder-analytics-id": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/editor.ts",
+              "source": "export function onOpen(itemId: string | null): void {\n  trackItemOpened({ item_id: itemId });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/editor.ts",
+          "id": "null-when-absent",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Send null when there is no entity"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/editor.ts",
+              "source": "export function onOpen(itemId: string | null): void {\n  trackItemOpened({ item_id: itemId ?? \"new\" });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/editor.ts",
+          "id": "placeholder-id",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Send a placeholder id"
+        }
+      ],
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"callees\": {\n      \"description\": \"Regular expression matched against the callee name of an analytics call (a function name, or the property of a member call).\",\n      \"minLength\": 1,\n      \"type\": \"string\"\n    },\n    \"placeholders\": {\n      \"description\": \"Placeholder strings, compared case-insensitively after trimming.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-positional-tuple-return": {
       "examples": [
@@ -11040,6 +11215,41 @@
         }
       ],
       "optionsSchemaSource": null
+    },
+    "oxlint:require-analytics-position-context": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/table.ts",
+              "source": "export function onRowClick(row: number): void {\n  trackRowOpened({ row_position: row });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/table.ts",
+          "id": "position-alone",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Send a position alone"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/table.ts",
+              "source": "export function onRowClick(row: number, first: boolean): void {\n  trackRowOpened({ row_position: row, is_first_page: first });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/table.ts",
+          "id": "position-with-page",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Send the page flag with the position"
+        }
+      ],
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"callees\": {\n      \"description\": \"Regular expression matched against the callee name of an analytics call (a function name, or the property of a member call).\",\n      \"minLength\": 1,\n      \"type\": \"string\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:require-assert-never": {
       "examples": [

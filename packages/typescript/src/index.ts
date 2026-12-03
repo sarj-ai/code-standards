@@ -35,6 +35,7 @@ import noCorsWildcardWithCredentials from "./rules/no-cors-wildcard-with-credent
 import noCredentialInBrowserStorage from "./rules/no-credential-in-browser-storage.js";
 import noDangerouslyAllowSvg from "./rules/no-dangerously-allow-svg.js";
 import noDeclarationCommentWall from "./rules/no-declaration-comment-wall.js";
+import noDefaultOnNullableOverride from "./rules/no-default-on-nullable-override.js";
 import noDetachedGlobalFetch from "./rules/no-detached-global-fetch.js";
 import noDiscardedTaggedOutcome from "./rules/no-discarded-tagged-outcome.js";
 import noDiscardedValidationResult from "./rules/no-discarded-validation-result.js";
@@ -55,6 +56,8 @@ import noGenericSingleExportModule from "./rules/no-generic-single-export-module
 import noGrowingArraySpreadInLoop from "./rules/no-growing-array-spread-in-loop.js";
 import noHandRolledSleep from "./rules/no-hand-rolled-sleep.js";
 import noHandRolledSpinner from "./rules/no-hand-rolled-spinner.js";
+import noHardcodedModelIdList from "./rules/no-hardcoded-model-id-list.js";
+import noHardcodedModelRenderCondition from "./rules/no-hardcoded-model-render-condition.js";
 import noImpossibleZodLiteralBounds from "./rules/no-impossible-zod-literal-bounds.js";
 import noInOperatorOnBuiltInCollections from "./rules/no-in-operator-on-built-in-collections.js";
 import noInsecureRandomId from "./rules/no-insecure-random-id.js";
@@ -73,9 +76,11 @@ import noMutatingInputWithResult from "./rules/no-mutating-input-with-result.js"
 import noNegativeOnlyHttpStatusAssertion from "./rules/no-negative-only-http-status-assertion.js";
 import noNumericSearchParamCoercion from "./rules/no-numeric-search-param-coercion.js";
 import noOffsetPagination from "./rules/no-offset-pagination.js";
+import noOneSidedNormalizedComparison from "./rules/no-one-sided-normalized-comparison.js";
 import noOxlintDirective from "./rules/no-oxlint-directive.js";
 import noPartialTypePredicate from "./rules/no-partial-type-predicate.js";
 import noPasswordGetForm from "./rules/no-password-get-form.js";
+import noPlaceholderAnalyticsId from "./rules/no-placeholder-analytics-id.js";
 import noPositionalTupleReturn from "./rules/no-positional-tuple-return.js";
 import noProductionBrowserSourceMaps from "./rules/no-production-browser-source-maps.js";
 import noRawEnv from "./rules/no-raw-env.js";
@@ -165,6 +170,7 @@ import preferZodParseOutputType from "./rules/prefer-zod-parse-output-type.js";
 import productionDerivedTestCases from "./rules/production-derived-test-cases.js";
 import reactPreferUpdaterFunction from "./rules/react-prefer-updater-function.js";
 import repeatedStaticCallCases from "./rules/repeated-static-call-cases.js";
+import requireAnalyticsPositionContext from "./rules/require-analytics-position-context.js";
 import requireAssertNever from "./rules/require-assert-never.js";
 import requireBrandedIdSchema from "./rules/require-branded-id-schema.js";
 import requireButtonAccessibleName from "./rules/require-button-accessible-name.js";
@@ -218,6 +224,7 @@ const RULES = {
   "no-credential-in-browser-storage": noCredentialInBrowserStorage,
   "no-dangerously-allow-svg": noDangerouslyAllowSvg,
   "no-declaration-comment-wall": noDeclarationCommentWall,
+  "no-default-on-nullable-override": noDefaultOnNullableOverride,
   "no-detached-global-fetch": noDetachedGlobalFetch,
   "no-discarded-tagged-outcome": noDiscardedTaggedOutcome,
   "no-discarded-validation-result": noDiscardedValidationResult,
@@ -238,6 +245,8 @@ const RULES = {
   "no-growing-array-spread-in-loop": noGrowingArraySpreadInLoop,
   "no-hand-rolled-sleep": noHandRolledSleep,
   "no-hand-rolled-spinner": noHandRolledSpinner,
+  "no-hardcoded-model-id-list": noHardcodedModelIdList,
+  "no-hardcoded-model-render-condition": noHardcodedModelRenderCondition,
   "no-impossible-zod-literal-bounds": noImpossibleZodLiteralBounds,
   "no-in-operator-on-built-in-collections": noInOperatorOnBuiltInCollections,
   "no-insecure-random-id": noInsecureRandomId,
@@ -256,9 +265,11 @@ const RULES = {
   "no-negative-only-http-status-assertion": noNegativeOnlyHttpStatusAssertion,
   "no-numeric-search-param-coercion": noNumericSearchParamCoercion,
   "no-offset-pagination": noOffsetPagination,
+  "no-one-sided-normalized-comparison": noOneSidedNormalizedComparison,
   "no-oxlint-directive": noOxlintDirective,
   "no-partial-type-predicate": noPartialTypePredicate,
   "no-password-get-form": noPasswordGetForm,
+  "no-placeholder-analytics-id": noPlaceholderAnalyticsId,
   "no-positional-tuple-return": noPositionalTupleReturn,
   "no-production-browser-source-maps": noProductionBrowserSourceMaps,
   "no-raw-env": noRawEnv,
@@ -348,6 +359,7 @@ const RULES = {
   "production-derived-test-cases": productionDerivedTestCases,
   "react-prefer-updater-function": reactPreferUpdaterFunction,
   "repeated-static-call-cases": repeatedStaticCallCases,
+  "require-analytics-position-context": requireAnalyticsPositionContext,
   "require-assert-never": requireAssertNever,
   "require-branded-id-schema": requireBrandedIdSchema,
   "require-button-accessible-name": requireButtonAccessibleName,
