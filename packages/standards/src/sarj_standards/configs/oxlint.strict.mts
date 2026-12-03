@@ -918,7 +918,7 @@ const RULES = {
   "@sarj/no-fat-try-blocks": ["error", {"max": 5}],
   "@sarj/no-first-party-module-mock": ["error", {"additionalModulePrefixes": []}],
   "@sarj/no-flake-masking": "error",
-  "@sarj/no-frontend-comments": ["error", {}],
+  "@sarj/no-frontend-comments": ["error", { allFiles: true }],
   "@sarj/no-generic-json-parser": "warn",
   "@sarj/no-generic-single-export-module": "error",
   "@sarj/no-growing-array-spread-in-loop": "warn",

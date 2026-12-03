@@ -94,7 +94,7 @@ wheels = [
 
 [[package]]
 name = "code-standards"
-version = "9.216.3"
+version = "9.218.0"
 source = { editable = "." }
 dependencies = [
     { name = "basedpyright" },
