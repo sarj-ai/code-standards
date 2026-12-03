@@ -41,16 +41,89 @@ CASES = (
         ExpectedOutcome.MATCH,
     ),
     EvaluationCase(
-        "module-init-function",
+        "module-init-discarded",
+        Language.PYTHON,
+        "import asyncio\n\n\ndef init(work):\n    asyncio.create_task(work())\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "post-init",
+        Language.PYTHON,
+        _BAD.replace("def __init__", "def __post_init__"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "module-init-returned",
         Language.PYTHON,
         "import asyncio\n\n\ndef init(work):\n    return asyncio.create_task(work())\n",
-        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "module-init-awaited",
+        Language.PYTHON,
+        "import asyncio\n\n\nasync def init(work):\n    task = asyncio.create_task(work())\n    await task\n",
     ),
     EvaluationCase(
         "local-name-only",
         Language.PYTHON,
         _BAD.replace("asyncio.create_task", "pump = asyncio.create_task"),
         ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "set-add",
+        Language.PYTHON,
+        _BAD.replace("asyncio.create_task(self._drain())", "self._tasks.add(asyncio.create_task(self._drain()))"),
+    ),
+    EvaluationCase(
+        "list-append",
+        Language.PYTHON,
+        _BAD.replace("asyncio.create_task(self._drain())", "self._tasks.append(asyncio.create_task(self._drain()))"),
+    ),
+    EvaluationCase(
+        "list-literal",
+        Language.PYTHON,
+        _BAD.replace("asyncio.create_task(self._drain())", "self._tasks = [asyncio.create_task(self._drain())]"),
+    ),
+    EvaluationCase(
+        "comprehension",
+        Language.PYTHON,
+        _BAD.replace(
+            "asyncio.create_task(self._drain())", "self._tasks = [asyncio.create_task(self._drain()) for _ in range(2)]"
+        ),
+    ),
+    EvaluationCase(
+        "subscript",
+        Language.PYTHON,
+        _BAD.replace("asyncio.create_task(self._drain())", "self._tasks[0] = asyncio.create_task(self._drain())"),
+    ),
+    EvaluationCase(
+        "tuple-target",
+        Language.PYTHON,
+        _BAD.replace(
+            "asyncio.create_task(self._drain())", "self._a, self._b = asyncio.create_task(self._drain()), None"
+        ),
+    ),
+    EvaluationCase(
+        "local-then-attribute",
+        Language.PYTHON,
+        _BAD.replace(
+            "asyncio.create_task(self._drain())", "pump = asyncio.create_task(self._drain())\n        self._pump = pump"
+        ),
+    ),
+    EvaluationCase(
+        "local-then-add",
+        Language.PYTHON,
+        _BAD.replace(
+            "asyncio.create_task(self._drain())",
+            "pump = asyncio.create_task(self._drain())\n        self._tasks.add(pump)",
+        ),
+    ),
+    EvaluationCase(
+        "walrus-then-attribute",
+        Language.PYTHON,
+        _BAD.replace(
+            "asyncio.create_task(self._drain())",
+            "(pump := asyncio.create_task(self._drain()))\n        self._pump = pump",
+        ),
     ),
     EvaluationCase(
         "stored-on-attribute",

@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
 
 _SPAWNERS = ("asyncio.create_task", "asyncio.ensure_future")
-_CONSTRUCTORS = frozenset({"__init__", "init"})
+_CONSTRUCTORS = frozenset({"__init__", "__post_init__", "init"})
 _MESSAGE = (
     "This constructor starts a background task and does not keep the handle on the object. "
     "Nothing can await or cancel it, it can outlive a failed construction, and its errors go unobserved. "
@@ -84,8 +84,10 @@ class NoTaskSpawnInConstructor(Rule):
         limitations=(
             (
                 "Matches calls to asyncio.create_task and asyncio.ensure_future, imported from asyncio, written "
-                "directly in the body of a function named __init__ or init, when the task is discarded or kept "
-                "only in a local name. A task stored on an attribute of the object has an owner and is accepted. "
+                "directly in the body of a function named __init__, __post_init__ or init, when the task is "
+                "discarded or kept only in a local name. A task is accepted when the call sits inside an assignment "
+                "to an attribute or subscript, inside a method call on an attribute or subscript (add, append, "
+                "update), when it is awaited or returned, or when its local name is later used in one of those ways. "
                 "Task groups, loop methods and helper functions called from the constructor are not followed."
             ),
             "Nested functions, lambdas, tests and generated files are excluded.",
@@ -155,10 +157,64 @@ def _owner_name(node: ast.AST, context: PythonFileContext) -> str | None:
 
 
 def _stored_on_attribute(call: ast.Call, context: PythonFileContext) -> bool:
-    match context.parents.get(call):
+    if _owned_context(call, context):
+        return True
+    function = _enclosing_function(call, context)
+    if function is None:
+        return False
+    names = _local_names(call, context)
+    return any(
+        _owned_context(node, context)
+        for node in ast.walk(function)
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in names
+    )
+
+
+def _enclosing_function(node: ast.AST, context: PythonFileContext) -> ast.FunctionDef | ast.AsyncFunctionDef | None:
+    current = context.parents.get(node)
+    while current is not None:
+        match current:
+            case ast.FunctionDef() | ast.AsyncFunctionDef():
+                return current
+            case _:
+                current = context.parents.get(current)
+    return None
+
+
+def _owned_context(node: ast.AST, context: PythonFileContext) -> bool:
+    current = context.parents.get(node)
+    while current is not None and not isinstance(current, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+        match current:
+            case ast.Await() | ast.Return() | ast.Yield() | ast.YieldFrom():
+                return True
+            case ast.Assign(targets=targets):
+                return any(_has_owner_target(target) for target in targets)
+            case ast.AnnAssign(target=target) | ast.AugAssign(target=target):
+                return _has_owner_target(target)
+            case ast.Call(func=ast.Attribute(value=ast.Attribute() | ast.Subscript())):
+                return True
+            case _:
+                pass
+        current = context.parents.get(current)
+    return False
+
+
+def _has_owner_target(target: ast.AST) -> bool:
+    return any(isinstance(node, ast.Attribute | ast.Subscript) for node in ast.walk(target))
+
+
+def _local_names(call: ast.Call, context: PythonFileContext) -> frozenset[str]:
+    current = context.parents.get(call)
+    while current is not None and not isinstance(current, ast.stmt):
+        match current:
+            case ast.NamedExpr(target=ast.Name(id=name)):
+                return frozenset({name})
+            case _:
+                current = context.parents.get(current)
+    match current:
         case ast.Assign(targets=targets):
-            return any(isinstance(target, ast.Attribute) for target in targets)
-        case ast.AnnAssign(target=ast.Attribute()):
-            return True
+            return frozenset(node.id for target in targets for node in ast.walk(target) if isinstance(node, ast.Name))
+        case ast.AnnAssign(target=ast.Name(id=name)):
+            return frozenset({name})
         case _:
-            return False
+            return frozenset()

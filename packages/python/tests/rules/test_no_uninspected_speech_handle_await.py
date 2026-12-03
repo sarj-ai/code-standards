@@ -24,6 +24,80 @@ _CASE_PATH = Path("jobs/speech.py")
 CASES = (
     EvaluationCase("awaited-handle", Language.PYTHON, _BAD, ExpectedOutcome.MATCH),
     EvaluationCase(
+        "direct-await",
+        Language.PYTHON,
+        _BAD.replace('    handle = session.say("ready")\n    await handle', '    await session.say("ready")'),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "direct-await-playout",
+        Language.PYTHON,
+        _BAD.replace(
+            '    handle = session.say("ready")\n    await handle', '    await session.say("ready").wait_for_playout()'
+        ),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "direct-await-result-used",
+        Language.PYTHON,
+        _BAD.replace(
+            '    handle = session.say("ready")\n    await handle',
+            '    if (await session.say("ready")).interrupted:\n        return',
+        ),
+    ),
+    EvaluationCase(
+        "direct-await-result-passed",
+        Language.PYTHON,
+        _BAD.replace('    handle = session.say("ready")\n    await handle', '    check(await session.say("ready"))'),
+    ),
+    EvaluationCase(
+        "annotated-assignment",
+        Language.PYTHON,
+        _BAD.replace("handle =", "handle: object ="),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "walrus-assignment",
+        Language.PYTHON,
+        _BAD.replace(
+            '    handle = session.say("ready")\n    await handle', '    await (handle := session.say("ready"))'
+        ),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "self-session-receiver",
+        Language.PYTHON,
+        _BAD.replace("session.say(", "self.session.say(").replace("(session)", "(self)"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "inspected-next-iteration",
+        Language.PYTHON,
+        "import livekit\n\n\nasync def run(session, lines):\n    handle = None\n    for line in lines:\n        if handle is not None and handle.exception():\n            return\n        handle = session.say(line)\n        await handle\n",
+    ),
+    EvaluationCase(
+        "inspected-in-later-closure",
+        Language.PYTHON,
+        _BAD.replace("    mark_confirmed()", "    return lambda: handle.exception()"),
+    ),
+    EvaluationCase(
+        "loop-without-inspection",
+        Language.PYTHON,
+        "import livekit\n\n\nasync def run(session, lines):\n    for line in lines:\n        handle = session.say(line)\n        await handle\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "comment-only-livekit",
+        Language.PYTHON,
+        _BAD.replace("import livekit\n", "# livekit notes\n"),
+    ),
+    EvaluationCase(
+        "from-import",
+        Language.PYTHON,
+        _BAD.replace("import livekit\n", "from livekit.agents import Agent\n"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
         "generate-reply",
         Language.PYTHON,
         _BAD.replace("session.say(", "session.generate_reply(instructions="),
