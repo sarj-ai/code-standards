@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "0b4160f9a9d3ecf22d85327a6db7c818df38d4dc93c0b7ab13b27bcdc24b9491",
-  "cliSha256": "cb7fe676112534f61e91db16fdeab495c4fec1c03ce05bb657fe5b57e66c7ef1",
+  "catalogSha256": "57b4b2be296bab31800eef5433d5159e25b8033965d25716bd94b313342d11be",
+  "cliSha256": "040e02c583aa2a79a310ea03e4dd619e7c95e88b1e9a18436d47bd9abc7776cd",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -14924,6 +14924,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-empty-before-validator-return": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/events.py",
+              "source": "from pydantic import BaseModel, model_validator\n\n\nclass Event(BaseModel):\n    kind: str\n\n    @model_validator(mode=\"before\")\n    @classmethod\n    def route(cls, data):\n        if \"legacy_kind\" in data:\n            raise ValueError(\"legacy_kind is no longer accepted\")\n        return data\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/events.py",
+          "id": "before-validator-names-the-key",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The unknown key is reported"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/events.py",
+              "source": "from pydantic import BaseModel, model_validator\n\n\nclass Event(BaseModel):\n    kind: str\n\n    @model_validator(mode=\"before\")\n    @classmethod\n    def route(cls, data):\n        if \"legacy_kind\" in data:\n            return None\n        return data\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/events.py",
+          "id": "before-validator-returns-none",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An unknown key discards the payload"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-enum-literal-comparison": {
       "examples": [
         {
@@ -15125,6 +15160,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A failed read looks like a missing score"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-false-default-in-patch-model": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/schemas.py",
+              "source": "from pydantic import BaseModel\n\n\nclass SettingsPatch(BaseModel):\n    name: str | None = None\n    notify: bool | None = False\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/schemas.py",
+          "id": "nullable-bool-defaults-false",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An omitted flag reads as an explicit False"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/schemas.py",
+              "source": "from pydantic import BaseModel\n\n\nclass SettingsPatch(BaseModel):\n    name: str | None = None\n    notify: bool | None = None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/schemas.py",
+          "id": "nullable-bool-defaults-none",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "An omitted flag stays unset"
         }
       ],
       "optionsSchemaSource": null
@@ -19145,6 +19215,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A helper only forwards its message"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-wall-clock-in-event-identity": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/events.py",
+              "source": "from datetime import UTC, datetime\n\n\nclass CallEvent:\n    def __init__(self, call_id: str) -> None:\n        self.call_id = call_id\n\n    def to_dict(self) -> dict[str, str]:\n        return {\"call_id\": self.call_id, \"at\": datetime.now(UTC).isoformat()}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/events.py",
+          "id": "clock-in-serializer",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Serializing the event stamps the current time"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/events.py",
+              "source": "from datetime import datetime\n\n\nclass CallEvent:\n    def __init__(self, call_id: str, occurred_at: datetime) -> None:\n        self.call_id = call_id\n        self.occurred_at = occurred_at\n\n    def to_dict(self) -> dict[str, str]:\n        return {\"call_id\": self.call_id, \"at\": self.occurred_at.isoformat()}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/events.py",
+          "id": "occurrence-time-in-serializer",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Serializing the event reports when it happened"
         }
       ],
       "optionsSchemaSource": null
