@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "0b4160f9a9d3ecf22d85327a6db7c818df38d4dc93c0b7ab13b27bcdc24b9491",
-  "cliSha256": "cb7fe676112534f61e91db16fdeab495c4fec1c03ce05bb657fe5b57e66c7ef1",
+  "catalogSha256": "d0f41bba62f75f30e5fa294ad9a97f3707c59170e122043c7f495e8092824a8d",
+  "cliSha256": "040e02c583aa2a79a310ea03e4dd619e7c95e88b1e9a18436d47bd9abc7776cd",
   "formatterVersions": {
-    "prettier": "3.10.1",
+    "prettier": "3.9.10",
     "prettierPluginSh": "0.20.2",
-    "prettierPluginToml": "4.1.0",
+    "prettierPluginToml": "3.0.2",
     "ruff": "0.17.6",
-    "sqlFormatter": "15.10.0",
+    "sqlFormatter": "15.9.0",
     "terraform": "1.17.2"
   },
   "rules": {
@@ -18444,6 +18444,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-task-spawn-in-constructor": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "jobs/relay.py",
+              "source": "import asyncio\n\n\nclass Relay:\n    def __init__(self, queue) -> None:\n        self._queue = queue\n        asyncio.create_task(self._drain())\n\n    async def _drain(self) -> None:\n        await self._queue.get()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "jobs/relay.py",
+          "id": "task-spawned-in-init",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The constructor starts a task nothing owns"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "jobs/relay.py",
+              "source": "import asyncio\n\n\nclass Relay:\n    def __init__(self, queue) -> None:\n        self._queue = queue\n        self._pump: asyncio.Task[None] | None = None\n\n    async def start(self) -> None:\n        self._pump = asyncio.create_task(self._drain())\n\n    async def close(self) -> None:\n        if self._pump is not None:\n            self._pump.cancel()\n\n    async def _drain(self) -> None:\n        await self._queue.get()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "jobs/relay.py",
+          "id": "task-spawned-in-start",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "An explicit start method owns the task"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-test-comments": {
       "examples": [
         {
@@ -18580,6 +18615,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Typed value carries the unit"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-uninspected-speech-handle-await": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "jobs/speech.py",
+              "source": "import livekit\n\n\nasync def confirm(session) -> None:\n    handle = session.say(\"Your transfer is ready\")\n    await handle\n    if handle.exception() is not None or handle.interrupted:\n        return\n    mark_confirmed()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "jobs/speech.py",
+          "id": "speech-awaited-checked",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The function checks the exception first"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "jobs/speech.py",
+              "source": "import livekit\n\n\nasync def confirm(session) -> None:\n    handle = session.say(\"Your transfer is ready\")\n    await handle\n    mark_confirmed()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "jobs/speech.py",
+          "id": "speech-awaited-unchecked",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The function continues without reading the failure"
         }
       ],
       "optionsSchemaSource": null
