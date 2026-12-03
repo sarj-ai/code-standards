@@ -84,17 +84,18 @@ def parse_annotation(annotation: ast.expr) -> ast.expr | None:
 
 
 def union_members(node: ast.expr) -> Iterator[ast.expr]:
-    match node:
-        case ast.BinOp(op=ast.BitOr(), left=left, right=right):
-            yield from union_members(left)
-            yield from union_members(right)
-        case ast.Subscript(value=value, slice=inner) if tail_name(value) in {"Optional", "Union"}:
-            for member in inner.elts if isinstance(inner, ast.Tuple) else [inner]:
-                yield from union_members(member)
-            if tail_name(value) == "Optional":
-                yield ast.Constant(value=None)
-        case _:
-            yield node
+    pending = [node]
+    while pending:
+        current = pending.pop()
+        match current:
+            case ast.BinOp(op=ast.BitOr(), left=left, right=right):
+                pending.extend((right, left))
+            case ast.Subscript(value=value, slice=inner) if tail_name(value) in {"Optional", "Union"}:
+                if tail_name(value) == "Optional":
+                    pending.append(ast.Constant(value=None))
+                pending.extend(reversed(inner.elts if isinstance(inner, ast.Tuple) else [inner]))
+            case _:
+                yield current
 
 
 def is_none(node: ast.expr) -> bool:

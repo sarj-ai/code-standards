@@ -75,6 +75,11 @@ def test_near_misses(body: str) -> None:
     assert not _lines(_HEAD + body)
 
 
+def test_deep_union_does_not_recurse() -> None:
+    members = " | ".join(["int"] * 3000)
+    assert not _lines(_HEAD + f"class A(BaseModel):\n    status: Phase | {members} | None = None\n")
+
+
 def test_tests_are_excluded() -> None:
     assert not _lines(_HEAD + "class A(BaseModel):\n    status: Phase | None = None\n", Path("tests/test_models.py"))
 
