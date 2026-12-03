@@ -32,6 +32,18 @@ ruleTester().run("no-one-sided-normalized-comparison", rule, {
     { name: "JSON.stringify is not a normalizer", code: "const same = JSON.stringify(a) === b;" },
     { name: "test file", filename: "src/a.test.ts", code: "const same = normalize(a) === b;" },
     { name: "custom normalizer pattern", options: [{ normalizers: "^clean$" }], code: "const same = normalize(a) === b;" },
+    { name: "member of a normalized value", code: "const same = normalize(a).length === b.length;" },
+    { name: "enum member", code: "const admin = normalizeRole(r) === Role.Admin;" },
+    { name: "constant name", code: "const ACTIVE = 'active';\nconst on = normalizeStatus(s) === ACTIVE;" },
+    { name: "uppercase imported constant", code: "import { ACTIVE } from './status';\nconst on = normalizeStatus(s) === ACTIVE;" },
+    { name: "imported lowercase name", code: "import { kind } from './kinds';\nconst on = normalizeStatus(s) === kind;" },
+    { name: "const string binding", code: "const kind = 'a';\nconst on = normalizeStatus(s) === kind;" },
+    { name: "typeof a normalized value", code: "const ok = typeof normalize(a) === kind;" },
+    { name: "length of a filtered match list", code: "const matches = items.filter((i) => normalize(i) === normalize(q));\nconst full = matches.length === count;" },
+    { name: "normalizer wrapped in another call", code: "const same = fmt(normalize(a)) === b;" },
+    { name: "helper with both normalized", code: "const same = isEqual(normalize(a), normalize(b));" },
+    { name: "helper with neither normalized", code: "const same = isEqual(a, b);" },
+    { name: "helper against a constant", code: "const same = isEqual(normalize(a), Mode.Light);" },
   ],
   invalid: [
     { name: "optional call", code: "const same = normalize?.(a) === b;", errors: flagged },
@@ -51,7 +63,8 @@ ruleTester().run("no-one-sided-normalized-comparison", rule, {
     { name: "inside a condition", code: "if (!isPending && normalize(draft) !== saved) save();", errors: flagged },
     { name: "template operand", code: "const same = normalize(a) === `${b}`;", errors: flagged },
     { name: "custom normalizer pattern", options: [{ normalizers: "^clean$" }], code: "const same = clean(a) === b;", errors: flagged },
-    { name: "nested call argument", code: "const same = fmt(normalize(a)) === b;", errors: flagged },
+    { name: "isEqual helper", code: "const same = isEqual(normalize(a), b);", errors: flagged },
+    { name: "member deepEqual helper", code: "const same = _.deepEqual(a, normalizeName(b));", errors: flagged },
   ],
 });
 

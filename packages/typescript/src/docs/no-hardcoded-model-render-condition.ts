@@ -12,15 +12,15 @@ export const NO_HARDCODED_MODEL_RENDER_CONDITION_DOCUMENTATION = {
   requiresTypeInformation: false,
   limitations: [
     "Checked: the value of `disabled`, `hidden` and `readOnly` (configurable with `attributes`), and the `&&` left side or ternary test of an expression child. A comparison inside a nested function is not followed.",
-    "A compared value counts when its last name is `model`, `modelId`, `modelName` or a camel-case form of them (`selectedModel`). Set `names` to include other names such as `provider`, which is off by default because a union of provider forms legitimately switches on it.",
-    "`===`, `!==`, `==`, `!=` against a string literal, and `[\"a\", \"b\"].includes(model)` with literal members, are checked.",
+    "A compared value counts when it is `model`, `modelId`, `modelName`, `modelSlug`, a `selected`, `current`, `active`, `chosen`, `picked`, `default` or `effective` form of them (`selectedModel`), or `model.id` and `model.name`. A bare `x.model` counts only when `x` looks like settings (`config`, `props`, `state`, `form`, `agent` and similar), so `car.model`, `viewModel` and `pricingModel` do not. Set `names` to include other names such as `provider`, which is off by default because a union of provider forms legitimately switches on it.",
+    "`===`, `!==`, `==`, `!=` against a non-empty string literal, `model.startsWith(\"gpt-\")` (also `endsWith` and `includes`), and `LIST.includes(model)` where `LIST` is an inline array or a const array of string literals, are checked. A const boolean initialised from such a comparison is followed when the condition reads it.",
   ],
   examples: [
     {
       id: "capability-flag",
       title: "Branch on a capability from metadata",
       outcome: "no-match",
-      files: [{ path: "src/picker.tsx", source: "export function Picker({ model }: { model: { supportsVoice: boolean } }) {\n  return <button disabled={!model.supportsVoice}>Voice</button>;\n}\n" }],
+      files: [{ path: "src/picker.tsx", source: "export function Picker({ model }: { model: { supportsStreaming: boolean } }) {\n  return <button disabled={!model.supportsStreaming}>Voice</button>;\n}\n" }],
       focusPath: "src/picker.tsx",
       expectedCount: 0,
       public: true,

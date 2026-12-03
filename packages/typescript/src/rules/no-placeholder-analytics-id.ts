@@ -15,7 +15,7 @@ import { analyticsProps, compileAnalyticsCallees, DEFAULT_ANALYTICS_CALLEES, nam
 
 const NAME = "no-placeholder-analytics-id";
 const DEFAULT_PLACEHOLDERS = ["new", "none", "unknown", ""] as const;
-const ID_KEY = /(?:^|_)id$|[a-z]Id$/u;
+const ID_KEY = /(?:^|_)id$|[a-z](?:Id|ID)$|^ID$/u;
 
 type Options = readonly [{ callees?: string; placeholders?: readonly string[] }];
 
@@ -73,13 +73,13 @@ export default defineRule({
         return !(isTestFile(file) || isGeneratedFile(file, context.sourceCode.text));
       },
       CallExpression(node: ESTree.CallExpression) {
-        const props = analyticsProps(node, callees);
-        if (props === null) return;
-        for (const { property, key } of namedProps(props)) {
-          if (!ID_KEY.test(key)) continue;
-          const placeholder = placeholderIn(property.value, placeholders);
-          if (placeholder === null) continue;
-          context.report({ node: placeholder, messageId: "noPlaceholderId", data: { key, value: context.sourceCode.getText(placeholder) } });
+        for (const props of analyticsProps(node, callees)) {
+          for (const { property, key } of namedProps(props)) {
+            if (!ID_KEY.test(key)) continue;
+            const placeholder = placeholderIn(property.value, placeholders);
+            if (placeholder === null) continue;
+            context.report({ node: placeholder, messageId: "noPlaceholderId", data: { key, value: context.sourceCode.getText(placeholder) } });
+          }
         }
       },
     };

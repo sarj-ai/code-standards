@@ -11,8 +11,8 @@ export const NO_HARDCODED_MODEL_ID_LIST_DOCUMENTATION = {
   category: "maintainability",
   requiresTypeInformation: false,
   limitations: [
-    "An array is reported when at least `minimumIds` (default 2) of its elements are string literals starting with a configured prefix (default `gpt-`, `claude-`, `gemini-`).",
-    "Test and generated files are skipped. Ids held in an object, a Set argument built from variables, or spread from another list are not checked.",
+    "An array is reported when at least `minimumIds` (default 2) of its elements are string literals, or objects with a property holding one, that start with a configured prefix (default `gpt-`, `claude-`, `gemini-`) and carry a digit or end in `-latest` or `-preview`, so `gpt-ad-top` and `claude-code` do not match. A gateway form such as `openai/gpt-5` counts.",
+    "Test, generated, story, mock, fixture, config, script, docs and e2e files are skipped, as are paths in `allowedPaths`. An array that is the receiver of `.includes(...)` inside a JSX condition is left to `no-hardcoded-model-render-condition`. Ids held in an object, a Set argument built from variables, or spread from another list are not checked.",
   ],
   examples: [
     {

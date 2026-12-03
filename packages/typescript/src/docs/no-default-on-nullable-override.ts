@@ -4,7 +4,7 @@ import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_DEFAULT_ON_NULLABLE_OVERRIDE_DOCUMENTATION = {
   defaultLevel: "warning",
-  summary: "Use .nullish() instead of .nullable().default() on override fields.",
+  summary: "Do not put a .default() on a nullable or nullish override field.",
   rationale:
     "For an override, a missing key means inherit and null means clear. A default on a nullable override fills the missing key, so a partial update silently replaces the inherited value.",
   remediation: "Declare the field with `.nullish()` and resolve the effective value where it is read.",
@@ -12,7 +12,7 @@ export const NO_DEFAULT_ON_NULLABLE_OVERRIDE_DOCUMENTATION = {
   requiresTypeInformation: false,
   runtimeImports: ["zod"],
   limitations: [
-    "Only files that import zod are checked. A `.default()` call whose receiver chain includes `.nullable()` is reported when the owning property or variable name matches `overrideNames` (default `override` or `inherit`, case-insensitive).",
+    "Only files that import zod are checked. A `.default()` call on a schema that accepts null is reported when the field, an enclosing field or the schema variable matches `overrideNames` (default `override` or `inherit`, case-insensitive, so `overrides: z.object({...})` and `TimeoutOverrideSchema` count). A schema accepts null through `.nullable()`, `.nullish()`, `.or(z.null())`, a `z.union` holding `z.null()`, or a `z.preprocess` or `.pipe` around one; the element schema of an array does not count. Flag names such as `allowOverride`, `canOverride` and `inheritedFlag` are skipped.",
     "Schemas built in another module and chained here only through an imported name are matched by the name of the owning property in this file.",
   ],
   examples: [

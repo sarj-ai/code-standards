@@ -10,7 +10,12 @@ import type { ESTree, Node } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { getPropertyName } from "../utils/static-string.js";
 
-export const DEFAULT_ANALYTICS_CALLEES = String.raw`^(?:track[A-Z]\w*|track|capture)$`;
+export const DEFAULT_ANALYTICS_CALLEES = String.raw`^(?:track[A-Z]\w*|track|capture|logEvent)$`;
+
+/** With the default callee pattern a member call also needs an analytics-looking receiver, so `camera.capture()` is not an event. */
+const ANALYTICS_RECEIVER = /analytics|posthog|mixpanel|segment|amplitude|telemetry|tracker|tracking|metrics|rudder|heap|events?$|^(?:ph|mp|ga|gtag|logger)$/iu;
+/** `trackById` and `trackByIndex` are list-rendering helpers, not events. */
+const NOT_AN_EVENT = /^track(?:By[A-Z]|Id$)/u;
 
 export function compileAnalyticsCallees(pattern: string | undefined): RegExp {
   try {
@@ -20,15 +25,28 @@ export function compileAnalyticsCallees(pattern: string | undefined): RegExp {
   }
 }
 
-/** The object literal carrying the event properties, or null when the call is not an analytics call. */
-export function analyticsProps(node: ESTree.CallExpression, callees: RegExp): ESTree.ObjectExpression | null {
+/** The object literals carrying the event properties (the last object argument and its nested `properties`), empty when the call is not an analytics call. */
+export function analyticsProps(node: ESTree.CallExpression, callees: RegExp): ESTree.ObjectExpression[] {
   const name = calleeName(node);
-  if (name === null || !callees.test(name)) return null;
+  const receiverMissing = callees.source === DEFAULT_ANALYTICS_CALLEES && !hasAnalyticsReceiver(node);
+  if (name === null || !callees.test(name) || NOT_AN_EVENT.test(name) || receiverMissing) return [];
   for (const argument of [...node.arguments].reverse()) {
     const value: Node = unwrapExpression(argument);
-    if (value.type === "ObjectExpression") return value;
+    if (value.type !== "ObjectExpression") continue;
+    const nested = namedProps(value).find(({ key }) => key === "properties" || key === "props");
+    const inner = nested === undefined ? null : unwrapExpression(nested.property.value);
+    return inner?.type === "ObjectExpression" ? [value, inner] : [value];
   }
-  return null;
+  return [];
+}
+
+function hasAnalyticsReceiver(node: ESTree.CallExpression): boolean {
+  const callee = unwrapExpression(node.callee);
+  if (callee.type !== "MemberExpression") return true;
+  let receiver: Node = unwrapExpression(callee.object);
+  while (receiver.type === "CallExpression") receiver = unwrapExpression(receiver.callee);
+  const name = receiver.type === "Identifier" ? receiver.name : receiver.type === "MemberExpression" ? getPropertyName(receiver) : null;
+  return name === null ? receiver.type === "ThisExpression" : ANALYTICS_RECEIVER.test(name);
 }
 
 function calleeName(node: ESTree.CallExpression): string | null {

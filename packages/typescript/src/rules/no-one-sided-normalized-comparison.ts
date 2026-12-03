@@ -40,6 +40,11 @@ function isConstantOperand(node: Node): boolean {
   return staticValue(value) !== null;
 }
 
+const CONSTANT_NAME = /^[A-Z][A-Z0-9_]*$/u;
+const PASCAL_NAME = /^[A-Z][a-z0-9]\w*$/u;
+const EQUALITY_HELPER = /^(?:isEqual|isEqualWith|isDeepEqual|deepEqual|deepEquals|equals?)$/u;
+const IMPORT_DEFINITIONS: ReadonlySet<string> = new Set(["ImportSpecifier", "ImportDefaultSpecifier", "ImportNamespaceSpecifier"]);
+
 export default defineRule({
   meta: {
     defaultOptions: [{ normalizers: DEFAULT_NORMALIZERS }],
@@ -63,6 +68,73 @@ export default defineRule({
   createOnce(context) {
     let normalizers = compile(undefined);
     let sourceCode: SourceCode;
+
+    return {
+      before() {
+        sourceCode = context.sourceCode;
+        const [options] = context.options as unknown as Options;
+        normalizers = compile(options.normalizers);
+        const file = { filename: context.filename, cwd: context.cwd };
+        return !(isTestFile(file) || isGeneratedFile(file, sourceCode.text));
+      },
+      BinaryExpression(node: ESTree.BinaryExpression) {
+        if (EQUALITY.has(node.operator)) compare(node, node.left, node.right);
+      },
+      CallExpression(node: ESTree.CallExpression) {
+        const name = calleeName(node);
+        const [left, right] = node.arguments;
+        const spread = left?.type === "SpreadElement" || right?.type === "SpreadElement";
+        if (name === null || !EQUALITY_HELPER.test(name) || left === undefined || right === undefined || spread) return;
+        compare(node, left, right);
+      },
+    };
+
+    function compare(report: Node, leftInput: Node, rightInput: Node): void {
+      const left = unwrapExpression(leftInput);
+      const right = unwrapExpression(rightInput);
+      if (isConstantOperand(left) || isConstantOperand(right)) return;
+      const normalizedLeft = normalizedOperand(left);
+      const normalizedRight = normalizedOperand(right);
+      const call = normalizedLeft ?? normalizedRight;
+      if (call === null || (normalizedLeft === null) === (normalizedRight === null)) return;
+      const other = normalizedLeft === null ? left : right;
+      if (normalizerIn(other) !== null || isFixedValue(other) || markedNormalized(other) || comparesAgainstOwnInput(call, other)) return;
+      context.report({ node: report, messageId: "oneSidedNormalization", data: { normalizer: calleeName(call) ?? "" } });
+    }
+
+    /** The normalizer call that is this operand itself, or the call its const binding was initialised from. */
+    function normalizedOperand(input: Node, depth = 0): ESTree.CallExpression | null {
+      if (depth > MAX_DEPTH) return null;
+      let node = unwrapExpression(input);
+      if (node.type === "AwaitExpression") node = unwrapExpression(node.argument);
+      if (node.type === "ChainExpression") node = unwrapExpression(node.expression);
+      if (node.type === "CallExpression") {
+        const name = calleeName(node);
+        return name !== null && normalizers.test(name) ? node : null;
+      }
+      if (node.type !== "Identifier") return null;
+      const definition = findVariable(sourceCode.getScope(node), node.name)?.defs[0]?.node;
+      if (definition?.type !== "VariableDeclarator" || definition.init === null || definition.init === undefined) return null;
+      return normalizedOperand(definition.init, depth + 1);
+    }
+
+    /** An operand that names a fixed value: an import, a constant, an enum or constant member. */
+    function isFixedValue(input: Node): boolean {
+      const node = unwrapExpression(input);
+      if (node.type === "Identifier") {
+        if (CONSTANT_NAME.test(node.name)) return true;
+        const definition = findVariable(sourceCode.getScope(node), node.name)?.defs[0]?.node;
+        if (definition === undefined) return false;
+        if (IMPORT_DEFINITIONS.has(definition.type) || definition.type === "TSEnumDeclaration") return true;
+        return definition.type === "VariableDeclarator" && definition.parent?.type === "VariableDeclaration" &&
+          definition.parent.kind === "const" && staticValue(definition.init) !== null;
+      }
+      if (node.type !== "MemberExpression") return false;
+      const property = getPropertyName(node);
+      if (property !== null && CONSTANT_NAME.test(property)) return true;
+      const object = unwrapExpression(node.object);
+      return object.type === "Identifier" && (PASCAL_NAME.test(object.name) || isFixedValue(object));
+    }
 
     /** The normalizer call inside an expression, or null. */
     function normalizerIn(input: Node, depth = 0): ESTree.CallExpression | null {
@@ -101,28 +173,5 @@ export default defineRule({
       if (definition?.type !== "VariableDeclarator" || definition.init === null || definition.init === undefined) return null;
       return normalizerIn(definition.init, depth + 1);
     }
-
-    return {
-      before() {
-        sourceCode = context.sourceCode;
-        const [options] = context.options as unknown as Options;
-        normalizers = compile(options.normalizers);
-        const file = { filename: context.filename, cwd: context.cwd };
-        return !(isTestFile(file) || isGeneratedFile(file, sourceCode.text));
-      },
-      BinaryExpression(node: ESTree.BinaryExpression) {
-        if (!EQUALITY.has(node.operator)) return;
-        const left = unwrapExpression(node.left);
-        const right = unwrapExpression(node.right);
-        if (isConstantOperand(left) || isConstantOperand(right)) return;
-        const normalizedLeft = normalizerIn(left);
-        const normalizedRight = normalizerIn(right);
-        const call = normalizedLeft ?? normalizedRight;
-        if (call === null || (normalizedLeft === null) === (normalizedRight === null)) return;
-        const other = normalizedLeft === null ? left : right;
-        if (markedNormalized(other) || comparesAgainstOwnInput(call, other)) return;
-        context.report({ node, messageId: "oneSidedNormalization", data: { normalizer: calleeName(call) ?? "" } });
-      },
-    };
   },
 });

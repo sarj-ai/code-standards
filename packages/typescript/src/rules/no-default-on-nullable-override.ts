@@ -26,18 +26,46 @@ function compile(pattern: string | undefined): RegExp {
   }
 }
 
-/** The method names chained inside a schema expression, outermost first. */
-function chainMethods(input: Node): string[] {
-  const methods: string[] = [];
+/** A flag about overrides, not an override: `allowOverride`, `canOverride`, `inheritedFlag`. */
+const FLAG_NAME = /^(?:allow|can|is|has|should|enable|disable)(?:[A-Z_]|$)|^inherited/u;
+
+function isNullSchema(input: Node): boolean {
+  const node = unwrapExpression(input);
+  if (node.type === "Literal") return node.value === null;
+  if (node.type !== "CallExpression") return false;
+  const callee = unwrapExpression(node.callee);
+  if (callee.type !== "MemberExpression") return false;
+  const method = getPropertyName(callee);
+  if (method === "null") return true;
+  const [argument] = node.arguments;
+  return method === "literal" && argument !== undefined && argument.type === "Literal" && argument.value === null;
+}
+
+function callAcceptsNull(method: string | null, args: ESTree.CallExpression["arguments"], depth: number): boolean {
+  const [first, second] = args;
+  if (method === "nullable" || method === "nullish") return true;
+  if (method === "or" || method === "pipe") return first !== undefined && first.type !== "SpreadElement" && (isNullSchema(first) || acceptsNull(first, depth + 1));
+  if (method === "preprocess") return second !== undefined && second.type !== "SpreadElement" && acceptsNull(second, depth + 1);
+  if (method !== "union" || first?.type !== "ArrayExpression") return false;
+  return first.elements.some((element) => element !== null && element.type !== "SpreadElement" && (isNullSchema(element) || acceptsNull(element, depth + 1)));
+}
+
+/**
+ * Whether the schema expression accepts null: a `.nullable()` or `.nullish()` link, an `.or(z.null())`,
+ * a `z.union` with `z.null()`, or a `z.preprocess` or `.pipe` wrapper around one. Element schemas of
+ * arrays and objects do not count.
+ */
+function acceptsNull(input: Node, depth = 0): boolean {
+  if (depth > 6) return false;
   let node = unwrapExpression(input);
   while (node.type === "CallExpression") {
     const callee = unwrapExpression(node.callee);
-    if (callee.type !== "MemberExpression") break;
+    if (callee.type !== "MemberExpression") return false;
     const method = getPropertyName(callee);
-    if (method !== null) methods.push(method);
+    if (callAcceptsNull(method, node.arguments, depth)) return true;
     node = unwrapExpression(callee.object);
   }
-  return methods;
+  return false;
 }
 
 /** The method names chained after `call`, as in `.default(3).nullable()`. */
@@ -65,21 +93,28 @@ function outerCall(call: ESTree.CallExpression): Node {
   return current;
 }
 
-/** The nearest property key or variable name that owns this schema expression. */
-function ownerName(node: Node): string | null {
+/** The property keys and variable names that enclose this schema expression, nearest first. */
+function ownerNames(node: Node): string[] {
+  const names: string[] = [];
   for (let parent = node.parent; parent !== null && parent !== undefined; parent = parent.parent) {
-    if (parent.type === "Property" || parent.type === "PropertyDefinition") return getPropertyName(parent);
-    if (parent.type === "VariableDeclarator") return parent.id.type === "Identifier" ? parent.id.name : null;
-    if (/(?:Statement|Declaration)$/u.test(parent.type)) return null;
+    if (parent.type === "Property" || parent.type === "PropertyDefinition") {
+      const name = getPropertyName(parent);
+      if (name !== null) names.push(name);
+    } else if (parent.type === "VariableDeclarator") {
+      if (parent.id.type === "Identifier") names.push(parent.id.name);
+      break;
+    } else if (/(?:Statement|Declaration)$/u.test(parent.type)) {
+      break;
+    }
   }
-  return null;
+  return names;
 }
 
 export default defineRule({
   meta: {
     defaultOptions: [{ overrideNames: DEFAULT_OVERRIDE_NAMES }],
     type: "problem",
-    docs: { description: "Use .nullish() instead of .nullable().default() on override fields.", url: docsUrl(NAME) },
+    docs: { description: "Do not put a .default() on a nullable or nullish override field.", url: docsUrl(NAME) },
     schema: [{
       type: "object",
       additionalProperties: false,
@@ -92,7 +127,7 @@ export default defineRule({
       },
     }],
     messages: {
-      noDefaultOnOverride: "`{{name}}` is an override, so a missing key must stay distinct from null. `.nullable().default()` fills the missing key and overwrites the inherited value. Use `.nullish()` and resolve the effective value where it is read.",
+      noDefaultOnOverride: "`{{name}}` is an override, so a missing key must stay distinct from null. A `.default()` on a nullable field fills the missing key and overwrites the inherited value. Use `.nullish()` without a default and resolve the effective value where it is read.",
     },
   },
   createOnce(context) {
@@ -111,9 +146,9 @@ export default defineRule({
       CallExpression(node: ESTree.CallExpression) {
         const callee = unwrapExpression(node.callee);
         if (callee.type !== "MemberExpression" || getPropertyName(callee) !== "default" ||
-          ![...chainMethods(callee.object), ...outerMethods(node)].includes("nullable")) return;
-        const name = ownerName(outerCall(node));
-        if (name === null || !overrideNames.test(name)) return;
+          !(acceptsNull(callee.object) || outerMethods(node).some((method) => method === "nullable" || method === "nullish"))) return;
+        const [name, ...enclosing] = ownerNames(outerCall(node));
+        if (name === undefined || FLAG_NAME.test(name) || ![name, ...enclosing].some((owner) => overrideNames.test(owner))) return;
         context.report({ node: callee.property, messageId: "noDefaultOnOverride", data: { name } });
       },
     };

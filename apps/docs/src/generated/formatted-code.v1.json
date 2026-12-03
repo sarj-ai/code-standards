@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "a2ddaad5083da7a3718b66c5d9921f13b0ea208d9918ec9ec64be171c50fd4c6",
+  "catalogSha256": "2fc6792c483b59ce9b63ce4e842534b85fbec9c417f6b33b82e623fc8a87060e",
   "cliSha256": "040e02c583aa2a79a310ea03e4dd619e7c95e88b1e9a18436d47bd9abc7776cd",
   "formatterVersions": {
     "prettier": "3.10.1",
@@ -4656,7 +4656,7 @@
           "title": "List model ids by hand"
         }
       ],
-      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allowedPaths\": {\n      \"description\": \"Glob patterns, relative to the working directory, of the catalog modules allowed to list model ids.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    },\n    \"minimumIds\": {\n      \"description\": \"How many model ids an array needs before it is reported.\",\n      \"minimum\": 1,\n      \"type\": \"integer\"\n    },\n    \"prefixes\": {\n      \"description\": \"Prefixes that mark a string as a model id.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allowedPaths\": {\n      \"description\": \"Glob patterns, relative to the working directory, of the catalog modules allowed to list model ids, added to the built-in exemptions (stories, mocks, fixtures, config, scripts, docs).\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    },\n    \"minimumIds\": {\n      \"description\": \"How many model ids an array needs before it is reported.\",\n      \"minimum\": 1,\n      \"type\": \"integer\"\n    },\n    \"prefixes\": {\n      \"description\": \"Prefixes that mark a string as a model id; the rest of the id must carry a digit or end in `-latest` or `-preview`.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-hardcoded-model-render-condition": {
       "examples": [
@@ -4665,7 +4665,7 @@
           "files": [
             {
               "path": "src/picker.tsx",
-              "source": "export function Picker({ model }: { model: { supportsVoice: boolean } }) {\n  return <button disabled={!model.supportsVoice}>Voice</button>;\n}\n"
+              "source": "export function Picker({ model }: { model: { supportsStreaming: boolean } }) {\n  return <button disabled={!model.supportsStreaming}>Voice</button>;\n}\n"
             }
           ],
           "fixedFiles": [],

@@ -11,8 +11,8 @@ export const NO_PLACEHOLDER_ANALYTICS_ID_DOCUMENTATION = {
   category: "correctness",
   requiresTypeInformation: false,
   limitations: [
-    "An analytics call is a call whose callee name matches `callees` (default: `track`, `trackSomething` and `capture`, as a function or a member call); its property object is the last object literal argument.",
-    "Properties whose key ends in `id` or `_id` are checked. The value may be the literal itself, a `??`, `||` or `&&` fallback to it, or a conditional branch. Values built in a separate variable are not followed.",
+    "An analytics call is a call whose callee name matches `callees` (default: `track`, `trackSomething`, `capture` and `logEvent`, as a function or a member call; `trackById` and `trackByIndex` are skipped, and with the default pattern a member call needs an analytics-looking receiver such as `posthog` or `analytics`, so `camera.capture()` is not one). Its property object is the last object literal argument, plus a nested `properties` object.",
+    "Properties whose key is `id`, ends in `_id`, or ends in `Id` or `ID` are checked. The value may be the literal itself, a `??`, `||` or `&&` fallback to it, or a conditional branch. Values built in a separate variable are not followed.",
   ],
   examples: [
     {
