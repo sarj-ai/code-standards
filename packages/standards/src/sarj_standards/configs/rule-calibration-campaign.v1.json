@@ -4079,6 +4079,30 @@
       "state": "pending",
       "evidence": "An in-process FastAPI fixture returned success while retaining the old value after an explicit null. The pinned Python gates passed the broken fixture. SARJ631 found both direct null-filtering variants and left three valid controls and 57 consumer router files clean. The two missed variants used an intermediate mapping or exclude_defaults.",
       "outcome": "Stage SARJ631 as a warning with a manual repair for direct JSON Merge Patch updates on plain local Pydantic models. Keep broader calibration pending."
+    },
+    {
+      "task": "rule-audit/python/require-oauth-callback-error-params",
+      "family": "python",
+      "ruleId": "require-oauth-callback-error-params",
+      "state": "pending",
+      "evidence": "RFC 6749 section 4.1.2 returns error, error_description and state instead of code when authorization is denied, and a FastAPI route that requires code answers that redirect with a 422. An isolated scan of 22,427 files from 296 pinned third-party distributions and 3,076 files from a consumer repository found no hit and no crash. The consumer's two authorization callbacks already take code as optional and declare error; a review comment on one of them had found the required-code form.",
+      "outcome": "Ship SARJ640 at WARNING without autofix as a preventive check. Callbacks are routes with both code and state request parameters; a missing error_description alone is not reported. Continue calibration across consumers before promotion."
+    },
+    {
+      "task": "rule-audit/python/no-raw-redirect-target-check",
+      "family": "python",
+      "ruleId": "no-raw-redirect-target-check",
+      "state": "pending",
+      "evidence": "Browsers follow //host, /\\host and https:///host to another origin, and a startswith('/') or parsed netloc comparison accepts them. An isolated scan of 22,427 files from 296 pinned third-party distributions and 3,076 files from a consumer repository found no hit and no crash. The consumer defect that motivated the check was inside a validation helper with no redirect in the same function, which this check does not report.",
+      "outcome": "Ship SARJ641 at WARNING without autofix as a preventive check for a raw check and a redirect sink in one function. Helper-level parsing correctness needs browser-parsing knowledge and stays with review. Continue calibration before promotion."
+    },
+    {
+      "task": "rule-audit/python/require-request-model-length-bounds",
+      "family": "python",
+      "ruleId": "require-request-model-length-bounds",
+      "state": "pending",
+      "evidence": "A request-model str or list field without min_length accepts empty values and without max_length accepts any size. An isolated scan of 22,427 files from 296 pinned third-party distributions found no hit (no FastAPI request models). A consumer repository reported 75 warnings in 25 router files; reading each, 74 are unbounded user-supplied strings or lists and 1 is a frozenset of enum members whose size the enum already bounds. No crash was observed.",
+      "outcome": "Ship SARJ642 at WARNING without autofix. Same-file request models and their same-file nested and base models only; an empty default requires only max_length. Continue calibration before promotion."
     }
   ]
 }

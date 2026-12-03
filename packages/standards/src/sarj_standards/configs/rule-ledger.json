@@ -128,6 +128,7 @@
       "no-pydantic-validator-decorator",
       "no-random-uuid-in-sql",
       "no-raw-connection-in-tests",
+      "no-raw-redirect-target-check",
       "no-raw-source-text-test-oracle",
       "no-recording-store",
       "no-redundant-attribute-unpacking",
@@ -265,6 +266,7 @@
       "require-injectable-retry-sleep",
       "require-keyword-only-swap-prone-params",
       "require-nodecode-for-splitting-settings-field",
+      "require-oauth-callback-error-params",
       "require-port-for-service",
       "require-precise-factory-signature",
       "require-public-dependency-contract",
@@ -272,6 +274,7 @@
       "require-pydantic-for-mapping-shape",
       "require-pydantic-for-structured-payload",
       "require-pydantic-ordinal-lower-bound",
+      "require-request-model-length-bounds",
       "require-total-enum-mapping",
       "restated-test-docstring",
       "server-proxied-file-upload",
@@ -813,7 +816,10 @@
       "SARJ621",
       "SARJ624",
       "SARJ625",
-      "SARJ631"
+      "SARJ631",
+      "SARJ640",
+      "SARJ641",
+      "SARJ642"
     ],
     "sql": [
       "SARJ101",

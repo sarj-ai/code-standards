@@ -269,6 +269,7 @@ from sarj_python_lint.rules.no_per_call_type_adapter import NoPerCallTypeAdapter
 from sarj_python_lint.rules.no_psycopg_execution_in_loop import NoPsycopgExecutionInLoop
 from sarj_python_lint.rules.no_pydantic_validation_opt_out import NoPydanticValidationOptOut
 from sarj_python_lint.rules.no_pydantic_validator_decorator import NoPydanticValidatorDecorator
+from sarj_python_lint.rules.no_raw_redirect_target_check import NoRawRedirectTargetCheck
 from sarj_python_lint.rules.no_recording_store import NoRecordingStore
 from sarj_python_lint.rules.no_redundant_local_alias import NoRedundantLocalAlias
 from sarj_python_lint.rules.no_redundant_sql_alias import NoRedundantSqlAlias
@@ -326,6 +327,8 @@ from sarj_python_lint.rules.redundant_test_constructor_forwarder import Redundan
 from sarj_python_lint.rules.repeated_unimplemented_test_contract import RepeatedUnimplementedTestContract
 from sarj_python_lint.rules.require_exp_on_jwt_decode import RequireExpOnJwtDecode
 from sarj_python_lint.rules.require_hidden_settings_input import RequireHiddenSettingsInput
+from sarj_python_lint.rules.require_oauth_callback_error_params import RequireOauthCallbackErrorParams
+from sarj_python_lint.rules.require_request_model_length_bounds import RequireRequestModelLengthBounds
 from sarj_python_lint.rules.require_total_enum_mapping import RequireTotalEnumMapping
 from sarj_python_lint.rules.server_proxied_file_upload import ServerProxiedFileUpload
 from sarj_python_lint.rules.service_singleton_delegates_to_bulk import ServiceSingletonDelegatesToBulk
@@ -339,6 +342,9 @@ from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOr
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        RequireRequestModelLengthBounds.id: RequireRequestModelLengthBounds,
+        NoRawRedirectTargetCheck.id: NoRawRedirectTargetCheck,
+        RequireOauthCallbackErrorParams.id: RequireOauthCallbackErrorParams,
         StableRetryIdempotencyKey.id: StableRetryIdempotencyKey,
         NoEagerAsyncioTaskFanout.id: NoEagerAsyncioTaskFanout,
         PreserveJsonMergePatchNulls.id: PreserveJsonMergePatchNulls,
