@@ -196,6 +196,8 @@ def _inner_config(config: ast.ClassDef) -> Iterator[tuple[str, ast.expr]]:
                 | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value)
             ):
                 yield name, value
+            case _:
+                continue
 
 
 def _config_value(statement: ast.stmt) -> ast.expr | None:

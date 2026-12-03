@@ -211,4 +211,6 @@ def _local_names(context: PythonFileContext) -> frozenset[str]:
                 names.update(target.id for target in targets if isinstance(target, ast.Name))
             case ast.AnnAssign(target=ast.Name(id=name)):
                 names.add(name)
+            case _:
+                continue
     return frozenset(names)
