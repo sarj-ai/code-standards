@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "0b4160f9a9d3ecf22d85327a6db7c818df38d4dc93c0b7ab13b27bcdc24b9491",
-  "cliSha256": "2bc522302ee1504629bbb6843886839b737311e99fd8132139f2b291cad39e40",
+  "catalogSha256": "f7a673e64459ae87be0c0c6345992d32c0b88d0cbd7a1effcc29f467cd24e5b2",
+  "cliSha256": "80b8cd2bb4c80facac2e6b6d9b85284b48206b3b22805cc7eb94455cc5eeb48b",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -21844,7 +21844,7 @@
           "files": [
             {
               "path": "app/models.py",
-              "source": "from pydantic import BaseModel\n\n\nclass State(BaseModel):\n    in_use_by: str | None\n    in_use_by_name: str | None\n    in_use_since: str | None\n"
+              "source": "from pydantic import BaseModel\n\n\nclass State(BaseModel):\n    in_use_by: str | None\n    in_use_by_name: str | None\n    in_use_since: str | None\n\n\ndef from_usage(usage: dict[str, str] | None) -> State:\n    return State(\n        in_use_by=usage[\"id\"] if usage is not None else None,\n        in_use_by_name=usage.get(\"name\") if usage is not None else None,\n        in_use_since=usage[\"since\"] if usage is not None else None,\n    )\n"
             }
           ],
           "fixedFiles": [],
