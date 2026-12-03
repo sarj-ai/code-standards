@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
@@ -20,6 +21,9 @@ _LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 _MARKUP = re.compile(r"[`*_#>\[\]()|~]")
 _SPACES = re.compile(r"\s+")
 _SUFFIXES = frozenset({".md", ".mdx", ".prompt"})
+_HISTORY_NAME = re.compile(r"^(?:changelog|history|news|releases?)\b", re.IGNORECASE)
+_BRANCH = re.compile(r"^\s*\{%-?\s*(?:else|elif|endif)\b")
+_INDENTED = re.compile(r"^(?: {4,}|\t)")
 _PROMPT_SUFFIXES = frozenset({".txt", ".j2", ".jinja", ".jinja2"})
 _EXAMPLE_PATH = PurePosixPath("AGENTS.md")
 _RULE_TEXT = "Always run the focused test suite for the changed package before asking anyone for a review."
@@ -57,7 +61,12 @@ class RepeatedInstructionText(Rule):
                 f"items and sentences of at least {_MIN_WORDS} words. Reworded repetition and near duplicates are not "
                 "found."
             ),
-            "Code fences, tables, headings, HTML comments and front matter are skipped. A repeated paragraph is reported once, not once per sentence.",
+            (
+                "Code fences, indented code, blockquotes, tables, headings, HTML comments and front matter are skipped, "
+                "as are changelog and history files. A repeated paragraph is reported once, not once per sentence. "
+                "Jinja templates are compared per branch (`else`, `elif`, `endif` start a new one). Deliberate repetition "
+                "such as few-shot examples is still reported."
+            ),
             "Compares within one file only; repetition across files is not checked.",
         ),
         examples=(
@@ -93,25 +102,39 @@ class RepeatedInstructionText(Rule):
                 code=self.documentation.code,
                 message=f"This {unit.kind} repeats the one on line {original}; keep a single copy.",
             )
-            for unit, original in _repeats(source)
+            for segment in _branches(path, source)
+            for unit, original in _repeats(segment)
         ]
+
+
+def _branches(path: Path, source: str) -> list[str]:
+    if path.suffix.casefold() not in _PROMPT_SUFFIXES or "{%" not in source:
+        return [source]
+    lines = source.splitlines()
+    cuts = [0, *(i for i, line in enumerate(lines) if _BRANCH.match(line)), len(lines)]
+    return [
+        "\n".join(line if start <= i < end else "" for i, line in enumerate(lines)) for start, end in pairwise(cuts)
+    ]
 
 
 def _is_prompt(path: Path) -> bool:
     suffix = path.suffix.casefold()
-    return suffix in _SUFFIXES or (suffix in _PROMPT_SUFFIXES and "prompts" in {part.casefold() for part in path.parts})
+    parts = {part.casefold() for part in path.parts}
+    if _HISTORY_NAME.match(path.name) or not parts.isdisjoint({"changelog", "changelogs"}):
+        return False
+    return suffix in _SUFFIXES or (suffix in _PROMPT_SUFFIXES and not parts.isdisjoint({"prompt", "prompts"}))
 
 
 def _repeats(source: str) -> list[tuple[_Unit, int]]:
-    first: dict[str, int] = {}
+    first: dict[str, tuple[int, int]] = {}
     covered: set[int] = set()
     repeats: list[tuple[_Unit, int]] = []
     ordered = sorted(_units(source), key=lambda unit: (unit.line, unit.kind != "paragraph"))
     for unit in ordered:
         if unit.line in covered and unit.kind == "sentence":
             continue
-        original = first.setdefault(unit.key, unit.line)
-        if original == unit.line:
+        original, original_end = first.setdefault(unit.key, (unit.line, unit.end_line))
+        if original <= unit.line <= original_end:
             continue
         repeats.append((unit, original))
         covered.update(range(unit.line, unit.end_line + 1))
@@ -134,6 +157,8 @@ def _prose_blocks(source: str) -> list[tuple[int, list[tuple[int, str]]]]:
     current: list[tuple[int, str]] = []
     fence: str | None = None
     comment = False
+    indented = False
+    previous_blank = True
     lines = source.splitlines()
     start = 1 if lines[:1] == ["---"] and "---" in lines[1:] else 0
     if start:
@@ -143,12 +168,22 @@ def _prose_blocks(source: str) -> list[tuple[int, list[tuple[int, str]]]]:
         if fence is not None:
             fence = None if stripped.startswith(fence) else fence
             continue
+        indented = (
+            bool(stripped)
+            and _LIST_ITEM.match(line) is None
+            and _INDENTED.match(line) is not None
+            and (previous_blank or indented)
+        )
+        previous_blank = not stripped
+        if indented:
+            current = _flush(blocks, current)
+            continue
         if (opening := _FENCE.match(line)) is not None:
             fence = opening.group(1)
             current = _flush(blocks, current)
             continue
         comment = _comment_state(stripped, inside=comment)
-        skipped = comment or stripped.startswith(("<!--", "|", "#", "---", "***", "<")) or not stripped
+        skipped = comment or stripped.startswith(("<!--", "|", "#", "---", "***", "<", ">")) or not stripped
         if skipped:
             current = _flush(blocks, current)
             continue

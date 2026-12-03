@@ -28,6 +28,7 @@ _BASELINE_NAMES = (
     "secrets_baseline.json",
 )
 _FALSE_VALUES = frozenset({"false", "0", ""})
+_PROSE_SUFFIXES = (".md", ".mdx", ".txt", ".rst", ".adoc")
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,7 +65,10 @@ class NoCollapsedSecretsBaseline(Rule):
             ),
             (
                 "Attributes are tracked per identical pattern text: a later line with the same pattern that unsets "
-                "the attribute clears it. Overrides written under a different pattern are not followed."
+                "the attribute clears it, and `!diff` or `diff` clears `-diff`. Overrides written under a different "
+                "pattern, `[attr]` macros, a bare `*` pattern and baselines whose name lacks the text `secret` "
+                "(for example `baseline.json` in a `secrets/` directory) are not followed. Documentation files "
+                "(`.md`, `.txt`, `.rst`) are never treated as the baseline."
             ),
         ),
         references=("https://git-scm.com/docs/gitattributes",),
@@ -131,7 +135,7 @@ def _apply(active: set[str], token: str) -> bool:
     if token.startswith(("-", "!")):
         name = token[1:]
         active.discard(name)
-        if name == "binary":
+        if name in {"binary", "diff"}:
             active.discard("-diff")
         if token.startswith("-") and name == "diff":
             active.add("-diff")
@@ -158,7 +162,7 @@ def _hides_review(name: str) -> bool:
 
 def _names_secrets_baseline(pattern: str) -> bool:
     leaf = pattern.rstrip("/").rpartition("/")[2].casefold()
-    if "secret" not in leaf:
+    if "secret" not in leaf or leaf.endswith(_PROSE_SUFFIXES):
         return False
     if "baseline" in leaf and not any(char in leaf for char in "*?["):
         return True

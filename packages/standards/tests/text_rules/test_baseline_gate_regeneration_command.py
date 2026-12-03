@@ -98,3 +98,20 @@ def test_update_flag_anywhere_in_the_file_documents_regeneration(rule: BaselineG
 def test_update_option_names_document_regeneration(option: str, rule: BaselineGateRegenerationCommand) -> None:
     source = f'HELP = "baseline may only shrink"\n{"x = 1\n" * 40}{option} = 1\n'
     assert rule.check(Path("cli.py"), source) == []
+
+
+def test_baseline_word_must_share_the_line(rule: BaselineGateRegenerationCommand) -> None:
+    source = 'css = {alignItems: "baseline"}\n// the cache may only shrink\n'
+    assert rule.check(Path("a.ts"), source) == []
+
+
+@pytest.mark.parametrize(
+    "prose", ["make sure to look", "just delete the entries", "make it smaller", "just remove them"]
+)
+def test_prose_make_and_just_are_not_commands(prose: str, rule: BaselineGateRegenerationCommand) -> None:
+    source = f"# baseline may only shrink, {prose}\n"
+    assert len(rule.check(Path("gate.sh"), source)) == 1
+
+
+def test_just_recipe_still_counts(rule: BaselineGateRegenerationCommand) -> None:
+    assert rule.check(Path("gate.sh"), "# baseline may only shrink: just update-baseline\n") == []

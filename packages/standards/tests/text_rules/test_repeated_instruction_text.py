@@ -77,3 +77,40 @@ def test_prompt_templates_only_under_a_prompts_directory(rule: RepeatedInstructi
     assert len(rule.check(Path("agent.prompt"), source)) == 1
     assert rule.check(Path("notes/system.txt"), source) == []
     assert rule.check(Path("module.py"), source) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        f"{_LONG}\n\n    {_LONG}\n",
+        f"{_LONG}\n\n> {_LONG}\n",
+        f"{_LONG}\n\n> ```\n> {_LONG}\n> ```\n",
+        f"{_LONG}\n\n```\n    {_LONG}\n```\n",
+    ],
+)
+def test_indented_code_and_blockquotes_are_skipped(source: str, rule: RepeatedInstructionText) -> None:
+    assert rule.check(Path("a.md"), source) == []
+
+
+def test_indented_list_continuation_is_still_checked(rule: RepeatedInstructionText) -> None:
+    source = f"- {_LONG}\n- other text that is long enough to count as one whole list item here.\n  - {_LONG}\n"
+    assert len(rule.check(Path("a.md"), source)) == 1
+
+
+@pytest.mark.parametrize("name", ["CHANGELOG.md", "history.md", "docs/changelog/v1.md"])
+def test_changelogs_repeat_by_design(name: str, rule: RepeatedInstructionText) -> None:
+    assert rule.check(Path(name), f"- {_LONG}\n- {_LONG}\n") == []
+
+
+def test_a_sentence_is_not_a_repeat_of_its_own_paragraph(rule: RepeatedInstructionText) -> None:
+    assert rule.check(Path("a.md"), f"(\n{_LONG}\n") == []
+
+
+def test_singular_prompt_directory_is_checked(rule: RepeatedInstructionText) -> None:
+    assert len(rule.check(Path("prompt/sys.txt"), f"{_LONG}\n\n{_LONG}\n")) == 1
+
+
+def test_jinja_branches_are_not_compared(rule: RepeatedInstructionText) -> None:
+    branches = f"{{% if a %}}\n{_LONG}\n{{% else %}}\n{_LONG}\n{{% endif %}}\n"
+    assert rule.check(Path("prompts/a.j2"), branches) == []
+    assert len(rule.check(Path("prompts/a.j2"), f"{_LONG}\n\n{_LONG}\n{{% if a %}}\nx\n{{% endif %}}\n")) == 1

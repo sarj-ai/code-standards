@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from configparser import ConfigParser, Error as ConfigParserError
 from dataclasses import dataclass
-from fnmatch import fnmatchcase
+from fnmatch import fnmatch, fnmatchcase
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -10,7 +10,7 @@ import shlex
 import tomllib
 from typing import final, override
 
-from pydantic import JsonValue, RootModel, ValidationError
+from pydantic import BaseModel, ConfigDict, JsonValue, RootModel, ValidationError
 
 from sarj_standards.libs.linting.text_rule_base import Finding, Rule, RuleMeta
 from sarj_standards.libs.rules import DefaultLevel, ExampleFile, ExpectedOutcome, Language, RuleCategory, RuleExample
@@ -29,6 +29,16 @@ class _Mapping(RootModel[dict[str, JsonValue]]):
     pass
 
 
+class _Tools(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    pytest: dict[str, JsonValue] | None = None
+
+
+class _Pyproject(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    tool: _Tools | None = None
+
+
 class _Objects(RootModel[list[JsonValue]]):
     pass
 
@@ -39,6 +49,7 @@ class _Settings:
     python_files: tuple[str, ...]
     norecursedirs: tuple[str, ...]
     ignores: tuple[str, ...]
+    ignore_globs: tuple[str, ...]
 
 
 _TEST_DEFINITION = re.compile(r"^\s*(?:async\s+def\s+test|def\s+test|class\s+Test)", re.MULTILINE)
@@ -67,12 +78,14 @@ class UncollectedTestFile(Rule):
             ),
             (
                 "Only configured `testpaths` define the collected roots. CI jobs that pass explicit paths to pytest "
-                "bypass `testpaths` and are not parsed; a configuration without `testpaths` collects the whole tree."
+                "bypass `testpaths` and are not parsed; a configuration without `testpaths`, or whose `testpaths` match no "
+                "existing path, is not checked because pytest then collects the whole tree. Only the file pytest "
+                "picks in a directory is checked (`pytest.ini`, then `pyproject.toml`, `tox.ini`, `setup.cfg`)."
             ),
             (
                 "Test files are files matching `python_files` (default `test_*.py` and `*_test.py`) that define a `test*` function or "
                 "`Test*` class, so source modules that merely end in `_test.py` are ignored. Hidden, vendored, "
-                "build and `norecursedirs` directories, `--ignore` options in `addopts`, and nested projects with their "
+                "build and `norecursedirs` directories, `--ignore` and `--ignore-glob` options in `addopts`, and nested projects with their "
                 "own `pyproject.toml` or `pytest.ini` are skipped. `conftest.py` ignore lists are not read."
             ),
         ),
@@ -109,7 +122,7 @@ class UncollectedTestFile(Rule):
 
     @override
     def check(self, path: Path, source: str) -> list[Finding]:
-        settings = _load(path, source) if path.name in _CONFIG_NAMES else None
+        settings = _load(path, source) if path.name in _CONFIG_NAMES and _is_active_config(path, source) else None
         outside = [] if settings is None else _uncollected(path.resolve().parent, settings)
         if not outside:
             return []
@@ -125,6 +138,37 @@ class UncollectedTestFile(Rule):
                 ),
             )
         ]
+
+
+_PRECEDENCE = ("pytest.ini", "pyproject.toml", "tox.ini", "setup.cfg")
+
+
+def _is_active_config(path: Path, source: str) -> bool:
+    for name in _PRECEDENCE:
+        text = source if name == path.name else _sibling(path.parent / name)
+        if text is not None and _configures_pytest(name, text):
+            return name == path.name
+    return False
+
+
+def _sibling(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError, UnicodeDecodeError:
+        return None
+
+
+def _configures_pytest(name: str, text: str) -> bool:
+    if name == "pytest.ini":
+        return True
+    if name == "pyproject.toml":
+        return _pytest_table(text) is not None
+    parser = ConfigParser(interpolation=None)
+    try:
+        parser.read_string(text)
+    except ConfigParserError:
+        return False
+    return parser.has_section("tool:pytest" if name == "setup.cfg" else "pytest")
 
 
 def _load(path: Path, source: str) -> _Settings | None:
@@ -156,7 +200,8 @@ def _settings(mapping: dict[str, JsonValue]) -> _Settings | None:
         testpaths=testpaths,
         python_files=_words(mapping.get("python_files")) or _DEFAULT_PATTERNS,
         norecursedirs=_words(mapping.get("norecursedirs")),
-        ignores=_ignores(mapping.get("addopts")),
+        ignores=_ignores(mapping.get("addopts"), "--ignore"),
+        ignore_globs=_ignores(mapping.get("addopts"), "--ignore-glob"),
     )
 
 
@@ -170,7 +215,7 @@ def _words(value: JsonValue) -> tuple[str, ...]:
             return ()
 
 
-def _ignores(addopts: JsonValue) -> tuple[str, ...]:
+def _ignores(addopts: JsonValue, option: str) -> tuple[str, ...]:
     try:
         tokens = shlex.split(addopts) if isinstance(addopts, str) else list(_words(addopts))
     except ValueError:
@@ -178,7 +223,7 @@ def _ignores(addopts: JsonValue) -> tuple[str, ...]:
     found: list[str] = []
     for index, token in enumerate(tokens):
         flag, separator, value = token.partition("=")
-        if flag not in {"--ignore", "--ignore-glob"}:
+        if flag != option:
             continue
         if separator:
             found.append(value)
@@ -188,13 +233,19 @@ def _ignores(addopts: JsonValue) -> tuple[str, ...]:
 
 
 def _toml_settings(source: str) -> _Settings | None:
-    try:
-        data = tomllib.loads(source)
-    except tomllib.TOMLDecodeError:
+    pytest = _pytest_table(source)
+    if pytest is None:
         return None
-    pytest = _mapping(_mapping(data.get("tool")).get("pytest"))
     options = _mapping(pytest.get("ini_options")) or pytest
     return _settings(options)
+
+
+def _pytest_table(source: str) -> dict[str, JsonValue] | None:
+    try:
+        project = _Pyproject.model_validate(tomllib.loads(source))
+    except tomllib.TOMLDecodeError, ValidationError:
+        return None
+    return None if project.tool is None else project.tool.pytest
 
 
 def _mapping(value: JsonValue) -> dict[str, JsonValue]:
@@ -206,6 +257,8 @@ def _mapping(value: JsonValue) -> dict[str, JsonValue]:
 
 def _uncollected(base: Path, settings: _Settings) -> list[str]:
     roots = _roots(base, settings)
+    if not roots:
+        return []
     found: list[str] = []
     seen = 0
     for current, directories, files in os.walk(base):
@@ -226,9 +279,18 @@ def _roots(base: Path, settings: _Settings) -> tuple[Path, ...]:
     roots: list[Path] = []
     for entry in settings.testpaths:
         pattern = entry.removeprefix("./")
-        matches = [base / pattern] if not any(char in pattern for char in "*?[") else sorted(base.glob(pattern))
-        roots.extend(match.resolve() for match in matches if match.exists())
+        roots.extend(match.resolve() for match in sorted(_expand(base, pattern)))
     return tuple(roots)
+
+
+def _expand(base: Path, pattern: str) -> list[Path]:
+    target = Path(pattern)
+    if target.is_absolute():
+        base, pattern = Path(target.anchor), target.relative_to(target.anchor).as_posix()
+    try:
+        return list(base.glob(pattern)) if pattern != "." else [base]
+    except NotImplementedError, ValueError:
+        return []
 
 
 def _is_uncollected(file: Path, base: Path, settings: _Settings, roots: tuple[Path, ...]) -> bool:
@@ -237,8 +299,21 @@ def _is_uncollected(file: Path, base: Path, settings: _Settings, roots: tuple[Pa
     return (
         any(fnmatchcase(file.name, pattern) for pattern in settings.python_files)
         and relative not in ignored
+        and not _glob_ignored(file, relative, settings.ignore_globs)
         and not any(file.resolve().is_relative_to(root) for root in roots)
         and _defines_tests(file)
+    )
+
+
+def _glob_ignored(file: Path, relative: str, patterns: tuple[str, ...]) -> bool:
+    absolute = file.as_posix()
+    return any(
+        fnmatch(file.name, pattern)
+        if "/" not in pattern
+        else any(
+            fnmatch(candidate, option) for candidate in (absolute, relative) for option in (pattern, f"*/{pattern}")
+        )
+        for pattern in patterns
     )
 
 

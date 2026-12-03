@@ -61,6 +61,8 @@ def test_flags_hidden_baseline(line: str, rule: NoCollapsedSecretsBaseline) -> N
         "secrets/** linguist-generated\n",
         "# .secrets.baseline linguist-generated\n",
         ".secrets.baseline\n",
+        ".secrets.baseline -diff\n.secrets.baseline !diff\n",
+        "docs/secret-baseline-guide.md linguist-generated\n",
     ],
 )
 def test_accepts_visible_or_unrelated(source: str, rule: NoCollapsedSecretsBaseline) -> None:

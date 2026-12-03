@@ -19,7 +19,7 @@ _SHRINK = re.compile(r"shrink[- ]only|only\s+(?:ever\s+)?shrink|only\s+be\s+(?:s
 _BASELINE = re.compile(r"baseline|allow-?list|ratchet|suppression", re.IGNORECASE)
 _COMMAND = re.compile(
     r"""
-    (?<![\w-])(?:make|just)\s+[\w:.-]+
+    (?<![\w-])(?:make|just)\s+(?!(?:sure|sense|it|this|that|the|a|an|your|any|all|them|changes|no|one|each|every|to|in|for|and|or|as|delete|remove|edit|run|add|fix|use|rm|ignore|change|bump|accept)(?![\w:.-]))[\w:.-]+
     |\buv\s+run\b
     |\bpython3?\s+(?:-m\s+\S+|\S+\.py)
     |\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?[\w:-]+
@@ -59,9 +59,9 @@ class BaselineGateRegenerationCommand(Rule):
         since="9.217.0",
         limitations=(
             (
-                "Matches the phrases `shrink-only`, `only shrink` and `only be shrunk or reduced` on a line of a "
-                "script, program or configuration file that also mentions a baseline, allowlist, ratchet or "
-                "suppression. Markdown is not checked, nor are Python docstrings: documentation describes a gate "
+                "Matches the phrases `shrink-only`, `only shrink` and `only be shrunk or reduced` in a script, "
+                "program or configuration file, on a line that also mentions a baseline, allowlist, ratchet or "
+                "suppression (a message split across lines is missed). Markdown is not checked, nor are Python docstrings: documentation describes a gate "
                 "rather than emitting its warning."
             ),
             (
@@ -122,7 +122,7 @@ class BaselineGateRegenerationCommand(Rule):
 def _uncovered(lines: list[str], documentation: frozenset[int]) -> list[int]:
     found: list[int] = []
     for index, line in enumerate(lines):
-        if _SHRINK.search(line) is None or index + 1 in documentation:
+        if _SHRINK.search(line) is None or _BASELINE.search(line) is None or index + 1 in documentation:
             continue
         window = lines[max(0, index - _WINDOW) : index + _WINDOW + 1]
         if not any(_COMMAND.search(candidate) for candidate in window):

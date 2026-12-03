@@ -143,9 +143,11 @@ def test_tolerates_malformed_or_unrelated_configs(rule: UncollectedTestFile, tmp
     assert rule.check(tmp_path / "other.toml", _TOML) == []
 
 
-def test_missing_testpath_entries_are_ignored(rule: UncollectedTestFile, tmp_path: Path) -> None:
+def test_no_existing_testpath_means_pytest_collects_everything(rule: UncollectedTestFile, tmp_path: Path) -> None:
     _tree(tmp_path, "extras/test_b.py")
-    [message] = _check(rule, tmp_path, "pyproject.toml", '[tool.pytest.ini_options]\ntestpaths = ["gone"]\n')
+    assert _check(rule, tmp_path, "pyproject.toml", '[tool.pytest.ini_options]\ntestpaths = ["gone"]\n') == []
+    _tree(tmp_path, "tests/test_a.py")
+    [message] = _check(rule, tmp_path, "pyproject.toml", '[tool.pytest.ini_options]\ntestpaths = ["gone", "tests"]\n')
     assert "extras/test_b.py" in message
 
 
@@ -157,3 +159,41 @@ def test_source_modules_named_like_tests_are_ignored(rule: UncollectedTestFile, 
     [message] = _check(rule, tmp_path, "pyproject.toml", _TOML)
     assert "src/case_test.py" in message
     assert "rule_test" not in message
+
+
+def test_absolute_glob_testpaths_do_not_crash(rule: UncollectedTestFile, tmp_path: Path) -> None:
+    _tree(tmp_path, "tests/test_a.py", "extras/test_b.py")
+    source = f'[tool.pytest.ini_options]\ntestpaths = ["{tmp_path}/te*", "/nonexistent/zz*"]\n'
+    assert _check(rule, tmp_path, "pyproject.toml", source) == [
+        "1 test file(s) sit outside `testpaths` and are never collected: `extras/test_b.py`."
+    ]
+
+
+def test_only_the_config_file_pytest_picks_is_checked(rule: UncollectedTestFile, tmp_path: Path) -> None:
+    _tree(tmp_path, "tests/test_a.py", "extras/test_b.py")
+    bad = "[pytest]\ntestpaths = tests\n"
+    toml = '[tool.pytest.ini_options]\ntestpaths = ["tests"]\n'
+    (tmp_path / "pytest.ini").write_text("[pytest]\ntestpaths = tests extras\n", encoding="utf-8")
+    assert _check(rule, tmp_path, "pyproject.toml", toml) == []
+    assert _check(rule, tmp_path, "tox.ini", bad) == []
+    (tmp_path / "pytest.ini").unlink()
+    assert _check(rule, tmp_path, "tox.ini", bad) == []
+    assert len(_check(rule, tmp_path, "pyproject.toml", toml)) == 1
+    (tmp_path / "pyproject.toml").unlink()
+    assert len(_check(rule, tmp_path, "tox.ini", bad)) == 1
+
+
+def test_ignore_glob_applies_to_files_and_directories(rule: UncollectedTestFile, tmp_path: Path) -> None:
+    _tree(tmp_path, "tests/test_a.py", "legacy/old/test_b.py", "extras/test_c.py", "extras/test_d.py")
+    source = (
+        "[tool.pytest.ini_options]\n"
+        'testpaths = ["tests"]\n'
+        "addopts = \"--ignore-glob='*/legacy/*' --ignore-glob=extras/test_c.py --ignore-glob test_d.py\"\n"
+    )
+    assert _check(rule, tmp_path, "pyproject.toml", source) == []
+
+
+def test_toml_date_elsewhere_under_tool_does_not_hide_pytest(rule: UncollectedTestFile, tmp_path: Path) -> None:
+    _tree(tmp_path, "tests/test_a.py", "extras/test_b.py")
+    source = f"[tool.other]\nwhen = 2026-12-03\n\n{_TOML}"
+    assert len(_check(rule, tmp_path, "pyproject.toml", source)) == 1
