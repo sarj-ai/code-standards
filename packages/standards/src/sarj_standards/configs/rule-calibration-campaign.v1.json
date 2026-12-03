@@ -4101,7 +4101,7 @@
       "family": "python",
       "ruleId": "require-request-model-length-bounds",
       "state": "pending",
-      "evidence": "A request-model str or list field without min_length accepts empty values and without max_length accepts any size. An isolated scan of 22,427 files from 296 pinned third-party distributions found no hit (no FastAPI request models). A consumer corpus: 71 hits, 1 false positive (a frozenset of enum members, bounded by the enum), after skipping private attributes and reading inherited, dict, annotated and class-keyword model_config and bounded literal patterns. No crash was observed.",
+      "evidence": "A request-model str or list field without min_length accepts empty values and without max_length accepts any size. An isolated scan of 22,427 files from 296 pinned third-party distributions found no hit (no FastAPI request models). A consumer corpus: 74 hits, 1 false positive (a frozenset of enum members, bounded by the enum), after skipping private attributes and reading inherited, dict, annotated and class-keyword model_config and bounded literal patterns. No crash was observed.",
       "outcome": "Ship SARJ642 at WARNING without autofix. Same-file request models and their same-file nested and base models only; an empty default requires only max_length. Continue calibration before promotion."
     }
   ]
