@@ -17,17 +17,6 @@ const MOVE_NAME = /[Mm]ove(?:Up|Down|Earlier|Later|Left|Right)|^(?:on)?(?:up|dow
 
 type FunctionNode = ESTree.Function | ESTree.ArrowFunctionExpression;
 
-function asFunction(node: Node): FunctionNode | null {
-  return node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression" ? node : null;
-}
-
-function functionName(node: FunctionNode): string | null {
-  if (node.type !== "ArrowFunctionExpression" && node.id !== null) return node.id.name;
-  let parent = parentOf(node);
-  while (parent !== null && (parent.type === "CallExpression" || parent.type === "TSAsExpression" || parent.type === "TSSatisfiesExpression")) parent = parentOf(parent);
-  return parent?.type === "VariableDeclarator" && parent.id.type === "Identifier" ? parent.id.name : null;
-}
-
 /** The nearest capitalized function around a node, else the outermost function, else the module. */
 function owningComponent(node: Node): Node {
   let outermost: Node | null = null;
@@ -40,6 +29,17 @@ function owningComponent(node: Node): Node {
   return outermost ?? ancestorProgram(node);
 }
 
+function asFunction(node: Node): FunctionNode | null {
+  return node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression" ? node : null;
+}
+
+function functionName(node: FunctionNode): string | null {
+  if (node.type !== "ArrowFunctionExpression" && node.id !== null) return node.id.name;
+  let parent = parentOf(node);
+  while (parent !== null && (parent.type === "CallExpression" || parent.type === "TSAsExpression" || parent.type === "TSSatisfiesExpression")) parent = parentOf(parent);
+  return parent?.type === "VariableDeclarator" && parent.id.type === "Identifier" ? parent.id.name : null;
+}
+
 function ancestorProgram(node: Node): Node {
   let current = node;
   for (let parent = parentOf(current); parent !== null; parent = parentOf(parent)) current = parent;
@@ -47,11 +47,11 @@ function ancestorProgram(node: Node): Node {
 }
 
 function offersKeyboardMove(node: Node): boolean {
-  if (node.type === "JSXAttribute" && node.name.type === "JSXIdentifier" && KEY_HANDLERS.has(node.name.name)) return true;
-  if (node.type === "Identifier" && MOVE_NAME.test(node.name)) return true;
-  if (node.type === "JSXText" && MOVE_TEXT.test(node.value)) return true;
-  if (node.type === "Literal" && typeof node.value === "string" && MOVE_TEXT.test(node.value)) return true;
-  if (node.type === "TemplateElement" && MOVE_TEXT.test(node.value.cooked ?? node.value.raw)) return true;
+  if (node.type === "JSXAttribute") return node.name.type === "JSXIdentifier" && KEY_HANDLERS.has(node.name.name) || forEachOwnAstChild(node, offersKeyboardMove);
+  if (node.type === "Identifier") return MOVE_NAME.test(node.name);
+  if (node.type === "JSXText") return MOVE_TEXT.test(node.value);
+  if (node.type === "Literal") return typeof node.value === "string" && MOVE_TEXT.test(node.value);
+  if (node.type === "TemplateElement") return MOVE_TEXT.test(node.value.cooked ?? node.value.raw);
   return forEachOwnAstChild(node, offersKeyboardMove);
 }
 

@@ -13,7 +13,7 @@ import { isGeneratedFile, isTestFile, matchesAnyPattern, scopedFilename } from "
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 
 const NAME = "no-time-derived-list-key";
-const DEFAULT_PATHS = ["**/*live*", "**/*live*/**", "**/*tail*", "**/*tail*/**", "**/*transcript*", "**/*transcript*/**"];
+const DEFAULT_PATHS = ["**/*live*", "**/*live*/**", "**/*tail*", "**/*tail*/**", "**/*transcript*", "**/*transcript*/**"] as const;
 const TIME_NAMES: ReadonlySet<string> = new Set(["timestamp", "timestampms", "time", "timems", "createdat", "createdon", "ts"]);
 const IDENTITY_NAME = /(?:^|[a-z])(?:id|uuid|index|idx|seq|sequence)$|^[in]$/u;
 
@@ -44,7 +44,7 @@ function timeDerivedOnly(expression: Node): boolean {
 
 export default defineRule({
   meta: {
-    defaultOptions: [{ pathPatterns: DEFAULT_PATHS }],
+    defaultOptions: [{ pathPatterns: [...DEFAULT_PATHS] }],
     type: "problem",
     docs: { description: "Do not key a live list or a lookup map by a timestamp field alone.", url: docsUrl(NAME) },
     schema: [{
@@ -66,19 +66,19 @@ export default defineRule({
   createOnce(context) {
     let sourceCode: SourceCode;
 
-    function isMapValue(node: Node | null | undefined): boolean {
-      const value = node === null || node === undefined ? null : unwrapExpression(node);
-      if (value === null) return false;
-      if (value.type === "NewExpression") return value.callee.type === "Identifier" && value.callee.name === "Map";
-      return value.type === "CallExpression" && isMapValue(value.arguments[0]);
-    }
-
     function isMapReceiver(node: Node): boolean {
       const receiver = unwrapExpression(node);
       if (receiver.type === "MemberExpression") return getPropertyName(receiver) === "current" && isMapReceiver(receiver.object);
       if (receiver.type !== "Identifier") return false;
       const definition = findVariable(sourceCode.getScope(receiver), receiver.name)?.defs[0];
       return definition?.node.type === "VariableDeclarator" && isMapValue(definition.node.init);
+    }
+
+    function isMapValue(node: Node | null | undefined): boolean {
+      const value = node === null || node === undefined ? null : unwrapExpression(node);
+      if (value === null) return false;
+      if (value.type === "NewExpression") return value.callee.type === "Identifier" && value.callee.name === "Map";
+      return value.type === "CallExpression" && isMapValue(value.arguments[0]);
     }
 
     return {

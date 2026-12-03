@@ -51,16 +51,6 @@ export default defineRule({
     let sourceCode: SourceCode;
     let filterKeys: ReadonlySet<string> = new Set();
 
-    function isSearchParamsValue(node: Node): boolean {
-      const value = unwrapExpression(node);
-      if (value.type === "CallExpression") return isImportedCall(sourceCode, value, SEARCH_PARAMS_HOOKS, NAVIGATION_MODULES);
-      if (value.type === "NewExpression") {
-        const callee = unwrapExpression(value.callee);
-        return callee.type === "Identifier" && callee.name === "URLSearchParams";
-      }
-      return value.type === "MemberExpression" && getPropertyName(value) === "searchParams";
-    }
-
     function isSearchParamsReceiver(node: Node): boolean {
       const receiver = unwrapExpression(node);
       if (receiver.type !== "Identifier") return isSearchParamsValue(receiver);
@@ -70,6 +60,16 @@ export default defineRule({
       const declared = definition.name;
       return definition.type === "Parameter" && declared.type === "Identifier" && declared.typeAnnotation != null &&
         /SearchParams/u.test(sourceCode.getText(declared.typeAnnotation));
+    }
+
+    function isSearchParamsValue(node: Node): boolean {
+      const value = unwrapExpression(node);
+      if (value.type === "CallExpression") return isImportedCall(sourceCode, value, SEARCH_PARAMS_HOOKS, NAVIGATION_MODULES);
+      if (value.type === "NewExpression") {
+        const callee = unwrapExpression(value.callee);
+        return callee.type === "Identifier" && callee.name === "URLSearchParams";
+      }
+      return value.type === "MemberExpression" && getPropertyName(value) === "searchParams";
     }
 
     return {

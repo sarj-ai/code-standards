@@ -20,7 +20,7 @@ const EFFECT_HOOKS: ReadonlySet<string> = new Set(["useEffect", "useLayoutEffect
 const REACT_MODULES: ReadonlySet<string> = new Set(["react"]);
 const GLOBAL_RECEIVERS: ReadonlySet<string> = new Set(["window", "globalThis", "self"]);
 const HELPER_RECEIVERS: ReadonlySet<string> = new Set(["_", "lodash"]);
-const DEFAULT_DEBOUNCERS = ["debounce", "throttle", "useDebouncedCallback", "useThrottledCallback"];
+const DEFAULT_DEBOUNCERS = ["debounce", "throttle", "useDebouncedCallback", "useThrottledCallback"] as const;
 
 type Options = readonly [{ debounceFunctions?: readonly string[] }];
 type Callback = ESTree.ArrowFunctionExpression | ESTree.Function;
@@ -31,7 +31,7 @@ function asCallback(node: Node): Callback | null {
 
 export default defineRule({
   meta: {
-    defaultOptions: [{ debounceFunctions: DEFAULT_DEBOUNCERS }],
+    defaultOptions: [{ debounceFunctions: [...DEFAULT_DEBOUNCERS] }],
     type: "problem",
     docs: { description: "Do not read a render's search params binding inside a timer or debounce callback.", url: docsUrl(NAME) },
     schema: [{

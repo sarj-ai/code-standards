@@ -18,9 +18,8 @@ const NAME = "no-client-server-action-error-inspection";
 const DEFAULT_ACTION_MODULES = String.raw`(?:^|/)(?:[\w.-]*[-.])?actions?(?:\.[cm]?[jt]sx?)?$`;
 
 type Options = readonly [{ actionModules?: readonly string[] }];
-type FunctionNode = ESTree.Function | ESTree.ArrowFunctionExpression;
 
-function isFunction(node: Node): node is FunctionNode {
+function isFunction(node: Node): boolean {
   return node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression";
 }
 
