@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
     from sarj_iac_lint._hcl import Block
 
-_LOG_METRIC_MARKER = "logging.googleapis.com/user/"
+_LOG_METRIC_MARKERS = ("logging.googleapis.com/user/", "logging_googleapis_com:user_")
 _INCREASE = re.compile(r"\bincrease\s*\(")
 _LOCAL_REFERENCE = re.compile(r"\$\{\s*local\.(\w+)\s*\}")
 _MAX_LOCAL_EXPANSIONS = 4
@@ -55,10 +55,10 @@ class NoIncreaseOverLogMetric(Rule):
         limitations=(
             "Only the `query` of `condition_prometheus_query_language` blocks inside `google_monitoring_alert_policy` resources in .tf files is checked.",
             (
-                "A metric is recognised by the `logging.googleapis.com/user/` prefix written in the query or in a local "
-                "of the same file that the query interpolates."
+                "A metric is recognised by the `logging.googleapis.com/user/` or `logging_googleapis_com:user_` prefix "
+                "written in the query or in a local of the same file that the query interpolates."
             ),
-            "Metrics reached through module inputs or variables are not followed.",
+            "Metrics reached through module inputs, variables, `each.value` or `format()` are not followed, and only `increase` is checked, not `rate`.",
         ),
         examples=(
             RuleExample(
@@ -130,8 +130,11 @@ class NoIncreaseOverLogMetric(Rule):
 
 def _queries(block: Block) -> Iterator[_Query]:
     for child in block.blocks:
-        if child.type == "condition_prometheus_query_language":
-            attribute = child.attribute("query")
+        if child.type == "condition_prometheus_query_language" or (
+            child.type == "dynamic" and child.labels == ("condition_prometheus_query_language",)
+        ):
+            body = child if child.type != "dynamic" else child.child("content")
+            attribute = body.attribute("query") if body is not None else None
             if attribute is not None:
                 yield _Query(attribute.line, attribute.col, attribute.value)
         else:
@@ -149,7 +152,7 @@ def _expand_locals(query: str, local_values: Mapping[str, str]) -> str:
 
 def _increase_over_log_metric_count(query: str) -> int:
     return sum(
-        _LOG_METRIC_MARKER in argument
+        any(marker in argument for marker in _LOG_METRIC_MARKERS)
         for match in _INCREASE.finditer(query)
         if (argument := _balanced_argument(query, match.end())) is not None
     )

@@ -78,3 +78,39 @@ def test_reports_literal_heredoc_and_accepts_interpolated_heredoc() -> None:
 def test_reports_with_for_each() -> None:
     source = _version(data='"x"').replace('"token" {\n', '"token" {\n  for_each = var.names\n')
     assert _lines(source) == [4]
+
+
+def test_quoted_ignore_changes_accepts_placeholder() -> None:
+    source = _version(data='"placeholder"').replace(
+        "}\n", '  lifecycle {\n    ignore_changes = ["secret_data"]\n  }\n}\n'
+    )
+    assert _lines(source) == []
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param('jsonencode({password = "hunter2"})', id="jsonencode"),
+        pytest.param('base64encode("hunter2")', id="base64encode"),
+    ],
+)
+def test_reports_literals_wrapped_in_encoders(data: str) -> None:
+    assert _lines(_version(data=data)) == [3]
+
+
+def test_accepts_encoders_over_variables() -> None:
+    assert _lines(_version(data="base64encode(var.token)")) == []
+    assert _lines(_version(data="jsonencode({password = var.token})")) == []
+
+
+def test_reports_write_only_attribute() -> None:
+    source = _version().replace("secret_data = var.token", 'secret_data_wo = "hunter2"')
+    assert _lines(source) == [3]
+
+
+def test_reports_regional_secret_version() -> None:
+    source = (
+        'resource "google_secret_manager_regional_secret_version" "token" {\n'
+        '  secret      = "projects/p/locations/l/secrets/token"\n  secret_data = "hunter2"\n}\n'
+    )
+    assert _lines(source) == [2, 3]

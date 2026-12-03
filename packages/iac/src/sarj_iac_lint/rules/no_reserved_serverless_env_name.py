@@ -17,7 +17,7 @@ from sarj_iac_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
-from sarj_iac_lint.rules._literal_policy import balanced_blocks
+from sarj_iac_lint.rules._literal_policy import balanced_blocks, object_key_indices
 
 
 if TYPE_CHECKING:
@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
     from sarj_iac_lint._hcl import Attribute, Block
 
+_ITERATOR_KEYS = frozenset({"env.key", "each.key"})
 _SERVICE_NAMES = frozenset({"PORT", "K_SERVICE", "K_REVISION", "K_CONFIGURATION"})
 _JOB_NAMES = frozenset(
     {
@@ -169,6 +170,10 @@ def _env_names(block: Block) -> Iterator[_EnvName]:
             attribute = _name_attribute(child)
             if attribute is not None and (name := literal_string(attribute.value.strip())) is not None:
                 yield _EnvName(name, attribute.line, attribute.col)
+            elif attribute is not None and attribute.value.strip() in _ITERATOR_KEYS:
+                each = child.attribute("for_each")
+                if each is not None:
+                    yield from _map_keys(each.value, each.line, each.col)
         yield from _env_names(child)
     attribute = block.attribute(_ENV_MAP_ATTRIBUTE)
     if attribute is not None:
@@ -184,13 +189,8 @@ def _name_attribute(env: Block) -> Attribute | None:
 
 def _map_keys(value: str, line: int, col: int) -> Iterator[_EnvName]:
     parts = tokens(value)
-    depth = 0
-    for index, part in enumerate(parts):
-        if part in {"{", "[", "("}:
-            depth += 1
-        elif part in {"}", "]", ")"}:
-            depth -= 1
-        elif depth == 1 and index + 1 < len(parts) and parts[index + 1] in {"=", ":"}:
-            key = literal_string(part) if part.startswith('"') else part
-            if key is not None:
-                yield _EnvName(key, line, col)
+    for index in object_key_indices(parts):
+        part = parts[index]
+        key = literal_string(part) if part.startswith('"') else part
+        if key is not None:
+            yield _EnvName(key, line, col)

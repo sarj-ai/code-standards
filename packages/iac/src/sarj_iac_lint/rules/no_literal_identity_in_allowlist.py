@@ -17,7 +17,7 @@ from sarj_iac_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
-from sarj_iac_lint.rules._literal_policy import balanced_blocks
+from sarj_iac_lint.rules._literal_policy import balanced_blocks, object_key_indices
 
 
 if TYPE_CHECKING:
@@ -32,6 +32,8 @@ _CONSTRUCTED_EMAIL = re.compile(r"@[^\s\"@]*\$\{[^\s\"@]*\.iam\.gserviceaccount\
 _URL = re.compile(r"https?://")
 _OPENERS = frozenset({"{", "[", "("})
 _CLOSERS = frozenset({"}", "]", ")"})
+_EXEMPT_ATTRIBUTES = frozenset({"custom_audiences"})
+_EXEMPT_RESOURCES = frozenset({"google_iam_workload_identity_pool_provider", "google_iam_workforce_pool_provider"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,7 +68,11 @@ class NoLiteralIdentityInAllowlist(Rule):
                 "`.iam.gserviceaccount.com`; a fully literal address could name an account outside the repository and is "
                 "not reported. An audience is reported when it is a plain http(s) URL string without interpolation."
             ),
-            "Values reached through locals, module outputs or functions are not followed.",
+            "Values reached through locals, module outputs or functions are not followed, and `.tfvars` files are not read.",
+            (
+                "Workload identity pool provider resources and a service's own `custom_audiences` are exempt, since "
+                "they declare an audience rather than reference one."
+            ),
         ),
         examples=(
             RuleExample(
@@ -130,8 +136,12 @@ class NoLiteralIdentityInAllowlist(Rule):
 
 
 def _literal_entries(block: Block) -> Iterator[_Entry]:
+    if block.type == "resource" and block.labels[:1] and block.labels[0] in _EXEMPT_RESOURCES:
+        return
     variable_default = block.type == "variable" and bool(block.labels) and _ALLOWLIST_NAME.search(block.labels[0])
     for attribute in block.attributes:
+        if attribute.name in _EXEMPT_ATTRIBUTES:
+            continue
         if variable_default and attribute.name == "default":
             yield from _flagged(tokens(attribute.value), block.labels[0], attribute.line, attribute.col)
         elif _ALLOWLIST_NAME.search(attribute.name):
@@ -143,16 +153,12 @@ def _literal_entries(block: Block) -> Iterator[_Entry]:
 
 
 def _object_entries(parts: tuple[str, ...], line: int, col: int) -> Iterator[_Entry]:
-    depth = 0
-    for index, part in enumerate(parts):
-        if part in _OPENERS:
-            depth += 1
-        elif part in _CLOSERS:
-            depth -= 1
-        elif depth and index + 1 < len(parts) and parts[index + 1] == "=" and not part.startswith('"${'):
-            key = part.strip('"')
-            if _ALLOWLIST_NAME.search(key):
-                yield from _flagged(_entry_value(parts, index + 2), key, line, col)
+    for index in object_key_indices(parts):
+        if parts[index].startswith('"${'):
+            continue
+        key = parts[index].strip('"')
+        if _ALLOWLIST_NAME.search(key):
+            yield from _flagged(_entry_value(parts, index + 2), key, line, col)
 
 
 def _entry_value(parts: tuple[str, ...], start: int) -> tuple[str, ...]:

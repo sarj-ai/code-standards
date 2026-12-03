@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from itertools import pairwise
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
@@ -23,7 +24,12 @@ if TYPE_CHECKING:
 
     from sarj_iac_lint._hcl import Block
 
-_VERSION_RESOURCE = "google_secret_manager_secret_version"
+_MIN_ENCODER_TOKENS = 3
+_VERSION_RESOURCES = frozenset(
+    {"google_secret_manager_secret_version", "google_secret_manager_regional_secret_version"}
+)
+_DATA_ATTRIBUTES = ("secret_data", "secret_data_wo")
+_ENCODERS = frozenset({"jsonencode", "base64encode"})
 
 
 @final
@@ -44,14 +50,16 @@ class NoLiteralSecretVersion(Rule):
         category=RuleCategory.SECURITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Only `google_secret_manager_secret_version` resources in .tf files are checked.",
+            "Only `google_secret_manager_secret_version` and `google_secret_manager_regional_secret_version` resources in .tf files are checked.",
             (
-                "A non-empty string literal is reported for `secret_data`; values reached through variables, locals, "
-                "functions or data sources are not inspected."
+                "A non-empty string literal is reported for `secret_data` or `secret_data_wo`, also inside `base64encode()` "
+                "or `jsonencode()`; values reached through variables, locals, other functions or data sources are not "
+                "inspected."
             ),
             (
                 "A placeholder is accepted when `lifecycle { ignore_changes = [secret_data] }` leaves the real value to "
-                "be rotated outside Terraform."
+                "be rotated outside Terraform. Any literal value is accepted once `ignore_changes` is present, so a real secret "
+                "can slip through that way."
             ),
             "A `secret` given as a string literal is reported; a data source reference is accepted.",
         ),
@@ -94,7 +102,7 @@ class NoLiteralSecretVersion(Rule):
 
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
-        if path.suffix.lower() != ".tf" or _VERSION_RESOURCE not in source:
+        if path.suffix.lower() != ".tf" or "secret_manager" not in source:
             return []
         try:
             top = balanced_blocks(source)
@@ -102,9 +110,9 @@ class NoLiteralSecretVersion(Rule):
             return []
         findings: list[Diagnostic] = []
         for block in top:
-            if block.type != "resource" or block.labels[:1] != (_VERSION_RESOURCE,):
+            if block.type != "resource" or not block.labels or block.labels[0] not in _VERSION_RESOURCES:
                 continue
-            data = block.attribute("secret_data")
+            data = block.attribute(*_DATA_ATTRIBUTES)
             if data is not None and _is_nonempty_literal(data.value) and not _ignores_secret_data(block):
                 findings.append(
                     Diagnostic(
@@ -136,12 +144,23 @@ class NoLiteralSecretVersion(Rule):
 def _ignores_secret_data(block: Block) -> bool:
     lifecycle = block.child("lifecycle")
     ignored = lifecycle.attribute("ignore_changes") if lifecycle is not None else None
-    return ignored is not None and not {"secret_data", "all"}.isdisjoint(tokens(ignored.value))
+    return ignored is not None and not {*_DATA_ATTRIBUTES, "all"}.isdisjoint(
+        part.strip('"') for part in tokens(ignored.value)
+    )
 
 
 def _is_nonempty_literal(value: str) -> bool:
     text = value.strip()
+    parts = tokens(text)
+    if len(parts) >= _MIN_ENCODER_TOKENS and parts[0] in _ENCODERS and parts[1] == "(" and parts[-1] == ")":
+        return _encoder_has_literal(parts[0], parts[2:-1])
     if text.startswith("<<"):
         return "${" not in text and "%{" not in text and bool(text.partition("\n")[2].rpartition("\n")[0].strip())
     literal = literal_string(text)
     return literal is not None and bool(literal)
+
+
+def _encoder_has_literal(encoder: str, inner: tuple[str, ...]) -> bool:
+    if encoder == "base64encode":
+        return len(inner) == 1 and _is_nonempty_literal(inner[0])
+    return any(previous in {"=", ":"} and _is_nonempty_literal(part) for previous, part in pairwise(inner))

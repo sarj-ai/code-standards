@@ -4093,7 +4093,7 @@
       "family": "iac",
       "ruleId": "no-increase-over-log-metric",
       "state": "pending",
-      "evidence": "Labeled cases cover string and heredoc queries, interpolated metric names, a metric reached through a local of the same file, and accepted sum_over_time, native counter, mixed and unresolved forms. The detector reported three alert queries across 311 consumer Terraform files, all increase calls over log-based user metrics, so three true positives and no false positive. Private sources and identifying provenance remain local.",
+      "evidence": "Labeled cases cover string and heredoc queries, dynamic condition blocks, the PromQL metric spelling, interpolated metric names, a metric reached through a local of the same file, and accepted sum_over_time, native counter, mixed and unresolved forms. Consumer corpus: 3 hits across 311 Terraform files, 0 false positives. Private sources and identifying provenance remain local.",
       "outcome": "Introduce SARJ231 at WARNING without autofix. Keep broader field calibration pending."
     },
     {

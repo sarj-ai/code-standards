@@ -88,3 +88,30 @@ def test_accepts_names_resolved_only_at_plan_time() -> None:
 def test_reports_resource_with_for_each() -> None:
     source = _service(_env("PORT")).replace('"api" {\n', '"api" {\n  for_each = var.services\n')
     assert _lines(source) == [6]
+
+
+def _map_function(body: str) -> str:
+    return (
+        'resource "google_cloudfunctions2_function" "fn" {\n  service_config {\n'
+        f"    environment_variables = {body}\n  }}\n}}\n"
+    )
+
+
+def test_ignores_ternary_value_that_looks_like_a_key() -> None:
+    assert _lines(_map_function('{\n      MODE = var.p ? "PORT" : "x"\n    }')) == []
+
+
+def test_reports_reserved_key_in_merged_object() -> None:
+    assert _lines(_map_function('merge(local.base, {\n      PORT = "8080"\n    })')) == [3]
+
+
+def test_reports_reserved_key_written_with_colon() -> None:
+    assert _lines(_map_function('{\n      "PORT": "8080"\n    }')) == [3]
+
+
+def test_reports_dynamic_env_with_inline_for_each() -> None:
+    env = (
+        '      dynamic "env" {\n        for_each = { PORT = "8080", LOG = "info" }\n        content {\n'
+        "          name  = env.key\n          value = env.value\n        }\n      }\n"
+    )
+    assert _lines(_service(env)) == [5]

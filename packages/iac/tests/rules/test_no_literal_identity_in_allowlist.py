@@ -97,3 +97,28 @@ def test_reports_tricky_forms(source: str) -> None:
 
 def test_format_built_email_is_not_followed() -> None:
     assert _lines('locals {\n  allowed = format("a@%s.iam.gserviceaccount.com", var.p)\n}\n') == []
+
+
+def test_accepts_workload_identity_provider_audiences() -> None:
+    source = (
+        'resource "google_iam_workload_identity_pool_provider" "gh" {\n  oidc {\n'
+        '    allowed_audiences = ["https://github.com/example-org"]\n  }\n}\n'
+    )
+    assert _lines(source) == []
+
+
+def test_accepts_service_own_custom_audiences() -> None:
+    source = 'resource "google_cloud_run_v2_service" "api" {\n  custom_audiences = ["https://api.example.com"]\n}\n'
+    assert _lines(source) == []
+
+
+def test_still_reports_audience_on_other_resources() -> None:
+    source = 'resource "x" "y" {\n  token_audience = "https://api.example.com"\n}\n'
+    assert _lines(source) == [2]
+
+
+def test_reports_object_key_written_with_colon() -> None:
+    source = (
+        'module "m" {\n  settings = {\n    "allowed_emails": ["a@${var.project}.iam.gserviceaccount.com"]\n  }\n}\n'
+    )
+    assert _lines(source) == [2]

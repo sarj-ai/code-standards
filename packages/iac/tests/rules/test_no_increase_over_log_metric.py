@@ -79,3 +79,27 @@ def test_ignores_monitoring_query_language_and_reports_for_each_policies() -> No
 
 def test_nested_parentheses_and_spacing() -> None:
     assert _lines(_policy('"sum(increase (rate({\\"logging.googleapis.com/user/m\\"}[1m])[5m:]))"')) == [4]
+
+
+def _alert(query: str, wrapper: str = "condition_prometheus_query_language") -> str:
+    return (
+        'resource "google_monitoring_alert_policy" "errors" {\n  conditions {\n'
+        f"    {wrapper} {{\n      query = {query}\n    }}\n  }}\n}}\n"
+    )
+
+
+def test_reports_promql_spelling_of_log_metric() -> None:
+    assert _lines(_alert('"increase(logging_googleapis_com:user_errs[5m]) > 0"')) == [4]
+
+
+def test_reports_dynamic_condition_block() -> None:
+    source = (
+        'resource "google_monitoring_alert_policy" "errors" {\n  conditions {\n'
+        '    dynamic "condition_prometheus_query_language" {\n      for_each = var.queries\n      content {\n'
+        '        query = "increase(logging_googleapis_com:user_errs[5m]) > 0"\n      }\n    }\n  }\n}\n'
+    )
+    assert _lines(source) == [6]
+
+
+def test_accepts_promql_spelling_without_increase() -> None:
+    assert _lines(_alert('"sum_over_time(logging_googleapis_com:user_errs[5m]) > 0"')) == []
