@@ -87,6 +87,56 @@ CASES = (
         ExpectedOutcome.MATCH,
     ),
     EvaluationCase(
+        "positional-field-default-with-keywords",
+        Language.PYTHON,
+        _BAD.replace("= False", '= Field(False, description="x")').replace(
+            "import BaseModel", "import BaseModel, Field"
+        ),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "annotated-default-without-assignment",
+        Language.PYTHON,
+        _BAD.replace("bool | None = False", "Annotated[bool | None, Field(default=False)]").replace(
+            "import BaseModel", "import BaseModel, Field\nfrom typing import Annotated"
+        ),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "quoted-annotation",
+        Language.PYTHON,
+        _BAD.replace("bool | None", '"bool | None"'),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "typing-extensions-optional",
+        Language.PYTHON,
+        _BAD.replace("bool | None", "Optional[bool]").replace(
+            "import BaseModel", "import BaseModel\nfrom typing_extensions import Optional"
+        ),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "subscripted-base",
+        Language.PYTHON,
+        _BAD.replace(
+            "class SettingsPatch(BaseModel)",
+            "class Base(BaseModel, Generic[T]):\n    pass\n\n\nclass SettingsPatch(Base[int])",
+        ).replace("import BaseModel", "import BaseModel\nfrom typing import Generic, TypeVar\n\nT = TypeVar('T')"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "update-request-name",
+        Language.PYTHON,
+        _BAD.replace("SettingsPatch", "UserUpdateRequest"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "noun-model-with-required-field",
+        Language.PYTHON,
+        _BAD.replace("SettingsPatch", "SoftwareUpdate").replace("    name: str | None = None", "    version: str"),
+    ),
+    EvaluationCase(
         "exact-suppression",
         Language.PYTHON,
         _BAD.replace("= False", "= False  # sarj-noqa: SARJ670 -- the stored flag has no unset state"),

@@ -59,6 +59,36 @@ CASES = (
         ),
         ExpectedOutcome.MATCH,
     ),
+    EvaluationCase(
+        "none-guard-lets-defaults-apply",
+        Language.PYTHON,
+        _BAD.replace('if "legacy_kind" in data:', "if data is None:").replace("return None", "return {}"),
+    ),
+    EvaluationCase(
+        "falsy-guard-lets-defaults-apply",
+        Language.PYTHON,
+        _BAD.replace('if "legacy_kind" in data:', "if not data:").replace("return None", "return {}"),
+    ),
+    EvaluationCase(
+        "guard-on-other-name-still-reported",
+        Language.PYTHON,
+        _BAD.replace('if "legacy_kind" in data:', "if not cls:"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "implicit-none-fall-through",
+        Language.PYTHON,
+        _BAD.replace("            return None\n        return data", "            return data"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "all-branches-return-or-raise",
+        Language.PYTHON,
+        _BAD.replace(
+            '        if "legacy_kind" in data:\n            return None\n        return data',
+            '        if "legacy_kind" in data:\n            raise ValueError("x")\n        else:\n            return data',
+        ),
+    ),
     EvaluationCase("pass-through", Language.PYTHON, _BAD.replace("return None", "return data")),
     EvaluationCase("raise-instead", Language.PYTHON, _BAD.replace("return None", 'raise ValueError("legacy_kind")')),
     EvaluationCase("non-empty-dict", Language.PYTHON, _BAD.replace("return None", 'return {"kind": "a"}')),

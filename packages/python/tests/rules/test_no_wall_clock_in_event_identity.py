@@ -78,6 +78,128 @@ CASES = (
         ),
         ExpectedOutcome.MATCH,
     ),
+    EvaluationCase(
+        "token-to-dict-is-not-an-event",
+        Language.PYTHON,
+        _SERIALIZER.replace("CallEvent", "AccessToken"),
+    ),
+    EvaluationCase(
+        "module-level-to-json-is-not-an-event",
+        Language.PYTHON,
+        "from datetime import UTC, datetime\n\n\ndef to_json():\n    return {'generated_at': datetime.now(UTC).isoformat()}\n",
+    ),
+    EvaluationCase(
+        "daily-bucket-format",
+        Language.PYTHON,
+        _DEDUP.replace("{datetime.now(UTC).isoformat()}", "{datetime.now(UTC):%Y-%m-%d}"),
+    ),
+    EvaluationCase(
+        "daily-bucket-date-call",
+        Language.PYTHON,
+        _DEDUP.replace("datetime.now(UTC).isoformat()", "datetime.now(UTC).date()"),
+    ),
+    EvaluationCase(
+        "daily-bucket-strftime",
+        Language.PYTHON,
+        _DEDUP.replace("datetime.now(UTC).isoformat()", 'datetime.now(UTC).strftime("%Y%m%d")'),
+    ),
+    EvaluationCase(
+        "daily-bucket-date-today",
+        Language.PYTHON,
+        _DEDUP.replace("datetime.now(UTC).isoformat()", "date.today()").replace(
+            "import UTC, datetime", "import UTC, date"
+        ),
+    ),
+    EvaluationCase(
+        "time-of-day-format-is-reported",
+        Language.PYTHON,
+        _DEDUP.replace("{datetime.now(UTC).isoformat()}", "{datetime.now(UTC):%Y-%m-%d %H:%M}"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "dedup-attribute-target",
+        Language.PYTHON,
+        _DEDUP.replace(
+            '    client.capture("done", dedup_key=f"{call.id}:{datetime.now(UTC).isoformat()}")',
+            '    call.dedup_key = f"{call.id}:{datetime.now(UTC).isoformat()}"',
+        ),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "dedup-dict-subscript",
+        Language.PYTHON,
+        _DEDUP.replace(
+            '    client.capture("done", dedup_key=f"{call.id}:{datetime.now(UTC).isoformat()}")',
+            '    payload["dedup_key"] = f"{call.id}:{datetime.now(UTC).isoformat()}"',
+        ),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "dedup-dict-entry",
+        Language.PYTHON,
+        _DEDUP.replace(
+            '    client.capture("done", dedup_key=f"{call.id}:{datetime.now(UTC).isoformat()}")',
+            '    return {"dedup_key": f"{call.id}:{datetime.now(UTC).isoformat()}"}',
+        ),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "dedup-key-function",
+        Language.PYTHON,
+        "from datetime import UTC, datetime\n\n\nclass Row:\n    @property\n    def dedup_key(self):\n        return str(datetime.now(UTC))\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "dedup-via-variable",
+        Language.PYTHON,
+        _DEDUP.replace(
+            '    client.capture("done", dedup_key=f"{call.id}:{datetime.now(UTC).isoformat()}")',
+            '    now = datetime.now(UTC)\n    client.capture("done", dedup_key=f"{call.id}:{now.isoformat()}")',
+        ),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "dedup-via-variable-daily-bucket",
+        Language.PYTHON,
+        _DEDUP.replace(
+            '    client.capture("done", dedup_key=f"{call.id}:{datetime.now(UTC).isoformat()}")',
+            '    now = datetime.now(UTC)\n    client.capture("done", dedup_key=f"{call.id}:{now:%Y-%m-%d}")',
+        ),
+    ),
+    EvaluationCase(
+        "dedup-walrus-target",
+        Language.PYTHON,
+        _DEDUP.replace(
+            '    client.capture("done", dedup_key=f"{call.id}:{datetime.now(UTC).isoformat()}")',
+            '    (dedup_key := f"{call.id}:{datetime.now(UTC).isoformat()}")',
+        ),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "dedup-tuple-target",
+        Language.PYTHON,
+        _DEDUP.replace(
+            '    client.capture("done", dedup_key=f"{call.id}:{datetime.now(UTC).isoformat()}")',
+            '    dedup_key, other = f"{call.id}:{datetime.now(UTC).isoformat()}", 1',
+        ),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "serializer-date-today",
+        Language.PYTHON,
+        _SERIALIZER.replace("datetime.now(UTC).isoformat()", "date.today().isoformat()").replace(
+            "import UTC, datetime", "import date"
+        ),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "pydantic-functional-model-serializer",
+        Language.PYTHON,
+        _SERIALIZER.replace("    def to_dict", "    @model_serializer(mode='wrap')\n    def render").replace(
+            "from datetime", "from pydantic.functional_serializers import model_serializer\nfrom datetime"
+        ),
+        ExpectedOutcome.MATCH,
+    ),
     EvaluationCase("event-default-factory-is-creation-time", Language.PYTHON, _FACTORY),
     EvaluationCase("dedup-keyword", Language.PYTHON, _DEDUP, ExpectedOutcome.MATCH),
     EvaluationCase(

@@ -81,6 +81,8 @@ class NoEmptyBeforeValidatorReturn(Rule):
         limitations=(
             "Only functions decorated with an import-resolved Pydantic model_validator and a literal mode='before' are checked.",
             "The returned value must be the literal None (or a bare return), {} or dict() written directly in the validator body; values returned through helpers or variables are not followed.",
+            "A body whose last statement can fall through is reported, because it returns None implicitly. Loops that may not run and try blocks are treated as able to fall through.",
+            "A return inside an if whose test is a None or emptiness check on the validator input (is None, not data, == {}) is accepted: it only lets field defaults apply.",
             "Returns inside nested functions and lambdas belong to those callables and are ignored.",
             "Tests, test support and generated files are excluded.",
         ),
@@ -119,8 +121,15 @@ class NoEmptyBeforeValidatorReturn(Rule):
             return []
         sites: list[ast.stmt] = []
         for function in (*context.nodes(ast.FunctionDef), *context.nodes(ast.AsyncFunctionDef)):
-            if any(_before_validator(decorator, context) for decorator in function.decorator_list):
-                sites.extend(item for item in _own_returns(function) if _empty_value(item.value, context))
+            if not any(_before_validator(decorator, context) for decorator in function.decorator_list):
+                continue
+            sites.extend(
+                item
+                for item, guarded in _own_returns(function.body, _input_name(function), guarded=False)
+                if not guarded and _empty_value(item.value, context)
+            )
+            if not _terminates(function.body):
+                sites.append(function.body[-1])
         return warning_diagnostics(context, self.code, _MESSAGE, sites)
 
 
@@ -135,15 +144,75 @@ def _before_validator(decorator: ast.expr, context: PythonFileContext) -> bool:
     )
 
 
-def _own_returns(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[ast.Return]:
-    pending: list[ast.AST] = list(function.body)
-    while pending:
-        node = pending.pop()
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda | ast.ClassDef):
-            continue
-        if isinstance(node, ast.Return):
-            yield node
-        pending.extend(ast.iter_child_nodes(node))
+def _input_name(function: ast.FunctionDef | ast.AsyncFunctionDef) -> str | None:
+    names = [argument.arg for argument in function.args.args if argument.arg not in {"self", "cls"}]
+    return names[0] if names else None
+
+
+def _own_returns(statements: list[ast.stmt], name: str | None, *, guarded: bool) -> Iterator[tuple[ast.Return, bool]]:
+    for statement in statements:
+        match statement:
+            case ast.Return():
+                yield statement, guarded
+            case ast.If(test=test, body=body, orelse=orelse):
+                yield from _own_returns(body, name, guarded=guarded or _input_check(test, name))
+                yield from _own_returns(orelse, name, guarded=guarded)
+            case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef():
+                continue
+            case _:
+                for child in ast.iter_child_nodes(statement):
+                    yield from _nested_returns(child, name, guarded=guarded)
+
+
+def _nested_returns(child: ast.AST, name: str | None, *, guarded: bool) -> Iterator[tuple[ast.Return, bool]]:
+    match child:
+        case ast.stmt():
+            yield from _own_returns([child], name, guarded=guarded)
+        case ast.match_case() | ast.ExceptHandler():
+            yield from _own_returns(child.body, name, guarded=guarded)
+
+
+def _input_check(test: ast.expr, name: str | None) -> bool:
+    if name is None:
+        return False
+    match test:
+        case ast.UnaryOp(op=ast.Not(), operand=ast.Name(id=target)):
+            return target == name
+        case ast.Compare(left=ast.Name(id=target), ops=[ast.Is() | ast.Eq()], comparators=[ast.Constant(value=None)]):
+            return target == name
+        case ast.Compare(left=ast.Name(id=target), ops=[ast.Eq()], comparators=[ast.Dict(keys=[])]):
+            return target == name
+        case ast.BoolOp(op=ast.Or(), values=values):
+            return all(_input_check(value, name) for value in values)
+        case _:
+            return False
+
+
+def _terminates(statements: list[ast.stmt]) -> bool:
+    return any(_statement_terminates(statement) for statement in statements)
+
+
+def _statement_terminates(statement: ast.stmt) -> bool:
+    match statement:
+        case ast.Return() | ast.Raise():
+            return True
+        case ast.If(body=body, orelse=orelse):
+            return _terminates(body) and _terminates(orelse)
+        case ast.With(body=body) | ast.AsyncWith(body=body):
+            return _terminates(body)
+        case ast.Try(body=body, orelse=orelse, handlers=handlers, finalbody=finalbody):
+            return _terminates(finalbody) or (
+                _terminates([*body, *orelse]) and all(_terminates(handler.body) for handler in handlers)
+            )
+        case ast.Match(cases=cases):
+            return any(
+                isinstance(case.pattern, ast.MatchAs) and case.pattern.pattern is None and case.guard is None
+                for case in cases
+            ) and all(_terminates(case.body) for case in cases)
+        case ast.While(test=ast.Constant(value=True), body=body):
+            return not any(isinstance(node, ast.Break) for item in body for node in ast.walk(item))
+        case _:
+            return False
 
 
 def _empty_value(value: ast.expr | None, context: PythonFileContext) -> bool:

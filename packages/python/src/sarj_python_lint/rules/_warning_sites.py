@@ -31,7 +31,8 @@ def warning_diagnostics(
 
 
 def is_pydantic_model(node: ast.ClassDef, context: PythonFileContext, *, seen: frozenset[str] = frozenset()) -> bool:
-    for base in node.bases:
+    for written in node.bases:
+        base = written.value if isinstance(written, ast.Subscript) else written
         qualified = context.imports.resolved_qualified_name(base)
         if (
             qualified is not None
