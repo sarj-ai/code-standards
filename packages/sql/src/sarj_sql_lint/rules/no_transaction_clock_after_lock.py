@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, final, override
 
 from sarj_sql_lint._postgres_ctas import mask_copy_input
 from sarj_sql_lint.rule_base import (
+    POSTGRES_IDENTIFIER_PART,
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
@@ -18,6 +19,7 @@ from sarj_sql_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
     dbmate_section_boundaries,
+    dbmate_transactional,
     dollar_quoted_spans,
     is_dump_file,
     is_migration_source,
@@ -32,19 +34,37 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+_NAME = rf"{POSTGRES_IDENTIFIER_PART}(?:\s*\.\s*{POSTGRES_IDENTIFIER_PART})*"
 _LOCK = re.compile(
-    r"\bFOR\s+(?:NO\s+KEY\s+)?UPDATE\b|\bLOCK\s+TABLE\b|\bpg_(?:try_)?advisory_(?:xact_)?lock(?:_shared)?\s*\(",
+    r"\bFOR\s+(?:NO\s+KEY\s+)?UPDATE\b"
+    rf"|\bLOCK\s+(?:TABLE\s+)?(?:ONLY\s+)?{_NAME}(?:\s*,\s*{_NAME})*(?=\s+IN\b|\s*;|\s*\Z|\s+NOWAIT\b)"
+    r"|\bpg_advisory_(?:xact_)?lock(?:_shared)?\s*\(",
     re.IGNORECASE,
 )
+_NO_WAIT = re.compile(
+    rf"\s*(?:OF\s+{_NAME}(?:\s*,\s*{_NAME})*\s*)?(?:SKIP\s+LOCKED|NOWAIT)\b",
+    re.IGNORECASE,
+)
+_LOCK_TABLE_NOWAIT = re.compile(r"[^;]*?\bNOWAIT\b", re.IGNORECASE)
+_POLICY_STATEMENT = re.compile(r"\s*(?:CREATE|ALTER)\s+POLICY\b", re.IGNORECASE)
 _CLOCK = re.compile(
-    r"\bNOW\s*\(\s*\)|\bCURRENT_TIMESTAMP\b(?:\s*\(\s*\d*\s*\))?|\bLOCALTIMESTAMP\b|\btransaction_timestamp\s*\(\s*\)",
+    r"\bNOW\s*\(\s*\)|\bCURRENT_TIMESTAMP\b(?:\s*\(\s*\d*\s*\))?|\bLOCALTIMESTAMP\b"
+    r"|\b(?:transaction|statement)_timestamp\s*\(\s*\)",
     re.IGNORECASE,
 )
 _SET = re.compile(r"\bSET\b(?!\s+(?:LOCAL|SESSION|CONSTRAINTS|ROLE|TRANSACTION|SCHEMA|SEARCH_PATH)\b)", re.IGNORECASE)
 _VALUES = re.compile(r"\bVALUES\b", re.IGNORECASE)
 _SET_END = re.compile(r"\bWHERE\b|\bFROM\b|\bRETURNING\b", re.IGNORECASE)
-_DEFAULT_BEFORE = re.compile(r"\bDEFAULT\s*\(*\s*\Z", re.IGNORECASE)
-_LOOKBEHIND = 24
+_VALUES_END = re.compile(r"\bWHERE\b|\bRETURNING\b|\bON\s+CONFLICT\b", re.IGNORECASE)
+_INSERT = re.compile(r"\bINSERT\s+INTO\b", re.IGNORECASE)
+_SELECT = re.compile(r"\bSELECT\b", re.IGNORECASE)
+_SELECT_END = re.compile(
+    r"\bFROM\b|\bWHERE\b|\bRETURNING\b|\bON\s+CONFLICT\b|\bGROUP\b|\bORDER\b|\bLIMIT\b|\bUNION\b",
+    re.IGNORECASE,
+)
+_NEW_ASSIGN = re.compile(r"\bNEW\s*\.\s*[A-Za-z_\"][\w\"]*\s*(?P<op>:=|=)(?!=)", re.IGNORECASE)
+_ASSIGN_CONTEXT = re.compile(r"(?:\A|;|\bBEGIN|\bTHEN|\bELSE|\bLOOP)\s*\Z", re.IGNORECASE)
+_DEFAULT = re.compile(r"\bDEFAULT\b", re.IGNORECASE)
 
 
 def _units(source: str, *, migration: bool) -> list[tuple[int, int, bool]]:
@@ -53,17 +73,18 @@ def _units(source: str, *, migration: bool) -> list[tuple[int, int, bool]]:
     cuts = [0, *(offset for offset, _ in dbmate_section_boundaries(source)), len(source)]
     for left, right in pairwise(cuts):
         cursor = left
+        in_transaction = migration and dbmate_transactional(source, left) is not False
         for start, end in bodies:
             if end <= cursor or start >= right:
                 continue
-            units.append((cursor, max(start, cursor), migration))
+            units.append((cursor, max(start, cursor), in_transaction))
             cursor = end
-        units.append((cursor, right, migration))
+        units.append((cursor, right, in_transaction))
     return units
 
 
 def _clock_after_lock(masked: str, start: int, end: int, *, across_statements: bool) -> list[int]:
-    locks = [m.start() for m in sql_code_matches(_LOCK, masked[start:end])]
+    locks = [m.start() for m in sql_code_matches(_LOCK, masked[start:end]) if _waits(masked, start, m)]
     if not locks:
         return []
     locks = [start + offset for offset in locks]
@@ -73,11 +94,41 @@ def _clock_after_lock(masked: str, start: int, end: int, *, across_statements: b
     for clock in sql_code_matches(_CLOCK, masked[start:end]):
         position = start + clock.start()
         in_write = any(left <= position < right for left, right in stamped)
-        if not in_write or _DEFAULT_BEFORE.search(masked, max(start, position - _LOOKBEHIND), position):
+        if not in_write or _in_default(masked, position):
             continue
         if _locked_before(position, locks, ends, across_statements=across_statements):
             hits.append(position)
     return hits
+
+
+def _waits(masked: str, start: int, match: re.Match[str]) -> bool:
+    text = match.group(0).upper()
+    begin = start + match.start()
+    if text.startswith("FOR"):
+        statement = masked.rfind(";", 0, begin) + 1
+        return not (_NO_WAIT.match(masked, start + match.end()) or _POLICY_STATEMENT.match(masked, statement, begin))
+    if text.startswith("LOCK"):
+        return _LOCK_TABLE_NOWAIT.match(masked, start + match.end()) is None
+    return True
+
+
+def _in_default(masked: str, position: int) -> bool:
+    statement = masked.rfind(";", 0, position) + 1
+    defaults = list(_DEFAULT.finditer(masked, statement, position))
+    if not defaults:
+        return False
+    last = defaults[-1]
+    depth = 0
+    for char in masked[last.end() : position]:
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth < 0:
+                return False
+        elif char == "," and depth == 0:
+            return False
+    return True
 
 
 def _stamped_spans(masked: str, start: int, end: int) -> list[tuple[int, int]]:
@@ -88,7 +139,19 @@ def _stamped_spans(masked: str, start: int, end: int) -> list[tuple[int, int]]:
         spans.append((begin, min(end, scope_end(masked, begin), stop.start() if stop else end)))
     for match in sql_code_matches(_VALUES, masked[start:end]):
         begin = start + match.end()
-        spans.append((begin, min(end, scope_end(masked, begin))))
+        stop = next(depth_zero_matches(masked, begin, _VALUES_END), None)
+        spans.append((begin, min(end, scope_end(masked, begin), stop.start() if stop else end)))
+    for match in sql_code_matches(_INSERT, masked[start:end]):
+        select = next(depth_zero_matches(masked, start + match.end(), _SELECT), None)
+        if select is None:
+            continue
+        stop = next(depth_zero_matches(masked, select.end(), _SELECT_END), None)
+        spans.append((select.end(), min(end, scope_end(masked, select.end()), stop.start() if stop else end)))
+    for match in sql_code_matches(_NEW_ASSIGN, masked[start:end]):
+        before = masked[start : start + match.start()]
+        if match.group("op") == ":=" or _ASSIGN_CONTEXT.search(before):
+            begin = start + match.end()
+            spans.append((begin, min(end, scope_end(masked, begin))))
     return spans
 
 
@@ -108,7 +171,7 @@ class NoTransactionClockAfterLock(Rule):
         default_level=DefaultLevel.WARNING,
         summary="After a row, table or advisory lock, read time with clock_timestamp() instead of NOW().",
         rationale=(
-            "NOW(), CURRENT_TIMESTAMP and transaction_timestamp() return the time the transaction started, not the "
+            "NOW(), CURRENT_TIMESTAMP, transaction_timestamp() and statement_timestamp() return the time the transaction started, not the "
             "time the lock was granted. A statement that waited for a lock and then stamps a row with NOW() writes "
             "a time earlier than events that committed while it waited, which breaks ordering, expiry and "
             "lease comparisons made against that column."
@@ -125,8 +188,18 @@ class NoTransactionClockAfterLock(Rule):
                 "transaction by default); in other files a lock covers its own statement only."
             ),
             (
-                "Only time written by an UPDATE SET list, an upsert SET list or INSERT VALUES is reported; comparisons "
-                "in WHERE clauses and column DEFAULT clauses are not, and locks taken by a called function are not seen."
+                "Only time written by an UPDATE or upsert SET list, INSERT VALUES, an INSERT ... SELECT list or a "
+                "trigger assignment to NEW.<column> is reported; comparisons in WHERE clauses and column DEFAULT "
+                "clauses are not, and locks taken by a called function are not seen."
+            ),
+            (
+                "FOR UPDATE with SKIP LOCKED or NOWAIT, LOCK ... NOWAIT, pg_try_advisory_* and policy definitions do "
+                "not wait and are not treated as locks. FOR SHARE is not a lock here; shared advisory locks are. "
+                "Migrations marked transaction:false are checked per statement."
+            ),
+            (
+                "A time held in a variable (v := now(), then SET at = v) is not followed, and a lock taken before a "
+                "function definition does not cover statements after it."
             ),
             "The rule sees .sql files; statements embedded in application strings are not inspected.",
         ),
@@ -139,7 +212,7 @@ class NoTransactionClockAfterLock(Rule):
                     ExampleFile.sql(
                         "queries/claim_job.sql",
                         "UPDATE job SET claimed_at = NOW()\n"
-                        "WHERE id = (SELECT id FROM job WHERE claimed_at IS NULL LIMIT 1 FOR UPDATE SKIP LOCKED);\n",
+                        "WHERE id = (SELECT id FROM job WHERE claimed_at IS NULL LIMIT 1 FOR UPDATE);\n",
                     ),
                 ),
                 focus_path=PurePosixPath("queries/claim_job.sql"),
@@ -154,7 +227,7 @@ class NoTransactionClockAfterLock(Rule):
                     ExampleFile.sql(
                         "queries/claim_job.sql",
                         "UPDATE job SET claimed_at = clock_timestamp()\n"
-                        "WHERE id = (SELECT id FROM job WHERE claimed_at IS NULL LIMIT 1 FOR UPDATE SKIP LOCKED);\n",
+                        "WHERE id = (SELECT id FROM job WHERE claimed_at IS NULL LIMIT 1 FOR UPDATE);\n",
                     ),
                 ),
                 focus_path=PurePosixPath("queries/claim_job.sql"),
@@ -189,7 +262,7 @@ class NoTransactionClockAfterLock(Rule):
                     col=location.column,
                     code=self.code,
                     message=(
-                        "Time read with NOW(), CURRENT_TIMESTAMP or transaction_timestamp() after a lock in the same "
+                        "Time read with NOW(), CURRENT_TIMESTAMP, transaction_timestamp() or statement_timestamp() after a lock in the same "
                         "transaction is the transaction start time, not the lock time; use clock_timestamp(), or an "
                         "exact SARJ140 suppression when the start time is intended."
                     ),

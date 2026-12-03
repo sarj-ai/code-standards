@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "2f2330c82d84ccf18818ec48d74172865c976296a0ac8596ba8fe107dce1edea",
+  "catalogSha256": "ab4c39fc5905f1c33601125164a569515e07ab67b78acbf17d31076c1a119561",
   "cliSha256": "040e02c583aa2a79a310ea03e4dd619e7c95e88b1e9a18436d47bd9abc7776cd",
   "formatterVersions": {
     "prettier": "3.10.1",
@@ -27826,7 +27826,7 @@
           "files": [
             {
               "path": "queries/claim_job.sql",
-              "source": "UPDATE job\nSET\n  claimed_at = clock_timestamp()\nWHERE\n  id = (\n    SELECT\n      id\n    FROM\n      job\n    WHERE\n      claimed_at IS NULL\n    LIMIT\n      1\n    FOR UPDATE\n      SKIP LOCKED\n  );\n"
+              "source": "UPDATE job\nSET\n  claimed_at = clock_timestamp()\nWHERE\n  id = (\n    SELECT\n      id\n    FROM\n      job\n    WHERE\n      claimed_at IS NULL\n    LIMIT\n      1\n    FOR UPDATE\n  );\n"
             }
           ],
           "fixedFiles": [],
@@ -27841,7 +27841,7 @@
           "files": [
             {
               "path": "queries/claim_job.sql",
-              "source": "UPDATE job\nSET\n  claimed_at = NOW()\nWHERE\n  id = (\n    SELECT\n      id\n    FROM\n      job\n    WHERE\n      claimed_at IS NULL\n    LIMIT\n      1\n    FOR UPDATE\n      SKIP LOCKED\n  );\n"
+              "source": "UPDATE job\nSET\n  claimed_at = NOW()\nWHERE\n  id = (\n    SELECT\n      id\n    FROM\n      job\n    WHERE\n      claimed_at IS NULL\n    LIMIT\n      1\n    FOR UPDATE\n  );\n"
             }
           ],
           "fixedFiles": [],

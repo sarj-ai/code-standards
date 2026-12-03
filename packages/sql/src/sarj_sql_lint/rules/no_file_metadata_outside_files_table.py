@@ -30,9 +30,10 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-FILES_TABLES = frozenset({"file", "files", "public.file", "public.files"})
+_FILES_TABLE_NAME = re.compile(r"(?:file|files|attachment|attachments)\Z")
 _DOWN_FILE = re.compile(r"\.down\.sql$", re.IGNORECASE)
 FILE_METADATA_COLUMNS = frozenset({"file_name", "size", "mime_type", "path", "storage_key"})
+FILE_ONLY_COLUMNS = frozenset({"file_name", "mime_type", "storage_key"})
 _MIN_COLUMNS = 2
 
 _CREATE_TABLE = re.compile(
@@ -50,6 +51,10 @@ _ADD_COLUMN = re.compile(
 _TABLE_ITEM_KEYWORD = re.compile(r"\s*(?:CONSTRAINT|PRIMARY|UNIQUE|CHECK|FOREIGN|LIKE|EXCLUDE)\b", re.IGNORECASE)
 _ADD_NON_COLUMN = re.compile(r"\bADD\s+(?:CONSTRAINT|PRIMARY|UNIQUE|CHECK|FOREIGN|EXCLUDE)\b", re.IGNORECASE)
 _DOWN_MARKER = re.compile(r"--\s*migrate:down\b", re.IGNORECASE)
+
+
+def _is_files_table(table: str) -> bool:
+    return _FILES_TABLE_NAME.search(table.rsplit(".", 1)[-1].strip('"')) is not None
 
 
 def _created_columns(masked: str, open_index: int) -> set[str] | None:
@@ -96,10 +101,11 @@ class NoFileMetadataOutsideFilesTable(Rule):
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Only authored PostgreSQL migrations are checked, and the shared table is assumed to be named `file` or `files` (also in the public schema), temporary tables and *.down.sql files are skipped.",
+            "Only authored PostgreSQL migrations are checked. Tables whose name ends in file, files, attachment or attachments (in any schema) are treated as the shared file model and skipped, as are temporary tables and *.down.sql files; a CREATE TABLE inside a DO body is still checked.",
             (
                 "The columns are matched by exact name (file_name, size, mime_type, path, storage_key); two of them in "
-                "one CREATE TABLE or ADD COLUMN statement are required. Other spellings are not matched."
+                "one CREATE TABLE or ADD COLUMN statement are required, and at least one must be file_name, "
+                "mime_type or storage_key, so a table with only path and size is not reported. Other spellings are not matched."
             ),
             "Columns added by separate ALTER TABLE statements are counted per statement.",
         ),
@@ -147,7 +153,7 @@ class NoFileMetadataOutsideFilesTable(Rule):
         diags: list[Diagnostic] = []
         for offset, table, columns in self._statements(masked[:limit]):
             matched = sorted(columns & FILE_METADATA_COLUMNS)
-            if len(matched) < _MIN_COLUMNS or table in FILES_TABLES:
+            if len(matched) < _MIN_COLUMNS or not FILE_ONLY_COLUMNS & columns or _is_files_table(table):
                 continue
             location = source_location(source, offset)
             diags.append(

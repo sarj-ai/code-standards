@@ -39,16 +39,16 @@ def test_documented_examples() -> None:
             id="qualified-if-not-exists",
         ),
         pytest.param(
-            "CREATE TABLE attachment (id BIGINT PRIMARY KEY, file_name TEXT NOT NULL, size BIGINT NOT NULL);",
+            "CREATE TABLE upload (id BIGINT PRIMARY KEY, file_name TEXT NOT NULL, size BIGINT NOT NULL);",
             id="create-table",
         ),
         pytest.param(
-            'CREATE TABLE IF NOT EXISTS attachment (\n  id BIGINT,\n  "path" TEXT,\n  mime_type TEXT,\n'
+            'CREATE TABLE IF NOT EXISTS upload (\n  id BIGINT,\n  "path" TEXT,\n  mime_type TEXT,\n'
             "  CONSTRAINT attachment_pk PRIMARY KEY (id)\n);",
             id="quoted-column",
         ),
         pytest.param(
-            "CREATE TABLE attachment (file_name TEXT, size INT, mime_type TEXT, path TEXT, storage_key TEXT);",
+            "CREATE TABLE upload (file_name TEXT, size INT, mime_type TEXT, path TEXT, storage_key TEXT);",
             id="all-five",
         ),
     ],
@@ -77,7 +77,11 @@ def test_flags_file_metadata_on_other_table(body: str) -> None:
             "CREATE TABLE invoice (id BIGINT, CONSTRAINT size_ok CHECK (size > 0), UNIQUE (path, file_name));",
             id="names-only-in-constraints",
         ),
-        pytest.param("CREATE TEMP TABLE staging (path TEXT, size INT);", id="temp-table"),
+        pytest.param("CREATE TEMP TABLE staging (path TEXT, size INT, mime_type TEXT);", id="temp-table"),
+        pytest.param("CREATE TABLE attachments (file_name TEXT, mime_type TEXT, size INT);", id="attachments-table"),
+        pytest.param("CREATE TABLE uploaded_files (file_name TEXT, mime_type TEXT, size INT);", id="suffix-files"),
+        pytest.param("CREATE TABLE app.files (file_name TEXT, mime_type TEXT, size INT);", id="schema-files"),
+        pytest.param("CREATE TABLE http_request_log (path TEXT, size INTEGER);", id="generic-columns-only"),
         pytest.param("CREATE TABLE public.files (path TEXT, size INT);", id="public-files"),
         pytest.param(
             "-- ADD COLUMN path TEXT, ADD COLUMN size INT\nCREATE TABLE tile (id INT);", id="keywords-in-comment"
@@ -87,7 +91,7 @@ def test_flags_file_metadata_on_other_table(body: str) -> None:
             "ALTER TABLE invoice ADD CONSTRAINT size_path CHECK (size > 0 AND path <> '');", id="constraint-only"
         ),
         pytest.param(
-            "CREATE TABLE invoice (id BIGINT);\n-- migrate:down\nCREATE TABLE attachment (path TEXT, size INT);",
+            "CREATE TABLE invoice (id BIGINT);\n-- migrate:down\nCREATE TABLE upload (file_name TEXT, size INT);",
             id="down-section",
         ),
     ],
@@ -97,11 +101,11 @@ def test_accepts_safe_forms(body: str) -> None:
 
 
 def test_non_migration_sql_is_ignored() -> None:
-    assert _check("CREATE TABLE attachment (path TEXT, size INT);", "queries/attachment.sql") == []
+    assert _check("CREATE TABLE upload (file_name TEXT, size INT);", "queries/attachment.sql") == []
 
 
 def test_dump_files_are_skipped() -> None:
-    assert _check("-- PostgreSQL database dump\nCREATE TABLE attachment (path TEXT, size INT);\n") == []
+    assert _check("-- PostgreSQL database dump\nCREATE TABLE upload (file_name TEXT, size INT);\n") == []
 
 
 def test_names_the_columns_found() -> None:
@@ -111,15 +115,18 @@ def test_names_the_columns_found() -> None:
     assert "mime_type, storage_key" in findings[0].message
 
 
-def test_other_schema_files_table_is_not_the_shared_table() -> None:
-    assert len(_check("CREATE TABLE auth.files (path TEXT, size INT);")) == 1
+def test_generic_columns_with_one_file_column_are_flagged() -> None:
+    assert len(_check("CREATE TABLE upload (path TEXT, size INT, storage_key TEXT);")) == 1
 
 
 def test_later_migration_alter_is_checked_on_its_own() -> None:
-    assert len(_check("ALTER TABLE invoice ADD COLUMN path TEXT, ADD COLUMN size INT;", "migrations/10_later.sql")) == 1
+    assert (
+        len(_check("ALTER TABLE invoice ADD COLUMN path TEXT, ADD COLUMN mime_type TEXT;", "migrations/10_later.sql"))
+        == 1
+    )
 
 
 def test_down_migration_files_are_excluded() -> None:
     assert (
-        _check("CREATE TABLE attachment (path TEXT, size INT);", "migrations/20260101000000_attachment.down.sql") == []
+        _check("CREATE TABLE upload (file_name TEXT, size INT);", "migrations/20260101000000_attachment.down.sql") == []
     )
