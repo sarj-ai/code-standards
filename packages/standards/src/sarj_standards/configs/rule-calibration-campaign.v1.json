@@ -4041,6 +4041,54 @@
       "outcome": "Warn when named identifier schemas or direct primitive aliases lose their domain, or when a direct Zod object mixes branded and raw identifiers or shares a scalar carrier across distinct raw roles. Branding changes the output type, so remediation is manual."
     },
     {
+      "task": "rule-audit/typescript/no-client-server-action-error-inspection",
+      "family": "typescript",
+      "ruleId": "no-client-server-action-error-inspection",
+      "state": "pending",
+      "evidence": "A consumer corpus of 1,976 frontend files produced 18 diagnostics at 9 catch sites, all reviewed as true positives (0 false positives). Fixtures cover aliased and namespace imports, optional chaining, assertions, destructured catch parameters, promise catch handlers and nested closures.",
+      "outcome": "Ship at WARNING with no autofix. The remediation is an `{ ok: false }` result from the action, so it is manual. Action modules are recognised by import specifier; continue calibration with other module layouts before promotion."
+    },
+    {
+      "task": "rule-audit/typescript/no-stale-search-params-in-timer",
+      "family": "typescript",
+      "ruleId": "no-stale-search-params-in-timer",
+      "state": "pending",
+      "evidence": "A consumer corpus of 1,976 frontend files produced 0 hits: 11 files combined a search params hook with a timer or debounce helper, and none read the render's binding inside the delayed callback. The repository's own docs application, which has no such hooks, also produced 0 hits.",
+      "outcome": "Ship at WARNING with no autofix. Precision rests on fixtures (setTimeout, window.setTimeout, debounce helpers, same-file callbacks, effects that re-arm on the binding) until a consumer produces live hits."
+    },
+    {
+      "task": "rule-audit/typescript/no-search-param-filter-read-outside-parser",
+      "family": "typescript",
+      "ruleId": "no-search-param-filter-read-outside-parser",
+      "state": "pending",
+      "evidence": "With one surface configured (six filter keys and its parser module) over a consumer corpus of 1,976 frontend files, the rule produced 1 hit, a true positive, and 0 false positives; the parser module itself was exempt. An unscoped key list produced hits only where unrelated surfaces share a key name.",
+      "outcome": "Ship at WARNING with no autofix. The rule reports nothing until `filterKeys` is configured; scope the configuration per surface with overrides so shared key names do not collide."
+    },
+    {
+      "task": "rule-audit/typescript/no-time-derived-list-key",
+      "family": "typescript",
+      "ruleId": "no-time-derived-list-key",
+      "state": "pending",
+      "evidence": "A consumer corpus of 1,976 frontend files produced 0 hits among live-tail and transcript modules; key attributes there use stable identifiers. Fixtures cover timestamp, created-at and time keys, wrapped conversions, template literals and Map keys held in refs.",
+      "outcome": "Ship at WARNING with no autofix. Precision rests on fixtures until a consumer produces live hits."
+    },
+    {
+      "task": "rule-audit/typescript/require-draggable-keyboard-alternative",
+      "family": "typescript",
+      "ruleId": "require-draggable-keyboard-alternative",
+      "state": "pending",
+      "evidence": "A consumer corpus of 1,976 frontend files produced 0 hits because no element there uses the `draggable` attribute. Fixtures cover bare, boolean and expression values, memo-wrapped components, key handlers and move controls in the same component.",
+      "outcome": "Ship at WARNING with no autofix. Precision rests on fixtures until a consumer produces live hits; drag libraries with built-in keyboard sensors are out of scope."
+    },
+    {
+      "task": "rule-audit/typescript/require-hook-memo-justification",
+      "family": "typescript",
+      "ruleId": "require-hook-memo-justification",
+      "state": "pending",
+      "evidence": "A consumer corpus of 1,976 frontend files produced 57 hits in 29 files, all reviewed as true positives because none had any adjacent comment (0 false positives). Fixtures cover aliased, namespace and default React imports, comment placement and a configurable marker.",
+      "outcome": "Ship at WARNING with no autofix. Expect many initial hits where memoization is unexplained; the marker pattern is configurable per consumer."
+    },
+    {
       "task": "rule-audit/text/subshell-masked-pipeline-failure",
       "family": "text",
       "ruleId": "subshell-masked-pipeline-failure",

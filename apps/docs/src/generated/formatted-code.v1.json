@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "0b4160f9a9d3ecf22d85327a6db7c818df38d4dc93c0b7ab13b27bcdc24b9491",
-  "cliSha256": "cb7fe676112534f61e91db16fdeab495c4fec1c03ce05bb657fe5b57e66c7ef1",
+  "catalogSha256": "053a42b6df083eb23fa1cf8928c69212b4053a01c3370f4d669442d884ed32bc",
+  "cliSha256": "040e02c583aa2a79a310ea03e4dd619e7c95e88b1e9a18436d47bd9abc7776cd",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -2755,6 +2755,41 @@
         }
       ],
       "optionsSchemaSource": null
+    },
+    "oxlint:no-client-server-action-error-inspection": {
+      "examples": [
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "src/form.tsx",
+              "source": "\"use client\";\nimport { save } from \"./actions\";\n\nexport async function submit(): Promise<void> {\n  try {\n    await save();\n  } catch (error) {\n    show(error instanceof Error ? error.message : \"failed\");\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/form.tsx",
+          "id": "catch-reads-message",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Catch reads the redacted message"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/form.tsx",
+              "source": "\"use client\";\nimport { save } from \"./actions\";\n\nexport async function submit(): Promise<void> {\n  const result = await save();\n  if (!result.ok) show(result.error);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/form.tsx",
+          "id": "result-branch",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Branch on a returned result"
+        }
+      ],
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"actionModules\": {\n      \"description\": \"Regular expressions matched against import specifiers that export Server Actions.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-client-side-data-fetching": {
       "examples": [
@@ -6947,6 +6982,63 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-search-param-filter-read-outside-parser": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/list.tsx",
+              "source": "import { useSearchParams } from \"next/navigation\";\n\nexport function List() {\n  const params = useSearchParams();\n  return <p>{params.get(\"status\")}</p>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/list.tsx",
+          "id": "component-reads-key",
+          "outcome": "reject",
+          "ruleOptions": [
+            {
+              "filterKeys": [
+                "status",
+                "direction"
+              ],
+              "parserModules": [
+                "src/filters/**"
+              ]
+            }
+          ],
+          "scenarioId": "primary",
+          "title": "A component reads the key directly"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/filters/parse.ts",
+              "source": "export function parseStatus(params: URLSearchParams): string {\n  return params.get(\"status\") ?? \"all\";\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/filters/parse.ts",
+          "id": "parser-module",
+          "outcome": "accept",
+          "ruleOptions": [
+            {
+              "filterKeys": [
+                "status",
+                "direction"
+              ],
+              "parserModules": [
+                "src/filters/**"
+              ]
+            }
+          ],
+          "scenarioId": "primary",
+          "title": "The parser module reads the key"
+        }
+      ],
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"filterKeys\": {\n      \"description\": \"Search parameter names that belong to the shared filter parser. The rule reports nothing while this is empty.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    },\n    \"parserModules\": {\n      \"description\": \"Glob patterns, relative to the working directory, of the modules allowed to read the filter keys.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
     "oxlint:no-secret-in-log": {
       "examples": [
         {
@@ -7450,6 +7542,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-stale-search-params-in-timer": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/filters.tsx",
+              "source": "import { useRouter, useSearchParams } from \"next/navigation\";\n\nexport function Filters() {\n  const params = useSearchParams();\n  const router = useRouter();\n  const apply = () => {\n    setTimeout(() => {\n      const next = new URLSearchParams(window.location.search);\n      router.replace(`?${next.toString()}`);\n    }, 300);\n  };\n  return <input defaultValue={params.get(\"q\") ?? \"\"} onChange={apply} />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/filters.tsx",
+          "id": "live-location",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Read the live URL inside the timer"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/filters.tsx",
+              "source": "import { useRouter, useSearchParams } from \"next/navigation\";\n\nexport function Filters() {\n  const params = useSearchParams();\n  const router = useRouter();\n  const apply = () => {\n    setTimeout(() => {\n      router.replace(`?${params.toString()}`);\n    }, 300);\n  };\n  return <input defaultValue={params.get(\"q\") ?? \"\"} onChange={apply} />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/filters.tsx",
+          "id": "stale-binding",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Timer reads the render's binding"
+        }
+      ],
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"debounceFunctions\": {\n      \"description\": \"Names of debounce or throttle helpers whose first argument runs later.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
     "oxlint:no-storage-in-stateless-modules": {
       "examples": [
         {
@@ -7788,6 +7915,41 @@
         }
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allFiles\": {\n      \"description\": \"Check every eligible test file without requiring frontend framework ownership.\",\n      \"type\": \"boolean\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
+    "oxlint:no-time-derived-list-key": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/live-tail/rows.tsx",
+              "source": "export function Rows({ events }: { events: { id: string; text: string }[] }) {\n  return events.map((event) => <p key={event.id}>{event.text}</p>);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/live-tail/rows.tsx",
+          "id": "event-id-key",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Key rows by event id"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/live-tail/rows.tsx",
+              "source": "export function Rows({ events }: { events: { timestamp: number; text: string }[] }) {\n  return events.map((event) => <p key={event.timestamp}>{event.text}</p>);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/live-tail/rows.tsx",
+          "id": "timestamp-key",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Key rows by timestamp"
+        }
+      ],
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"pathPatterns\": {\n      \"description\": \"Glob patterns, relative to the working directory, of the live-tail and transcript modules to check.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-trailing-value-narration": {
       "examples": [
@@ -11216,6 +11378,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:require-draggable-keyboard-alternative": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/columns.tsx",
+              "source": "export function Column({\n  name,\n  onMove,\n}: {\n  name: string;\n  onMove: (step: number) => void;\n}) {\n  return (\n    <li draggable>\n      {name}\n      <button onClick={() => onMove(-1)}>Move up</button>\n      <button onClick={() => onMove(1)}>Move down</button>\n    </li>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/columns.tsx",
+          "id": "move-buttons",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Move buttons beside the draggable row"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/columns.tsx",
+              "source": "export function Column({ name }: { name: string }) {\n  return <li draggable>{name}</li>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/columns.tsx",
+          "id": "pointer-only",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Draggable row with no keyboard path"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:require-explicit-contract-implementation": {
       "examples": [
         {
@@ -11320,6 +11517,41 @@
         }
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allowIn\": {\n      \"description\": \"Glob patterns for wrapper modules exempt from the rule. Matched against the ABSOLUTE file path, so anchor with a `**/` prefix (e.g. `**/http-client.ts`).\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
+    "oxlint:require-hook-memo-justification": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/panel.tsx",
+              "source": "import { useCallback } from \"react\";\n\nexport function Panel({ onSave }: { onSave: (value: string) => void }) {\n  // Reference equality: the memoized child compares this callback.\n  const save = useCallback((value: string) => onSave(value), [onSave]);\n  return <Child onSave={save} />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/panel.tsx",
+          "id": "justified-memo",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Reference equality is stated"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/panel.tsx",
+              "source": "import { useMemo } from \"react\";\n\nexport function Panel({ items }: { items: number[] }) {\n  const total = useMemo(() => items.reduce((sum, item) => sum + item, 0), [items]);\n  return <p>{total}</p>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/panel.tsx",
+          "id": "unexplained-memo",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Memo without a reason"
+        }
+      ],
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"marker\": {\n      \"description\": \"Regular expression, matched case-insensitively against an adjacent comment, that marks a justification.\",\n      \"minLength\": 1,\n      \"type\": \"string\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:require-ime-safe-enter-handler": {
       "examples": [
