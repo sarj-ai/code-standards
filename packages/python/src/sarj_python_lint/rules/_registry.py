@@ -250,9 +250,11 @@ from sarj_python_lint.rules.no_discarded_tagged_outcome import NoDiscardedTagged
 from sarj_python_lint.rules.no_duplicate_field_validator_body import NoDuplicateFieldValidatorBody
 from sarj_python_lint.rules.no_dynamic_builtins import NoDynamicBuiltins
 from sarj_python_lint.rules.no_eager_asyncio_task_fanout import NoEagerAsyncioTaskFanout
+from sarj_python_lint.rules.no_empty_before_validator_return import NoEmptyBeforeValidatorReturn
 from sarj_python_lint.rules.no_enum_literal_comparison import NoEnumLiteralComparison
 from sarj_python_lint.rules.no_exception_text_in_500_detail import NoExceptionTextIn500Detail
 from sarj_python_lint.rules.no_failure_conflated_with_absence import NoFailureConflatedWithAbsence
+from sarj_python_lint.rules.no_false_default_in_patch_model import NoFalseDefaultInPatchModel
 from sarj_python_lint.rules.no_folded_bad_request_not_found import NoFoldedBadRequestNotFound
 from sarj_python_lint.rules.no_gather_first_exception_reraise import NoGatherFirstExceptionReraise
 from sarj_python_lint.rules.no_http_exception_in_services import NoHttpExceptionInServices
@@ -282,6 +284,7 @@ from sarj_python_lint.rules.no_unknown_pydantic_validator_field import NoUnknown
 from sarj_python_lint.rules.no_unobserved_task_exception import NoUnobservedTaskException
 from sarj_python_lint.rules.no_unscoped_async_client_factory import NoUnscopedAsyncClientFactory
 from sarj_python_lint.rules.no_value_error_forwarder import NoValueErrorForwarder
+from sarj_python_lint.rules.no_wall_clock_in_event_identity import NoWallClockInEventIdentity
 from sarj_python_lint.rules.no_work_verb_get_route import NoWorkVerbGetRoute
 from sarj_python_lint.rules.numeric_literal_separators import NumericLiteralSeparators
 from sarj_python_lint.rules.prefer_application_model_joins import PreferApplicationModelJoins
@@ -340,6 +343,9 @@ from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOr
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
         StableRetryIdempotencyKey.id: StableRetryIdempotencyKey,
+        NoFalseDefaultInPatchModel.id: NoFalseDefaultInPatchModel,
+        NoEmptyBeforeValidatorReturn.id: NoEmptyBeforeValidatorReturn,
+        NoWallClockInEventIdentity.id: NoWallClockInEventIdentity,
         NoEagerAsyncioTaskFanout.id: NoEagerAsyncioTaskFanout,
         PreserveJsonMergePatchNulls.id: PreserveJsonMergePatchNulls,
         NoPerCallTypeAdapter.id: NoPerCallTypeAdapter,

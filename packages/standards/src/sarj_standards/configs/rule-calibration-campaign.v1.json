@@ -4079,6 +4079,30 @@
       "state": "pending",
       "evidence": "An in-process FastAPI fixture returned success while retaining the old value after an explicit null. The pinned Python gates passed the broken fixture. SARJ631 found both direct null-filtering variants and left three valid controls and 57 consumer router files clean. The two missed variants used an intermediate mapping or exclude_defaults.",
       "outcome": "Stage SARJ631 as a warning with a manual repair for direct JSON Merge Patch updates on plain local Pydantic models. Keep broader calibration pending."
+    },
+    {
+      "task": "rule-audit/python/no-false-default-in-patch-model",
+      "family": "python",
+      "ruleId": "no-false-default-in-patch-model",
+      "state": "pending",
+      "evidence": "Focused cases cover nullable boolean spellings, Field defaults (positional, keyword, inside Annotated), quoted annotations, module aliases, inherited local bases and the accepted unset form. The detector reported zero findings across 23,931 files from 374 pinned third-party distributions and zero across 3,076 files in a consumer repository at its development branch (re-run after review fixes). The check is preventive and has no live hit to confirm precision or recall.",
+      "outcome": "Introduce SARJ670 at WARNING without autofix. Require a Pydantic model whose name ends in Patch, Update, Write or Upsert and a nullable boolean defaulting to False. Keep broader calibration pending."
+    },
+    {
+      "task": "rule-audit/python/no-empty-before-validator-return",
+      "family": "python",
+      "ruleId": "no-empty-before-validator-return",
+      "state": "pending",
+      "evidence": "Focused cases cover None, bare return, empty mapping and dict() returns in Pydantic model before-validators, module aliases, async validators, match branches and accepted pass-through, raise and nested-function forms. The detector reported zero findings across 23,931 third-party files and zero across 3,076 consumer files. The check is preventive and has no live hit to confirm precision or recall.",
+      "outcome": "Introduce SARJ671 at WARNING without autofix. Return the input unchanged or raise an error that names the unknown key. Keep broader calibration pending."
+    },
+    {
+      "task": "rule-audit/python/no-wall-clock-in-event-identity",
+      "family": "python",
+      "ruleId": "no-wall-clock-in-event-identity",
+      "state": "pending",
+      "evidence": "Focused cases cover clock reads in serializers, Pydantic serializer decorators and dedup keys, import aliases and stable accepted forms. A first version that also flagged default factories reported 20 findings in one third-party event library, all creation-time stamps, so that branch was removed. The remaining detector, re-run after review fixes, reported zero findings across 23,931 files from 374 pinned third-party distributions and zero across 3,076 consumer files. The check is preventive and has no live hit to confirm precision or recall.",
+      "outcome": "Introduce SARJ672 at WARNING without autofix. Pass the occurrence time into events and build dedup keys from stable identifiers. Keep broader calibration pending."
     }
   ]
 }
