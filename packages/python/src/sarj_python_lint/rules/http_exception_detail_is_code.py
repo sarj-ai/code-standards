@@ -1,0 +1,154 @@
+from __future__ import annotations
+
+import ast
+from pathlib import PurePosixPath
+import re
+from typing import TYPE_CHECKING, Final, final, override
+
+from sarj_python_lint.rule_base import (
+    AutofixPolicy,
+    Diagnostic,
+    ExampleFile,
+    ExampleOutcome,
+    Rule,
+    RuleCategory,
+    RuleDocumentation,
+    RuleExample,
+    Severity,
+)
+from sarj_python_lint.rules._api_contract import call_argument, http_exception_calls
+from sarj_python_lint.rules._route_shapes import http_status
+
+
+if TYPE_CHECKING:
+    from sarj_python_lint._file_context import PythonFileContext
+
+
+_CODE_REQUIRED: Final = frozenset({403, 500})
+_CODE_LITERAL: Final = re.compile(r"[a-z0-9]+(?:[._:-][a-z0-9]+)*")
+_PROSE: Final = re.compile(r"\s|[A-Z]")
+_HUMAN_TEXT = (
+    "The `HTTPException` detail is a human-readable string. Clients branch on a stable machine code, so use a "
+    "`StrEnum` member (or a structured detail that carries one) and keep wording in the client."
+)
+_MISSING_CODE = (
+    "A 403 or 500 `HTTPException` has no detail. Carry a `StrEnum` code so clients can tell the cases apart without "
+    "parsing text."
+)
+_BAD = (
+    "from fastapi import HTTPException\n"
+    "async def read(ticket_id: str) -> None:\n"
+    "    raise HTTPException(status_code=400, detail='Ticket is closed')\n"
+)
+_GOOD = (
+    "from enum import StrEnum\n"
+    "from fastapi import HTTPException\n"
+    "class TicketError(StrEnum):\n"
+    "    CLOSED = 'ticket_closed'\n"
+    "async def read(ticket_id: str) -> None:\n"
+    "    raise HTTPException(status_code=400, detail=TicketError.CLOSED)\n"
+)
+
+
+@final
+class HttpExceptionDetailIsCode(Rule):
+    id = "http-exception-detail-is-code"
+    code = "SARJ692"
+    documentation = RuleDocumentation(
+        default_level=Severity.WARNING,
+        summary="`HTTPException` detail is a machine code, not a human sentence, and 403 and 500 always carry one.",
+        rationale=(
+            "A detail written as a sentence ties clients to the exact wording, which then cannot be fixed or "
+            "translated without breaking them, and a 403 or 500 with no detail leaves a client unable to tell a "
+            "missing permission from a rejected tenant or a crash from a dependency outage. A stable code from a "
+            "`StrEnum` appears in the generated client and survives rewording."
+        ),
+        remediation=(
+            "Declare a `StrEnum` of error codes, pass a member as `detail` (or in a structured detail) and map the "
+            "code to wording in the client."
+        ),
+        category=RuleCategory.ARCHITECTURE,
+        autofix=AutofixPolicy.NONE,
+        limitations=(
+            (
+                "Reports a FastAPI or Starlette `HTTPException` whose `detail` is a string literal, f-string, "
+                "`%` format, `+` concatenation or `.format()` on a literal whose text contains whitespace or capitals, or that is a whole literal other than a lowercase code. "
+                "A literal such as `ticket_not_found` is treated as a code and accepted, although a `StrEnum` "
+                "member is the target form."
+            ),
+            (
+                "A 403 or 500 status (integer, `HTTPStatus` or Starlette constant) with no `detail` is reported. "
+                "Names, calls and attributes are never reported because their values are not visible."
+            ),
+            "Tests and generated files are excluded.",
+        ),
+        examples=(
+            RuleExample(
+                example_id="human-detail",
+                title="The detail is a sentence",
+                outcome=ExampleOutcome.MATCH,
+                files=(ExampleFile.python("app/tickets.py", _BAD),),
+                focus_path=PurePosixPath("app/tickets.py"),
+                expected_count=1,
+                public=True,
+            ),
+            RuleExample(
+                example_id="enum-detail",
+                title="The detail is an enum code",
+                outcome=ExampleOutcome.NO_MATCH,
+                files=(ExampleFile.python("app/tickets.py", _GOOD),),
+                focus_path=PurePosixPath("app/tickets.py"),
+                expected_count=0,
+                public=True,
+            ),
+        ),
+    )
+    description = documentation.summary
+
+    @override
+    def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        findings: list[Diagnostic] = []
+        for call in http_exception_calls(context):
+            message = _message(call)
+            if message is None or context.suppressions.is_suppressed(call.lineno, self.code):
+                continue
+            findings.append(
+                Diagnostic(
+                    context.path, call.lineno, call.col_offset + 1, self.code, message, severity=Severity.WARNING
+                )
+            )
+        return findings
+
+
+def _message(call: ast.Call) -> str | None:
+    detail = call_argument(call, 1, "detail")
+    if detail is None:
+        has_unpack = any(keyword.arg is None for keyword in call.keywords) or any(
+            isinstance(argument, ast.Starred) for argument in call.args
+        )
+        if not has_unpack and http_status(call_argument(call, 0, "status_code")) in _CODE_REQUIRED:
+            return _MISSING_CODE
+        return None
+    return _HUMAN_TEXT if _is_human_text(detail) else None
+
+
+def _is_human_text(node: ast.expr) -> bool:
+    match node:
+        case ast.Constant(value=str() as text):
+            return _CODE_LITERAL.fullmatch(text) is None
+        case ast.JoinedStr(values=parts):
+            return any(_has_prose(part) for part in parts)
+        case ast.BinOp(op=ast.Mod() | ast.Add(), left=left, right=right):
+            return _has_prose(left) or (isinstance(node.op, ast.Add) and _has_prose(right))
+        case ast.Call(func=ast.Attribute(value=ast.Constant(value=str()) as literal, attr="format")):
+            return _has_prose(literal)
+        case _:
+            return False
+
+
+def _has_prose(node: ast.expr) -> bool:
+    match node:
+        case ast.Constant(value=str() as text):
+            return _PROSE.search(text) is not None
+        case _:
+            return False

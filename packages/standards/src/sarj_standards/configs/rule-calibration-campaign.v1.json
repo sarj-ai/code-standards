@@ -4079,6 +4079,46 @@
       "state": "pending",
       "evidence": "An in-process FastAPI fixture returned success while retaining the old value after an explicit null. The pinned Python gates passed the broken fixture. SARJ631 found both direct null-filtering variants and left three valid controls and 57 consumer router files clean. The two missed variants used an intermediate mapping or exclude_defaults.",
       "outcome": "Stage SARJ631 as a warning with a manual repair for direct JSON Merge Patch updates on plain local Pydantic models. Keep broader calibration pending."
+    },
+    {
+      "task": "rule-audit/python/no-method-contradicting-route",
+      "family": "python",
+      "ruleId": "no-method-contradicting-route",
+      "state": "pending",
+      "evidence": "A PUT route whose path ends in create, a DELETE handler named like an update and a PATCH handler named like a delete give generated clients operation names that contradict the method. An isolated scan of 22,427 files from 296 pinned third-party distributions found no hit; a consumer repository reported 1 hit, a true positive. No crash was observed.",
+      "outcome": "Ship SARJ690 at WARNING without autofix. PUT create paths and DELETE or PATCH handler names whose first word names the opposite operation. POST create paths stay with no-create-verb-in-post-path. Continue calibration before promotion."
+    },
+    {
+      "task": "rule-audit/python/no-http-exception-not-found",
+      "family": "python",
+      "ruleId": "no-http-exception-not-found",
+      "state": "pending",
+      "evidence": "A 404 raised inline as HTTPException repeats status and detail at every call site. An isolated scan of 22,427 files from 296 pinned third-party distributions and 3,076 files from a consumer repository found no crash. Third-party scan: 9 hits in two web frameworks, all true positives by the rule definition. A consumer repository reported 148 hits; 12 sampled by reading were true positives and the rest are the same call shape with a literal 404 status.",
+      "outcome": "Ship SARJ691 at WARNING without autofix. HTTPException calls whose status is literally 404, HTTPStatus.NOT_FOUND or a Starlette 404 constant. Statuses held in variables are not resolved. Continue calibration before promotion."
+    },
+    {
+      "task": "rule-audit/python/http-exception-detail-is-code",
+      "family": "python",
+      "ruleId": "http-exception-detail-is-code",
+      "state": "pending",
+      "evidence": "A sentence in HTTPException detail ties clients to wording, and a 403 or 500 without detail leaves clients unable to tell causes apart. Third-party scan: 5 hits in a web framework, all true positives. A consumer repository reported 292 hits; reading about 65 of them found no false positive, and the no-detail 403 and 500 form had 0 hits. No crash was observed.",
+      "outcome": "Ship SARJ692 at WARNING without autofix. String, f-string, percent, plus and format details with prose; a 403 or 500 call with no detail. Lowercase code-like literals are accepted. Continue calibration before promotion."
+    },
+    {
+      "task": "rule-audit/python/require-schema-hidden-excluded-field",
+      "family": "python",
+      "ruleId": "require-schema-hidden-excluded-field",
+      "state": "pending",
+      "evidence": "Field(exclude=True) removes a field from serialization but not from the JSON schema, so generated clients still see it. Fields typed as callables, exceptions or type objects are skipped because a schema cannot describe them. Third-party scan: 10 hits, 6 true positives and 4 false positives (arbitrary runtime classes). A consumer repository reported 13 hits, 12 true positives and 1 false positive. No crash was observed.",
+      "outcome": "Ship SARJ693 at WARNING without autofix. Class-body fields declared with Field(exclude=True) and no SkipJsonSchema. Whether the model reaches an OpenAPI schema is not known, so keep calibration pending."
+    },
+    {
+      "task": "rule-audit/python/no-blob-bytes-response",
+      "family": "python",
+      "ruleId": "no-blob-bytes-response",
+      "state": "pending",
+      "evidence": "Serving file bytes from a route holds a worker and the request timeout for the transfer. Third-party scan: 0 hits. A consumer repository reported 2 hits, both true positives (a media type held in a variable and content that names audio). Text, CSV, JSON and event-stream responses are accepted. No crash was observed.",
+      "outcome": "Ship SARJ694 at WARNING without autofix. FileResponse, and Response or StreamingResponse with a non-text literal media type or a blob-named content expression under a variable media type. Continue calibration before promotion."
     }
   ]
 }
