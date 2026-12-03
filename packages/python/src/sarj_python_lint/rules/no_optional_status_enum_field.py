@@ -36,9 +36,9 @@ if TYPE_CHECKING:
 _ENUM_BASES: Final = frozenset({"Enum", "StrEnum", "IntEnum", "Flag", "IntFlag", "ReprEnum"})
 _ENUM_SOURCES: Final = frozenset({"enum"})
 _FIELD_NAME: Final = re.compile(r"^(?:status|state)$")
-_TYPE_NAME: Final = re.compile(r"(?:Status|State)$")
+_TYPE_NAME: Final = re.compile(r"Status$")
 _PARTIAL_MODEL: Final = re.compile(
-    r"Update|Patch|Filter|Query|Search|List|Params|Args|Input|Upsert|Create|Override|Evidence|Failure|Issue|Assertion|Observation|Outcome"
+    r"Update|Patch|Filter|Query|Search|Params|Args|Input|Upsert|Create|Override|Evidence|Failure|Issue|Assertion|Observation|Outcome"
 )
 _MESSAGE = (
     "Field `{name}` holds a status enum but is optional or defaults to None, so 'no status' is a hidden extra state. "
@@ -47,21 +47,21 @@ _MESSAGE = (
 _BAD = (
     "from enum import StrEnum\n"
     "from pydantic import BaseModel\n"
-    "class CallStatus(StrEnum):\n"
+    "class JobStatus(StrEnum):\n"
     "    ACTIVE = 'active'\n"
     "    ENDED = 'ended'\n"
-    "class Call(BaseModel):\n"
-    "    status: CallStatus | None = None\n"
+    "class Job(BaseModel):\n"
+    "    status: JobStatus | None = None\n"
 )
 _GOOD = (
     "from enum import StrEnum\n"
     "from pydantic import BaseModel\n"
-    "class CallStatus(StrEnum):\n"
+    "class JobStatus(StrEnum):\n"
     "    PENDING = 'pending'\n"
     "    ACTIVE = 'active'\n"
     "    ENDED = 'ended'\n"
-    "class Call(BaseModel):\n"
-    "    status: CallStatus = CallStatus.PENDING\n"
+    "class Job(BaseModel):\n"
+    "    status: JobStatus = JobStatus.PENDING\n"
 )
 
 
@@ -88,14 +88,15 @@ class NoOptionalStatusEnumField(Rule):
                 "dataclasses whose name is exactly `status` or `state`; prefixed names such as `task_status` are not inspected."
             ),
             (
-                "Classes whose name contains Update, Patch, Filter, Query, Search, List, Params, Args, Input, Upsert, "
-                "Create or Override are skipped, since None there means 'leave unchanged' or 'any status'; so are "
+                "Classes whose name contains Update, Patch, Filter, Query, Search, Params, Args, Input, Upsert, "
+                "Create or Override, or the word List as a whole CamelCase word (`PlaylistItem` is inspected), are skipped, since None there means 'leave unchanged' or 'any status'; so are "
                 "Evidence, Failure, Issue, Assertion, Observation and Outcome records, where None means 'not observed'."
             ),
             (
-                "The type must be an enum: a same-file `enum` subclass, or an imported name ending in `Status` or "
-                "`State`, because the engine cannot see enums defined in other modules. A field is reported when it "
-                "is optional (`X | None`, `Optional[X]`) or defaults to None."
+                "The type must be an enum: a same-file `enum` subclass, or an imported name ending in `Status`, because "
+                "the engine cannot see enums defined in other modules; imported `*State` names are not guessed to be enums, and "
+                "same-file names bound by assignment or `type` (a `dict` or `Literal` alias) are not enums. A field is "
+                "reported when it is optional (`X | None`, `Optional[X]`) or defaults to None."
             ),
             "Tests and generated files are excluded.",
         ),
@@ -163,8 +164,12 @@ def _fields(context: PythonFileContext) -> Iterator[ast.AnnAssign]:
         )
     )
     for cls in classes:
-        if not _PARTIAL_MODEL.search(cls.name):
+        if not _PARTIAL_MODEL.search(cls.name) and "List" not in _name_words(cls.name):
             yield from field_statements(cls)
+
+
+def _name_words(name: str) -> list[str]:
+    return re.findall(r"[A-Z][a-z0-9]*|[a-z0-9]+", name)
 
 
 def _local_enums(context: PythonFileContext) -> frozenset[str]:
@@ -197,4 +202,13 @@ def _local_names(context: PythonFileContext) -> frozenset[str]:
     tree = context.tree
     if tree is None:
         return frozenset()
-    return frozenset(node.name for node in tree.body if isinstance(node, ast.ClassDef))
+    names: set[str] = set()
+    for node in tree.body:
+        match node:
+            case ast.ClassDef(name=name) | ast.TypeAlias(name=ast.Name(id=name)):
+                names.add(name)
+            case ast.Assign(targets=targets):
+                names.update(target.id for target in targets if isinstance(target, ast.Name))
+            case ast.AnnAssign(target=ast.Name(id=name)):
+                names.add(name)
+    return frozenset(names)

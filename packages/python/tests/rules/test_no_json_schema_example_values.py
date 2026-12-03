@@ -36,18 +36,6 @@ def _lines(source: str, path: Path = _PATH) -> list[int]:
             id="mixed-keys",
         ),
         pytest.param(
-            "class A(BaseModel):\n    model_config = ConfigDict(json_schema_extra={'examples': [{'t': 'x'}]})\n    t: str\n",
-            id="config-call",
-        ),
-        pytest.param(
-            "class A(BaseSettings):\n    model_config = SettingsConfigDict(json_schema_extra={'examples': []})\n",
-            id="settings-config",
-        ),
-        pytest.param(
-            "class A(BaseModel):\n    model_config = {'json_schema_extra': {'examples': []}}\n", id="config-dict"
-        ),
-        pytest.param("class A(BaseModel, json_schema_extra={'examples': []}):\n    t: str\n", id="class-keyword"),
-        pytest.param(
             "class A(BaseModel):\n    t: str = F(json_schema_extra={'examples': ['x']}, description='d')\n",
             id="other-arguments",
         ),
@@ -63,6 +51,22 @@ def test_reports(source: str) -> None:
 @pytest.mark.parametrize(
     "source",
     [
+        pytest.param(
+            "class A(BaseModel):\n    model_config = ConfigDict(json_schema_extra={'examples': [{'t': 'x'}]})\n    t: str\n",
+            id="model-level-config-call",
+        ),
+        pytest.param(
+            "class A(BaseSettings):\n    model_config = SettingsConfigDict(json_schema_extra={'examples': []})\n",
+            id="model-level-settings-config",
+        ),
+        pytest.param(
+            "class A(BaseModel):\n    model_config = {'json_schema_extra': {'examples': []}}\n", id="model-level-dict"
+        ),
+        pytest.param("class A(BaseModel, json_schema_extra={'examples': []}):\n    t: str\n", id="model-level-keyword"),
+        pytest.param(
+            "class A(BaseModel):\n    class Config:\n        json_schema_extra = {'examples': []}\n",
+            id="model-level-inner-config",
+        ),
         pytest.param("class A(BaseModel):\n    t: str = F(examples=['x'])\n", id="field-examples-argument"),
         pytest.param("class A(BaseModel):\n    t: str = F(json_schema_extra={'title': 'a'})\n", id="other-extra"),
         pytest.param("class A(BaseModel):\n    t: str = F(json_schema_extra=add_title)\n", id="callable-extra"),

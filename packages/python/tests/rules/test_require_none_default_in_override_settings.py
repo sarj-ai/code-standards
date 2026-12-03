@@ -35,7 +35,6 @@ def _lines(source: str, path: Path = _PATH) -> list[int]:
         pytest.param(
             "class Base(BaseModel):\n    pass\nclass RetryOverride(Base):\n    attempts: int = 3\n", id="inherited"
         ),
-        pytest.param("class OverrideRetry(BaseModel):\n    attempts: int = 3\n", id="prefix-name"),
     ],
 )
 def test_reports(source: str) -> None:
@@ -81,3 +80,21 @@ def test_tests_are_excluded() -> None:
 
 def test_documented_examples() -> None:
     verify_native_rule(RequireNoneDefaultInOverrideSettings, analyze)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            "class RetryOverride(BaseModel):\n    kind: Literal['retry'] = 'retry'\n", id="literal-discriminator"
+        ),
+        pytest.param(
+            "class RetryOverride(BaseModel):\n    kind: Annotated[Literal['retry'], Field()] = 'retry'\n",
+            id="annotated-literal",
+        ),
+        pytest.param("class OverrideRequest(BaseModel):\n    a: int = 3\n", id="override-prefix-name"),
+    ],
+)
+def test_discriminators_and_prefix_names_are_skipped(source: str) -> None:
+    head = "from typing import Annotated, Literal\n" + _HEAD
+    assert _lines(head + source) == []

@@ -17,6 +17,7 @@ _SETTINGS_SOURCES: Final = frozenset({"pydantic_settings", "pydantic_settings.ma
 
 SPREAD: Final = "**"
 _CONFIG_CALLS: Final = frozenset({"ConfigDict", "SettingsConfigDict", "dict"})
+_FIELD_FUNCTIONS: Final = frozenset({"Field", "field"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,10 +44,15 @@ def pydantic_models(context: PythonFileContext) -> dict[str, ModelClass]:
             continue
         settings = False
         found = False
-        for base in node.bases:
+        for written_base in node.bases:
+            base = written_base.value if isinstance(written_base, ast.Subscript) else written_base
             if context.module_imports.resolves(base, sources=_SETTINGS_SOURCES, symbol="BaseSettings"):
                 found = settings = True
-            elif context.module_imports.resolves(base, sources=_MODEL_SOURCES, symbol="BaseModel"):
+            elif context.module_imports.resolves(
+                base, sources=_MODEL_SOURCES, symbol="BaseModel"
+            ) or context.module_imports.resolves(
+                base, sources=_MODEL_SOURCES | {"pydantic.root_model"}, symbol="RootModel"
+            ):
                 found = True
             elif isinstance(base, ast.Name) and base.id in models:
                 found = True
@@ -128,7 +134,7 @@ def unwrap_annotation(annotation: ast.expr) -> UnwrappedAnnotation:
 
 
 def field_call(value: ast.expr | None) -> ast.Call | None:
-    if isinstance(value, ast.Call) and tail_name(value.func) == "Field":
+    if isinstance(value, ast.Call) and tail_name(value.func) in _FIELD_FUNCTIONS:
         return value
     return None
 
@@ -178,6 +184,18 @@ def _own_config(model: ast.ClassDef) -> Iterator[tuple[str, ast.expr]]:
         value = _config_value(statement)
         if value is not None:
             yield from _entries(value)
+        elif isinstance(statement, ast.ClassDef) and statement.name == "Config":
+            yield from _inner_config(statement)
+
+
+def _inner_config(config: ast.ClassDef) -> Iterator[tuple[str, ast.expr]]:
+    for statement in config.body:
+        match statement:
+            case (
+                ast.Assign(targets=[ast.Name(id=name)], value=value)
+                | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value)
+            ):
+                yield name, value
 
 
 def _config_value(statement: ast.stmt) -> ast.expr | None:

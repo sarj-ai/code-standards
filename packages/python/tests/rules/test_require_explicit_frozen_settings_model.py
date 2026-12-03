@@ -114,3 +114,20 @@ def test_tests_are_excluded() -> None:
 
 def test_documented_examples() -> None:
     verify_native_rule(RequireExplicitFrozenSettingsModel, analyze)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param("class RetryConfig(Model):\n    class Config:\n        frozen = True\n", id="inner-config-true"),
+        pytest.param("class RetryConfig(Model):\n    class Config:\n        frozen = False\n", id="inner-config-false"),
+        pytest.param("class RetryConfig(Model):\n    model_config = dict(frozen=False)\n", id="dict-call-false"),
+        pytest.param("class RetryConfig(Model):\n    model_config = dict(frozen=True)\n", id="dict-call-true"),
+    ],
+)
+def test_frozen_through_other_config_forms_is_accepted(source: str) -> None:
+    assert _lines(_HEAD + source) == []
+
+
+def test_root_model_is_inspected() -> None:
+    assert _lines("from pydantic import RootModel\nclass RetryConfig(RootModel[int]):\n    pass\n")

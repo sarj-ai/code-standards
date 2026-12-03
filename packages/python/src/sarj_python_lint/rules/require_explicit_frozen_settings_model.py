@@ -59,8 +59,9 @@ class RequireExplicitFrozenSettingsModel(Rule):
         limitations=(
             (
                 "Classes are same-file Pydantic models or settings, directly or through same-file bases, whose name "
-                "ends in `Config` or `Settings`. A `frozen` entry in the class's own `model_config`, in class keywords "
-                "or in a same-file base counts, with either value."
+                "ends in `Config` or `Settings` (`RootModel` included). A `frozen` entry, with either value, in the "
+                "class's own `model_config` (`ConfigDict(...)`, `dict(...)` or a dict literal), in an inner "
+                "`class Config:`, in class keywords or in a same-file base counts. Nested classes are not inspected."
             ),
             (
                 "A `model_config` built with `**` unpacking or from a non-literal expression abstains. Bases imported "

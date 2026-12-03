@@ -15,7 +15,6 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._model_scope import pydantic_models
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -25,20 +24,11 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
 
-_CALLS: Final = frozenset(
-    {
-        "pydantic.Field",
-        "pydantic.fields.Field",
-        "pydantic.ConfigDict",
-        "pydantic.config.ConfigDict",
-        "pydantic_settings.SettingsConfigDict",
-        "pydantic_settings.main.SettingsConfigDict",
-    }
-)
+_CALLS: Final = frozenset({"pydantic.Field", "pydantic.fields.Field"})
 _EXAMPLE_KEYS: Final = frozenset({"example", "examples"})
 _MESSAGE = (
-    "`json_schema_extra` carries `{key}`. Hand-written example values drift from the model and are not validated; "
-    "use `Field(examples=[...])` for a field, or build documentation examples from a validated instance."
+    "`json_schema_extra` of this field carries `{key}`. Field examples have one home, `Field(examples=[...])`, which "
+    "OpenAPI tooling and readers look at; a second copy in `json_schema_extra` can disagree with it."
 )
 _BAD = (
     "from pydantic import BaseModel, Field\n"
@@ -54,27 +44,29 @@ class NoJsonSchemaExampleValues(Rule):
     code = "SARJ685"
     documentation = RuleDocumentation(
         default_level=Severity.WARNING,
-        summary="Do not carry example values in Pydantic json_schema_extra.",
+        summary="Do not carry field example values in Pydantic json_schema_extra; use Field(examples=).",
         rationale=(
-            "Values placed in `json_schema_extra` are copied into the schema without validation, so they go stale "
-            "when the field type or constraints change and can advertise values the API rejects."
+            "Pydantic copies `examples` given to `Field` and `examples` hidden in `json_schema_extra` into the schema "
+            "the same way and validates neither, so the second spelling adds no checking. It does give one field two "
+            "places that can hold examples, and when both are present the `json_schema_extra` copy silently replaces "
+            "the other in the generated schema."
         ),
         remediation=(
-            "Use `Field(examples=[...])` for field examples, and keep other schema extras free of `example` and "
+            "Move the values to `Field(examples=[...])` and keep the field's `json_schema_extra` free of `example` and "
             "`examples` keys."
         ),
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
-                "Reported are `json_schema_extra` arguments of source-proven Pydantic `Field`, `ConfigDict` and "
-                "`SettingsConfigDict` calls, and `json_schema_extra` class keywords or `model_config` dict entries of "
-                "same-file Pydantic models, whose value is a dict literal or `dict(...)` call with an `example` or "
-                "`examples` key."
+                "Reported are `json_schema_extra` arguments of source-proven Pydantic `Field` calls whose value is a "
+                "dict literal or `dict(...)` call with an `example` or `examples` key. Model-level examples (a "
+                "`ConfigDict` or `SettingsConfigDict` `json_schema_extra`, class keywords, `model_config` dicts or an "
+                "inner `Config` class) are not reported: they describe a whole model and have no `Field` equivalent."
             ),
             (
-                "Callable `json_schema_extra` values and dicts built elsewhere are not inspected. Functions that "
-                "synthesize example values from annotations are not detected."
+                "Callable `json_schema_extra` values and dicts built elsewhere are not inspected. Neither spelling is "
+                "validated against the field type, so this rule does not check the values."
             ),
             "Tests and generated files are excluded.",
         ),
@@ -130,31 +122,9 @@ class NoJsonSchemaExampleValues(Rule):
 def _example_extras(context: PythonFileContext) -> Iterator[tuple[ast.expr, str]]:
     for call in context.nodes(ast.Call):
         if context.module_imports.resolved_qualified_name(call.func) in _CALLS:
-            yield from _extras(call.keywords)
-    for model in pydantic_models(context).values():
-        yield from _extras(model.node.keywords)
-        for statement in model.node.body:
-            if isinstance(statement, ast.Assign | ast.AnnAssign) and _assigns_config(statement):
-                yield from _dict_extras(statement.value)
-
-
-def _extras(keywords: list[ast.keyword]) -> Iterator[tuple[ast.expr, str]]:
-    for keyword in keywords:
-        if keyword.arg == "json_schema_extra" and (key := _example_key(keyword.value)) is not None:
-            yield keyword.value, key
-
-
-def _dict_extras(value: ast.expr | None) -> Iterator[tuple[ast.expr, str]]:
-    if not isinstance(value, ast.Dict):
-        return
-    for name, item in zip(value.keys, value.values, strict=True):
-        if isinstance(name, ast.Constant) and name.value == "json_schema_extra" and (key := _example_key(item)):
-            yield item, key
-
-
-def _assigns_config(statement: ast.Assign | ast.AnnAssign) -> bool:
-    targets = statement.targets if isinstance(statement, ast.Assign) else [statement.target]
-    return any(isinstance(target, ast.Name) and target.id == "model_config" for target in targets)
+            for keyword in call.keywords:
+                if keyword.arg == "json_schema_extra" and (key := _example_key(keyword.value)) is not None:
+                    yield keyword.value, key
 
 
 def _example_key(value: ast.expr) -> str | None:

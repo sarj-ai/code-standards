@@ -124,3 +124,31 @@ def test_tests_are_excluded(path: Path) -> None:
 
 def test_documented_examples() -> None:
     verify_native_rule(NoTypeCheckingOnlyModelAnnotation, analyze)
+
+
+def test_route_return_is_skipped_when_response_model_is_passed() -> None:
+    template = (
+        _HEAD + _LAZY + "router = APIRouter()\n@router.get('/x'{extra})\nasync def route() -> Decimal:\n    return 1\n"
+    )
+    assert _check(template.format(extra="")) != []
+    assert _check(template.format(extra=", response_model=None")) == []
+    assert _check(template.format(extra=", response_model=int")) == []
+
+
+def test_route_parameters_are_still_checked_with_response_model() -> None:
+    source = (
+        _HEAD
+        + _LAZY
+        + "router = APIRouter()\n@router.get('/x', response_model=int)\nasync def route(a: Decimal) -> int:\n    return 1\n"
+    )
+    assert _check(source) != []
+
+
+def test_model_rebuild_in_a_comment_does_not_abstain() -> None:
+    source = _HEAD + _LAZY + "# call model_rebuild later\nclass A(BaseModel):\n    t: Decimal\n"
+    assert _check(source) != []
+
+
+def test_model_rebuild_call_abstains() -> None:
+    source = _HEAD + _LAZY + "class A(BaseModel):\n    t: Decimal\nA.model_rebuild()\n"
+    assert _check(source) == []

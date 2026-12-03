@@ -22,6 +22,8 @@ from sarj_python_lint.rules._model_scope import (
     has_default_factory,
     is_none,
     pydantic_models,
+    tail_name,
+    unwrap_annotation,
 )
 from sarj_python_lint.rules._paths import is_test_path
 
@@ -30,7 +32,7 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
 
-_OVERRIDE_NAME: Final = re.compile(r"Overrides?(?:Settings|Config|Model)?$|^Override")
+_OVERRIDE_NAME: Final = re.compile(r"Overrides?(?:Settings|Config|Model)?$")
 _MESSAGE = (
     "Field `{name}` of override model `{model}` defaults to something other than None, so an override that leaves it "
     "out still replaces the value below it. Type it `... | None = None` and fall back when it is None."
@@ -48,7 +50,7 @@ class RequireNoneDefaultInOverrideSettings(Rule):
         summary="Fields of an override settings model must default to None so an omitted field keeps the lower level.",
         rationale=(
             "An override layer says what a user changed. A field with a concrete default silently overwrites the "
-            "organization or global value every time the override is saved without it, and None is the only value "
+            "lower-level value every time the override is saved without it, and None is the only value "
             "that can mean 'not overridden'."
         ),
         remediation="Declare every override field as `T | None = None` and resolve None to the lower level on read.",
@@ -57,12 +59,18 @@ class RequireNoneDefaultInOverrideSettings(Rule):
         limitations=(
             (
                 "Override models are same-file Pydantic models or settings whose class name ends in `Override` or "
-                "`Overrides` (optionally followed by `Settings`, `Config` or `Model`) or starts with `Override`. "
+                "`Overrides` (optionally followed by `Settings`, `Config` or `Model`). "
                 "Names alone cannot prove intent, so a model that is not an override layer needs a suppression."
             ),
             (
                 "Fields with a default other than None, including `default_factory`, are reported; fields with no "
                 "default are not, because a required identifier can be legitimate."
+            ),
+            (
+                "`Literal` fields are skipped, since a fixed discriminator is not an overridable value. The rule "
+                "assumes the override is merged by field presence; code that merges with "
+                "`model_dump(exclude_unset=True)` never copies a default, so the defaults are harmless there and the "
+                "finding is only a risk marker."
             ),
             "Private and ClassVar attributes, tests and generated files are excluded.",
         ),
@@ -98,7 +106,7 @@ class RequireNoneDefaultInOverrideSettings(Rule):
             if not _OVERRIDE_NAME.search(model.node.name):
                 continue
             for field in field_statements(model.node):
-                if field.value is None or not _concrete_default(field.value):
+                if field.value is None or _is_literal(field.annotation) or not _concrete_default(field.value):
                     continue
                 if context.suppressions.is_suppressed(field.lineno, self.code):
                     continue
@@ -113,6 +121,11 @@ class RequireNoneDefaultInOverrideSettings(Rule):
                     )
                 )
         return findings
+
+
+def _is_literal(annotation: ast.expr) -> bool:
+    core = unwrap_annotation(annotation).core
+    return isinstance(core, ast.Subscript) and tail_name(core.value) == "Literal"
 
 
 def _concrete_default(value: ast.expr) -> bool:

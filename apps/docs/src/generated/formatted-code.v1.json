@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "be25e6ef82b9154dbaa0dc92ffaf883dbf85d226fc608e5d667dc7933233ce38",
+  "catalogSha256": "a75239cc3202a652ee34b4fef424e9231ea3f32ec4c47582574eaa3f2f75c39e",
   "cliSha256": "040e02c583aa2a79a310ea03e4dd619e7c95e88b1e9a18436d47bd9abc7776cd",
   "formatterVersions": {
     "prettier": "3.10.1",
@@ -16668,7 +16668,7 @@
           "files": [
             {
               "path": "app/models.py",
-              "source": "from enum import StrEnum\nfrom pydantic import BaseModel\n\n\nclass CallStatus(StrEnum):\n    PENDING = \"pending\"\n    ACTIVE = \"active\"\n    ENDED = \"ended\"\n\n\nclass Call(BaseModel):\n    status: CallStatus = CallStatus.PENDING\n"
+              "source": "from enum import StrEnum\nfrom pydantic import BaseModel\n\n\nclass JobStatus(StrEnum):\n    PENDING = \"pending\"\n    ACTIVE = \"active\"\n    ENDED = \"ended\"\n\n\nclass Job(BaseModel):\n    status: JobStatus = JobStatus.PENDING\n"
             }
           ],
           "fixedFiles": [],
@@ -16683,7 +16683,7 @@
           "files": [
             {
               "path": "app/models.py",
-              "source": "from enum import StrEnum\nfrom pydantic import BaseModel\n\n\nclass CallStatus(StrEnum):\n    ACTIVE = \"active\"\n    ENDED = \"ended\"\n\n\nclass Call(BaseModel):\n    status: CallStatus | None = None\n"
+              "source": "from enum import StrEnum\nfrom pydantic import BaseModel\n\n\nclass JobStatus(StrEnum):\n    ACTIVE = \"active\"\n    ENDED = \"ended\"\n\n\nclass Job(BaseModel):\n    status: JobStatus | None = None\n"
             }
           ],
           "fixedFiles": [],

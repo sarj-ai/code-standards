@@ -74,3 +74,17 @@ def test_tests_are_excluded() -> None:
 
 def test_documented_examples() -> None:
     verify_native_rule(NoEmptyStringDefault, analyze)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param("@dataclass\nclass A:\n    name: str = field(default='')\n", id="dataclass-field-default"),
+        pytest.param("@dataclass\nclass A:\n    name: str = field(default_factory=str)\n", id="dataclass-factory-str"),
+        pytest.param(
+            "@dataclass\nclass A:\n    name: str = dataclasses.field(default='')\n", id="dataclass-qualified-field"
+        ),
+    ],
+)
+def test_reports_dataclass_field_calls(body: str) -> None:
+    assert _lines("import dataclasses\nfrom dataclasses import field\n" + _HEAD + body)

@@ -87,7 +87,7 @@ class NoEmptyStringDefault(Rule):
             (
                 "Fields are annotated public attributes of same-file Pydantic models and settings and standard-library "
                 "dataclasses whose type is exactly `str` (also inside `Annotated`) and whose default is `''`, "
-                "`Field(default='')` or `default_factory=str`."
+                "`Field(default='')`, `dataclasses.field(default='')` or `default_factory=str`."
             ),
             (
                 "Function parameters are not inspected: a `str` parameter that defaults to an empty string is a common "

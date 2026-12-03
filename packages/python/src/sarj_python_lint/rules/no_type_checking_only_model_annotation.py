@@ -16,7 +16,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._model_scope import field_statements, parse_annotation, pydantic_models
+from sarj_python_lint.rules._model_scope import field_statements, parse_annotation, pydantic_models, tail_name
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 
 _TYPING: Final = frozenset({"typing", "typing_extensions"})
 _PYDANTIC_DATACLASS: Final = frozenset({"pydantic.dataclasses.dataclass", "pydantic.dataclasses.dataclasses.dataclass"})
+_REBUILD_CALLS: Final = frozenset({"model_rebuild", "update_forward_refs"})
 _MESSAGE = (
     "{owner} annotates `{field}` with {names}, imported only under `TYPE_CHECKING`. Pydantic and FastAPI evaluate "
     "annotations at runtime, so the name is undefined when the model or route is built; import it at runtime."
@@ -79,7 +80,7 @@ class NoTypeCheckingOnlyModelAnnotation(Rule):
             ),
             (
                 "Standard-library dataclasses are not inspected because their annotations are not evaluated when the "
-                "class is created. A file that calls `model_rebuild` abstains for its models, since the name may be "
+                "class is created. A route whose decorator passes `response_model` (even None) is not checked for its return annotation, because FastAPI then ignores it. A file with a `model_rebuild` or `update_forward_refs` call abstains for its models, since the name may be "
                 "supplied at that call."
             ),
             "Tests and generated files are excluded.",
@@ -201,7 +202,7 @@ def _bound_names(statement: ast.stmt) -> Iterator[str]:
 
 def _annotated_positions(context: PythonFileContext) -> Iterator[_Position]:
     models = pydantic_models(context)
-    if "model_rebuild" not in context.symbol_source and "update_forward_refs" not in context.symbol_source:
+    if not _rebuilds_models(context):
         for model in models.values():
             for field in field_statements(model.node):
                 yield _Position(f"Model `{model.node.name}`", ast.unparse(field.target), field.annotation, field)
@@ -211,15 +212,29 @@ def _annotated_positions(context: PythonFileContext) -> Iterator[_Position]:
                 yield _Position(f"Dataclass `{node.name}`", ast.unparse(field.target), field.annotation, field)
     for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
         if context.fastapi.routes(function):
-            yield from _route_annotations(function)
+            yield from _route_annotations(function, evaluates_return=_fastapi_reads_return_annotation(function))
 
 
-def _route_annotations(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[_Position]:
+def _rebuilds_models(context: PythonFileContext) -> bool:
+    return any(tail_name(call.func) in _REBUILD_CALLS for call in context.nodes(ast.Call))
+
+
+def _fastapi_reads_return_annotation(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    return not any(
+        isinstance(decorator, ast.Call)
+        and any(keyword.arg in {"response_model", None} for keyword in decorator.keywords)
+        for decorator in function.decorator_list
+    )
+
+
+def _route_annotations(
+    function: ast.FunctionDef | ast.AsyncFunctionDef, *, evaluates_return: bool
+) -> Iterator[_Position]:
     owner = f"Route `{function.name}`"
     for argument in (*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs):
         if argument.annotation is not None:
             yield _Position(owner, argument.arg, argument.annotation, function)
-    if function.returns is not None:
+    if function.returns is not None and evaluates_return:
         yield _Position(owner, "return", function.returns, function)
 
 

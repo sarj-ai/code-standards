@@ -12,7 +12,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.no_json_schema_example_values",
         class_name="NoJsonSchemaExampleValues",
         code="SARJ685",
-        description="Do not carry example values in Pydantic json_schema_extra.",
+        description="Do not carry field example values in Pydantic json_schema_extra; use Field(examples=).",
         aliases=(),
         enabled_by_default=True,
     ),

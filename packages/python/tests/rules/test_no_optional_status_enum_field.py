@@ -86,3 +86,28 @@ def test_tests_are_excluded() -> None:
 
 def test_documented_examples() -> None:
     verify_native_rule(NoOptionalStatusEnumField, analyze)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(
+            "from app.kinds import AgentState\nclass A(BaseModel):\n    state: AgentState | None = None\n",
+            id="imported-state",
+        ),
+        pytest.param(
+            "FlowState = dict[str, int]\nclass A(BaseModel):\n    state: FlowState | None = None\n", id="dict-alias"
+        ),
+        pytest.param(
+            "FlowStatus = Literal['a']\nclass A(BaseModel):\n    status: FlowStatus | None = None\n", id="literal-alias"
+        ),
+        pytest.param("class PlayList(BaseModel):\n    status: Phase | None = None\n", id="list-word-is-partial"),
+    ],
+)
+def test_non_enum_names_and_list_models(body: str) -> None:
+    assert _lines("from typing import Literal\n" + _HEAD + body) == []
+
+
+@pytest.mark.parametrize("name", ["Playlist", "Listener", "Checklist"])
+def test_names_containing_list_letters_are_inspected(name: str) -> None:
+    assert _lines(_HEAD + f"class {name}(BaseModel):\n    status: Phase | None = None\n")
