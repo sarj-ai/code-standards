@@ -4057,6 +4057,22 @@
       "outcome": "Stage SARJ134 at WARNING with manual guidance for direct, schema-qualified reads of same-file fresh tables with a proven timestamp type and plain B-tree. Keep broader calibration pending."
     },
     {
+      "task": "rule-audit/sql/no-transaction-clock-after-lock",
+      "family": "sql",
+      "ruleId": "no-transaction-clock-after-lock",
+      "state": "pending",
+      "evidence": "Reject and accept fixtures cover row locks in subqueries and CTEs, advisory and table locks, non-waiting locks (SKIP LOCKED, NOWAIT, try-advisory), policies, function bodies, INSERT SELECT, trigger assignments, transaction:false migrations, migration files, upsert SET lists, INSERT VALUES, clock_timestamp, column defaults, share locks, comments, down sections and down files. Consumer corpus: 0 hits over 454 SQL files; a 233-statement cross-check gave 6 hits, 0 false positives. A variant that also flagged WHERE-clause comparisons produced 7 more hits and was not shipped.",
+      "outcome": "Introduce SARJ140 at WARNING without autofix. Report NOW, CURRENT_TIMESTAMP, LOCALTIMESTAMP and transaction_timestamp written by an UPDATE or upsert SET list or INSERT VALUES after a row, table or advisory lock in the same statement, function body or migration. Keep broader calibration pending."
+    },
+    {
+      "task": "rule-audit/sql/no-file-metadata-outside-files-table",
+      "family": "sql",
+      "ruleId": "no-file-metadata-outside-files-table",
+      "state": "pending",
+      "evidence": "Reject and accept fixtures cover ALTER TABLE ADD COLUMN lists, CREATE TABLE, quoted, qualified and temporary tables, the shared table and its attachment and suffix spellings, generic-column tables, constraints that only mention the names, single columns, down sections and down files. Consumer corpus: 0 hits, 0 false positives over 454 SQL files. A variant matching common alternative spellings produced 2 hits, 1 disputable, and was not shipped.",
+      "outcome": "Introduce SARJ141 at WARNING without autofix, as a preventive check on the five exact column names (file_name, size, mime_type, path, storage_key), two or more in one statement, outside a table named file or files. Keep broader calibration pending."
+    },
+    {
       "task": "rule-audit/iac/unstable-sorted-instance-identity",
       "family": "iac",
       "ruleId": "unstable-sorted-instance-identity",

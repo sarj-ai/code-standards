@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "0b4160f9a9d3ecf22d85327a6db7c818df38d4dc93c0b7ab13b27bcdc24b9491",
-  "cliSha256": "cb7fe676112534f61e91db16fdeab495c4fec1c03ce05bb657fe5b57e66c7ef1",
+  "catalogSha256": "ab4c39fc5905f1c33601125164a569515e07ab67b78acbf17d31076c1a119561",
+  "cliSha256": "040e02c583aa2a79a310ea03e4dd619e7c95e88b1e9a18436d47bd9abc7776cd",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -27269,6 +27269,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "sql:no-file-metadata-outside-files-table": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "migrations/20260101000000_invoice_pdf.sql",
+              "source": "-- migrate:up\nALTER TABLE invoice\nADD COLUMN storage_key TEXT,\nADD COLUMN mime_type TEXT;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/20260101000000_invoice_pdf.sql",
+          "id": "file-columns-on-other-table",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Two file metadata columns added to a business table"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "migrations/20260101000000_invoice_pdf.sql",
+              "source": "-- migrate:up\nALTER TABLE invoice\nADD COLUMN file_id BIGINT REFERENCES files (id);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/20260101000000_invoice_pdf.sql",
+          "id": "file-reference-column",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Business table references the shared files table"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "sql:no-migration-comment-cruft": {
       "examples": [
         {
@@ -27780,6 +27815,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Nullable columns need no NULL clause"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "sql:no-transaction-clock-after-lock": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "queries/claim_job.sql",
+              "source": "UPDATE job\nSET\n  claimed_at = clock_timestamp()\nWHERE\n  id = (\n    SELECT\n      id\n    FROM\n      job\n    WHERE\n      claimed_at IS NULL\n    LIMIT\n      1\n    FOR UPDATE\n  );\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "queries/claim_job.sql",
+          "id": "clock-timestamp-after-row-lock",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Wall-clock time stamped after a row lock"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "queries/claim_job.sql",
+              "source": "UPDATE job\nSET\n  claimed_at = NOW()\nWHERE\n  id = (\n    SELECT\n      id\n    FROM\n      job\n    WHERE\n      claimed_at IS NULL\n    LIMIT\n      1\n    FOR UPDATE\n  );\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "queries/claim_job.sql",
+          "id": "now-after-row-lock",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Transaction start time stamped after a row lock"
         }
       ],
       "optionsSchemaSource": null
