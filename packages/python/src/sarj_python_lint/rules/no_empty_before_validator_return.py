@@ -170,6 +170,8 @@ def _nested_returns(child: ast.AST, name: str | None, *, guarded: bool) -> Itera
             yield from _own_returns([child], name, guarded=guarded)
         case ast.match_case() | ast.ExceptHandler():
             yield from _own_returns(child.body, name, guarded=guarded)
+        case _:
+            return
 
 
 def _input_check(test: ast.expr, name: str | None) -> bool:

@@ -139,6 +139,8 @@ def _serializer_clock_reads(context: PythonFileContext) -> Iterator[ast.Call]:
                     case ast.FunctionDef() | ast.AsyncFunctionDef() if _is_serializer(function, context):
                         for statement in function.body:
                             yield from _clock_reads(statement, context)
+                    case _:
+                        continue
 
 
 def _is_serializer(function: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext) -> bool:
@@ -171,6 +173,8 @@ def _dedup_clock_reads(context: PythonFileContext) -> Iterator[ast.expr]:
                     yield node
                 case ast.Name(id=name) if name in tainted and not _date_truncated(node, context):
                     yield node
+                case _:
+                    continue
 
 
 def _dedup_values(context: PythonFileContext) -> Iterator[ast.expr]:
@@ -223,6 +227,8 @@ def _target_values(target: ast.expr, value: ast.expr) -> Iterator[ast.expr]:
             yield from (item for name, item in zip(names, values, strict=False) if _is_dedup_target(name))
         case _ if _is_dedup_target(target):
             yield value
+        case _:
+            return
 
 
 def _is_dedup_target(target: ast.expr) -> bool:
@@ -252,7 +258,7 @@ def _date_truncated(node: ast.expr, context: PythonFileContext) -> bool:
         case ast.Attribute(attr="strftime"), ast.Call(args=[ast.Constant(value=str() as pattern)]):
             return _date_only(pattern)
         case ast.FormattedValue(format_spec=ast.JoinedStr(values=parts)), _:
-            return _date_only("".join(part.value for part in parts if isinstance(part, ast.Constant)))
+            return _date_only("".join(str(part.value) for part in parts if isinstance(part, ast.Constant)))
         case _:
             return False
 
@@ -278,4 +284,6 @@ def _clock_variables(scope: ast.AST, context: PythonFileContext) -> frozenset[st
                 | ast.NamedExpr(target=ast.Name(id=name), value=ast.Call() as value)
             ) if _is_clock_call(value, context) and not _date_truncated(value, context):
                 names.add(name)
+            case _:
+                continue
     return frozenset(names)
