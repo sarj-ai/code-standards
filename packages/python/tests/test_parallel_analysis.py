@@ -4,6 +4,7 @@ import ast
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 import copy
+from dataclasses import dataclass
 import gc
 import multiprocessing
 from pathlib import Path
@@ -22,11 +23,15 @@ from sarj_python_lint._analysis_session import AnalysisSession
 import sarj_python_lint._parallel as parallel_engine
 from sarj_python_lint.rule_base import Diagnostic, ProjectRule, Rule
 from sarj_python_lint.rules import REGISTRY
+import sarj_python_lint.rules._fastapi as fastapi_engine
 import sarj_python_lint.rules._local_source as local_source_engine
 from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit, SymbolRef
+import sarj_python_lint.rules.invalid_pydantic_field_default as pydantic_default_rule
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint._prepared_sources import PreparedSourceInputs
     from sarj_python_lint.rules._first_party import FirstPartyFacts
@@ -594,23 +599,44 @@ _VALID_PROVIDER = (
 _SETTINGS_FALLBACK = "def run(token=None):\n    return settings.token if token is None else token\n"
 
 
-@pytest.mark.parametrize("count", [100, 512])
-@pytest.mark.parametrize("provider_first", [True, False])
-def test_rule_owned_settings_facts_read_captured_sources(tmp_path: Path, count: int, *, provider_first: bool) -> None:
-    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'example'\nversion = '0.1.0'\n")
-    provider = tmp_path / "settings_provider.py"
+@dataclass(frozen=True, slots=True)
+class _SettingsProject:
+    paths: list[Path]
+    sources: SourceCatalog
+
+
+def _captured_settings_project(base: Path, count: int, *, provider_first: bool) -> _SettingsProject:
+    (base / "pyproject.toml").write_text("[project]\nname = 'example'\nversion = '0.1.0'\n")
+    provider = base / "settings_provider.py"
     provider.write_text(_VALID_PROVIDER + "settings = Settings()\n" + _SETTINGS_FALLBACK)
     sources = SourceCatalog()
     sources.capture(provider)
     provider.write_text(_VALID_PROVIDER + _SETTINGS_FALLBACK)  # the captured rebinding must win over disk
-    consumers = [tmp_path / f"consumer_{index:03}.py" for index in range(count - 1)]
+    consumers = [base / f"consumer_{index:03}.py" for index in range(count - 1)]
     for consumer in consumers:
         consumer.write_text(f"from settings_provider import settings\n{_SETTINGS_FALLBACK}")
         sources.capture(consumer)
-    paths = [provider, *consumers] if provider_first else [*consumers, provider]
+    return _SettingsProject([provider, *consumers] if provider_first else [*consumers, provider], sources)
+
+
+@pytest.mark.parametrize("count", [100, 512])
+@pytest.mark.parametrize("provider_first", [True, False])
+def test_rule_owned_settings_facts_read_captured_sources(tmp_path: Path, count: int, *, provider_first: bool) -> None:
+    project = _captured_settings_project(tmp_path, count, provider_first=provider_first)
     rule = "no-nullable-dependency-fallback"
-    assert analyze([rule], paths, sources=sources) == []
-    assert analyze([rule], paths, jobs=2, sources=sources) == []
+    assert analyze([rule], project.paths, sources=project.sources) == []
+    assert analyze([rule], project.paths, jobs=2, sources=project.sources) == []
+
+
+@pytest.mark.parametrize("count", [100, 512])
+def test_relative_selections_keep_captured_settings_sources(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    project = _captured_settings_project(Path(), count, provider_first=True)
+    rule = "no-nullable-dependency-fallback"
+    assert analyze([rule], project.paths, sources=project.sources) == []
+    assert analyze([rule], project.paths, jobs=2, sources=project.sources) == []
 
 
 @pytest.mark.parametrize("count", [100, 600])
@@ -646,6 +672,10 @@ def test_warm_handoff_starts_frozen_files_with_fresh_rules(tmp_path: Path) -> No
     warmed = _PreparationObserver()
     state = parallel_engine._WorkerState([warmed], session)  # ruff: ignore[private-member-access] # pyright: ignore[reportPrivateUsage] -- the warm handoff is internal to spawned workers; drive it in-process.
     key = (tmp_path / "module.py", "absent", 0)
+    session.local_source.observe_scoped()
+    aborted = session.local_source.scoped()
+    aborted.resolve_module(tmp_path / "module.py", "aborted", 0, facts=session.first_party)
+    aborted.resolve_with(Path.resolve, tmp_path)
     frozen = parallel_engine.FrozenResolutions(((key, None),), frozenset())
     payload = parallel_engine._FrozenPayload(frozen, None)  # ruff: ignore[private-member-access] # pyright: ignore[reportPrivateUsage] -- the warm handoff is internal to spawned workers; drive it in-process.
     parallel_engine._adopt_frozen(state, payload)  # ruff: ignore[private-member-access] # pyright: ignore[reportPrivateUsage] -- the warm handoff is internal to spawned workers; drive it in-process.
@@ -654,13 +684,194 @@ def test_warm_handoff_starts_frozen_files_with_fresh_rules(tmp_path: Path) -> No
     assert isinstance(state.rules[0], _PreparationObserver)
     assert session.project is project
     assert session.local_source.cache_keys().resolutions == {key}
+    assert session.local_source.take_scoped_resolutions() == local_source_engine.ObservedResolutions()
 
 
-def test_rules_resolve_local_modules_through_the_session() -> None:
-    rules = Path(local_source_engine.__file__).parent
-    direct = [
-        path.name
-        for path in rules.rglob("*.py")
-        if path.name != "_local_source.py" and "LocalSourceFacts(" in path.read_text(encoding="utf-8")
+def _unresolved(_current: Path, _reference: object) -> None:
+    return None
+
+
+@pytest.mark.parametrize("count", [100, 512])
+def test_rule_owned_import_resolvers_replay_in_the_parent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int
+) -> None:
+    (tmp_path / ".git").mkdir()
+    app = tmp_path / "app"
+    app.mkdir()
+    provider = app / "modes.py"
+    provider.write_text("from typing import Literal\nMode = Literal['a', 'b']\n")
+    consumers = [app / f"model_{index:03}.py" for index in range(count - 1)]
+    for consumer in consumers:
+        consumer.write_text(
+            "from pydantic import BaseModel\nfrom app.modes import Mode\nclass Model(BaseModel):\n    mode: Mode = 'c'\n"
+        )
+    paths = [provider, *consumers]
+    rule = "invalid-pydantic-field-default"
+    assert len(analyze([rule], paths, jobs=2)) == count - 1
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- spawned workers keep the real resolver, so the parent must catch the disagreement.
+        pydantic_default_rule, "_resolve_imported_module", _unresolved
+    )
+    assert analyze([rule], paths) == []
+    assert analyze([rule], paths, jobs=2) == []
+
+
+@pytest.mark.parametrize("count", [100, 512])
+def test_fastapi_alias_resolvers_replay_in_the_parent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int
+) -> None:
+    (tmp_path / ".git").mkdir()
+    app = tmp_path / "app"
+    app.mkdir()
+    provider = app / "dependencies.py"
+    provider.write_text(
+        "from typing import Annotated\nfrom fastapi import Depends\n"
+        "def current_user() -> str:\n    return 'user'\n"
+        "CurrentUser = Annotated[str, Depends(current_user)]\n"
+    )
+    routes = [app / f"routes_{index:03}.py" for index in range(count - 1)]
+    for route in routes:
+        route.write_text(
+            "from fastapi import APIRouter\nfrom .dependencies import CurrentUser\nrouter = APIRouter()\n"
+            "@router.get('/me', summary='Read me', description='Returns the caller.', status_code=200)\n"
+            "async def me(user: CurrentUser) -> str:\n    return user\n"
+        )
+    paths = [provider, *routes]
+    rule = "fastapi-explicit-openapi-contract"
+    assert analyze([rule], paths, jobs=2) == []
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- spawned workers keep the real resolver, so the parent must catch the disagreement.
+        fastapi_engine, "_resolve_module_path", _unresolved
+    )
+    serial = analyze([rule], paths)
+    assert len(serial) == count - 1
+    assert analyze([rule], paths, jobs=2) == serial
+
+
+_PACKAGE = Path(parallel_engine.__file__).parent
+_SOURCE_READS = frozenset({"open", "read_python_source", "find_spec", "LocalSourceFacts", "SourceSnapshot"})
+_SOURCE_READ_METHODS = frozenset({"open", "read_text", "read_bytes", "find_spec"})
+_MODULE_PROBES = frozenset({"is_file", "exists"})
+_MANIFEST = "reads a TOML manifest or JSON baseline, not Python source"
+_PARENT_ONLY = "runs only in the parent process, never inside an analysis worker"
+_FIRST_PARTY = "classifies a module name as first-party from the checkout layout; it never selects a file to read"
+_MODULE_NAME = "names the module that owns an already selected file; it never selects a file to read"
+_RESOLVER = "rule-owned import resolver, or its helper, that runs only through LocalSourceFacts.resolve_with"
+_ALLOWED_SOURCE_ACCESS = {
+    "__main__.py:_load_python_sources": "loads the selected sources in the parent before analysis starts",
+    "__main__.py:_read_baseline": _MANIFEST,
+    "ratchet.py:load_baseline": _MANIFEST,
+    "_python_target.py:_project_declaration": _MANIFEST,
+    "feature_flag_options.py:_manifest_options": _MANIFEST,
+    "rules/_nominal_project.py:_distribution": _MANIFEST,
+    "rules/_pydantic_field_contract.py:has_alias_validation_options": _MANIFEST,
+    "rules/prefer_pydantic_json_value.py:_json_value_available": _MANIFEST,
+    "rules/prefer_pydantic_json_value.py:_depends_on_pydantic_v2": _MANIFEST,
+    "ratchet.py:_read": _PARENT_ONLY,
+    "_ratchet_cli.py:_run": _PARENT_ONLY,
+    "benchmark.py:measure": _PARENT_ONLY,
+    "_autofix_security.py:_contains_local_hmac": _PARENT_ONLY,
+    "rules/_project_index.py:_load_project_source": "parent-only project build; workers receive a sealed snapshot",
+    "rules/_project_index.py:_python_files": "parent-only project build; workers receive a sealed snapshot",
+    "rules/_project_index.py:_project_module_name": _MODULE_NAME,
+    "rules/_project_index.py:_package_module_name": _MODULE_NAME,
+    "rules/_project_index.py:_outer_package_directory": _MODULE_NAME,
+    "rules/no_hidden_constructor_fallback.py:_module_name": _MODULE_NAME,
+    "rules/_first_party.py:own_top_package": _FIRST_PARTY,
+    "rules/_first_party.py:_declares_module": _FIRST_PARTY,
+    "rules/_first_party.py:_package_directory": _FIRST_PARTY,
+    "_analysis_session.py:AnalysisSession.__init__": "owns the session local source",
+    "rules/_local_source.py:LocalSourceFacts.scoped": "derives a scoped view that reports into the session",
+    "rules/_local_source.py:_resolve_module": "the session resolver that workers report and the parent reproduces",
+    "rules/_local_source.py:_read_module": "reads through sealed session captures in workers",
+    "_prepared_sources.py:PreparedSourceInputs.module_snapshot": "workers are sealed to captured sources",
+    "_prepared_sources.py:read_scanned_source": (
+        "distribution-wide scans read the captured snapshot that workers also receive, otherwise the same bytes "
+        "from disk in the serial run and every worker"
+    ),
+    "rules/_fastapi.py:_relative_package": _RESOLVER,
+    "rules/_fastapi.py:_existing_module_files": _RESOLVER,
+    "rules/invalid_pydantic_field_default.py:_module_files": _RESOLVER,
+    "rules/no_hidden_constructor_fallback.py:_module_path": _RESOLVER,
+}
+_SESSION_RESOLVERS = {
+    "rules/_fastapi.py": (
+        "_resolve_module_path",
+        frozenset(
+            {
+                "_resolve_module_path_without_checkout",
+                "_relative_package",
+                "_checkout_root",
+                "_existing_module_files",
+                "_has_symlink_component",
+            }
+        ),
+    ),
+    "rules/invalid_pydantic_field_default.py": (
+        "_resolve_imported_module",
+        frozenset({"_checkout_root", "_module_files"}),
+    ),
+    "rules/no_hidden_constructor_fallback.py": ("_module_path", frozenset[str]()),
+}
+
+
+def _functions(tree: ast.Module) -> Iterator[tuple[str, ast.FunctionDef | ast.AsyncFunctionDef]]:
+    pending: list[tuple[str, ast.AST]] = [("", tree)]
+    while pending:
+        prefix, node = pending.pop()
+        for child in ast.iter_child_nodes(node):
+            match child:
+                case ast.FunctionDef(name=name) | ast.AsyncFunctionDef(name=name):
+                    yield f"{prefix}{name}", child
+                    pending.append((f"{prefix}{name}.", child))
+                case ast.ClassDef(name=name):
+                    pending.append((f"{prefix}{name}.", child))
+                case _:
+                    pending.append((prefix, child))
+
+
+def _accesses_source(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    probes = False
+    module_file = False
+    for node in ast.walk(function):
+        match node:
+            case ast.Call(func=ast.Name(id=name)) if name in _SOURCE_READS:
+                return True
+            case ast.Call(func=ast.Attribute(attr=attribute)) if attribute in _SOURCE_READ_METHODS:
+                return True
+            case ast.Call(func=ast.Attribute(attr=attribute)) if attribute in _MODULE_PROBES:
+                probes = True
+            case ast.Constant(value=str() as text) if text.endswith(".py") and "\n" not in text:
+                module_file = True
+            case _:
+                pass
+    return probes and module_file
+
+
+def test_python_source_reads_and_import_probes_stay_inside_the_session() -> None:
+    found = {
+        f"{path.relative_to(_PACKAGE).as_posix()}:{name}"
+        for path in _PACKAGE.rglob("*.py")
+        for name, function in _functions(ast.parse(path.read_text(encoding="utf-8")))
+        if _accesses_source(function)
+    }
+    assert found == set(_ALLOWED_SOURCE_ACCESS)
+
+
+@pytest.mark.parametrize(("module", "resolver"), _SESSION_RESOLVERS.items())
+def test_rule_owned_import_resolvers_run_through_the_session(module: str, resolver: tuple[str, frozenset[str]]) -> None:
+    entry, helpers = resolver
+    tree = ast.parse((_PACKAGE / module).read_text(encoding="utf-8"))
+    reported = {
+        id(call.args[0])
+        for call in ast.walk(tree)
+        if isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Attribute)
+        and call.func.attr == "resolve_with"
+        and call.args
+    }
+    owners = {entry, *helpers}
+    names = [
+        (name, node) for name, function in _functions(tree) for node in ast.walk(function) if isinstance(node, ast.Name)
     ]
-    assert direct == []
+    assert reported
+    assert [name for name, node in names if node.id == entry and id(node) not in reported] == []
+    assert [name for name, node in names if node.id in helpers and name not in owners] == []

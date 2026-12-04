@@ -28,5 +28,5 @@ class AnalysisSession:
         )
         self.python_target = PythonTargetFacts()
         self.generated_paths = GeneratedPathFacts()
-        self.nominal_project = NominalProjectFacts(self.generated_paths)
+        self.nominal_project = NominalProjectFacts(self.generated_paths, source_inputs=source_inputs)
         self.feature_flags = FeatureFlagFacts()

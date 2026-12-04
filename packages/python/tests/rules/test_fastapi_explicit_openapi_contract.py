@@ -12,6 +12,8 @@ from sarj_python_lint.rules.named_record_at_boundaries import NamedRecordAtBound
 
 
 if TYPE_CHECKING:
+    from typing import IO
+
     from sarj_python_lint.rule_base import Diagnostic, RuleExample
 
 
@@ -529,16 +531,16 @@ def test_imported_module_is_read_once_per_source_file(tmp_path: Path, monkeypatc
         "CurrentUser = Annotated[User, Depends(current_user)]\n",
         encoding="utf-8",
     )
-    original_read_bytes = Path.read_bytes
+    original_open = Path.open
     reads: list[Path] = []
 
-    def counted_read_bytes(path: Path) -> bytes:
+    def counted_open(path: Path, mode: str = "r") -> IO[bytes]:
         if path == dependency:
             reads.append(path)
-        return original_read_bytes(path)
+        return original_open(path, mode)
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- native Python source reads are intercepted to verify cache behavior through the public rule.
-        Path, "read_bytes", counted_read_bytes
+        Path, "open", counted_open
     )
     source = _source("""
 from .dependencies import CurrentUser

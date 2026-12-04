@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import multiprocessing
 from multiprocessing.queues import Queue
 from pathlib import Path
@@ -13,7 +13,7 @@ from sarj_python_lint._collector import retained_allocations
 from sarj_python_lint._prepared_sources import NeedsSerialSourceError, PreparedSourceInputs, PreparedSourceSnapshot
 from sarj_python_lint.rule_base import Diagnostic, ProjectRule, Rule
 from sarj_python_lint.rules._first_party import FirstPartyFacts
-from sarj_python_lint.rules._local_source import LOCAL_SOURCE_CACHE_LIMIT, resolved_module
+from sarj_python_lint.rules._local_source import LOCAL_SOURCE_CACHE_LIMIT, ObservedResolutions, resolved_module
 from sarj_python_lint.rules._paths import clear_path_caches
 from sarj_python_lint.rules._project_index import ProjectIndexSet
 
@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
 
     from sarj_python_lint.rules._literal_domains import LiteralDomainIndex
+    from sarj_python_lint.rules._local_source import ResolverCall
     from sarj_python_lint.rules._project_index import ProjectSourceSnapshot
 
 
@@ -73,7 +74,7 @@ class _FileResult:
     resolutions: tuple[tuple[_ResolutionKey, Path | None], ...]
     modules: frozenset[Path]
     needs_serial: bool = False
-    scoped: tuple[tuple[_ResolutionKey, Path | None], ...] = ()
+    scoped: ObservedResolutions = field(default_factory=ObservedResolutions)
 
 
 _state: _WorkerState | None = None
@@ -185,6 +186,7 @@ def _check_frozen_file(item: tuple[Path, str | None]) -> _FileResult:
 def _adopt_frozen(state: _WorkerState, payload: _FrozenPayload) -> None:
     session = state.session
     session.local_source.restore_resolutions(payload.frozen.resolutions)
+    session.local_source.clear_scoped()
     if session.source_inputs is not None and payload.sources is not None:
         session.source_inputs.adopt(payload.sources)
     state.resolutions = session.local_source.cache_keys().resolutions
@@ -261,13 +263,13 @@ class SpeculativePool:
             or len(known) + len(fresh) > LOCAL_SOURCE_CACHE_LIMIT
             or len(modules | result.modules) > LOCAL_SOURCE_CACHE_LIMIT
             or any(known[key] != value for key, value in result.resolutions if key in known)
-            or not self._reproducer.reproduces((*fresh, *result.scoped))
+            or not self._reproducer.reproduces((*fresh, *result.scoped.modules), result.scoped.calls)
         ):
             return False
         for key, value in fresh:
             local_source.adopt_resolution(key, value)
         if (source_inputs := self._session.source_inputs) is not None:
-            for key, value in result.scoped:
+            for key, value in result.scoped.modules:
                 source_inputs.record_resolution(key, value)
         for path in result.modules - modules:
             local_source.read_module(path)
@@ -364,14 +366,27 @@ class _Reproducer:
     def __init__(self, first_party: FirstPartyFacts) -> None:
         self._first_party = first_party
         self._reproduced: dict[_ResolutionKey, Path | None] = {}
+        self._calls: dict[ResolverCall, Path | None] = {}
 
-    def reproduces(self, resolutions: Iterable[tuple[_ResolutionKey, Path | None]]) -> bool:
+    def reproduces(
+        self,
+        resolutions: Iterable[tuple[_ResolutionKey, Path | None]],
+        calls: Iterable[tuple[ResolverCall, Path | None]] = (),
+    ) -> bool:
         for key, value in resolutions:
             if key not in self._reproduced:
                 if resolved_module(key, facts=self._first_party) != value:
                     return False
                 self._reproduced[key] = value
             elif self._reproduced[key] != value:
+                return False
+        for call, value in calls:
+            if call not in self._calls:
+                resolver, args = call
+                if resolver(*args) != value:
+                    return False
+                self._calls[call] = value
+            elif self._calls[call] != value:
                 return False
         return True
 
@@ -389,7 +404,7 @@ def _frozen_results(
         modules.update(result.modules)
         if (
             result.needs_serial
-            or not reproducer.reproduces((*result.resolutions, *result.scoped))
+            or not reproducer.reproduces((*result.resolutions, *result.scoped.modules), result.scoped.calls)
             or len(resolutions) >= LOCAL_SOURCE_CACHE_LIMIT
             or len(modules) >= LOCAL_SOURCE_CACHE_LIMIT
         ):

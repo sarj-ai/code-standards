@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, final
 
 from sarj_rule_contracts import SourceSnapshot
 
-from sarj_python_lint._source import decode_python_source
+from sarj_python_lint._source import decode_python_source, read_python_source
 
 
 if TYPE_CHECKING:
@@ -21,6 +21,20 @@ type ResolutionKey = tuple[Path, str | None, int]
 
 class NeedsSerialSourceError(Exception):  # sarj-noqa: SARJ542 -- Request serial source capture from the parent.
     pass
+
+
+def canonical_path(path: Path) -> Path:
+    try:
+        return path.resolve()
+    except OSError:
+        return path.absolute()
+
+
+def read_scanned_source(path: Path, source_inputs: PreparedSourceInputs | None) -> str:
+    captured = None if source_inputs is None else source_inputs.selected_capture(path)
+    if captured is not None and captured.snapshot is not None:
+        return decode_python_source(captured.snapshot)
+    return read_python_source(path)
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +53,7 @@ class CapturedSource:
 class PreparedSourceSnapshot:
     entries: tuple[tuple[Path, CapturedSource], ...]
     selected: tuple[tuple[Path, CapturedSource], ...]
+    canonical: tuple[tuple[Path, CapturedSource | None], ...]
     conflicts: frozenset[Path]
     resolutions: tuple[tuple[ResolutionKey, Path | None], ...]
     failed_modules: frozenset[Path]
@@ -65,6 +80,7 @@ class PreparedSourceInputs:
         self.resolves_unrecorded = False
         self._entries: dict[Path, CapturedSource] = {}
         self._selected: dict[Path, CapturedSource] = {}
+        self._canonical: dict[Path, CapturedSource | None] = {}
         self._conflicts: set[Path] = set()
         self._resolutions: dict[ResolutionKey, Path | None] = {}
         self._failed_modules: set[Path] = set()
@@ -72,28 +88,24 @@ class PreparedSourceInputs:
     def remember_selected(self, path: Path, snapshot: SourceSnapshot) -> None:
         captured = CapturedSource.from_snapshot(snapshot)
         self._selected[path] = captured
+        key = canonical_path(path)
+        previous = self._canonical.get(key, captured)
+        same = previous is captured or (previous is not None and self._same_bytes(previous, captured))
+        self._canonical[key] = captured if same else None
         self.remember(path, captured)
 
     def selected_capture(self, path: Path) -> CapturedSource | None:
-        return self._selected.get(path)
+        exact = self._selected.get(path)
+        return exact if exact is not None else self._canonical.get(canonical_path(path))
 
     def selected_text(self, path: Path) -> str:
-        captured = self._selected.get(path)
+        captured = self.selected_capture(path)
         if captured is None or captured.snapshot is None:
             raise NeedsSerialSourceError
         try:
             return decode_python_source(captured.snapshot)
         except UnicodeError, SyntaxError:
             raise NeedsSerialSourceError from None
-
-    def selected_source(self, path: Path) -> str | None:
-        captured = self._selected.get(path)
-        if captured is None:
-            return None
-        body = self._body(captured)
-        if body is None:
-            raise NeedsSerialSourceError
-        return decode_python_source(body)
 
     def remember(self, path: Path, captured: CapturedSource) -> None:
         if self.sealed:
@@ -128,7 +140,7 @@ class PreparedSourceInputs:
 
     def module_snapshot(self, path: Path) -> SourceSnapshot | None:
         if path not in self._conflicts:
-            captured = self._entries.get(path)
+            captured = self._entries.get(path) or self.selected_capture(path)
             if captured is not None:
                 if captured.raw_size > LOCAL_MODULE_MAX_BYTES:
                     return None
@@ -168,6 +180,7 @@ class PreparedSourceInputs:
         return PreparedSourceSnapshot(
             tuple(self._entries.items()),
             tuple(self._selected.items()),
+            tuple(self._canonical.items()),
             frozenset(self._conflicts),
             tuple(self._resolutions.items()),
             frozenset(self._failed_modules),
@@ -185,6 +198,7 @@ class PreparedSourceInputs:
     def adopt(self, snapshot: PreparedSourceSnapshot) -> None:
         self._entries = dict(snapshot.entries)
         self._selected = dict(snapshot.selected)
+        self._canonical = dict(snapshot.canonical)
         self._conflicts = set(snapshot.conflicts)
         self._resolutions = dict(snapshot.resolutions)
         self._failed_modules = set(snapshot.failed_modules)

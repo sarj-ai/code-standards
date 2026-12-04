@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, TypeGuard, final
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import canonicalize_name
 
-from sarj_python_lint._source import read_python_source
+from sarj_python_lint._prepared_sources import read_scanned_source
 from sarj_python_lint.rules._ast_index import NodeIndex, import_statements
 from sarj_python_lint.rules._first_party import distribution_root, has_distribution_marker
 from sarj_python_lint.rules._imports import ImportIndex
@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
     from typing import Never
 
+    from sarj_python_lint._prepared_sources import PreparedSourceInputs
     from sarj_python_lint.rules._first_party import FirstPartyFacts
     from sarj_python_lint.rules._literal_domains import DomainDeclaration
 
@@ -269,8 +270,14 @@ class _Distribution:
 
 @final
 class NominalProjectFacts:
-    def __init__(self, generated_paths: GeneratedPathFacts | None = None) -> None:
+    def __init__(
+        self,
+        generated_paths: GeneratedPathFacts | None = None,
+        *,
+        source_inputs: PreparedSourceInputs | None = None,
+    ) -> None:
         self._generated_paths = generated_paths if generated_paths is not None else GeneratedPathFacts()
+        self._source_inputs = source_inputs
         self._distributions: dict[Path, tuple[_Distribution, ...]] = {}
         self._entries: dict[Path, list[tuple[str, NominalSource]]] = {}
         self._sources: dict[tuple[Path, bool], _DistributionSources] = {}
@@ -461,7 +468,7 @@ class NominalProjectFacts:
         key = (root, include_generated)
         if key not in self._sources:
             if root not in self._entries:
-                self._entries[root] = _source_entries(root, project)
+                self._entries[root] = _source_entries(root, project, self._source_inputs)
             self._sources[key] = _DistributionSources(
                 self._entries[root], self._generated_paths, include_generated=include_generated
             )
@@ -607,7 +614,9 @@ def _child_directories(root: Path, directories: list[str], *, distribution_only:
     )
 
 
-def _source_entries(root: Path, project: ProjectIndexSet | None) -> list[tuple[str, NominalSource]]:
+def _source_entries(
+    root: Path, project: ProjectIndexSet | None, source_inputs: PreparedSourceInputs | None
+) -> list[tuple[str, NominalSource]]:
     sources: list[tuple[str, NominalSource]] = []
     total_bytes = 0
     for path in _files(root, "*.py", distribution_only=True):
@@ -623,7 +632,7 @@ def _source_entries(root: Path, project: ProjectIndexSet | None) -> list[tuple[s
         module = _module_name(root, path)
         if not module:
             continue
-        source = _source(path, project)
+        source = _source(path, project, source_inputs)
         if source is None:
             continue
         sources.append((module, source))
@@ -636,11 +645,13 @@ def _module_name(root: Path, path: Path) -> str | None:
     return ".".join(parts[:-1] if parts[-1] == "__init__.py" else (*parts[:-1], path.stem)) or None
 
 
-def _source(path: Path, project: ProjectIndexSet | None) -> NominalSource | None:
+def _source(
+    path: Path, project: ProjectIndexSet | None, source_inputs: PreparedSourceInputs | None
+) -> NominalSource | None:
     try:
         if path.is_symlink():
             return None
-        text = read_python_source(path)
+        text = read_scanned_source(path, source_inputs)
     except OSError, UnicodeError, SyntaxError:
         return None
     return NominalSource(path, text, parsed_tree(project, path, text) if project is not None else None)

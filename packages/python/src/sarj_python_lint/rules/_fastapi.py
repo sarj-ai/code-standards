@@ -9,7 +9,6 @@ import re
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
-from sarj_python_lint._source import read_python_source
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._imports import ImportIndex
 
@@ -17,6 +16,8 @@ from sarj_python_lint.rules._imports import ImportIndex
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from pathlib import Path
+
+    from sarj_python_lint.rules._local_source import LocalSourceFacts
 
 
 HTTP_METHODS = frozenset({"get", "post", "put", "patch", "delete", "options", "head", "trace", "api_route"})
@@ -43,7 +44,6 @@ NO_BODY_STATUSES = frozenset({204, 205, 304})
 _STATUS_MEMBER = re.compile(r"HTTP_(\d{3})_[A-Z0-9_]+")
 _DEPENDENCY_MARKERS = frozenset({"Depends", "Security"})
 _CONSTRUCTOR_SOURCES = frozenset({"fastapi", "fastapi.applications", "fastapi.routing"})
-_MAX_IMPORTED_MODULE_BYTES = 500_000
 _MAX_IMPORT_HOPS = 8
 _MAX_PATH_ANCESTORS = 32
 
@@ -149,12 +149,14 @@ def _binding_targets(node: ast.AST) -> Sequence[ast.expr]:
 
 
 class FastapiIndex:
-    def __init__(self, tree: ast.Module, *, path: Path | None = None) -> None:
+    def __init__(
+        self, tree: ast.Module, *, path: Path | None = None, local_source: LocalSourceFacts | None = None
+    ) -> None:
         self.tree: ast.Module = tree
         self.path: Path | None = path
+        self._local_source = local_source
         self.imports: ImportIndex = ImportIndex.from_tree(tree, module_scope_only=True)
         self._imported_alias_cache: dict[tuple[_ImportedReference, Callable[[tuple[str, ...]], bool]], bool] = {}
-        self._imported_module_cache: dict[Path, ast.Module | None] = {}
         self.modules: set[str] = set()
         self.module_symbols: dict[str, str] = {}
         self.http_modules: set[str] = set()
@@ -808,7 +810,8 @@ class FastapiIndex:
         return self._imported_alias_matches(node, _declares_security)
 
     def _imported_alias_matches(self, node: ast.expr | None, accepts: Callable[[tuple[str, ...]], bool]) -> bool:
-        if self.path is None or node is None or isinstance(node, ast.Constant):
+        local_source = self._local_source
+        if self.path is None or local_source is None or node is None or isinstance(node, ast.Constant):
             return False
         reference = _imported_reference(self.tree, node)
         if reference is None or self._is_shadowed_in_enclosing_scope(node):
@@ -816,14 +819,14 @@ class FastapiIndex:
         key = (reference, accepts)
         if key in self._imported_alias_cache:
             return self._imported_alias_cache[key]
-        target = _resolve_module_path(self.path, reference)
+        target = local_source.resolve_with(_resolve_module_path, self.path, reference)
         if target is None:
             return False
         resolved = _module_symbol_is_dependency_alias(
             target,
             reference.symbol,
             set(),
-            self._imported_module_cache,
+            local_source,
             0,
             accepts=accepts,
         )
@@ -1075,7 +1078,7 @@ def _module_symbol_is_dependency_alias(
     path: Path,
     symbol: str,
     seen: set[tuple[Path, str]],
-    module_cache: dict[Path, ast.Module | None],
+    local_source: LocalSourceFacts,
     depth: int,
     *,
     accepts: Callable[[tuple[str, ...]], bool],
@@ -1086,9 +1089,10 @@ def _module_symbol_is_dependency_alias(
     if key in seen:
         return False
     seen.add(key)
-    tree = _read_module(path, module_cache)
-    if tree is None:
+    module = local_source.read_module(path)
+    if module is None:
         return False
+    tree = module.tree
     binding = _unique_module_binding(tree, symbol)
     expression = _binding_expression(binding, symbol)
     if expression is not None:
@@ -1097,18 +1101,18 @@ def _module_symbol_is_dependency_alias(
                 path,
                 expression.id,
                 seen,
-                module_cache,
+                local_source,
                 depth + 1,
                 accepts=accepts,
             )
         imported = _imported_reference(tree, expression)
         if imported is not None:
-            target = _resolve_module_path(path, imported)
+            target = local_source.resolve_with(_resolve_module_path, path, imported)
             return target is not None and _module_symbol_is_dependency_alias(
                 target,
                 imported.symbol,
                 seen,
-                module_cache,
+                local_source,
                 depth + 1,
                 accepts=accepts,
             )
@@ -1117,12 +1121,12 @@ def _module_symbol_is_dependency_alias(
         imported = _imported_reference(tree, ast.Name(id=symbol))
         if imported is None:
             return False
-        target = _resolve_module_path(path, imported)
+        target = local_source.resolve_with(_resolve_module_path, path, imported)
         return target is not None and _module_symbol_is_dependency_alias(
             target,
             imported.symbol,
             seen,
-            module_cache,
+            local_source,
             depth + 1,
             accepts=accepts,
         )
@@ -1162,17 +1166,3 @@ def _binding_expression(binding: ast.stmt | None, symbol: str) -> ast.expr | Non
         case _:
             pass
     return None
-
-
-def _read_module(path: Path, cache: dict[Path, ast.Module | None]) -> ast.Module | None:
-    if path in cache:
-        return cache[path]
-    try:
-        if path.stat().st_size > _MAX_IMPORTED_MODULE_BYTES:
-            tree = None
-        else:
-            tree = ast.parse(read_python_source(path), filename=str(path))
-    except OSError, SyntaxError, UnicodeError:
-        tree = None
-    cache[path] = tree
-    return tree

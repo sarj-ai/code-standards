@@ -7,8 +7,8 @@ import os
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, final, override
 
-from sarj_python_lint._prepared_sources import PreparedSourceInputs
-from sarj_python_lint._source import read_python_source, symbol_prefilter_source
+from sarj_python_lint._prepared_sources import PreparedSourceInputs, read_scanned_source
+from sarj_python_lint._source import symbol_prefilter_source
 from sarj_python_lint.rule_base import (
     Diagnostic,
     ExampleFile,
@@ -21,6 +21,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_index import comprehension_results
 from sarj_python_lint.rules._first_party import FirstPartyFacts, distribution_root
+from sarj_python_lint.rules._local_source import LocalSourceFacts
 from sarj_python_lint.rules._paths import is_generated, is_test_path
 
 
@@ -85,13 +86,18 @@ class _CanonicalSymbol(NamedTuple):
     symbol: str
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, kw_only=True)
 class RuntimeConfigFacts:
+    local_source: LocalSourceFacts
+    source_inputs: PreparedSourceInputs | None
     modules: dict[Path, ast.Module] = field(default_factory=dict)
     stable_symbols: dict[Path, frozenset[str]] = field(default_factory=dict)
     composition_calls: dict[tuple[Path, str, str], bool] = field(default_factory=dict)
     canonical_symbols: dict[tuple[Path, str, str], _CanonicalSymbol] = field(default_factory=dict)
-    source_inputs: PreparedSourceInputs | None = None
+
+    @classmethod
+    def for_session(cls, session: AnalysisSession) -> RuntimeConfigFacts:
+        return cls(local_source=session.local_source, source_inputs=session.source_inputs)
 
 
 @final
@@ -170,7 +176,7 @@ class NoHiddenConstructorFallback(Rule):
     @override
     def prepare_session(self, session: AnalysisSession) -> None:
         super().prepare_session(session)
-        self._constructor_facts = RuntimeConfigFacts(source_inputs=session.source_inputs)
+        self._constructor_facts = RuntimeConfigFacts.for_session(session)
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
@@ -184,7 +190,7 @@ class NoHiddenConstructorFallback(Rule):
         first_party = context.session.first_party
         facts = self._constructor_facts if self._analysis_session is context.session else None
         if facts is None:
-            facts = RuntimeConfigFacts(source_inputs=context.session.source_inputs)
+            facts = RuntimeConfigFacts.for_session(context.session)
         resolver = RuntimeConfigResolver(path, tree, first_party, facts)
         diagnostics: list[Diagnostic] = []
 
@@ -536,7 +542,7 @@ class RuntimeConfigResolver:
     def _load_module(self, module: str) -> _LoadedModule | None:
         if module == self._module:
             return _LoadedModule(self._tree, self._path)
-        path = _module_path(module, self._root)
+        path = self._facts.local_source.resolve_with(_module_path, module, self._root)
         if path is None:
             return None
         return _LoadedModule(_read_module(path, self._facts), path)
@@ -721,16 +727,11 @@ def _read_module(path: Path, facts: RuntimeConfigFacts) -> ast.Module:
     if cached is not None:
         return cached
     try:
-        tree = ast.parse(_module_source(path, facts), filename=str(path))
+        tree = ast.parse(read_scanned_source(path, facts.source_inputs), filename=str(path))
     except OSError, SyntaxError, UnicodeError:
         tree = ast.Module(body=[], type_ignores=[])
     facts.modules[path] = tree
     return tree
-
-
-def _module_source(path: Path, facts: RuntimeConfigFacts) -> str:
-    selected = None if facts.source_inputs is None else facts.source_inputs.selected_source(path)
-    return read_python_source(path) if selected is None else selected
 
 
 def _tail(expression: ast.expr) -> str | None:
@@ -789,7 +790,7 @@ def _candidate_calls_class(
     if is_test_path(candidate):
         return False
     try:
-        source = _module_source(candidate, facts)
+        source = read_scanned_source(candidate, facts.source_inputs)
     except OSError, SyntaxError, UnicodeError:
         return False
     if class_name not in symbol_prefilter_source(source) or is_generated(candidate, source):
@@ -858,7 +859,7 @@ def _canonical_symbol_inner(
     key = (module, symbol)
     if key in seen:
         return _CanonicalSymbol(module, symbol)
-    path = _module_path(module, root)
+    path = facts.local_source.resolve_with(_module_path, module, root)
     if path is None:
         return _CanonicalSymbol(module, symbol)
     binding = _imports(_read_module(path, facts), module, is_package=path.name == "__init__.py").get(symbol)

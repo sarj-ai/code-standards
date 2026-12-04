@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
-from sarj_python_lint._source import read_python_source
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
@@ -23,6 +22,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._local_source import LocalSourceFacts
 
 
 _PYDANTIC_BASE_MODEL_SOURCES = frozenset({"pydantic", "pydantic.main"})
@@ -89,7 +89,6 @@ type _LiteralValue = str | bytes | bool | int | float | _MissingLiteral | None
 _MISSING = _MissingLiteral()
 _MAX_ALIAS_HOPS = 4
 _MAX_PATH_ANCESTORS = 12
-_MAX_IMPORTED_MODULE_BYTES = 256_000
 
 
 @dataclass(frozen=True, slots=True)
@@ -234,12 +233,15 @@ class InvalidPydanticFieldDefault(Rule):
             return []
         imports = context.imports
         diagnostics: list[Diagnostic] = []
+        local_source = context.session.local_source.scoped()
         for class_node in context.nodes(ast.ClassDef):
             if not _is_direct_base_model(class_node, imports):
                 continue
             transformers = _default_transformers(class_node, imports)
             diagnostics.extend(
-                _class_default_diagnostics(class_node, transformers, path, tree, imports, code=self.code)
+                _class_default_diagnostics(
+                    class_node, transformers, path, tree, imports, code=self.code, local_source=local_source
+                )
             )
         return diagnostics
 
@@ -279,6 +281,7 @@ def _resolve_annotation_contract(
     *,
     seen: frozenset[tuple[Path, str]],
     depth: int,
+    local_source: LocalSourceFacts,
 ) -> _AnnotationContract:
     imports = ImportIndex.from_tree(tree)
     annotation = _parse_forward_annotation(annotation)
@@ -291,7 +294,12 @@ def _resolve_annotation_contract(
         )
     if (
         isinstance(annotation, ast.Name)
-        and (resolved := _named_annotation_contract(path, tree, annotation, seen=seen, depth=depth)) is not None
+        and (
+            resolved := _named_annotation_contract(
+                path, tree, annotation, seen=seen, depth=depth, local_source=local_source
+            )
+        )
+        is not None
     ):
         return resolved
     if isinstance(annotation, ast.Subscript) and imports.resolves(
@@ -299,7 +307,9 @@ def _resolve_annotation_contract(
     ):
         members = _slice_members(annotation.slice)
         if members:
-            base = _resolve_annotation_contract(path, tree, members[0], seen=seen, depth=depth + 1)
+            base = _resolve_annotation_contract(
+                path, tree, members[0], seen=seen, depth=depth + 1, local_source=local_source
+            )
             return _annotated_contract(base, members, imports)
     return _AnnotationContract(
         annotation=annotation,
@@ -389,6 +399,7 @@ def _class_default_diagnostics(
     imports: ImportIndex,
     *,
     code: str,
+    local_source: LocalSourceFacts,
 ) -> list[Diagnostic]:
     diagnostics: list[Diagnostic] = []
     for statement in class_node.body:
@@ -396,7 +407,7 @@ def _class_default_diagnostics(
             continue
         if statement.target.id.startswith("_"):
             continue
-        contract = _annotation_contract(path, tree, statement.annotation)
+        contract = _annotation_contract(path, tree, statement.annotation, local_source)
         if contract.transforms_default or transformers.all_fields or statement.target.id in transformers.fields:
             continue
         assignment_field = (
@@ -577,8 +588,10 @@ def _constant_key(node: ast.expr) -> _LiteralKey | None:
     return _literal_key(value)
 
 
-def _annotation_contract(path: Path, tree: ast.Module, annotation: ast.expr) -> _AnnotationContract:
-    return _resolve_annotation_contract(path, tree, annotation, seen=frozenset(), depth=0)
+def _annotation_contract(
+    path: Path, tree: ast.Module, annotation: ast.expr, local_source: LocalSourceFacts
+) -> _AnnotationContract:
+    return _resolve_annotation_contract(path, tree, annotation, seen=frozenset(), depth=0, local_source=local_source)
 
 
 def _declared_default(
@@ -677,15 +690,22 @@ def _literal_string_arguments(call: ast.Call) -> frozenset[str]:
 
 
 def _named_annotation_contract(
-    path: Path, tree: ast.Module, annotation: ast.Name, *, seen: frozenset[tuple[Path, str]], depth: int
+    path: Path,
+    tree: ast.Module,
+    annotation: ast.Name,
+    *,
+    seen: frozenset[tuple[Path, str]],
+    depth: int,
+    local_source: LocalSourceFacts,
 ) -> _AnnotationContract | None:
     if (local := _module_alias_expression(tree, annotation.id)) is not None:
-        return _resolve_annotation_contract(path, tree, local, seen=seen, depth=depth + 1)
+        return _resolve_annotation_contract(path, tree, local, seen=seen, depth=depth + 1, local_source=local_source)
     imported = _imported_symbol(tree, annotation.id)
-    target = _resolve_imported_module(path, imported) if imported is not None else None
+    target = local_source.resolve_with(_resolve_imported_module, path, imported) if imported is not None else None
     if target is not None and imported is not None and (target, imported.symbol) not in seen:
         key = (target, imported.symbol)
-        target_tree = _read_module(target)
+        target_module = local_source.read_module(target)
+        target_tree = None if target_module is None else target_module.tree
         target_value = _module_alias_expression(target_tree, imported.symbol) if target_tree is not None else None
         if target_tree is not None and target_value is not None:
             return _resolve_annotation_contract(
@@ -694,18 +714,9 @@ def _named_annotation_contract(
                 target_value,
                 seen=seen | {key},
                 depth=depth + 1,
+                local_source=local_source,
             )
     return None
-
-
-def _read_module(path: Path) -> ast.Module | None:
-    try:
-        if path.stat().st_size > _MAX_IMPORTED_MODULE_BYTES:
-            return None
-        tree = ast.parse(read_python_source(path), filename=str(path))
-    except OSError, SyntaxError, UnicodeError:
-        return None
-    return tree
 
 
 def _resolve_imported_module(current: Path, reference: _ImportedSymbol) -> Path | None:

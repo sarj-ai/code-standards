@@ -135,7 +135,7 @@ class PythonFileContext:
 
     @cached_property
     def fastapi(self) -> FastapiIndex:
-        return FastapiIndex(self._valid_tree(), path=self.path)
+        return FastapiIndex(self._valid_tree(), path=self.path, local_source=self.session.local_source.scoped())
 
     @cached_property
     def test_provenance(self) -> TestProvenance:

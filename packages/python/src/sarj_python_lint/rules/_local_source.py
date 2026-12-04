@@ -12,7 +12,7 @@ from sarj_python_lint.rules._imports import ImportIndex
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Hashable, Mapping
 
     from sarj_python_lint._prepared_sources import PreparedSourceInputs
     from sarj_python_lint.rules._first_party import FirstPartyFacts
@@ -37,6 +37,15 @@ class LocalSourceKeys:
     modules: frozenset[Path]
 
 
+type ResolverCall = tuple[Callable[..., Path | None], tuple[Hashable, ...]]
+
+
+@dataclass(frozen=True, slots=True)
+class ObservedResolutions:
+    modules: tuple[tuple[tuple[Path, str | None, int], Path | None], ...] = ()
+    calls: tuple[tuple[ResolverCall, Path | None], ...] = ()
+
+
 @final
 class LocalSourceFacts:
     def __init__(
@@ -44,25 +53,49 @@ class LocalSourceFacts:
         *,
         source_inputs: PreparedSourceInputs | None = None,
         observed: dict[tuple[Path, str | None, int], Path | None] | None = None,
+        calls: dict[ResolverCall, Path | None] | None = None,
     ) -> None:
         self._source_inputs = source_inputs
         self._resolutions: dict[tuple[Path, str | None, int], Path | None] = {}
         self._modules: dict[Path, LocalModule | None] = {}
+        self._calls: dict[ResolverCall, Path | None] = {}
         self._observed = observed
+        self._observed_calls = calls
         self._scoped_observed: dict[tuple[Path, str | None, int], Path | None] | None = None
 
     def scoped(self) -> LocalSourceFacts:
-        return LocalSourceFacts(source_inputs=self._source_inputs, observed=self._scoped_observed)
+        return LocalSourceFacts(
+            source_inputs=self._source_inputs, observed=self._scoped_observed, calls=self._observed_calls
+        )
 
     def observe_scoped(self) -> None:
         self._scoped_observed = {}
+        self._observed_calls = {}
 
-    def take_scoped_resolutions(self) -> tuple[tuple[tuple[Path, str | None, int], Path | None], ...]:
-        if not self._scoped_observed:
-            return ()
-        observed = tuple(self._scoped_observed.items())
-        self._scoped_observed.clear()
+    def take_scoped_resolutions(self) -> ObservedResolutions:
+        observed = ObservedResolutions(
+            tuple(self._scoped_observed.items()) if self._scoped_observed else (),
+            tuple(self._observed_calls.items()) if self._observed_calls else (),
+        )
+        self.clear_scoped()
         return observed
+
+    def clear_scoped(self) -> None:
+        if self._scoped_observed is not None:
+            self._scoped_observed.clear()
+        if self._observed_calls is not None:
+            self._observed_calls.clear()
+
+    def resolve_with[*Args](self, resolver: Callable[[*Args], Path | None], *args: *Args) -> Path | None:
+        key: ResolverCall = (resolver, args)
+        if key in self._calls:
+            result = self._calls[key]
+        else:
+            result = resolver(*args)
+            self._calls[key] = result
+        if self._observed_calls is not None:
+            self._observed_calls[key] = result
+        return result
 
     def resolve_module(self, current: Path, module: str | None, level: int, *, facts: FirstPartyFacts) -> Path | None:
         try:

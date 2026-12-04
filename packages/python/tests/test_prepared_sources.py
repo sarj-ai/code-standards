@@ -315,6 +315,10 @@ def test_conflicting_alias_revisions_keep_last_project_winner_and_force_local_re
     sealed = PreparedSourceInputs.from_source_snapshot(payload)
     assert sealed.selected_text(relative) == first
     assert sealed.selected_text(absolute) == last
+    alias = tmp_path / "alias.py"
+    alias.symlink_to(absolute)
+    assert inputs.selected_capture(alias) is None
+    assert sealed.selected_capture(alias) is None
     with pytest.raises(NeedsSerialSourceError):
         LocalSourceFacts(source_inputs=sealed).read_module(absolute)
     absolute.write_text("class Live: pass\n")
