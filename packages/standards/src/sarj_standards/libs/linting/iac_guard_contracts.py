@@ -2,8 +2,10 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import asdict
+from functools import cache, cached_property, partial
 from itertools import batched, groupby
 import json
+import posixpath
 import re
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- immutable Git provenance, never deployment operations.
@@ -17,15 +19,19 @@ from sarj_standards.libs.typed_containers import is_object_list, is_object_mappi
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterator, Mapping, Sequence
     from pathlib import Path
 
-    from sarj_iac_lint.guard_contracts import GuardContract, GuardContracts
+    from sarj_iac_lint.guard_contracts import GuardContract, GuardContracts, ModuleSources
 
 
 CONTRACT_PATH = ".sarj-terraform-guards.json"
 _OID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 _LIMIT = 500_000
+_MAX_RELOCATIONS = 8
+_MAX_HISTORY = 500
+_WORKTREE = "worktree"
+_PENDING = "pending"
 _PROMOTION_PARENT_COUNT = 2
 _TREE_BATCH_SIZE = 64
 
@@ -35,6 +41,7 @@ class CoreIAC:
         self.root = root.resolve()
         self.staged = staged
         self.environment = staged_environment(self.root) if staged else isolated_environment()
+        self._readers: dict[str, ModuleSources] = {}
 
     def initialize(self, paths: Sequence[str], *, original_revision: str) -> str:
         self._revision(original_revision)
@@ -52,8 +59,6 @@ class CoreIAC:
         active = self._configured_manifest()
         if active is None:
             return None
-        from sarj_iac_lint.guard_contracts import GuardContracts  # ruff: ignore[import-outside-top-level] -- load only for selected IaC contract analysis.
-
         introductions, current = active
         self._check_staged_manifest(current)
         paths = self._manifest_paths(current)
@@ -69,7 +74,24 @@ class CoreIAC:
         if parse_unique_json(current) != parse_unique_json(self._serialize(entries)):
             message = "guard contracts differ from immutable original source"
             raise ValueError(message)
-        return GuardContracts(self.root, self._retained_contracts(entries))
+        return self._policy(entries)
+
+    def _policy(self, entries: tuple[GuardContract, ...]) -> GuardContracts:
+        from sarj_iac_lint.guard_contracts import GuardContracts  # ruff: ignore[import-outside-top-level] -- load only for selected IaC contract analysis.
+
+        recorded = frozenset(entries)
+        found = self._current_contracts(entries)
+        gone, added = recorded - found, found - recorded
+        relocated = cache(partial(self._relocated, gone))
+        targets = cache(lambda: frozenset(relocated().values()))
+        if added and not added <= targets():
+            message = "new or changed Terraform guard contract"
+            raise ValueError(message)
+        deleted = {entry for entry in gone if not self._exists(entry.path)}
+        if deleted and not deleted <= relocated().keys():
+            message = "guard contract input is missing, non-regular or oversized"
+            raise ValueError(message)
+        return GuardContracts(self.root, found & recorded, targets)
 
     def _configured_manifest(self) -> tuple[tuple[str, ...], str] | None:
         manifest = load(self.root)
@@ -202,30 +224,161 @@ class CoreIAC:
     def _tree_modes(self, revision: str, paths: Sequence[str]) -> dict[str, str]:
         modes: dict[str, str] = {}
         for batch in batched(paths, _TREE_BATCH_SIZE, strict=False):
-            for record in self._git("ls-tree", "-z", revision, "--", *batch).split("\0"):
-                if record:
-                    metadata, path = record.split("\t", maxsplit=1)
-                    modes[path] = metadata.split(maxsplit=1)[0]
+            modes.update(_records(self._git("ls-tree", "-z", revision, "--", *batch)))
         return modes
 
-    def _retained_contracts(self, entries: Sequence[GuardContract]) -> frozenset[GuardContract]:
+    def _current_contracts(self, entries: Sequence[GuardContract]) -> frozenset[GuardContract]:
         from sarj_iac_lint.guard_contracts import contracts_for_source  # ruff: ignore[import-outside-top-level] -- use the native guard parser after immutable provenance is verified.
 
         paths = sorted({entry.path for entry in entries})
-        retained = frozenset(entry for path in paths for entry in contracts_for_source(path, self._read_file(path)))
-        if not retained <= frozenset(entries):
-            message = "new or changed Terraform guard contract"
-            raise ValueError(message)
+        present = [path for path in paths if self._exists(path)]
+        current = frozenset(entry for path in present for entry in contracts_for_source(path, self._read_file(path)))
         if self.staged:
             indexed = frozenset(
                 entry
-                for path, source in zip(paths, self._index_files(paths), strict=True)
+                for path, source in zip(present, self._index_files(present) if present else (), strict=True)
                 for entry in contracts_for_source(path, source)
             )
-            if indexed != retained:
+            absent = [path for path in paths if path not in present]
+            if indexed != current or (absent and self._git("ls-files", "-z", "--", *absent)):
                 message = "staged guard contracts differ from analyzed worktree"
                 raise ValueError(message)
-        return retained
+        return current
+
+    def _exists(self, path: str) -> bool:
+        candidate = self.root / path
+        return candidate.exists() or candidate.is_symlink()
+
+    def _relocated(self, gone: frozenset[GuardContract]) -> dict[GuardContract, GuardContract]:
+        result: dict[GuardContract, GuardContract] = {}
+        for entry in sorted(gone, key=lambda item: (item.path, item.owner, item.kind, item.shape)):
+            target = self._follow_relocations(entry)
+            if target is not None:
+                result[entry] = target
+        if len(set(result.values())) != len(result):
+            return {}
+        return result
+
+    def _follow_relocations(self, entry: GuardContract) -> GuardContract | None:
+        from sarj_iac_lint.guard_contracts import relocated_contract  # ruff: ignore[import-outside-top-level] -- load only for selected IaC contract analysis.
+
+        seen = {entry}
+        current = entry
+        for _ in range(_MAX_RELOCATIONS):
+            try:
+                evidence = self._removal_evidence(current)
+                target = None if evidence is None else relocated_contract(current, *evidence)
+                if target is None or target in seen:
+                    return None
+                if self._present(target):
+                    return target
+            except ValueError, TypeError, OSError, subprocess.SubprocessError, UnicodeDecodeError:
+                return None
+            seen.add(target)
+            current = target
+        return None
+
+    def _removal_evidence(self, entry: GuardContract) -> tuple[ModuleSources, ModuleSources, frozenset[str]] | None:
+        if not self._git("rev-parse", "--verify", "--quiet", "HEAD", absent_ok=True):
+            return None
+        history = self._git(
+            "log",
+            "--first-parent",
+            "--raw",
+            "--no-abbrev",
+            "--no-renames",
+            f"-n{_MAX_HISTORY}",
+            "--format=%H",
+            "HEAD",
+            "--",
+            entry.path,
+        )
+        versions = _path_versions(history)
+        contains = self._blobs_containing(entry, sorted({blob for _, blob in versions if blob}))
+        if versions and versions[0][1] in contains:
+            return self._pending_evidence(entry)
+        newer = None
+        for commit, blob in versions:
+            if blob in contains:
+                return None if newer is None else self._commit_evidence(newer, entry)
+            newer = commit
+        return None
+
+    def _blobs_containing(self, entry: GuardContract, blobs: Sequence[str]) -> frozenset[str]:
+        from sarj_iac_lint.guard_contracts import contracts_for_source  # ruff: ignore[import-outside-top-level] -- load only for selected IaC contract analysis.
+
+        found: set[str] = set()
+        for blob, source in zip(blobs, self._blobs(blobs) if blobs else (), strict=True):
+            try:
+                if entry in contracts_for_source(entry.path, source):
+                    found.add(blob)
+            except ValueError, TypeError:
+                continue
+        return frozenset(found)
+
+    def _commit_evidence(
+        self, commit: str, entry: GuardContract
+    ) -> tuple[ModuleSources, ModuleSources, frozenset[str]]:
+        changed = self._git("diff-tree", "-r", "-z", "--name-only", "--no-renames", f"{commit}^1", commit)
+        return self._reader(f"{commit}^1"), self._reader(commit), _evidence_directories(entry, changed)
+
+    def _pending_evidence(self, entry: GuardContract) -> tuple[ModuleSources, ModuleSources, frozenset[str]]:
+        return self._reader("HEAD"), self._reader(_PENDING), _evidence_directories(entry, self._pending_changes)
+
+    @cached_property
+    def _pending_changes(self) -> str:
+        if self.staged:
+            return self._git("diff", "--cached", "-z", "--name-only", "--no-renames", "HEAD")
+        return self._git("diff", "-z", "--name-only", "--no-renames", "HEAD") + self._listing(
+            "ls-files", "-z", "--others", "--exclude-standard"
+        )
+
+    def _present(self, contract: GuardContract) -> bool:
+        from sarj_iac_lint.guard_contracts import contracts_for_source  # ruff: ignore[import-outside-top-level] -- load only for selected IaC contract analysis.
+
+        directory = posixpath.dirname(contract.path)
+        for tree in (_WORKTREE, _PENDING) if self.staged else (_WORKTREE,):
+            source = self._reader(tree)(directory).get(contract.path)
+            if source is None or contract not in contracts_for_source(contract.path, source):
+                return False
+        return True
+
+    def _reader(self, tree: str) -> ModuleSources:
+        if tree == _PENDING and not self.staged:
+            tree = _WORKTREE
+        if tree not in self._readers:
+            self._readers[tree] = cache(partial(self._directory_sources, tree))
+        return self._readers[tree]
+
+    def _directory_sources(self, tree: str, directory: str) -> Mapping[str, str]:
+        if tree == _WORKTREE:
+            folder = self.root / directory
+            if folder.is_symlink() or not folder.is_dir():
+                return {}
+            names = sorted(child.name for child in folder.iterdir() if child.is_file() and not child.is_symlink())
+            return {
+                path: self._read_file(path)
+                for name in names
+                if name.endswith(".tf")
+                for path in (posixpath.join(directory, name),)
+            }
+        if tree == _PENDING:
+            listing = self._listing("ls-files", "--stage", "-z", "--", directory or ".")
+            prefix = ":"
+        else:
+            result = self._run(("ls-tree", "-z", f"{tree}:{directory}"))
+            if result.returncode:
+                return {}
+            listing = result.stdout.decode("utf-8")
+            prefix = f"{tree}:"
+        paths = [
+            path
+            for name, mode in _records(listing)
+            if mode == "100644" and name.endswith(".tf")
+            for path in (name if tree == _PENDING else posixpath.join(directory, name),)
+            if posixpath.dirname(path) == directory
+        ]
+        return dict(zip(paths, self._blobs([f"{prefix}{path}" for path in paths]) if paths else (), strict=True))
 
     def _verify_current(self, entries: Sequence[GuardContract]) -> None:
         from sarj_iac_lint.guard_contracts import verify_sources  # ruff: ignore[import-outside-top-level] -- load only for selected IaC contract analysis.
@@ -237,10 +390,8 @@ class CoreIAC:
 
     def _index_files(self, paths: Sequence[str]) -> tuple[str, ...]:
         modes: dict[str, str] = {}
-        for record in self._git("ls-files", "--stage", "-z", "--", *paths).split("\0"):
-            if record:
-                metadata, path = record.split("\t", maxsplit=1)
-                modes.setdefault(path, metadata.split(maxsplit=1)[0])
+        for path, mode in _records(self._git("ls-files", "--stage", "-z", "--", *paths)):
+            modes.setdefault(path, mode)
         if any(modes.get(path) != "100644" for path in paths):
             message = "contracted guard missing or not a regular file in active index"
             raise ValueError(message)
@@ -284,6 +435,12 @@ class CoreIAC:
             blobs.append(output.stdout[header_end + 1 : header_end + 1 + size].decode("utf-8"))
             offset = header_end + 2 + size
         return tuple(blobs)
+
+    def _listing(self, *arguments: str) -> str:
+        # Recursive listings grow with the repository; blob reads keep the per-file limit.
+        result = self._run(arguments)
+        result.check_returncode()
+        return result.stdout.decode("utf-8")
 
     def _git(self, *arguments: str, absent_ok: bool = False) -> str:
         result = self._run(arguments)
@@ -331,6 +488,30 @@ def _entry_path(value: object) -> str:
         message = "guard contract path must be a string"
         raise TypeError(message)
     return relative_tf_path(path)
+
+
+def _records(listing: str) -> Iterator[tuple[str, str]]:
+    for record in listing.split("\0"):
+        if record:
+            metadata, path = record.split("\t", maxsplit=1)
+            yield path, metadata.split(maxsplit=1)[0]
+
+
+def _path_versions(history: str) -> list[tuple[str, str | None]]:
+    versions: list[tuple[str, str | None]] = []
+    for line in history.splitlines():
+        if _OID.fullmatch(line):
+            versions.append((line, None))
+        elif line.startswith(":") and versions:
+            _, mode, _, blob, _ = line[1:].split("\t", maxsplit=1)[0].split(maxsplit=4)
+            versions[-1] = (versions[-1][0], blob if mode == "100644" else None)
+    return versions
+
+
+def _evidence_directories(entry: GuardContract, changed: str) -> frozenset[str]:
+    # Terraform rejects a `moved` block whose `from` is still declared, so it lands with the removal.
+    directories = {posixpath.dirname(path) for path in changed.split("\0") if path.endswith(".tf")}
+    return frozenset({posixpath.dirname(entry.path), *directories})
 
 
 def _module_guard_identity(entry: GuardContract) -> str:
