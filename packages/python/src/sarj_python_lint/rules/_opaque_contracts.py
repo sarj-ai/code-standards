@@ -6,7 +6,12 @@ from enum import Enum, auto
 from typing import TYPE_CHECKING, final
 
 from sarj_python_lint.rules._declared_contracts import MODEL_BASES, SETTINGS_BASES, DeclaredContracts
-from sarj_python_lint.rules._native_object_contracts import NativeObjectContracts, builtin_object, source_position
+from sarj_python_lint.rules._native_object_contracts import (
+    NativeObjectContracts,
+    builtin_object,
+    builtin_symbol,
+    source_position,
+)
 from sarj_python_lint.rules._suite_flow import control_condition, literal_truth, previous_statements, reachable_branch
 from sarj_python_lint.rules._test_composition import call_arguments, direct_nodes
 from sarj_python_lint.rules.require_pydantic_for_mapping_shape import MappingShapeFacts
@@ -64,6 +69,9 @@ _MAX_DEPTH = 12
 _MAX_GUARDS = 64
 _ORIGIN_PASSES = 3
 _VALIDATION_BASES = MODEL_BASES | SETTINGS_BASES | {"pydantic.RootModel", "pydantic.root_model.RootModel"}
+_TYPE_ADAPTERS = frozenset({"pydantic.TypeAdapter", "pydantic.type_adapter.TypeAdapter"})
+_TEST_CLIENTS = frozenset({"fastapi.testclient.TestClient", "starlette.testclient.TestClient", "httpx.AsyncClient"})
+_VALIDATION_STATUS = 422
 
 
 class _Origin(Enum):
@@ -438,8 +446,15 @@ class OpaqueContractFacts:
         return self._predicate(node.test) if self._rejects(node.orelse) else set()
 
     def _match_parameters(self, node: ast.Match) -> set[ast.arg]:
-        if not node.cases:
+        parameter = self.parameter(node.subject)
+        if parameter is None:
             return set()
+        narrowed = tuple(case for case in node.cases if _narrowing_pattern(case.pattern, self.facts))
+        if not narrowed:
+            return set()
+        matched = {member for case in narrowed for member in direct_nodes(case) if isinstance(member, ast.Name)}
+        if all(read is node.subject or read in matched for read in self._reads(parameter)):
+            return {parameter}
         last = node.cases[-1]
         if not (
             isinstance(last.pattern, ast.MatchAs)
@@ -448,10 +463,7 @@ class OpaqueContractFacts:
             and self._rejects(last.body)
         ):
             return set()
-        parameter = self.parameter(node.subject)
-        if parameter is not None and any(_class_pattern(case.pattern) for case in node.cases[:-1]):
-            return {parameter}
-        return set()
+        return {parameter}
 
     def _rejects(self, body: list[ast.stmt]) -> bool:
         if _rejects(body):
@@ -577,7 +589,11 @@ class OpaqueContractFacts:
         return tuple(arguments[parameter.arg] for parameter in eligible if parameter in checked)
 
     def _model_inputs(self, call: ast.Call) -> set[ast.arg]:
-        if not isinstance(call.func, ast.Attribute) or call.func.attr != "model_validate":
+        if not isinstance(call.func, ast.Attribute):
+            return set()
+        if call.func.attr == "validate_python":
+            return self._adapter_input(call, call.func.value)
+        if call.func.attr != "model_validate":
             return set()
         arguments = call_arguments(call, ("obj",))
         parameter = self.parameter(arguments["obj"]) if arguments is not None and "obj" in arguments else None
@@ -586,6 +602,168 @@ class OpaqueContractFacts:
         contracts = DeclaredContracts(self.context)
         model = contracts.class_type(call.func.value)
         return {parameter} if model is not None and contracts.inherits(model, _VALIDATION_BASES) else set()
+
+    def _adapter_input(self, call: ast.Call, receiver: ast.expr) -> set[ast.arg]:
+        if not call.args or not isinstance(argument := call.args[0], ast.Name):
+            return set()
+        parameter = self.parameter(argument)
+        if parameter is None or self._reads(parameter) != (argument,):
+            return set()
+        adapter: ast.expr | None = receiver
+        if isinstance(receiver, ast.Name):
+            binding = self.facts.provenance.runtime_binding(receiver.id, receiver)
+            if not isinstance(binding, ast.Name) or receiver.id in self.facts.provenance.mutated:
+                return set()
+            adapter = self.assigned(binding, receiver)
+        if isinstance(adapter, ast.Call) and self.facts.qualified(adapter.func, adapter) in _TYPE_ADAPTERS:
+            return {parameter}
+        return set()
+
+    def test_input(self, function: _Function, annotation: ast.expr) -> bool:
+        parameter = self.context.parents.get(annotation)
+        if not isinstance(parameter, ast.arg):
+            return False
+        reads = self._reads(parameter)
+        if reads:
+            return all(self._negative_test_read(read) for read in reads)
+        return (
+            parameter in {function.args.vararg, function.args.kwarg}
+            and any(isinstance(node, ast.Return | ast.Raise) for node in direct_nodes(function))
+        ) or self._ignored_test_callback(function, parameter)
+
+    def _ignored_test_callback(self, function: _Function, parameter: ast.arg) -> bool:
+        provenance = self.facts.provenance
+        reads = tuple(
+            read
+            for read in provenance.reads.get(function.name, ())
+            if provenance.runtime_binding(read.id, read) is function
+        )
+        if not reads:
+            return False
+        for read in reads:
+            call = self.context.parents.get(read)
+            if not isinstance(call, ast.Call) or not call.args or call.args[-1] is not read:
+                return False
+            if self.facts.qualified(call.func, call) == "sys.setprofile":
+                if (
+                    call.args != [read]
+                    or call.keywords
+                    or not isinstance(function, ast.FunctionDef)
+                    or function.args.args[2:] != [parameter]
+                ):
+                    return False
+            elif not (
+                isinstance(call.func, ast.Attribute)
+                and call.func.attr == "setattr"
+                and self._declared_receiver(call.func.value) == "pytest.MonkeyPatch"
+            ):
+                return False
+        return True
+
+    def _negative_test_read(self, read: ast.Name) -> bool:
+        if self._negative_test_call(read):
+            return True
+        assignment = self.context.parents.get(read)
+        if not (
+            isinstance(assignment, ast.Assign)
+            and assignment.value is read
+            and len(assignment.targets) == 1
+            and isinstance(target := assignment.targets[0], ast.Subscript)
+            and isinstance(receiver := target.value, ast.Name)
+        ):
+            return False
+        provenance = self.facts.provenance
+        binding = provenance.runtime_binding(receiver.id, receiver)
+        if (
+            not isinstance(binding, ast.Name)
+            or provenance.scope(binding) is not provenance.scope(read)
+            or not isinstance(self.assigned(binding, receiver), ast.Dict)
+        ):
+            return False
+        uses = tuple(
+            use
+            for use in provenance.reads.get(receiver.id, ())
+            if use is not receiver and provenance.runtime_binding(receiver.id, use) is binding
+        )
+        return bool(uses) and all(
+            statement_dominates(assignment, use, self.context) and self._negative_test_call(use) for use in uses
+        )
+
+    def _negative_test_call(self, value: ast.expr) -> bool:
+        owner = self.context.parents.get(value)
+        if isinstance(owner, ast.Dict) and value in owner.values:
+            value, owner = owner, self.context.parents.get(owner)
+        json_argument = isinstance(owner, ast.keyword) and owner.arg == "json"
+        if isinstance(owner, ast.keyword) and owner.arg is not None:
+            owner = self.context.parents.get(owner)
+        if not isinstance(owner, ast.Call) or owner.func is value:
+            return False
+        if json_argument and self._negative_http_json(owner):
+            return True
+        if self.facts.qualified(owner.func, owner) == "json.dumps":
+            owner = self.context.parents.get(owner)
+        if not isinstance(owner, ast.Call):
+            return False
+        statement = self.context.parents.get(owner)
+        block = self.context.parents.get(statement) if isinstance(statement, ast.Expr) else None
+        if not isinstance(block, ast.With) or block.body != [statement] or len(block.items) != 1:
+            return False
+        raises = block.items[0].context_expr
+        if not isinstance(raises, ast.Call) or not raises.args:
+            return False
+        error = raises.args[0]
+        return self.facts.qualified(raises.func, raises) == "pytest.raises" and (
+            self.facts.qualified(error, raises) in {"pydantic.ValidationError", "pydantic_core.ValidationError"}
+            or any(builtin_symbol(error, name, self.facts, raises) for name in ("TypeError", "ValueError"))
+        )
+
+    def _negative_http_json(self, call: ast.Call) -> bool:
+        target = call.func
+        if not (
+            isinstance(target, ast.Attribute)
+            and target.attr in {"post", "put", "patch", "request"}
+            and self._declared_receiver(target.value) in _TEST_CLIENTS
+        ):
+            return False
+        provenance = self.facts.provenance
+        value: ast.expr = call
+        parent = self.context.parents.get(call)
+        if isinstance(parent, ast.Await):
+            value = parent
+        assignment = self.context.parents.get(value)
+        if not (
+            isinstance(assignment, ast.Assign)
+            and assignment.value is value
+            and len(assignment.targets) == 1
+            and isinstance(response := assignment.targets[0], ast.Name)
+        ):
+            return False
+        function = self.context.parents.get(assignment)
+        if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
+            return False
+        match function.body[function.body.index(assignment) + 1 :]:
+            case [
+                ast.Assert(
+                    test=ast.Compare(
+                        left=ast.Attribute(value=ast.Name() as result, attr="status_code"),
+                        ops=[ast.Eq()],
+                        comparators=[ast.Constant(value=status)],
+                    )
+                ),
+                *_,
+            ]:
+                return status == _VALIDATION_STATUS and provenance.runtime_binding(result.id, result) is response
+            case _:
+                return False
+
+    def _declared_receiver(self, expression: ast.expr) -> str | None:
+        if not isinstance(expression, ast.Name):
+            return None
+        binding = self.facts.provenance.runtime_binding(expression.id, expression)
+        if not isinstance(binding, ast.arg) or binding.annotation is None:
+            return None
+        resolved = self.facts.resolve_annotation(binding.annotation)
+        return self.facts.qualified(resolved.expression, resolved.at) if resolved is not None else None
 
     def _reads(self, parameter: ast.arg) -> tuple[ast.Name, ...]:
         if not self.reads_indexed:
@@ -607,7 +785,8 @@ class OpaqueContractFacts:
         return all(self._universal_read(read) for read in self._reads(parameter) if source_position(read) < position)
 
     def _universal_read(self, read: ast.Name) -> bool:
-        if self.narrowed(read) is _Origin.CHECKED_VALUE:
+        narrowed = self.narrowed(read)
+        if narrowed is _Origin.CHECKED_VALUE:
             return True
         parent = self.context.parents.get(read)
         if isinstance(parent, ast.keyword):
@@ -615,23 +794,20 @@ class OpaqueContractFacts:
         match parent:
             case ast.Assign() | ast.AnnAssign() if parent.value is read:
                 return True
-            case ast.Subscript() if parent.value is read:
-                return self._raw_annotation(self.parameter(read))
-            case ast.Attribute() if parent.value is read and parent.attr == "get":
-                return self._raw_annotation(self.parameter(read))
+            case ast.Subscript(value=receiver) | ast.Attribute(value=receiver, attr="get") if receiver is read:
+                return narrowed is _Origin.CHECKED_INPUT or self._raw_annotation(self.parameter(read))
             case ast.Attribute() if parent.value is read and parent.attr == "keys":
                 return self._raw_mapping(self.parameter(read))
             case ast.Compare():
                 return self._comparison_read(read, parent)
-            case ast.Call() if (
-                parent.args[:1] == [read]
-                and self._raw_mapping(self.parameter(read))
-                and any(self.facts.builtin(parent.func, name, parent) for name in ("set", "frozenset"))
-            ):
-                return True
+            case ast.Call():
+                return (
+                    self.native.optional_attribute(parent) is read
+                    or read in self._accepted_arguments(parent)
+                    or (self._key_operation(read) and self._raw_mapping(self.parameter(read)))
+                )
             case _:
-                pass
-        return isinstance(parent, ast.Call) and any(value is read for value in self._accepted_arguments(parent))
+                return False
 
     def _comparison_read(self, read: ast.Name, parent: ast.Compare) -> bool:
         if all(isinstance(operator, ast.Is | ast.IsNot | ast.Eq | ast.NotEq) for operator in parent.ops):
@@ -660,8 +836,7 @@ class OpaqueContractFacts:
         return parameter if self._raw_annotation(parameter) else None
 
     def assigned(self, binding: ast.Name, at: ast.AST) -> ast.expr | None:
-        value = self.facts.provenance.assignment_value(binding, at)
-        if value is not None:
+        if (value := self.facts.provenance.assignment_value(binding, at)) is not None:
             return value
         statement = self.context.parents.get(binding)
         if (isinstance(statement, ast.Assign) and len(statement.targets) == 1) or isinstance(statement, ast.AnnAssign):
@@ -859,8 +1034,7 @@ class OpaqueContractFacts:
             return (
                 _Origin.CHECKED_INPUT if _runtime_container(test.args[1], self.facts, test) else _Origin.CHECKED_VALUE
             )
-        refinement = self._refinement(test.func)
-        if refinement is not None:
+        if (refinement := self._refinement(test.func)) is not None:
             return _Origin.CHECKED_INPUT if _unchecked_target(refinement) else _Origin.CHECKED_VALUE
         return None
 
@@ -929,11 +1103,13 @@ class OpaqueContractFacts:
     def parser(self, call: ast.Call) -> bool:
         if self.facts.qualified(call.func, call) in _PARSERS:
             return True
-        if not isinstance(call.func, ast.Attribute) or call.func.attr not in {"decode", "raw_decode"}:
+        if not isinstance(call.func, ast.Attribute) or call.func.attr not in {"decode", "raw_decode", "json"}:
             return False
         receiver = call.func.value
         if not isinstance(receiver, ast.Name):
             return False
+        if call.func.attr == "json":
+            return self._declared_receiver(receiver) == "httpx.Response"
         binding = self.facts.provenance.runtime_binding(receiver.id, receiver)
         match binding:
             case ast.arg() if binding.annotation is not None:
@@ -1283,10 +1459,20 @@ def _rejects(body: list[ast.stmt]) -> bool:
             return False
 
 
-def _class_pattern(pattern: ast.pattern) -> bool:
-    return isinstance(pattern, ast.MatchClass) or (
-        isinstance(pattern, ast.MatchOr) and any(_class_pattern(member) for member in pattern.patterns)
-    )
+def _narrowing_pattern(pattern: ast.pattern, facts: MappingShapeFacts, *, depth: int = 0) -> bool:
+    if depth >= _MAX_DEPTH:
+        return False
+    match pattern:
+        case ast.MatchClass(cls=kind):
+            return not builtin_object(kind, facts, pattern)
+        case ast.MatchSingleton():
+            return True
+        case ast.MatchAs(pattern=wrapped) if wrapped is not None:
+            return _narrowing_pattern(wrapped, facts, depth=depth + 1)
+        case ast.MatchOr(patterns=members):
+            return all(_narrowing_pattern(member, facts, depth=depth + 1) for member in members)
+        case _:
+            return False
 
 
 def _fallback(node: ast.expr | None, context: PythonFileContext) -> bool:
