@@ -273,8 +273,7 @@ class _ConstructorFacts:
         root = _root_name(base)
         if root is None:
             return set()
-        binding = self.context.static_resource_provenance.binding(root.id, base)
-        key = (binding, ast.dump(base))
+        key = (self.context.static_resource_provenance.binding(root.id, base), ast.dump(base))
         if key not in self._contracts:
             resolved = self.contracts.class_type(base)
             self._contracts[key] = _declared_methods(resolved)

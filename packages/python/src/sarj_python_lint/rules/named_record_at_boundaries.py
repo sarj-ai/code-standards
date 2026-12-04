@@ -120,8 +120,7 @@ class NamedRecordAtBoundaries(Rule):
             returns = semantics.parse(node.returns)
             if returns is None:
                 return
-            kind = _classify_return(returns, semantics)
-            if kind is None:
+            if _classify_return(returns, semantics) is None:
                 return
             routes = context.fastapi.routes(node) if node.decorator_list else ()
             if any(not route.is_hidden for route in routes) or any(
@@ -278,8 +277,7 @@ def _classify_subscript_return(
     if _is_typing_type(node.value, imports, "Union"):
         return _classify_union_return(node, semantics, seen=seen)
     if _is_type(node.value, imports, builtin="list", typing_symbol="List"):
-        inner = _classify_return(node.slice, semantics, seen=seen)
-        return "dict" if inner == "dict" else None
+        return "dict" if _classify_return(node.slice, semantics, seen=seen) == "dict" else None
     if _is_type(node.value, imports, builtin="dict", typing_symbol="Dict"):
         return "dict" if _is_named_record_dict_args(node.slice, imports) else None
     return None

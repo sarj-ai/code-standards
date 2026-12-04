@@ -1702,8 +1702,7 @@ def _imported_facts(
     for local, binding in imports.bindings.items():
         if local in mutated:
             continue
-        targets = _requested_imports(local, binding.symbol, needed)
-        for symbol, alias in targets.items():
+        for symbol, alias in _requested_imports(local, binding.symbol, needed).items():
             facts = _module_facts(binding.module, sources, resolved, visiting, symbol)
             if symbol in facts.raw_aliases:
                 raw[alias] = facts.raw_aliases[symbol]

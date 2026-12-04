@@ -447,8 +447,7 @@ class PreferStrEnum(ProjectRule):
             return []
         source = context.symbol_source
         dispatch_signal = _has_str_enum_signal(source)
-        authored = not is_test_path(context.path)
-        warning_signal = authored and "str" in source and ('"' in source or "'" in source)
+        warning_signal = not is_test_path(context.path) and "str" in source and ('"' in source or "'" in source)
         return_signal = warning_signal and "return" in source and "->" in source
         lookup_signal = warning_signal and "{" in source and "[" in source
         field_signal = warning_signal and "class" in source and "." in source
@@ -476,11 +475,9 @@ class PreferStrEnum(ProjectRule):
         wrapper_signal = any(symbol in signals for symbol in ("Annotated", "Optional", "Union"))
         imports = context.imports if class_choice_signal or "assert_never" in signals or wrapper_signal else None
         rejection_imports = _assert_never_imports(context, imports)
-        test_path = is_test_path(path)
-        check_clusters = not test_path
+        check_clusters = not is_test_path(path)
         child_nodes = context.node_index.children
-        literal_aliases = _module_literal_aliases(tree)
-        alias_names = literal_aliases.names
+        alias_names = _module_literal_aliases(tree).names
         closed_collections = _module_closed_collections(tree, node_index=context.node_index)
         raw_string_aliases = _module_raw_string_aliases(tree)
         choice_string_aliases: frozenset[str] = (
@@ -760,8 +757,7 @@ def _compared_field_diagnostics(
     if not fields:
         return
     prior = {(item.line, item.col) for item in existing if item.severity is Severity.ERROR}
-    domains = _compared_field_domains(context, fields, prior)
-    for name, values in domains.items():
+    for name, values in _compared_field_domains(context, fields, prior).items():
         field = fields[name]
         position = (field.lineno, field.col_offset + 1)
         if position in prior or not _string_domain_fires(name, values):
@@ -1266,8 +1262,7 @@ def _cluster_fires(key: str, entry: _ClusterEntry) -> bool:
 
 
 def _string_domain_fires(key: str, domain_literals: set[str]) -> bool:
-    enumerated = len(domain_literals)
-    if enumerated < _MIN_CLUSTER_SIZE:
+    if len(domain_literals) < _MIN_CLUSTER_SIZE:
         return False
     if not all(_LOWER_TOKEN_RE.fullmatch(lit) for lit in domain_literals):
         return False
@@ -1302,8 +1297,7 @@ def _module_literal_aliases(tree: ast.Module) -> _LiteralAliases:
                 continue
         if value is None:
             continue
-        members = _literal_string_values(value)
-        if members is None:
+        if _literal_string_values(value) is None:
             continue
         names.add(name)
     return _LiteralAliases(frozenset(names))
@@ -2614,8 +2608,7 @@ def _collect_method_owned_attributes(
             node = stack.pop()
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
                 continue
-            method_targets = _assignment_targets(node)
-            for target in method_targets:
+            for target in _assignment_targets(node):
                 if (
                     isinstance(target, ast.Attribute)
                     and isinstance(target.value, ast.Name)

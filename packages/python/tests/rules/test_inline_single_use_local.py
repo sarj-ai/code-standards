@@ -29,7 +29,7 @@ def test_flags_single_use_call_argument() -> None:
 
     assert len(diagnostics) == 1
     assert diagnostics[0].code == "SARJ592"
-    assert diagnostics[0].severity is Severity.WARNING
+    assert diagnostics[0].severity is Severity.ERROR
     assert diagnostics[0].line == 3
     assert "inline `encode(audio)`" in diagnostics[0].message
     assert diagnostics[0].fixes[0].safety is AutofixPolicy.SUGGESTION

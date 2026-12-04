@@ -1042,8 +1042,7 @@ def _module_escape_step(parent: ast.AST, current: ast.AST, context: PythonFileCo
             value = parent.value
             return value is not None and value is current and not _union_expression(value, context)
         case ast.Subscript() if parent.value is not current:
-            symbol = context.module_imports.resolved_symbol(parent.value, sources=TYPING_SOURCES)
-            if symbol is None:
+            if context.module_imports.resolved_symbol(parent.value, sources=TYPING_SOURCES) is None:
                 return True
         case ast.withitem():
             return parent.context_expr is current

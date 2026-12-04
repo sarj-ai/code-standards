@@ -59,7 +59,7 @@ class InlineSingleUseLocal(Rule):
     id = "inline-single-use-local"
     code = "SARJ592"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Inline a local that only feeds the immediately following statement.",
         rationale=(
             "A one-line temporary that is read only by the next statement adds a name, a line and a "
@@ -187,7 +187,7 @@ class InlineSingleUseLocal(Rule):
                         assignment.col_offset + 1,
                         self.code,
                         message,
-                        severity=Severity.WARNING,
+                        severity=Severity.ERROR,
                         fixes=_fixes(context, finding, comments),
                     )
                 )

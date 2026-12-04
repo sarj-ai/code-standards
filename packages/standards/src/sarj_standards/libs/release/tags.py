@@ -209,8 +209,7 @@ def validate_release_tag(
         msg = f"release manifest escapes repository root: {target.manifest}"
         raise ValueError(msg) from exc
     actual = read_manifest_version(manifest, target.format)
-    tagged = match["version"]
-    if tagged != actual:
+    if match["version"] != actual:
         msg = f"{tag} does not match {target.manifest} version {actual}"
         raise ValueError(msg)
     return ValidatedReleaseTag(tag, target_name, actual, target.manifest)

@@ -273,8 +273,7 @@ def _bound_value(value: ast.expr, context: PythonFileContext) -> ast.expr:
 
 
 def _guarded_source(expression: ast.expr, context: PythonFileContext) -> ast.AST | None:
-    value = _bound_value(expression, context)
-    match value:
+    match _bound_value(expression, context):
         case ast.IfExp(test=test, body=body, orelse=ast.Constant(value=None)):
             pass
         case _:
