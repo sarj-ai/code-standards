@@ -94,7 +94,7 @@ wheels = [
 
 [[package]]
 name = "code-standards"
-version = "9.220.3"
+version = "9.221.0"
 source = { editable = "." }
 dependencies = [
     { name = "basedpyright" },
@@ -139,7 +139,7 @@ requires-dist = [
     { name = "pydantic", specifier = "==2.14.4" },
     { name = "pyyaml", specifier = "==6.0.4" },
     { name = "referencing", specifier = "==0.37.0" },
-    { name = "repo-standards", specifier = "==8.21.0" },
+    { name = "repo-standards", specifier = "==8.25.0" },
     { name = "ruff", specifier = "==0.17.6" },
     { name = "sarj-iac-lint", editable = "../iac" },
     { name = "sarj-python-lint", editable = "../python" },
@@ -168,11 +168,11 @@ wheels = [
 
 [[package]]
 name = "conventional-pre-commit"
-version = "4.4.0"
+version = "4.5.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/eb/6a/c4c902f9526c026b8f5d59ac099028bea7acb2415d5f6603668e92dfa22c/conventional_pre_commit-4.4.0.tar.gz", hash = "sha256:5426bef9039a162c3203cc7de3624954dea7120af8dec6f878d8f1c83c58af7b", size = 27161, upload-time = "2026-02-18T19:14:53.042Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b5/88/10e8daae487e373b44cf71cf95b333f2d0c8c7c5cfe79a4d95ad0117ee2e/conventional_pre_commit-4.5.0.tar.gz", hash = "sha256:cf7b018d435c3f47ea8b1e42c52169ad88fdde726603f0bf0e1bef7d27d8fd48", size = 27938, upload-time = "2026-10-29T19:35:58.129Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/3f/26/affaaa8928f04729d0e69b33b4643a9713eaa270e9712892347f3c683ce5/conventional_pre_commit-4.4.0-py3-none-any.whl", hash = "sha256:5d266cb32a857344e1c4d87660c290cca1646d1ae480dcef6388e27bbc7f022f", size = 16825, upload-time = "2026-02-18T19:14:51.485Z" },
+    { url = "https://files.pythonhosted.org/packages/ed/db/c2cd84922c53f220249a50507bd134f13a4aa34465d21277c1e669f26c70/conventional_pre_commit-4.5.0-py3-none-any.whl", hash = "sha256:f4696da7be7998dff6b7fe33a7ff4d2e87fed18bd77967e26346628d99ed8f29", size = 16904, upload-time = "2026-10-29T19:35:56.871Z" },
 ]
 
 [[package]]
@@ -315,14 +315,14 @@ wheels = [
 
 [[package]]
 name = "markdown-it-py"
-version = "4.2.0"
+version = "4.3.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "mdurl" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/06/ff/7841249c247aa650a76b9ee4bbaeae59370dc8bfd2f6c01f3630c35eb134/markdown_it_py-4.2.0.tar.gz", hash = "sha256:04a21681d6fbb623de53f6f364d352309d4094dd4194040a10fd51833e418d49", size = 82454, upload-time = "2026-05-07T12:08:28.36Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/16/fc/cee2c45553c9a9bf77d8b0c391560c556d7ed756b1f0bb35eb5d48db09ea/markdown_it_py-4.3.0.tar.gz", hash = "sha256:91a58fa5b72c71a40cf7177250fd767480d7a2bb3ac426ccfb76fb90305fdaaa", size = 242701, upload-time = "2026-11-10T16:18:30.467Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b3/81/4da04ced5a082363ecfa159c010d200ecbd959ae410c10c0264a38cac0f5/markdown_it_py-4.2.0-py3-none-any.whl", hash = "sha256:9f7ebbcd14fe59494226453aed97c1070d83f8d24b6fc3a3bcf9a38092641c4a", size = 91687, upload-time = "2026-05-07T12:08:27.182Z" },
+    { url = "https://files.pythonhosted.org/packages/c9/31/5f0ac2f1a1c67423c995c731a11cd4ad05d081a2be969d74f868bdb9cc70/markdown_it_py-4.3.0-py3-none-any.whl", hash = "sha256:7aa1511a46c39138de78d9eba92ce47e63124d8003fc98b3a351909e04239efa", size = 96951, upload-time = "2026-11-10T16:18:28.975Z" },
 ]
 
 [[package]]
@@ -756,7 +756,7 @@ wheels = [
 
 [[package]]
 name = "repo-standards"
-version = "8.21.0"
+version = "8.25.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "conventional-pre-commit" },
@@ -765,9 +765,9 @@ dependencies = [
     { name = "pyyaml" },
     { name = "typer" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/27/16/6b37685ca8c8c4b4c32746ed29df8f50eded56bcb6c2df9db5fbf53e183d/repo_standards-8.21.0.tar.gz", hash = "sha256:41d64a606bbf4c46b5f0a122c64277809a7a89ae7f834844b99e5aba8f6dc0c0", size = 182358, upload-time = "2026-11-27T01:22:48.418Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/84/de/c4f9137ec0e8bfe7d8d48152a3d641442af63b5ff2d0e392a460acd0a43b/repo_standards-8.25.0.tar.gz", hash = "sha256:76fde4339c13799a35ac2a1bcd5a5fbfaf0ff301e20e7240dfc6ae8171450c1c", size = 186836, upload-time = "2026-12-04T01:42:47.103Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/cb/89/9008bb9f5416b28685f7eb5d80d2c1de4068a33caadc5bb62f14ed4ca65f/repo_standards-8.21.0-py3-none-any.whl", hash = "sha256:05bc688479243abf5393321722588c98f9dc68154e62dd8f83817276456c64c6", size = 209826, upload-time = "2026-11-27T01:22:46.926Z" },
+    { url = "https://files.pythonhosted.org/packages/c7/41/b35fbdfb59969e27e0f45663949af774ede477e9b43c95f7b8f011cc3b23/repo_standards-8.25.0-py3-none-any.whl", hash = "sha256:10b087505980e2c29a9c603ad0627ff1cdb199a178c4629b56a6c7c1c76929ee", size = 215165, upload-time = "2026-12-04T01:42:45.778Z" },
 ]
 
 [[package]]

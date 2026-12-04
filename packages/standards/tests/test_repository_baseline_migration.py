@@ -172,6 +172,8 @@ def test_policy26_migration_does_not_allow_unreviewed_jumps_or_downgrades(before
         (41, 49),
         (49, 53),
         (42, 53),
+        (53, 58),
+        (40, 58),
     ],
 )
 def test_fingerprint_changing_policy_migrates_empty_baselines_without_changing_warning_choice(
@@ -197,17 +199,17 @@ def test_new_markdown_and_template_policies_preserve_rejection_of_existing_debt(
         repository_baseline.migrate(_baseline(before, fingerprints=("a" * 64,)), _MANIFEST, target_policy_version=39)
 
 
-@pytest.mark.parametrize("before", [39, 40])
+@pytest.mark.parametrize(("before", "after"), [(39, 41), (40, 41), (53, 58)])
 @pytest.mark.parametrize("include_warnings", [False, True])
 def test_local_residue_error_policy_preserves_rejection_of_existing_debt(
-    before: int, *, include_warnings: bool
+    before: int, after: int, *, include_warnings: bool
 ) -> None:
     original = _baseline(before, fingerprints=("a" * 64,)).replace(
         b'"schema_version": 2',
         b'"schema_version": 2, "include_warnings": ' + str(include_warnings).lower().encode(),
     )
     with pytest.raises(ValueError, match="requires a separately reviewed compatibility decision"):
-        repository_baseline.migrate(original, _MANIFEST, target_policy_version=41)
+        repository_baseline.migrate(original, _MANIFEST, target_policy_version=after)
 
 
 @pytest.mark.parametrize(
