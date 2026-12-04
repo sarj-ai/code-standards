@@ -12,10 +12,12 @@ if TYPE_CHECKING:
 @contextmanager
 def retained_allocations() -> Generator[None]:
     enabled = gc.isenabled()
+    freezes = gc.get_freeze_count() == 0
     gc.disable()
     try:
         yield
     finally:
-        gc.freeze()
+        if freezes:
+            gc.freeze()
         if enabled:
             gc.enable()

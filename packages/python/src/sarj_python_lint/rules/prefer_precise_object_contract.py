@@ -15,7 +15,6 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._local_source import LocalSourceFacts
 from sarj_python_lint.rules._native_object_contracts import builtin_object, builtin_symbol
 from sarj_python_lint.rules._opaque_contracts import REFINEMENT_TYPES, OpaqueContractFacts
 from sarj_python_lint.rules._paths import is_test_path
@@ -132,9 +131,7 @@ class PreferPreciseObjectContract(Rule):
         facts = MappingShapeFacts(context)
         if facts.provenance.wildcard:
             return []
-        opaque = OpaqueContractFacts(
-            context, facts, local_source=LocalSourceFacts(source_inputs=context.session.source_inputs)
-        )
+        opaque = OpaqueContractFacts(context, facts, local_source=context.session.local_source.scoped())
         test_source = is_test_path(context.path)
         return [
             Diagnostic(

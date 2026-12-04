@@ -5,7 +5,7 @@ import itertools
 from typing import TYPE_CHECKING
 
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins, type_parameter_shadow
-from sarj_python_lint.rules._local_source import LocalSourceFacts, unshadowed_import_namespace
+from sarj_python_lint.rules._local_source import unshadowed_import_namespace
 from sarj_python_lint.rules._runtime_names import RuntimeNames
 from sarj_python_lint.rules._suite_flow import literal_truth, previous_statements, reachable_branch
 
@@ -832,7 +832,7 @@ class _LiteralDomains:
     def __init__(self, context: PythonFileContext) -> None:
         self.context = context
         self.owners = {context.path: context}
-        self.local_source = LocalSourceFacts(source_inputs=context.session.source_inputs)
+        self.local_source = context.session.local_source.scoped()
 
     def parameter_values(self, subject: ast.Name) -> frozenset[_FiniteValue] | None:
         context = self.context

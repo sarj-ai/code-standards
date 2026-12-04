@@ -18,17 +18,18 @@ from sarj_rule_contracts import SourceCatalog
 
 from sarj_python_lint import __main__ as engine
 from sarj_python_lint.__main__ import analyze, main
+from sarj_python_lint._analysis_session import AnalysisSession
 import sarj_python_lint._parallel as parallel_engine
 from sarj_python_lint.rule_base import Diagnostic, ProjectRule, Rule
 from sarj_python_lint.rules import REGISTRY
-from sarj_python_lint.rules._local_source import LocalSourceFacts
+import sarj_python_lint.rules._local_source as local_source_engine
 from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit, SymbolRef
 
 
 if TYPE_CHECKING:
-    from sarj_python_lint._analysis_session import AnalysisSession
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint._prepared_sources import PreparedSourceInputs
+    from sarj_python_lint.rules._first_party import FirstPartyFacts
 
 
 @final
@@ -43,11 +44,7 @@ class _RequestFacts(Rule):
         findings: list[Diagnostic] = []
         for name in names:
             path = context.path.parent / name
-            facts = (
-                LocalSourceFacts(source_inputs=context.session.source_inputs)
-                if mode == "fresh"
-                else context.session.local_source
-            )
+            facts = context.session.local_source.scoped() if mode == "fresh" else context.session.local_source
             found = (
                 facts.read_module(path)
                 if mode == "modules"
@@ -565,3 +562,105 @@ def test_analysis_returns_frozen_collector_objects(tmp_path: Path, jobs: int) ->
     assert gc.get_freeze_count() == 0
     analyze(["no-dunder-all"], paths, jobs=jobs)
     assert gc.get_freeze_count() == 0
+
+
+def test_analysis_keeps_objects_the_caller_froze(tmp_path: Path) -> None:
+    path = tmp_path / "module.py"
+    path.write_text("value = 1\n")
+    assert gc.get_freeze_count() == 0
+    gc.freeze()
+    try:
+        frozen = gc.get_freeze_count()
+        assert frozen > 0
+        analyze(["no-dunder-all"], [path])
+        assert gc.get_freeze_count() == frozen
+        assert gc.isenabled()
+    finally:
+        gc.unfreeze()
+
+
+@pytest.mark.parametrize(("platform", "workers"), [("win32", 61), ("linux", 100), ("darwin", 100)])
+def test_pool_size_respects_the_windows_process_limit(platform: str, workers: int) -> None:
+    assert parallel_engine.pool_workers(100, 500, platform=platform) == workers
+    assert parallel_engine.pool_workers(100, 3, platform=platform) == 3
+    assert parallel_engine.pool_workers(2, 500, platform=platform) == 2
+
+
+_VALID_PROVIDER = (
+    "from pydantic_settings import BaseSettings\n"
+    "class Settings(BaseSettings):\n    token: str = 'ambient'\n"
+    "settings = Settings()\n"
+)
+_SETTINGS_FALLBACK = "def run(token=None):\n    return settings.token if token is None else token\n"
+
+
+@pytest.mark.parametrize("count", [100, 512])
+@pytest.mark.parametrize("provider_first", [True, False])
+def test_rule_owned_settings_facts_read_captured_sources(tmp_path: Path, count: int, *, provider_first: bool) -> None:
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'example'\nversion = '0.1.0'\n")
+    provider = tmp_path / "settings_provider.py"
+    provider.write_text(_VALID_PROVIDER + "settings = Settings()\n" + _SETTINGS_FALLBACK)
+    sources = SourceCatalog()
+    sources.capture(provider)
+    provider.write_text(_VALID_PROVIDER + _SETTINGS_FALLBACK)  # the captured rebinding must win over disk
+    consumers = [tmp_path / f"consumer_{index:03}.py" for index in range(count - 1)]
+    for consumer in consumers:
+        consumer.write_text(f"from settings_provider import settings\n{_SETTINGS_FALLBACK}")
+        sources.capture(consumer)
+    paths = [provider, *consumers] if provider_first else [*consumers, provider]
+    rule = "no-nullable-dependency-fallback"
+    assert analyze([rule], paths, sources=sources) == []
+    assert analyze([rule], paths, jobs=2, sources=sources) == []
+
+
+@pytest.mark.parametrize("count", [100, 600])
+def test_rule_owned_resolutions_replay_in_the_parent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int
+) -> None:
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'example'\nversion = '0.1.0'\n")
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / "__init__.py").write_text("")
+    (app / "producer.py").write_text("import json\ndef parse(payload): return json.loads(payload)\n")
+    paths = [app / f"consumer_{index:03}.py" for index in range(count)]
+    for path in paths:
+        path.write_text("from .producer import parse\ndef read(payload): return parse(payload).get('name')\n")
+    rule = "require-pydantic-for-mapping-shape"
+    assert len(analyze([rule], paths, jobs=2)) == count
+    original = local_source_engine.resolved_module
+
+    def parent_only(current: Path, module: str | None, level: int, *, facts: FirstPartyFacts) -> Path | None:
+        return None if module == "producer" else original((current, module, level), facts=facts)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- spawned workers keep the real resolver, so the parent must catch the disagreement.
+        local_source_engine, "_resolve_module", parent_only
+    )
+    assert analyze([rule], paths) == []
+    assert analyze([rule], paths, jobs=2) == []
+
+
+def test_warm_handoff_starts_frozen_files_with_fresh_rules(tmp_path: Path) -> None:
+    session = AnalysisSession()
+    project = ProjectIndexSet.build([], {})
+    session.project = project
+    warmed = _PreparationObserver()
+    state = parallel_engine._WorkerState([warmed], session)  # ruff: ignore[private-member-access] # pyright: ignore[reportPrivateUsage] -- the warm handoff is internal to spawned workers; drive it in-process.
+    key = (tmp_path / "module.py", "absent", 0)
+    frozen = parallel_engine.FrozenResolutions(((key, None),), frozenset())
+    payload = parallel_engine._FrozenPayload(frozen, None)  # ruff: ignore[private-member-access] # pyright: ignore[reportPrivateUsage] -- the warm handoff is internal to spawned workers; drive it in-process.
+    parallel_engine._adopt_frozen(state, payload)  # ruff: ignore[private-member-access] # pyright: ignore[reportPrivateUsage] -- the warm handoff is internal to spawned workers; drive it in-process.
+    assert len(state.rules) == 1
+    assert state.rules[0] is not warmed
+    assert isinstance(state.rules[0], _PreparationObserver)
+    assert session.project is project
+    assert session.local_source.cache_keys().resolutions == {key}
+
+
+def test_rules_resolve_local_modules_through_the_session() -> None:
+    rules = Path(local_source_engine.__file__).parent
+    direct = [
+        path.name
+        for path in rules.rglob("*.py")
+        if path.name != "_local_source.py" and "LocalSourceFacts(" in path.read_text(encoding="utf-8")
+    ]
+    assert direct == []

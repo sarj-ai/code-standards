@@ -127,10 +127,12 @@ def _canonical_rule_ids(rule_names: Sequence[str]) -> list[RuleId]:
 def _check(
     rule_names: Sequence[str], paths: list[Path], *, jobs: int = 1, sources: SourceCatalog | None = None
 ) -> list[Diagnostic]:
+    owns_freeze = gc.get_freeze_count() == 0
     try:
         return _check_retained(rule_names, paths, jobs=jobs, sources=sources)
     finally:
-        gc.unfreeze()
+        if owns_freeze:
+            gc.unfreeze()
 
 
 def _check_retained(

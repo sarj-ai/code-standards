@@ -112,7 +112,7 @@ class NoNullableDependencyFallback(Rule):
     @override
     def prepare_session(self, session: AnalysisSession) -> None:
         super().prepare_session(session)
-        self._facts = RuntimeConfigFacts()
+        self._facts = RuntimeConfigFacts(source_inputs=session.source_inputs)
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
@@ -125,7 +125,10 @@ class NoNullableDependencyFallback(Rule):
             return []
         facts = self._facts if self._analysis_session is context.session else None
         resolver = RuntimeConfigResolver(
-            context.path, context.tree, context.session.first_party, facts or RuntimeConfigFacts()
+            context.path,
+            context.tree,
+            context.session.first_party,
+            facts or RuntimeConfigFacts(source_inputs=context.session.source_inputs),
         )
         findings: list[Diagnostic] = []
         for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):

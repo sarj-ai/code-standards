@@ -7,6 +7,7 @@ import os
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, final, override
 
+from sarj_python_lint._prepared_sources import PreparedSourceInputs
 from sarj_python_lint._source import read_python_source, symbol_prefilter_source
 from sarj_python_lint.rule_base import (
     Diagnostic,
@@ -90,6 +91,7 @@ class RuntimeConfigFacts:
     stable_symbols: dict[Path, frozenset[str]] = field(default_factory=dict)
     composition_calls: dict[tuple[Path, str, str], bool] = field(default_factory=dict)
     canonical_symbols: dict[tuple[Path, str, str], _CanonicalSymbol] = field(default_factory=dict)
+    source_inputs: PreparedSourceInputs | None = None
 
 
 @final
@@ -168,7 +170,7 @@ class NoHiddenConstructorFallback(Rule):
     @override
     def prepare_session(self, session: AnalysisSession) -> None:
         super().prepare_session(session)
-        self._constructor_facts = RuntimeConfigFacts()
+        self._constructor_facts = RuntimeConfigFacts(source_inputs=session.source_inputs)
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
@@ -182,7 +184,7 @@ class NoHiddenConstructorFallback(Rule):
         first_party = context.session.first_party
         facts = self._constructor_facts if self._analysis_session is context.session else None
         if facts is None:
-            facts = RuntimeConfigFacts()
+            facts = RuntimeConfigFacts(source_inputs=context.session.source_inputs)
         resolver = RuntimeConfigResolver(path, tree, first_party, facts)
         diagnostics: list[Diagnostic] = []
 
@@ -719,11 +721,16 @@ def _read_module(path: Path, facts: RuntimeConfigFacts) -> ast.Module:
     if cached is not None:
         return cached
     try:
-        tree = ast.parse(read_python_source(path), filename=str(path))
+        tree = ast.parse(_module_source(path, facts), filename=str(path))
     except OSError, SyntaxError, UnicodeError:
         tree = ast.Module(body=[], type_ignores=[])
     facts.modules[path] = tree
     return tree
+
+
+def _module_source(path: Path, facts: RuntimeConfigFacts) -> str:
+    selected = None if facts.source_inputs is None else facts.source_inputs.selected_source(path)
+    return read_python_source(path) if selected is None else selected
 
 
 def _tail(expression: ast.expr) -> str | None:
@@ -782,7 +789,7 @@ def _candidate_calls_class(
     if is_test_path(candidate):
         return False
     try:
-        source = read_python_source(candidate)
+        source = _module_source(candidate, facts)
     except OSError, SyntaxError, UnicodeError:
         return False
     if class_name not in symbol_prefilter_source(source) or is_generated(candidate, source):

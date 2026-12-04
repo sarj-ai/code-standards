@@ -39,10 +39,30 @@ class LocalSourceKeys:
 
 @final
 class LocalSourceFacts:
-    def __init__(self, *, source_inputs: PreparedSourceInputs | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        source_inputs: PreparedSourceInputs | None = None,
+        observed: dict[tuple[Path, str | None, int], Path | None] | None = None,
+    ) -> None:
         self._source_inputs = source_inputs
         self._resolutions: dict[tuple[Path, str | None, int], Path | None] = {}
         self._modules: dict[Path, LocalModule | None] = {}
+        self._observed = observed
+        self._scoped_observed: dict[tuple[Path, str | None, int], Path | None] | None = None
+
+    def scoped(self) -> LocalSourceFacts:
+        return LocalSourceFacts(source_inputs=self._source_inputs, observed=self._scoped_observed)
+
+    def observe_scoped(self) -> None:
+        self._scoped_observed = {}
+
+    def take_scoped_resolutions(self) -> tuple[tuple[tuple[Path, str | None, int], Path | None], ...]:
+        if not self._scoped_observed:
+            return ()
+        observed = tuple(self._scoped_observed.items())
+        self._scoped_observed.clear()
+        return observed
 
     def resolve_module(self, current: Path, module: str | None, level: int, *, facts: FirstPartyFacts) -> Path | None:
         try:
@@ -57,9 +77,11 @@ class LocalSourceFacts:
         if self._source_inputs is not None and self._source_inputs.sealed:
             result = self._source_inputs.resolution(key, lambda: _resolve_module(current, module, level, facts=facts))
             self._resolutions[key] = result
-            return result
-        result = _resolve_module(current, module, level, facts=facts)
-        self.adopt_resolution(key, result)
+        else:
+            result = _resolve_module(current, module, level, facts=facts)
+            self.adopt_resolution(key, result)
+        if self._observed is not None:
+            self._observed[key] = result
         return result
 
     def adopt_resolution(self, key: tuple[Path, str | None, int], result: Path | None) -> None:

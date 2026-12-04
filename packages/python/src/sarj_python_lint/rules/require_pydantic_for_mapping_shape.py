@@ -18,7 +18,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._declared_contracts import MODEL_BASES, DeclaredContracts
-from sarj_python_lint.rules._local_source import LocalSourceFacts, unshadowed_import_namespace
+from sarj_python_lint.rules._local_source import unshadowed_import_namespace
 from sarj_python_lint.rules._mapping_shape_callbacks import RawMappingCallbacks
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._sdk_metadata_fields import sdk_metadata_reads
@@ -796,7 +796,7 @@ class _ReturnProofKey:
 class _ReturnContracts:
     def __init__(self, facts: MappingShapeFacts) -> None:
         self.owners = {facts.context.path: facts}
-        self.local_source = LocalSourceFacts(source_inputs=facts.context.session.source_inputs)
+        self.local_source = facts.context.session.local_source.scoped()
         self._return_proofs: dict[_ReturnProofKey, bool] = {}
         self._return_nodes: dict[Path, dict[ast.FunctionDef | ast.AsyncFunctionDef, tuple[ast.Return, ...]]] = {}
 

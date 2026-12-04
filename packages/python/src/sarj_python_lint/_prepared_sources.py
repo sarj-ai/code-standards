@@ -86,6 +86,15 @@ class PreparedSourceInputs:
         except UnicodeError, SyntaxError:
             raise NeedsSerialSourceError from None
 
+    def selected_source(self, path: Path) -> str | None:
+        captured = self._selected.get(path)
+        if captured is None:
+            return None
+        body = self._body(captured)
+        if body is None:
+            raise NeedsSerialSourceError
+        return decode_python_source(body)
+
     def remember(self, path: Path, captured: CapturedSource) -> None:
         if self.sealed:
             raise NeedsSerialSourceError

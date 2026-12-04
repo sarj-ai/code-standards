@@ -5,18 +5,21 @@ from dataclasses import dataclass
 import multiprocessing
 from multiprocessing.queues import Queue
 from pathlib import Path
+import sys
 from typing import TYPE_CHECKING, final
 
 from sarj_python_lint._analysis_session import AnalysisSession
 from sarj_python_lint._collector import retained_allocations
 from sarj_python_lint._prepared_sources import NeedsSerialSourceError, PreparedSourceInputs, PreparedSourceSnapshot
 from sarj_python_lint.rule_base import Diagnostic, ProjectRule, Rule
+from sarj_python_lint.rules._first_party import FirstPartyFacts
 from sarj_python_lint.rules._local_source import LOCAL_SOURCE_CACHE_LIMIT, resolved_module
 from sarj_python_lint.rules._paths import clear_path_caches
 from sarj_python_lint.rules._project_index import ProjectIndexSet
 
 
 _BUFFERED_ITEMS_PER_WORKER = 4
+_WINDOWS_PROCESS_POOL_LIMIT = 61
 
 
 if TYPE_CHECKING:
@@ -70,6 +73,7 @@ class _FileResult:
     resolutions: tuple[tuple[_ResolutionKey, Path | None], ...]
     modules: frozenset[Path]
     needs_serial: bool = False
+    scoped: tuple[tuple[_ResolutionKey, Path | None], ...] = ()
 
 
 _state: _WorkerState | None = None
@@ -95,6 +99,7 @@ def _initialize(
         session.nominal_project.restore_literal_dependencies(literal_dependencies)
     if frozen is not None:
         session.local_source.restore_resolutions(frozen.resolutions)
+    session.local_source.observe_scoped()
     _state = _WorkerState(
         rules,
         session,
@@ -124,6 +129,10 @@ def _prepare_worker(
             if source_inputs is None
             else ProjectIndexSet.from_source_snapshot(snapshot, sealed=True)
         )
+    _prepare_project_rules(state, project)
+
+
+def _prepare_project_rules(state: _WorkerState, project: ProjectIndexSet | None) -> None:
     state.session.project = project
     for rule in state.rules:
         if isinstance(rule, ProjectRule) and project is not None:
@@ -157,6 +166,7 @@ def _check_file(item: tuple[Path, str | None]) -> _FileResult:
         diagnostics,
         tuple((key, resolved[key]) for key in keys.resolutions - _state.resolutions),
         keys.modules - _state.modules,
+        scoped=local_source.take_scoped_resolutions(),
     )
     _state.resolutions, _state.modules = keys.resolutions, keys.modules
     return result
@@ -181,6 +191,17 @@ def _adopt_frozen(state: _WorkerState, payload: _FrozenPayload) -> None:
     state.modules = frozenset()
     project = session.project
     state.needs_serial = state.unprepared or (project is not None and not project.value_origins_complete)
+    if not state.needs_serial:
+        _reset_rules(state, project)
+
+
+def _reset_rules(state: _WorkerState, project: ProjectIndexSet | None) -> None:
+    state.session.project = None
+    state.rules = [type(rule)() for rule in state.rules]
+    for rule in state.rules:
+        rule.prepare_session(state.session)
+    clear_path_caches()
+    _prepare_project_rules(state, project)
 
 
 def _selected_worker_source(session: AnalysisSession, path: Path) -> str:
@@ -201,9 +222,10 @@ class SpeculativePool:
     ) -> None:
         context = multiprocessing.get_context("spawn")
         self._session = session
-        self._workers = min(jobs, len(loaded))
+        self._workers = pool_workers(jobs, len(loaded))
         self._sources = None if session.source_inputs is None else session.source_inputs.source_snapshot()
         self._payloads: Queue[_FrozenPayload] = context.Queue()
+        self._reproducer = _Reproducer(session.first_party)
         self._pool = ProcessPoolExecutor(
             max_workers=self._workers,
             mp_context=context,
@@ -239,11 +261,14 @@ class SpeculativePool:
             or len(known) + len(fresh) > LOCAL_SOURCE_CACHE_LIMIT
             or len(modules | result.modules) > LOCAL_SOURCE_CACHE_LIMIT
             or any(known[key] != value for key, value in result.resolutions if key in known)
-            or any(resolved_module(key, facts=self._session.first_party) != value for key, value in fresh)
+            or not self._reproducer.reproduces((*fresh, *result.scoped))
         ):
             return False
         for key, value in fresh:
             local_source.adopt_resolution(key, value)
+        if (source_inputs := self._session.source_inputs) is not None:
+            for key, value in result.scoped:
+                source_inputs.record_resolution(key, value)
         for path in result.modules - modules:
             local_source.read_module(path)
         return True
@@ -255,7 +280,9 @@ class SpeculativePool:
         for _ in range(self._workers):
             self._payloads.put(payload)
         return _frozen_results(
-            self._map(_check_frozen_file, _worker_items(remaining, source_inputs)), set(frozen.modules)
+            self._map(_check_frozen_file, _worker_items(remaining, source_inputs)),
+            set(frozen.modules),
+            self._reproducer,
         )
 
     def close(self) -> None:
@@ -304,7 +331,7 @@ def check_parallel(
         and source_snapshot.eligible_raw_count >= LOCAL_SOURCE_CACHE_LIMIT
     ):
         return None
-    workers = min(jobs, len(loaded)) if frozen is not None else min(jobs, 2, len(loaded))
+    workers = pool_workers(jobs if frozen is not None else min(jobs, 2), len(loaded))
     literal_dependencies = _literal_dependency_snapshot(rule_types, loaded, project, session)
     pool = ProcessPoolExecutor(
         max_workers=workers,
@@ -321,12 +348,37 @@ def check_parallel(
     try:
         items = _worker_items(loaded, source_inputs)
         results = pool.map(_check_file, items, chunksize=1, buffersize=workers * _BUFFERED_ITEMS_PER_WORKER)
-        return _frozen_results(results, set() if frozen is None else set(frozen.modules))
+        reproducer = _Reproducer(FirstPartyFacts() if session is None else session.first_party)
+        return _frozen_results(results, set() if frozen is None else set(frozen.modules), reproducer)
     finally:
         pool.shutdown(wait=True, cancel_futures=True)
 
 
-def _frozen_results(results: Iterable[_FileResult], modules: set[Path]) -> list[Diagnostic] | None:
+def pool_workers(jobs: int, items: int, *, platform: str = sys.platform) -> int:
+    workers = min(jobs, items)
+    return min(workers, _WINDOWS_PROCESS_POOL_LIMIT) if platform == "win32" else workers
+
+
+@final
+class _Reproducer:
+    def __init__(self, first_party: FirstPartyFacts) -> None:
+        self._first_party = first_party
+        self._reproduced: dict[_ResolutionKey, Path | None] = {}
+
+    def reproduces(self, resolutions: Iterable[tuple[_ResolutionKey, Path | None]]) -> bool:
+        for key, value in resolutions:
+            if key not in self._reproduced:
+                if resolved_module(key, facts=self._first_party) != value:
+                    return False
+                self._reproduced[key] = value
+            elif self._reproduced[key] != value:
+                return False
+        return True
+
+
+def _frozen_results(
+    results: Iterable[_FileResult], modules: set[Path], reproducer: _Reproducer
+) -> list[Diagnostic] | None:
     diagnostics: list[Diagnostic] = []
     resolutions: set[_ResolutionKey] = set()
     needs_serial = False
@@ -337,6 +389,7 @@ def _frozen_results(results: Iterable[_FileResult], modules: set[Path]) -> list[
         modules.update(result.modules)
         if (
             result.needs_serial
+            or not reproducer.reproduces((*result.resolutions, *result.scoped))
             or len(resolutions) >= LOCAL_SOURCE_CACHE_LIMIT
             or len(modules) >= LOCAL_SOURCE_CACHE_LIMIT
         ):
