@@ -5,6 +5,7 @@ from collections import Counter
 from contextlib import suppress
 from dataclasses import dataclass
 from functools import lru_cache, partial
+import gc
 import json
 from pathlib import Path
 import stat
@@ -16,6 +17,7 @@ from sarj_rule_contracts import RuleId, iter_source_files
 import typer
 
 from sarj_python_lint import __version__
+from sarj_python_lint._collector import retained_allocations
 from sarj_python_lint._filesystem import atomic_write_text
 from sarj_python_lint._prepared_sources import PreparedSourceInputs
 from sarj_python_lint._source import read_python_source
@@ -124,6 +126,17 @@ def _canonical_rule_ids(rule_names: Sequence[str]) -> list[RuleId]:
 def _check(
     rule_names: Sequence[str], paths: list[Path], *, jobs: int = 1, sources: SourceCatalog | None = None
 ) -> list[Diagnostic]:
+    owns_freeze = gc.get_freeze_count() == 0
+    try:
+        return _check_retained(rule_names, paths, jobs=jobs, sources=sources)
+    finally:
+        if owns_freeze:
+            gc.unfreeze()
+
+
+def _check_retained(
+    rule_names: Sequence[str], paths: list[Path], *, jobs: int, sources: SourceCatalog | None
+) -> list[Diagnostic]:
     from sarj_python_lint._analysis_session import AnalysisSession  # ruff: ignore[import-outside-top-level] -- construct semantic state only for analysis.
     from sarj_python_lint.rules._paths import clear_path_caches  # ruff: ignore[import-outside-top-level] -- analysis owns semantic cache lifetime.
 
@@ -141,12 +154,13 @@ def _check(
         rule.prepare_session(session)
     clear_path_caches()
     expanded = expand_paths(paths)
-    loaded = (
-        _load_python_sources(expanded, sources)
-        if source_inputs is None
-        else _load_python_sources(expanded, sources, source_inputs=source_inputs)
-    )
-    _prepare_project(rules, expanded, loaded, session, source_inputs=source_inputs)
+    with retained_allocations():
+        loaded = (
+            _load_python_sources(expanded, sources)
+            if source_inputs is None
+            else _load_python_sources(expanded, sources, source_inputs=source_inputs)
+        )
+        _prepare_project(rules, expanded, loaded, session, source_inputs=source_inputs)
     if (parallel := _parallel_diagnostics(rules, loaded, session, jobs=jobs, source_inputs=source_inputs)) is not None:
         return parallel
     diags: list[Diagnostic] = []

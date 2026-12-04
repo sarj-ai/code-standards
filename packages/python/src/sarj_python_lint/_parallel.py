@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from sarj_python_lint._analysis_session import AnalysisSession
+from sarj_python_lint._collector import retained_allocations
 from sarj_python_lint._prepared_sources import NeedsSerialSourceError, PreparedSourceInputs
 from sarj_python_lint.rule_base import Diagnostic, ProjectRule, Rule
 from sarj_python_lint.rules._local_source import LOCAL_SOURCE_CACHE_LIMIT
@@ -73,7 +74,8 @@ def _initialize(
         session.local_source.restore_resolutions(frozen.resolutions)
     _state = _WorkerState(rules, session, resolutions=session.local_source.cache_keys().resolutions)
     try:
-        _prepare_worker(_state, snapshot, source_inputs=source_inputs)
+        with retained_allocations():
+            _prepare_worker(_state, snapshot, source_inputs=source_inputs)
     except NeedsSerialSourceError:
         _state.needs_serial = True
 

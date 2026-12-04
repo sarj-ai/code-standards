@@ -4,6 +4,7 @@ import ast
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 import copy
+import gc
 import multiprocessing
 from pathlib import Path
 import shutil
@@ -521,3 +522,29 @@ def test_restored_project_facts_match_recomputed_facts(monkeypatch: pytest.Monke
     )
     assert not warm.value_origins_complete
     assert warm.source_snapshot(with_facts=True).facts is None
+
+
+@pytest.mark.parametrize("jobs", [1, 2])
+def test_analysis_returns_frozen_collector_objects(tmp_path: Path, jobs: int) -> None:
+    paths = [tmp_path / f"file_{index:03}.py" for index in range(engine.FROZEN_HANDOFF_MIN_FILES + 1)]
+    for path in paths:
+        path.write_text("value = 1\n")
+    assert gc.get_freeze_count() == 0
+    analyze(["no-dunder-all"], paths, jobs=jobs)
+    assert gc.get_freeze_count() == 0
+    assert gc.isenabled()
+
+
+def test_analysis_keeps_objects_the_caller_froze(tmp_path: Path) -> None:
+    path = tmp_path / "module.py"
+    path.write_text("value = 1\n")
+    assert gc.get_freeze_count() == 0
+    gc.freeze()
+    try:
+        frozen = gc.get_freeze_count()
+        assert frozen > 0
+        analyze(["no-dunder-all"], [path])
+        assert gc.get_freeze_count() == frozen
+        assert gc.isenabled()
+    finally:
+        gc.unfreeze()

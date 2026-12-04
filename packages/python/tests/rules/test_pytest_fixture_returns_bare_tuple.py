@@ -1,8 +1,10 @@
+import ast
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 
+from sarj_python_lint.rules import pytest_fixture_returns_bare_tuple as fixture_rule
 from sarj_python_lint.rules.pytest_fixture_returns_bare_tuple import PytestFixtureReturnsBareTuple
 
 
@@ -737,3 +739,24 @@ def values() -> {annotation}:
     return 1, 2
 """
     assert _check(source) == []
+
+
+def test_fixture_decorator_scope_is_scanned_once_per_statement(monkeypatch: pytest.MonkeyPatch) -> None:
+    fixtures = 200
+    module = "\n".join(f"@fixture\ndef pair_{index}():\n    return left, right" for index in range(fixtures))
+    methods = "\n".join(
+        f"    @fixture\n    def pair_{index}(self):\n        return left, right" for index in range(fixtures)
+    )
+    source = f"from pytest import fixture\n{module}\nclass TestPairs:\n{methods}\n    fixture = custom\n"
+    scanned: list[ast.stmt] = []
+    collect = fixture_rule._collect_fixture_imports  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- count the real per-statement scan without replacing it.
+
+    def observe(statement: ast.stmt, names: set[str], roots: dict[str, str], modified: set[str]) -> None:
+        scanned.append(statement)
+        collect(statement, names, roots, modified)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- count the real per-statement scan; quadratic rescans are the defect under test.
+        fixture_rule, "_collect_fixture_imports", observe
+    )
+    assert len(_check(source)) == 2 * fixtures
+    assert len(scanned) <= 2 * fixtures + 2
