@@ -273,7 +273,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.prefer_named_literal_alias",
         class_name="PreferNamedLiteralAlias",
         code="SARJ586",
-        description="Name multi-member Literal annotations with a reusable type alias.",
+        description="Name repeated multi-member Literal sets with a reusable type alias.",
         aliases=(),
         enabled_by_default=True,
     ),

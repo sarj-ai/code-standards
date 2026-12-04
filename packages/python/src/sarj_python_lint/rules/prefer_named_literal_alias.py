@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, final, override
@@ -20,6 +21,7 @@ from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics
 from sarj_python_lint.rules._first_party import distribution_root
 from sarj_python_lint.rules._imports import TYPING_SOURCES
 from sarj_python_lint.rules._literal_domains import LiteralDomainIndex, literal_aliases, string_literal_members
+from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
@@ -37,7 +39,7 @@ _MIN_MEMBERS_FOR_DIFFERENT_NAMES = 3
 
 class _InlineLiteral(NamedTuple):
     location: ast.expr
-    members: frozenset[str] | None
+    node: ast.Subscript
 
 
 class _AnnotationPart(NamedTuple):
@@ -77,7 +79,7 @@ def _annotation_literals(annotation: ast.expr, imports: ImportIndex) -> Iterator
                     pending.append(_AnnotationPart(parsed, node))
             case ast.Subscript(value=wrapper) if imports.resolves(wrapper, sources=TYPING_SOURCES, symbol="Literal"):
                 if isinstance(node.slice, ast.Tuple) and len(node.slice.elts) > 1:
-                    yield _InlineLiteral(quoted or node, string_literal_members(node))
+                    yield _InlineLiteral(quoted or node, node)
             case _:
                 pending.extend(
                     _AnnotationPart(child, quoted) for child in reversed(_annotation_children(node, imports))
@@ -106,22 +108,53 @@ def _project_domains(context: PythonFileContext) -> _ProjectDomains:
     )
 
 
-def _inline_message(members: frozenset[str] | None, *indexes: LiteralDomainIndex | None) -> str:
-    if members is None:
-        return _INLINE_MESSAGE
+def _inline_advice(
+    literals: list[_InlineLiteral], aliases: list[LiteralAlias], domains: _ProjectDomains, module_path: Path
+) -> Iterator[tuple[ast.expr, str]]:
+    inline_sets = [(item, _literal_set(item.node)) for item in literals]
+    counts = Counter(members for _, members in inline_sets if len(members) > 1)
+    local_aliases = {alias.members for alias in aliases}
+    for item, members in inline_sets:
+        strings = string_literal_members(item.node)
+        if strings is not None and (
+            message := _inline_message(strings, module_path, domains.local, domains.dependencies)
+        ):
+            yield item.location, message
+        elif counts[members] > 1 or strings in local_aliases:
+            yield item.location, _INLINE_MESSAGE
+
+
+def _inline_message(members: frozenset[str], path: Path, *indexes: LiteralDomainIndex | None) -> str | None:
     for domains in indexes:
         if domains is None:
             continue
-        aliases = domains.aliases.get(members, [])
+        aliases = [
+            alias
+            for alias in domains.aliases.get(members, [])
+            if alias.path == path or (not alias.name.startswith("_") and not is_test_path(alias.path))
+        ]
         if len(aliases) == 1:
             alias = aliases[0]
             return f"Reuse the existing Literal alias `{alias.name}` from `{alias.module}` instead of inlining this domain."
-        if not aliases and len(enums := domains.enums.get(members, [])) == 1:
-            enum = enums[0]
-            return (
-                f"This inline Literal mirrors `{enum.name}` from `{enum.module}`. Share one declaration of the domain."
-            )
-    return _INLINE_MESSAGE
+    return None
+
+
+def _literal_set(node: ast.Subscript) -> frozenset[str]:
+    if not isinstance(node.slice, ast.Tuple):
+        return frozenset()
+    members = node.slice.elts
+    if not all(
+        (isinstance(member, ast.Constant) and type(member.value) in {str, bytes, bool, int, type(None)})
+        or (
+            isinstance(member, ast.UnaryOp)
+            and isinstance(member.op, ast.USub)
+            and isinstance(member.operand, ast.Constant)
+            and type(member.operand.value) is int
+        )
+        for member in members
+    ):
+        return frozenset()
+    return frozenset(ast.unparse(member) for member in members)
 
 
 def _alias_message(
@@ -138,7 +171,7 @@ def _alias_message(
     if len(peers) == 1 and (dependency or peers[0].path < path):
         peer = peers[0]
         return f"This Literal alias repeats `{peer.name}` from `{peer.module}`. Reuse one shared alias."
-    if not peers and len(enums := domains.enums.get(alias.members, [])) == 1:
+    if not peers and len(enums := domains.enums.get(alias.members, [])) == 1 and enums[0].name == alias.name:
         enum = enums[0]
         return f"This Literal alias mirrors `{enum.name}` from `{enum.module}`. Share one declaration of the domain."
     return None
@@ -150,7 +183,7 @@ class PreferNamedLiteralAlias(Rule):
     code = "SARJ586"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
         default_level=Severity.WARNING,
-        summary="Name multi-member Literal annotations with a reusable type alias.",
+        summary="Name repeated multi-member Literal sets with a reusable type alias.",
         rationale=(
             "An inline multi-member Literal is an anonymous domain. Each copy drifts independently, "
             "and readers cannot tell which annotations share one closed set of values. The same drift "
@@ -164,11 +197,13 @@ class PreferNamedLiteralAlias(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Parameter, return and variable annotations are checked; casts and other runtime expressions are not.",
-            "A single-member Literal, such as a Pydantic discriminator tag, is accepted inline.",
+            "Inline advice requires another use of the same constant set in the module or a matching Literal alias. Single-use and single-member Literals are accepted inline.",
             "Project matches require explicit string members and omit generated sources.",
             "Across distributions, only public declarations in unambiguous, declared runtime dependencies are suggested.",
+            "Private and test-only aliases are suggested only within their defining module.",
             "HTTP method vocabularies are excluded from cross-distribution matches.",
             "Aliases in different modules must share a name or at least three members. Ambiguous matches are omitted.",
+            "An enum and an alias must share a name as well as their full value set.",
         ),
         examples=(
             RuleExample(
@@ -243,15 +278,15 @@ class PreferNamedLiteralAlias(Rule):
         ]
         domains = (
             _project_domains(context)
-            if aliases or any(item.members is not None for item in inline)
+            if aliases or any(string_literal_members(item.node) is not None for item in inline)
             else _NO_PROJECT_DOMAINS
         )
+        module_path = context.path.resolve().with_suffix(".py")
         diagnostics = [
-            self._diagnostic(context, item.location, _inline_message(item.members, domains.local, domains.dependencies))
-            for item in inline
+            self._diagnostic(context, location, message)
+            for location, message in _inline_advice(inline, aliases, domains, module_path)
         ]
         if domains.local is not None and aliases:
-            module_path = context.path.resolve().with_suffix(".py")
             diagnostics.extend(
                 self._diagnostic(context, alias.node, message)
                 for alias in aliases
