@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "e3c28b4ddb59fb28a9dbe9bf93977b08af4010a6ecfb215e83c4b9d7803dbfcb",
-  "cliSha256": "09fd325be1146f985bb5d5721dc8bddf31aaaed8f4ec2d8d9c5cf991f4c6f51b",
+  "catalogSha256": "1175bfcfdedfba3be5ba547bdf5ac9ca19d2dc37399ce5f92a7b18df3061341c",
+  "cliSha256": "4cd21d07405ff7dc63c252548396bb9292c1f07c08b6c73de84318d45b841453",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -21739,7 +21739,7 @@
           "files": [
             {
               "path": "app/service.py",
-              "source": "class Report:\n    timings: dict[str, float]\n"
+              "source": "def timings(setup: float, run: float) -> dict[str, float]:\n    return {\"setup\": setup, \"run\": run}\n"
             }
           ],
           "fixedFiles": [],
