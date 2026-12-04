@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import ast
 from bisect import bisect_left
-from itertools import pairwise
+from itertools import islice, pairwise
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, final, override
 from weakref import WeakKeyDictionary
@@ -24,7 +24,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterable, Iterator
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -173,18 +173,20 @@ def fixture_declarations(tree: ast.Module) -> Iterator[FixtureDeclaration]:
 
 
 def _fixture_declarations(tree: ast.Module) -> Iterator[FixtureDeclaration]:
-    module = _DecoratorPrefixes(tree.body, _NO_FIXTURE_DECORATORS)
-    owners: dict[ast.ClassDef, _DecoratorPrefixes] = {}
-    for node, owner in _discoverable_functions(tree):
-        if not node.decorator_list:
-            continue
-        if owner is None:
-            fixture_names = module.before(node.lineno)
-        else:
-            scope = owners.get(owner)
-            if scope is None:
-                scope = owners[owner] = _DecoratorPrefixes(owner.body, module.before(owner.lineno))
-            fixture_names = scope.before(node.lineno)
+    decorated = [function for function in _discoverable_functions(tree) if function.node.decorator_list]
+    method_lines: dict[ast.ClassDef, set[int]] = {}
+    for node, owner in decorated:
+        if owner is not None:
+            method_lines.setdefault(owner, set()).add(node.lineno)
+    module = _DecoratorPrefixes(
+        tree.body, _NO_FIXTURE_DECORATORS, {(node if owner is None else owner).lineno for node, owner in decorated}
+    )
+    owners = {
+        owner: _DecoratorPrefixes(owner.body, module.before(owner.lineno), lines)
+        for owner, lines in method_lines.items()
+    }
+    for node, owner in decorated:
+        fixture_names = (module if owner is None else owners[owner]).before(node.lineno)
         fixture_name = _fixture_name(node, fixture_names)
         if fixture_name is None:
             continue
@@ -249,51 +251,52 @@ def _decorators_before(
     before_line: int,
     inherited: _FixtureDecorators = _NO_FIXTURE_DECORATORS,
 ) -> _FixtureDecorators:
-    return _DecoratorPrefixes(statements, inherited).before(before_line)
+    return _DecoratorPrefixes(statements, inherited, (before_line,)).before(before_line)
 
 
 @final
 class _DecoratorPrefixes:
-    def __init__(self, statements: list[ast.stmt], inherited: _FixtureDecorators) -> None:
-        self._statements = statements
-        self._inherited = inherited
+    def __init__(self, statements: list[ast.stmt], inherited: _FixtureDecorators, before_lines: Iterable[int]) -> None:
         self._lines = [statement.lineno for statement in statements]
         self._ordered = all(left <= right for left, right in pairwise(self._lines))
-        self._names = set(inherited.names)
-        self._roots = dict(inherited.roots)
-        self._modified = set(inherited.modified)
-        self._states = [_FixtureDecorators(frozenset(self._names), dict(self._roots), frozenset(self._modified))]
+        self._states: dict[int, _FixtureDecorators] = {}
+        names, roots, modified = set(inherited.names), dict(inherited.roots), set(inherited.modified)
+        state, done = inherited, 0
+        for stop in sorted({self._stop(line) for line in before_lines}):
+            for statement in islice(statements, done, stop):
+                _advance(statement, inherited, names, roots, modified)
+            done = stop
+            if state.names != names or state.roots != roots or state.modified != modified:
+                state = _FixtureDecorators(frozenset(names), dict(roots), frozenset(modified))
+            self._states[stop] = state
 
     def before(self, before_line: int) -> _FixtureDecorators:
-        stop = (
-            bisect_left(self._lines, before_line)
-            if self._ordered
-            else next((index for index, line in enumerate(self._lines) if line >= before_line), len(self._lines))
-        )
-        while len(self._states) <= stop:
-            self._advance(self._statements[len(self._states) - 1])
-        return self._states[stop]
+        return self._states[self._stop(before_line)]
 
-    def _advance(self, statement: ast.stmt) -> None:
-        names, modified, inherited = self._names, self._modified, self._inherited
-        modified.update(
-            _provider_modifications(statement, _FixtureDecorators(frozenset(names), self._roots, frozenset(modified)))
+    def _stop(self, before_line: int) -> int:
+        if self._ordered:
+            return bisect_left(self._lines, before_line)
+        return next((index for index, line in enumerate(self._lines) if line >= before_line), len(self._lines))
+
+
+def _advance(
+    statement: ast.stmt, inherited: _FixtureDecorators, names: set[str], roots: dict[str, str], modified: set[str]
+) -> None:
+    modified.update(
+        _provider_modifications(statement, _FixtureDecorators(frozenset(names), roots, frozenset(modified)))
+    )
+    rebound = _bound_names(statement)
+    names.difference_update(rebound)
+    for name in [name for name, provider in roots.items() if name in rebound or provider in modified]:
+        roots.pop(name)
+    if isinstance(statement, ast.Delete):
+        names.update(rebound & inherited.names)
+        roots.update(
+            (name, provider)
+            for name, provider in inherited.roots.items()
+            if name in rebound and provider not in modified
         )
-        rebound = _bound_names(statement)
-        names.difference_update(rebound)
-        roots = {
-            name: provider for name, provider in self._roots.items() if name not in rebound and provider not in modified
-        }
-        if isinstance(statement, ast.Delete):
-            names.update(rebound & inherited.names)
-            roots.update(
-                (name, provider)
-                for name, provider in inherited.roots.items()
-                if name in rebound and provider not in modified
-            )
-        _collect_fixture_imports(statement, names, roots, modified)
-        self._roots = roots
-        self._states.append(_FixtureDecorators(frozenset(names), dict(roots), frozenset(modified)))
+    _collect_fixture_imports(statement, names, roots, modified)
 
 
 def _provider_modifications(statement: ast.stmt, state: _FixtureDecorators) -> frozenset[str]:

@@ -1,11 +1,15 @@
 import ast
 from pathlib import Path
+import tracemalloc
 from typing import TYPE_CHECKING
 
 import pytest
 
 from sarj_python_lint.rules import pytest_fixture_returns_bare_tuple as fixture_rule
-from sarj_python_lint.rules.pytest_fixture_returns_bare_tuple import PytestFixtureReturnsBareTuple
+from sarj_python_lint.rules.pytest_fixture_returns_bare_tuple import (
+    PytestFixtureReturnsBareTuple,
+    fixture_declarations,
+)
 
 
 if TYPE_CHECKING:
@@ -760,3 +764,23 @@ def test_fixture_decorator_scope_is_scanned_once_per_statement(monkeypatch: pyte
     )
     assert len(_check(source)) == 2 * fixtures
     assert len(scanned) <= 2 * fixtures + 2
+
+
+def test_fixture_decorator_scan_does_not_copy_aliases_per_statement() -> None:
+    aliases = 1_400
+    source = "\n".join(
+        [
+            *(f"from pytest import fixture as f{index}" for index in range(aliases)),
+            *(f"v{index} = {index}" for index in range(aliases)),
+            "@f0\ndef pair():\n    return 1, 2",
+        ]
+    )
+    tree = ast.parse(source)
+    tracemalloc.start()
+    try:
+        declarations = list(fixture_declarations(tree))
+        _current, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert [declaration.name for declaration in declarations] == ["pair"]
+    assert peak < 8 * 1024 * 1024

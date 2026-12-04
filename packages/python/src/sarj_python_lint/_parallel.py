@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
+import gc
 import multiprocessing
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -78,6 +79,7 @@ def _initialize(
             _prepare_worker(_state, snapshot, source_inputs=source_inputs)
     except NeedsSerialSourceError:
         _state.needs_serial = True
+    gc.freeze()
 
 
 def _prepare_worker(

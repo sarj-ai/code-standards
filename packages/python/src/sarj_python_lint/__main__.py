@@ -5,7 +5,6 @@ from collections import Counter
 from contextlib import suppress
 from dataclasses import dataclass
 from functools import lru_cache, partial
-import gc
 import json
 from pathlib import Path
 import stat
@@ -17,7 +16,7 @@ from sarj_rule_contracts import RuleId, iter_source_files
 import typer
 
 from sarj_python_lint import __version__
-from sarj_python_lint._collector import retained_allocations
+from sarj_python_lint._collector import analysis, retained_allocations
 from sarj_python_lint._filesystem import atomic_write_text
 from sarj_python_lint._prepared_sources import PreparedSourceInputs
 from sarj_python_lint._source import read_python_source
@@ -126,12 +125,8 @@ def _canonical_rule_ids(rule_names: Sequence[str]) -> list[RuleId]:
 def _check(
     rule_names: Sequence[str], paths: list[Path], *, jobs: int = 1, sources: SourceCatalog | None = None
 ) -> list[Diagnostic]:
-    owns_freeze = gc.get_freeze_count() == 0
-    try:
+    with analysis():
         return _check_retained(rule_names, paths, jobs=jobs, sources=sources)
-    finally:
-        if owns_freeze:
-            gc.unfreeze()
 
 
 def _check_retained(
