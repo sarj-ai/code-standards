@@ -411,6 +411,7 @@
       "no-negative-only-http-status-assertion",
       "no-numeric-search-param-coercion",
       "no-offset-pagination",
+      "no-open-status-comparison",
       "no-oxlint-directive",
       "no-partial-type-predicate",
       "no-password-get-form",

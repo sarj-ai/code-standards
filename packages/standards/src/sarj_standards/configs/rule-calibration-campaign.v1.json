@@ -87,6 +87,14 @@
       "outcome": "Ship at WARNING. Suggest a named alias for repeated string literal domains, with an automatic replacement when one visible nongeneric alias preserves the full member set. Broader calibration remains pending."
     },
     {
+      "task": "rule-audit/typescript/no-open-status-comparison",
+      "family": "typescript",
+      "ruleId": "no-open-status-comparison",
+      "state": "complete",
+      "evidence": "Three source-verified Oxlint and tsrs replays covered 3,022 authored TypeScript files across cohorts of 1,438, 453 and 1,131 files. Warnings fell from 7/9/14 to 6/9/11 after identifying four additional provider wire fields. All 26 final warnings were true positives, including a seeded 20-hit sample with 15 locations absent from the prototype review. Eight provider near-misses and three executable examples cover the boundaries. Local source and cached dependency types supplied bounded coverage. Over 300 files, three alternating managed-engine runs per setting measured wall medians of 20.918 seconds with the rule off and 18.519 seconds at warning. Paired deltas ranged from -7.405 to +10.563 seconds on the shared VM.",
+      "outcome": "Ship at WARNING. Require a named literal union for owned open-string status members that drive literal comparisons. Qualify any later severity promotion after publication."
+    },
+    {
       "task": "rule-audit/python/no-nonlocal-statement",
       "family": "python",
       "ruleId": "no-nonlocal-statement",
