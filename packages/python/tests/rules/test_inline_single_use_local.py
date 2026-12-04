@@ -5,7 +5,8 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
-from sarj_python_lint.rule_base import Severity
+from sarj_python_lint.autofix import fix_source
+from sarj_python_lint.rule_base import AutofixPolicy, Severity
 from sarj_python_lint.rules.inline_single_use_local import InlineSingleUseLocal
 
 
@@ -31,6 +32,7 @@ def test_flags_single_use_call_argument() -> None:
     assert diagnostics[0].severity is Severity.WARNING
     assert diagnostics[0].line == 3
     assert "inline `encode(audio)`" in diagnostics[0].message
+    assert diagnostics[0].fixes[0].safety is AutofixPolicy.SUGGESTION
 
 
 def test_suggests_walrus_for_pr_constructor_identifier() -> None:
@@ -209,3 +211,86 @@ def test_test_modules_keep_arrange_and_act_steps() -> None:
 
 def test_attribute_values_may_enter_f_strings() -> None:
     assert len(_check("def run(item):\n    name = item.name\n    publish(f'name={name}')\n")) == 1
+
+
+def test_fixes_single_reads_and_converges() -> None:
+    path = Path("service.py")
+    source = "def send(publish, load):\n    data = load()\n    items = (data, 'right')\n    publish(items)\n"
+
+    fixed = fix_source(path, source, rule_ids=["inline-single-use-local"])
+
+    assert fixed == "def send(publish, load):\n    publish((load(), 'right'))\n"
+    assert fix_source(path, fixed, rule_ids=["inline-single-use-local"]) == fixed
+
+
+@pytest.mark.parametrize(
+    "consumer",
+    [
+        "publish(items)  # retain the call annotation",
+        "receiver.publish(items)",
+        "publish(load(), items)",
+        "publish(enabled and items)",
+        "publish(lambda: items)",
+        "publish(items, items)",
+    ],
+)
+def test_skips_fix_when_direct_inlining_is_not_safe(consumer: str) -> None:
+    source = f"def send(publish):\n    items = ['left', 'right']\n    {consumer}\n"
+
+    assert fix_source(Path("service.py"), source, rule_ids=["inline-single-use-local"]) == source
+
+
+def test_keeps_named_numeric_limit() -> None:
+    assert not _check(
+        """
+        def tail(audio, settings):
+            max_samples = int(4.5 * settings.sample_rate)
+            return audio[-max_samples:]
+        """
+    )
+
+
+def test_shadowed_numeric_conversion_keeps_diagnostic() -> None:
+    diagnostics = _check(
+        """
+        def tail(audio, settings, int):
+            max_samples = int(4.5 * settings.sample_rate)
+            return audio[-max_samples:]
+        """
+    )
+
+    assert len(diagnostics) == 1
+    assert diagnostics[0].fixes[0].safety is AutofixPolicy.SAFE
+
+
+def test_inline_preserves_tuple_argument() -> None:
+    source = "def send(publish, left, right):\n    items = left, right\n    publish(items)\n"
+
+    assert fix_source(Path("service.py"), source, rule_ids=["inline-single-use-local"]) == (
+        "def send(publish, left, right):\n    publish((left, right))\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "consumer",
+    ["return left < middle < limit", "publish(**options, value=limit)"],
+)
+def test_earlier_implicit_calls_require_review(consumer: str) -> None:
+    source = f"def run(left, middle, load, publish, options):\n    limit = load()\n    {consumer}\n"
+
+    assert _check(source)[0].fixes[0].safety is AutofixPolicy.SUGGESTION
+    assert fix_source(Path("service.py"), source, rule_ids=["inline-single-use-local"]) == source
+
+
+def test_rebound_callable_requires_review() -> None:
+    source = """
+        def emit(publish, replacement):
+            def change_target():
+                nonlocal publish
+                publish = replacement
+
+            data = change_target()
+            publish(data)
+        """
+
+    assert _check(source)[0].fixes[0].safety is AutofixPolicy.SUGGESTION

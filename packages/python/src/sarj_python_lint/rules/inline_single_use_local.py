@@ -1,28 +1,34 @@
 from __future__ import annotations
 
 import ast
+from copy import deepcopy
 from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
+from sarj_python_lint._fixes import python_source_hash
+from sarj_python_lint._source import python_source_lines
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     ExampleFile,
     ExampleOutcome,
+    Fix,
     Rule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
     Severity,
+    TextEdit,
 )
 from sarj_python_lint.rules._comments import comment_line_numbers
 from sarj_python_lint.rules._paths import is_test_path
+from sarj_python_lint.rules._runtime_names import RuntimeNames
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterable, Iterator, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -43,6 +49,9 @@ class _Finding:
     name: str
     value: str
     walrus: bool
+    read: ast.Name
+    consumer: ast.stmt
+    safe_prefix: bool
 
 
 @final
@@ -65,14 +74,15 @@ class InlineSingleUseLocal(Rule):
             "name is an intentional debugging boundary or the inlined call would stop reading clearly."
         ),
         category=RuleCategory.STYLE,
-        autofix=AutofixPolicy.NONE,
+        autofix=AutofixPolicy.SAFE,
         limitations=(
             "Only plain single-name assignments of one-line values inside non-test functions are checked; annotated, augmented and unpacking assignments, literals and aliases are excluded. Tests keep separately named arrange and act steps.",
-            "Named arithmetic, comparisons, boolean expressions, conditional expressions and comprehensions are treated as explanatory variables and kept. The consumer must start on the next line; a blank line or comment marks an intentional paragraph boundary.",
+            "Named arithmetic (including arithmetic passed to built-in int or float), comparisons, boolean expressions, conditional expressions and comprehensions are treated as explanatory variables and kept. The consumer must start on the next line; a blank line or comment marks an intentional paragraph boundary.",
             "Values containing lambdas or comprehensions, reads inside an existing assignment expression, positions that would need parentheses (an awaited value used as an attribute, subscript or callee target), f-string positions for values other than simple attribute, subscript or argument-free call reads, values longer than 80 characters and inlined lines longer than 120 columns are excluded. Augmented assignments are excluded so effectful values do not hide inside accumulation.",
             "The name must be bound exactly once in the function, must not be global, nonlocal or captured by a nested scope, and every read must be in the header of the immediately following statement (the whole simple statement, an if test, for iterable, with items or match subject).",
             "Reads inside lambdas, comprehensions, conditional expressions, non-first boolean operands, while tests and compound-statement bodies are excluded because inlining would change how often or whether the value is evaluated.",
-            "Nothing that can run code (calls, awaits, yields, assignment expressions, comprehensions, subscripts or attribute reads other than the callee) may be evaluated before the first read, so moving the value cannot reorder side effects.",
+            "The matcher excludes calls, awaits, yields, assignment expressions, comprehensions, subscripts and non-callee attribute reads evaluated before the first read. Callable lookup and implicit operations can still affect evaluation order.",
+            "Single reads have an inline edit when removing the assignment preserves syntax and comments. Edits that may reorder evaluation, such as moving a call after a method lookup, require manual review.",
             "`return name` is owned by Ruff RET504, assertions are excluded because optimized runs remove them, and exception-constructor arguments in `raise` are excluded because Ruff EM101/EM102 require the message variable.",
             "The `:=` form is suggested only when two or three reads sit inside the next statement's top-level call and the first read is a direct argument of that call. Comments between the statements, suppressions, generated files and stubs are respected.",
         ),
@@ -109,6 +119,26 @@ class InlineSingleUseLocal(Rule):
                 public=True,
             ),
             RuleExample(
+                example_id="inline-literal-display",
+                title="Inline a literal display into its first-argument use",
+                outcome=ExampleOutcome.MATCH,
+                files=(
+                    ExampleFile.python(
+                        "service.py",
+                        "def send(publish):\n    options = {'ready': True}\n    publish(options)\n",
+                    ),
+                ),
+                fixed_files=(
+                    ExampleFile.python(
+                        "service.py",
+                        "def send(publish):\n    publish({'ready': True})\n",
+                    ),
+                ),
+                focus_path=PurePosixPath("service.py"),
+                expected_count=1,
+                public=False,
+            ),
+            RuleExample(
                 example_id="value-reused-later",
                 title="A value that later statements read keeps its name",
                 outcome=ExampleOutcome.NO_MATCH,
@@ -133,15 +163,16 @@ class InlineSingleUseLocal(Rule):
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if context.path.suffix == ".pyi" or context.generated or is_test_path(context.path):
             return []
-        tree = context.tree
-        if tree is None:
+        if context.tree is None:
             return []
         comments = comment_line_numbers(context.source)
         diagnostics: list[Diagnostic] = []
         for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
             for finding in _function_findings(function, context.source_lines, comments):
                 assignment = finding.assignment
-                if context.suppressions.is_suppressed(assignment.lineno, self.code):
+                if context.suppressions.is_suppressed(assignment.lineno, self.code) or _numeric_conversion(
+                    assignment.value, context
+                ):
                     continue
                 message = (
                     f"`{finding.name}` is only read by the next call; bind it at its first argument as "
@@ -157,6 +188,7 @@ class InlineSingleUseLocal(Rule):
                         self.code,
                         message,
                         severity=Severity.WARNING,
+                        fixes=_fixes(context, finding, comments),
                     )
                 )
         return sorted(diagnostics, key=lambda item: (item.line, item.col))
@@ -173,7 +205,11 @@ def _function_findings(
 
 
 def _finding(
-    assignment: ast.stmt, consumer: ast.stmt, usage: _ScopeUsage, lines: list[str], comments: frozenset[int]
+    assignment: ast.stmt,
+    consumer: ast.stmt,
+    usage: _ScopeUsage,
+    lines: list[str],
+    comments: frozenset[int],
 ) -> _Finding | None:
     match assignment:
         case ast.Assign(targets=[ast.Name(id=name)], value=value, type_comment=None):
@@ -191,18 +227,105 @@ def _finding(
     reads = usage.loads.get(name, [])
     if segment is None or not _compact_value(value, segment) or not reads:
         return None
-    if (first := _first_safe_read(consumer, reads)) is None:
+    if (site := _first_safe_read(consumer, reads, usage.stable_parameters)) is None:
         return None
+    first, safe_prefix = site
     walrus = len(reads) > 1
     replacement = f"({name} := {segment})" if walrus else segment
     if not _fits(first, name, replacement, lines) or _awkward_position(first, value, consumer):
         return None
     if _variant_blocked(consumer, name, first, reads, walrus=walrus):
         return None
-    return _Finding(assignment, name, segment, walrus=walrus)
+    return _Finding(assignment, name, segment, walrus, first, consumer, safe_prefix)
 
 
-def _first_safe_read(consumer: ast.stmt, reads: list[ast.Name]) -> ast.Name | None:
+def _fixes(context: PythonFileContext, finding: _Finding, comments: frozenset[int]) -> tuple[Fix, ...]:
+    read = finding.read
+    assignment = finding.assignment
+    if finding.walrus or read.end_col_offset is None or assignment.end_lineno != assignment.lineno:
+        return ()
+    if assignment.end_col_offset is None:
+        return ()
+    if comments.intersection(range(assignment.lineno - 1, read.lineno + 1)) or context.dynamic_namespace:
+        return ()
+    raw = context.source_lines[assignment.lineno - 1].encode()
+    if raw[: assignment.col_offset].strip() or raw[assignment.end_col_offset :].strip():
+        return ()
+    replacement = _replacement(context, finding)
+    if replacement is None:
+        return ()
+    return (
+        Fix(
+            "Inline the single-use local",
+            AutofixPolicy.SAFE if finding.safe_prefix else AutofixPolicy.SUGGESTION,
+            python_source_hash(context.source),
+            (
+                TextEdit(assignment.lineno, 1, assignment.lineno + 1, 1, ""),
+                TextEdit(read.lineno, read.col_offset + 1, read.lineno, read.end_col_offset + 1, replacement),
+            ),
+        ),
+    )
+
+
+def _replacement(context: PythonFileContext, finding: _Finding) -> str | None:
+    consumer = finding.consumer
+    read = finding.read
+    segment = ast.get_source_segment(context.source, consumer)
+    if segment is None or read.end_col_offset is None:
+        return None
+    lines = python_source_lines(segment)
+    index = read.lineno - consumer.lineno
+    indent = consumer.col_offset if index == 0 else 0
+    line = lines[index].encode()
+    start = read.col_offset - indent
+    end = read.end_col_offset - indent
+    expected = deepcopy(consumer, {id(read): finding.assignment.value})
+    for replacement in (finding.value, f"({finding.value})"):
+        if not _fits(read, finding.name, replacement, context.source_lines):
+            return None
+        lines[index] = (line[:start] + replacement.encode() + line[end:]).decode()
+        try:
+            parsed = ast.parse("\n".join(lines))
+        except SyntaxError:
+            continue
+        if len(parsed.body) == 1 and ast.compare(parsed.body[0], expected):
+            return replacement
+    return None
+
+
+def _numeric_conversion(value: ast.expr, context: PythonFileContext) -> bool:
+    match value:
+        case ast.Call(func=ast.Name(id="int" | "float") as callee, args=[argument], keywords=[]):
+            return (
+                isinstance(argument, ast.Constant | ast.BinOp | ast.UnaryOp)
+                and _numeric_operand(argument)
+                and RuntimeNames(context).builtin(callee)
+            )
+        case _:
+            return False
+
+
+def _numeric_operand(value: ast.expr) -> bool:
+    match value:
+        case ast.Constant(value=int() | float() | complex()) if not isinstance(value.value, bool):
+            return True
+        case ast.Name():
+            return True
+        case ast.Attribute(value=operand) | ast.UnaryOp(op=ast.UAdd() | ast.USub(), operand=operand):
+            return _numeric_operand(operand)
+        case ast.BinOp(
+            left=left,
+            op=ast.Add() | ast.Sub() | ast.Mult() | ast.Div() | ast.FloorDiv() | ast.Mod() | ast.Pow(),
+            right=right,
+        ):
+            return _numeric_operand(left) and _numeric_operand(right)
+        case _:
+            return False
+
+
+def _first_safe_read(
+    consumer: ast.stmt, reads: list[ast.Name], parameters: frozenset[str]
+) -> tuple[ast.Name, bool] | None:
     if (headers := _headers(consumer)) is None:
         return None
     ordered = [node for header in headers for node in _evaluation(header)]
@@ -213,7 +336,34 @@ def _first_safe_read(consumer: ast.stmt, reads: list[ast.Name]) -> ast.Name | No
     before = ordered[: positions[id(first)]]
     if any(isinstance(node, _EFFECTS) for node in before) or _unsafe_before(before, headers):
         return None
-    return first
+    safe_prefix = (
+        _contains(headers[0], first)
+        and not _deferred_read(headers[0], first)
+        and all(
+            not isinstance(node, ast.expr)
+            or isinstance(node, ast.Constant)
+            or (isinstance(node, ast.Name) and node.id in parameters)
+            for node in before
+        )
+    )
+    return first, safe_prefix
+
+
+def _deferred_read(header: ast.AST, read: ast.Name) -> bool:
+    return any(_contains(operand, read) for node in ast.walk(header) for operand in _deferred_operands(node))
+
+
+def _deferred_operands(node: ast.AST) -> Iterable[ast.AST]:
+    match node:
+        case ast.Call(keywords=keywords):
+            unpack = next((index for index, keyword in enumerate(keywords) if keyword.arg is None), len(keywords))
+            return (keyword.value for keyword in keywords[unpack + 1 :])
+        case ast.Compare(comparators=[_, *later]):
+            return later
+        case ast.Dict(keys=[_, *keys], values=[_, *values]):
+            return (item for item in (*keys, *values) if item is not None)
+        case _:
+            return ()
 
 
 def _variant_blocked(consumer: ast.stmt, name: str, first: ast.Name, reads: list[ast.Name], *, walrus: bool) -> bool:
@@ -235,8 +385,7 @@ def _compact_value(value: ast.expr, segment: str) -> bool:
 def _single_line_segment(value: ast.expr, lines: list[str]) -> str | None:
     if value.lineno != value.end_lineno or value.end_col_offset is None or value.lineno > len(lines):
         return None
-    encoded = lines[value.lineno - 1].encode()
-    return encoded[value.col_offset : value.end_col_offset].decode(errors="replace")
+    return lines[value.lineno - 1].encode()[value.col_offset : value.end_col_offset].decode(errors="replace")
 
 
 def _fits(read: ast.Name, name: str, replacement: str, lines: list[str]) -> bool:
@@ -275,12 +424,14 @@ class _ScopeUsage:
     loads: dict[str, list[ast.Name]]
     stores: dict[str, int]
     excluded: frozenset[str]
+    stable_parameters: frozenset[str]
 
     @classmethod
     def of(cls, function: ast.FunctionDef | ast.AsyncFunctionDef) -> _ScopeUsage:
         loads: dict[str, list[ast.Name]] = {}
         stores: dict[str, int] = {}
-        excluded: set[str] = {argument.arg for argument in _arguments(function.args)}
+        parameters = {argument.arg for argument in _arguments(function.args)}
+        excluded: set[str] = set()
         for node, nested in _walk_scope(function):
             match node:
                 case ast.Name(id=name, ctx=ast.Load()):
@@ -304,7 +455,7 @@ class _ScopeUsage:
                     excluded.add(name)
                 case _:
                     pass
-        return cls(loads, stores, frozenset(excluded))
+        return cls(loads, stores, frozenset(excluded | parameters), frozenset(parameters - excluded - stores.keys()))
 
 
 def _arguments(arguments: ast.arguments) -> Iterator[ast.arg]:
