@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "provenance": {
-    "bundleVersion": "9.224.0",
-    "consumerBaseSha": "29520b71e1b29f5e315e2207205f203f8d03c16c",
-    "catalogDigest": "2b7ea458c2ced054eabf5f1e5565c6d483b4b72a1854980e77bd250903a42b19"
+    "bundleVersion": "9.225.0",
+    "consumerBaseSha": "fb2c5ced14ed4bd55583b618c60be49fc94c6a20",
+    "catalogDigest": "c7cb002948171d72e276709e7eff8cbc034e3d34e83b5b5a7c53e07d099f3328"
   },
   "diagnostics": [
     {
@@ -1782,6 +1782,167 @@
       "source": "sarj-python-lint",
       "ruleId": "inline-single-use-local",
       "path": "packages/standards/src/sarj_standards/libs/staged_git.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "19c8b56fe5eaba62be16faf7ad82ddaae4e4fecdff7de475ca529ff11707fb9a",
+      "source": "sarj-python-lint",
+      "ruleId": "no-value-error-forwarder",
+      "path": "packages/standards/src/sarj_standards/libs/linting/native_byte_process.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "518bf268475d8bcbfd2c4f0afb4205826bc978edc2dbd6f9ebe3a83a7c35573f",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-explicit-value-model-construction",
+      "path": "packages/contracts/src/sarj_rule_contracts/autofix.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "f28594c3faa60a868cecaecfdaea9e398375f89ba1345866f9da92575e5c0bf5",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-explicit-value-model-construction",
+      "path": "packages/contracts/src/sarj_rule_contracts/contracts.py",
+      "count": 10
+    },
+    {
+      "fingerprint": "61b882352096ab4f4948cfffe783f809799c695a42b7cae6042f23643a35e75d",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-explicit-value-model-construction",
+      "path": "packages/iac/src/sarj_iac_lint/rule_base.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "7f26a296aa85332aa9113a687518c72a721e9aedb22fe8f77713318e6b445a99",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-explicit-value-model-construction",
+      "path": "packages/python/src/sarj_python_lint/rule_base.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "793e3fa65e3b14133be66798bef9f694ebd828974f8c8fbb831dcae225f7115d",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-explicit-value-model-construction",
+      "path": "packages/sql/src/sarj_sql_lint/rule_base.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "1b7f0aa3b4f6989cc214f607e717f9c8972173af3ba60ded5047a96544bbed62",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-explicit-value-model-construction",
+      "path": "packages/standards/src/sarj_standards/api.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "8d797b1d12d30769f88f63f0bec5f81f7e99d6e28f0c248a78881a210a57e378",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-explicit-value-model-construction",
+      "path": "packages/standards/src/sarj_standards/libs/adoption/service.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "ae9d269bc14b7fd65ff488916cf4e4fa60025971f2a8b79a210d67b8592b6a03",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-explicit-value-model-construction",
+      "path": "packages/standards/src/sarj_standards/libs/corpus/manifest.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "264f612c8c65aa82dd8c9b708ce0a4bfdfcc5bd0607d0197458f287c241e7423",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-explicit-value-model-construction",
+      "path": "packages/standards/src/sarj_standards/libs/corpus/snapshot.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "bcf8974039d648d23c42466c0d7cf06625039ec200637b3cb734784a674b6416",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-explicit-value-model-construction",
+      "path": "packages/standards/src/sarj_standards/libs/diagnostics/models.py",
+      "count": 13
+    },
+    {
+      "fingerprint": "ba3e537c78bbe3f51341c8dec73baac6e5ca9eadde4917fdc3cb362b590cd72e",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-explicit-value-model-construction",
+      "path": "packages/standards/src/sarj_standards/libs/diagnostics/source.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "4d914f74b73f6ea0bbb06abe9b318ab3a03b70ea169625ccd246203816d60ef1",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-explicit-value-model-construction",
+      "path": "packages/standards/src/sarj_standards/libs/release/process.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "6f7b1a2841894337070fb7526c6233ae14cf942a520d90639c49c7b2828d4db2",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-explicit-value-model-construction",
+      "path": "packages/standards/src/sarj_standards/libs/release/release_age.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "4ef59377ea2a649835d740c7dcc4bd2dcde00d035c70796626f281ef19317760",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-explicit-value-model-construction",
+      "path": "packages/standards/src/sarj_standards/libs/release/rollout.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "18b8663e93450a111670e8e4e6cbef00fca526e76498063333d4588405c197a7",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-explicit-value-model-construction",
+      "path": "packages/standards/src/sarj_standards/libs/release/verification_process.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "9e860acb1707e036537c3e4262297835fbb4d485c926ffad34c0d56211bf4646",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-explicit-value-model-construction",
+      "path": "packages/standards/src/sarj_standards/libs/rules/capabilities.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "71d8bdfce047cda00875857e25c70a054735cec1920bbb27006f06250b682c43",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-explicit-value-model-construction",
+      "path": "packages/standards/src/sarj_standards/libs/rules/catalog.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "61be15c010730a73ed345648c81618dbec2a6ae7a39745e036dee466d48a9b28",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-explicit-value-model-construction",
+      "path": "packages/standards/src/sarj_standards/libs/rules/evaluation.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "579e96d461754f2881960cd3183010128876dba205d988f237ccb4b8a4923aca",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-next-over-search-loop",
+      "path": "packages/python/src/sarj_python_lint/rules/_docstrings.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "10469744cd2316e5b472456c1213b0bd39c76d40def83d9d284e4b098a949adb",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-next-over-search-loop",
+      "path": "packages/python/src/sarj_python_lint/rules/defect_xfail_requires_explicit_strict.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "ab80ec2855091fd89b701474bdb9f282995659993aec423b9df40b055bf349cd",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-next-over-search-loop",
+      "path": "packages/sql/src/sarj_sql_lint/rules/require_fk_index.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "efa747babdc2f7fb981b3aebded479581c9c731e9ffd53c4e08f7f9dda8ba516",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-next-over-search-loop",
+      "path": "packages/standards/src/sarj_standards/libs/linting/textlint.py",
       "count": 1
     }
   ]
