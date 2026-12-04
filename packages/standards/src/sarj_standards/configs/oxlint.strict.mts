@@ -940,6 +940,7 @@ const RULES = {
   "@sarj/no-negative-only-http-status-assertion": "error",
   "@sarj/no-numeric-search-param-coercion": "warn",
   "@sarj/no-offset-pagination": "error",
+  "@sarj/no-open-status-comparison": "warn",
   "@sarj/no-partial-type-predicate": "error",
   "@sarj/no-positional-tuple-return": "error",
   "@sarj/no-production-browser-source-maps": "error",

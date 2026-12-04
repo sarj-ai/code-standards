@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "7fb842d002379199c3a1ecf6a95749164873379bbd2b0a1a68ffaffe58e5876b",
-  "cliSha256": "45deb51ef80c389768ac215e2c642181c7bb9c0a7b3c4c69f75f75b07328b7bd",
+  "catalogSha256": "8654a9640530547d1c733694df601744d070e48ac1bf342ea3c320a97ed6ee32",
+  "cliSha256": "f50d2c71c9aafa32be1cfc08fd114f825fcb49ffde4957a53a6299b855dbbd5f",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -5616,6 +5616,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not page by offset"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-open-status-comparison": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "flags.ts",
+              "source": "type FlagsState = { status: \"loading\" } | { status: \"loaded\"; flags: string[] };\ndeclare const state: FlagsState;\nexport const flags = state.status === \"loaded\" ? state.flags : [];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "flags.ts",
+          "id": "closed-flags-status",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use a closed status for scenario flags"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "preview.ts",
+              "source": "declare const changed: { state: string } | undefined;\nif (changed?.state === \"succeeded\") publish();\ndeclare function publish(): void;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "preview.ts",
+          "id": "open-preview-state",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Reject open state on a saved preview"
         }
       ],
       "optionsSchemaSource": null
