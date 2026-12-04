@@ -170,9 +170,12 @@ class PreparedSourceInputs:
     ) -> PreparedSourceInputs:
         inputs = cls(sealed=True)
         inputs.resolves_unrecorded = resolves_unrecorded
-        inputs._entries = dict(snapshot.entries)
-        inputs._selected = dict(snapshot.selected)
-        inputs._conflicts = set(snapshot.conflicts)
-        inputs._resolutions = dict(snapshot.resolutions)
-        inputs._failed_modules = set(snapshot.failed_modules)
+        inputs.adopt(snapshot)
         return inputs
+
+    def adopt(self, snapshot: PreparedSourceSnapshot) -> None:
+        self._entries = dict(snapshot.entries)
+        self._selected = dict(snapshot.selected)
+        self._conflicts = set(snapshot.conflicts)
+        self._resolutions = dict(snapshot.resolutions)
+        self._failed_modules = set(snapshot.failed_modules)

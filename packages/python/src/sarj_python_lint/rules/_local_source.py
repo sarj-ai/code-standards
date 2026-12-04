@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, final
 
 from sarj_python_lint._prepared_sources import LOCAL_MODULE_MAX_BYTES, NeedsSerialSourceError
@@ -11,6 +12,8 @@ from sarj_python_lint.rules._imports import ImportIndex
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from sarj_python_lint._prepared_sources import PreparedSourceInputs
     from sarj_python_lint.rules._first_party import FirstPartyFacts
 
@@ -53,12 +56,19 @@ class LocalSourceFacts:
             return None
         if self._source_inputs is not None and self._source_inputs.sealed:
             result = self._source_inputs.resolution(key, lambda: _resolve_module(current, module, level, facts=facts))
-        else:
-            result = _resolve_module(current, module, level, facts=facts)
-            if self._source_inputs is not None:
-                self._source_inputs.record_resolution(key, result)
-        self._resolutions[key] = result
+            self._resolutions[key] = result
+            return result
+        result = _resolve_module(current, module, level, facts=facts)
+        self.adopt_resolution(key, result)
         return result
+
+    def adopt_resolution(self, key: tuple[Path, str | None, int], result: Path | None) -> None:
+        if self._source_inputs is not None:
+            self._source_inputs.record_resolution(key, result)
+        self._resolutions[key] = result
+
+    def resolutions(self) -> Mapping[tuple[Path, str | None, int], Path | None]:
+        return MappingProxyType(self._resolutions)
 
     def read_module(self, path: Path) -> LocalModule | None:
         if path in self._modules:
@@ -78,9 +88,15 @@ class LocalSourceFacts:
 
     def restore_resolutions(self, resolutions: tuple[tuple[tuple[Path, str | None, int], Path | None], ...]) -> None:
         self._resolutions = dict(resolutions)
+        self._modules = {}
 
     def cache_keys(self) -> LocalSourceKeys:
         return LocalSourceKeys(frozenset(self._resolutions), frozenset(self._modules))
+
+
+def resolved_module(key: tuple[Path, str | None, int], *, facts: FirstPartyFacts) -> Path | None:
+    current, module, level = key
+    return _resolve_module(current, module, level, facts=facts)
 
 
 def unshadowed_import_namespace(current: Path, namespace: str, *, facts: FirstPartyFacts) -> bool:

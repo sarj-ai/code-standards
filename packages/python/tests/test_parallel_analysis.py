@@ -4,6 +4,7 @@ import ast
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 import copy
+import gc
 import multiprocessing
 from pathlib import Path
 import shutil
@@ -25,13 +26,9 @@ from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit, S
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-    from multiprocessing.context import BaseContext
-
     from sarj_python_lint._analysis_session import AnalysisSession
     from sarj_python_lint._file_context import PythonFileContext
-    from sarj_python_lint._prepared_sources import PreparedSourceInputs, PreparedSourceSnapshot
-    from sarj_python_lint.rules._project_index import ProjectSourceSnapshot
+    from sarj_python_lint._prepared_sources import PreparedSourceInputs
 
 
 @final
@@ -325,7 +322,7 @@ def test_complete_project_snapshot_preserves_unselected_sources_and_module_ident
 
 @pytest.mark.parametrize("count", [512, 513])
 @pytest.mark.parametrize("captured", [False, True])
-def test_large_analysis_preserves_serial_quotas_source_order_and_late_errors_without_workers(
+def test_large_analysis_preserves_serial_quotas_source_order_and_late_errors(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int, captured: bool
 ) -> None:
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- exercise the public registry lifecycle with native quota and failure rules.
@@ -349,21 +346,6 @@ def test_large_analysis_preserves_serial_quotas_source_order_and_late_errors_wit
     assert len(expected) == 512
     assert [diagnostic.path for diagnostic in expected] == paths[:512]
 
-    def unexpected_pool(
-        *,
-        max_workers: int,
-        mp_context: BaseContext,
-        initializer: Callable[[list[type[Rule]], ProjectSourceSnapshot | None, PreparedSourceSnapshot | None], None],
-        initargs: tuple[list[type[Rule]], ProjectSourceSnapshot | None, PreparedSourceSnapshot | None],
-    ) -> None:
-        pytest.fail(
-            f"large analysis attempted {max_workers} {mp_context.get_start_method()} workers "
-            f"with initializer {initializer!r} for {len(initargs[0])} rules before serial selection"
-        )
-
-    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- observe only the resource boundary; public analysis and real rules still execute unchanged.
-        parallel_engine, "ProcessPoolExecutor", unexpected_pool
-    )
     before = {child.pid for child in multiprocessing.active_children()}
     assert analyze([_RequestFacts.id], paths, jobs=2, sources=sources) == expected
     for jobs in (1, 2):
@@ -405,8 +387,20 @@ def _observe_frozen_handoffs(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
             handoffs.append(result is not None)
         return result
 
+    original_frozen = parallel_engine.SpeculativePool.frozen
+
+    def observe_warm(
+        pool: parallel_engine.SpeculativePool, remaining: dict[Path, str], frozen: parallel_engine.FrozenResolutions
+    ) -> list[Diagnostic] | None:
+        result = original_frozen(pool, remaining, frozen)
+        handoffs.append(result is not None)
+        return result
+
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- observe the real handoff; a fake pool would miss quota divergence.
         parallel_engine, "check_parallel", observe
+    )
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- observe the real warm-worker handoff; a fake pool would miss quota divergence.
+        parallel_engine.SpeculativePool, "frozen", observe_warm
     )
     return handoffs
 
@@ -521,3 +515,53 @@ def test_restored_project_facts_match_recomputed_facts(monkeypatch: pytest.Monke
     )
     assert not warm.value_origins_complete
     assert warm.source_snapshot(with_facts=True).facts is None
+
+
+@pytest.mark.parametrize("reproduced", [True, False])
+def test_speculative_prefix_adopts_only_worker_resolutions_the_parent_reproduces(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reproduced: bool
+) -> None:
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- the registry lookup is under test; injecting rules would bypass it.
+        engine, "REGISTRY", {**REGISTRY, _RequestFacts.id: _RequestFacts}
+    )
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "speculation"\nversion = "0.1.0"\n')
+    (tmp_path / "provider.py").write_text("value = 1\n")
+    paths = [tmp_path / f"file_{index:03}.py" for index in range(engine.FROZEN_HANDOFF_MIN_FILES + 1)]
+    for path in paths:
+        path.write_text("# resolutions\n# provider.py\n")
+    expected = analyze([_RequestFacts.id], paths, sources=SourceCatalog())
+    assert len(expected) == len(paths)
+
+    def diverged(_key: tuple[Path, str | None, int], *, facts: object) -> Path | None:
+        assert facts is not None
+        return None
+
+    if not reproduced:
+        monkeypatch.setattr(  # sarj-noqa: SARJ445 -- a parent resolution that differs from the worker's is the state under test.
+            parallel_engine, "resolved_module", diverged
+        )
+    original = parallel_engine.SpeculativePool.prefix
+    accepted: list[int] = []
+
+    def observe(pool: parallel_engine.SpeculativePool, loaded: dict[Path, str]) -> parallel_engine.CheckedPrefix:
+        result = original(pool, loaded)
+        accepted.append(result.files)
+        return result
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- observe the real speculative prefix; a fake pool would miss replay divergence.
+        parallel_engine.SpeculativePool, "prefix", observe
+    )
+    before = {child.pid for child in multiprocessing.active_children()}
+    assert analyze([_RequestFacts.id], paths, jobs=2, sources=SourceCatalog()) == expected
+    assert accepted == [len(paths) if reproduced else 0]
+    assert {child.pid for child in multiprocessing.active_children()} == before
+
+
+@pytest.mark.parametrize("jobs", [1, 2])
+def test_analysis_returns_frozen_collector_objects(tmp_path: Path, jobs: int) -> None:
+    paths = [tmp_path / f"file_{index:03}.py" for index in range(engine.FROZEN_HANDOFF_MIN_FILES + 1)]
+    for path in paths:
+        path.write_text("value = 1\n")
+    assert gc.get_freeze_count() == 0
+    analyze(["no-dunder-all"], paths, jobs=jobs)
+    assert gc.get_freeze_count() == 0

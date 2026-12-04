@@ -5,6 +5,7 @@ from collections import Counter
 from contextlib import suppress
 from dataclasses import dataclass
 from functools import lru_cache, partial
+import gc
 import json
 from pathlib import Path
 import stat
@@ -16,6 +17,7 @@ from sarj_rule_contracts import RuleId, iter_source_files
 import typer
 
 from sarj_python_lint import __version__
+from sarj_python_lint._collector import retained_allocations
 from sarj_python_lint._filesystem import atomic_write_text
 from sarj_python_lint._prepared_sources import PreparedSourceInputs
 from sarj_python_lint._source import read_python_source
@@ -31,6 +33,7 @@ if TYPE_CHECKING:
 
     from sarj_python_lint._analysis_session import AnalysisSession
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint._parallel import SpeculativePool
     from sarj_python_lint.rules import REGISTRY as REGISTRY  # ruff: ignore[runtime-import-in-type-checking-block] -- the lazy compatibility export has this type; eager loading would import every rule during help/version.
 
 
@@ -124,6 +127,15 @@ def _canonical_rule_ids(rule_names: Sequence[str]) -> list[RuleId]:
 def _check(
     rule_names: Sequence[str], paths: list[Path], *, jobs: int = 1, sources: SourceCatalog | None = None
 ) -> list[Diagnostic]:
+    try:
+        return _check_retained(rule_names, paths, jobs=jobs, sources=sources)
+    finally:
+        gc.unfreeze()
+
+
+def _check_retained(
+    rule_names: Sequence[str], paths: list[Path], *, jobs: int, sources: SourceCatalog | None
+) -> list[Diagnostic]:
     from sarj_python_lint._analysis_session import AnalysisSession  # ruff: ignore[import-outside-top-level] -- construct semantic state only for analysis.
     from sarj_python_lint.rules._paths import clear_path_caches  # ruff: ignore[import-outside-top-level] -- analysis owns semantic cache lifetime.
 
@@ -141,31 +153,64 @@ def _check(
         rule.prepare_session(session)
     clear_path_caches()
     expanded = expand_paths(paths)
-    loaded = (
-        _load_python_sources(expanded, sources)
-        if source_inputs is None
-        else _load_python_sources(expanded, sources, source_inputs=source_inputs)
-    )
-    _prepare_project(rules, expanded, loaded, session, source_inputs=source_inputs)
+    with retained_allocations():
+        loaded = (
+            _load_python_sources(expanded, sources)
+            if source_inputs is None
+            else _load_python_sources(expanded, sources, source_inputs=source_inputs)
+        )
+        _prepare_project(rules, expanded, loaded, session, source_inputs=source_inputs)
     if (parallel := _parallel_diagnostics(rules, loaded, session, jobs=jobs, source_inputs=source_inputs)) is not None:
         return parallel
-    diags: list[Diagnostic] = []
+    pool = _speculative_pool(rules, loaded, session, jobs=jobs)
+    try:
+        return _check_pending(rules, loaded, session, jobs=jobs, source_inputs=source_inputs, pool=pool)
+    finally:
+        if pool is not None:
+            pool.close()
+
+
+def _speculative_pool(
+    rules: list[Rule], loaded: dict[Path, str], session: AnalysisSession, *, jobs: int
+) -> SpeculativePool | None:
+    if jobs <= 1 or len(loaded) <= FROZEN_HANDOFF_MIN_FILES:
+        return None
+    from sarj_python_lint._parallel import SpeculativePool  # ruff: ignore[import-outside-top-level] -- serial API users do not need multiprocessing.
+
+    return SpeculativePool([type(rule) for rule in rules], loaded, session, jobs=jobs)
+
+
+def _check_pending(
+    rules: list[Rule],
+    loaded: dict[Path, str],
+    session: AnalysisSession,
+    *,
+    jobs: int,
+    source_inputs: PreparedSourceInputs | None,
+    pool: SpeculativePool | None,
+) -> list[Diagnostic]:
     pending = list(loaded.items())
+    diags: list[Diagnostic] = []
+    start = 0
+    if pool is not None:
+        prefix = pool.prefix(loaded)
+        diags, start = prefix.diagnostics, prefix.files
     handoff = jobs > 1
-    for index, (p, source) in enumerate(pending):
-        diags.extend(check_source(rules, p, source, session=session))
-        if not handoff or len(pending) - index - 1 < FROZEN_HANDOFF_MIN_FILES:
-            continue
-        resolutions = session.local_source.saturated_resolutions()
-        if resolutions is None:
-            continue
-        handoff = False
-        frozen = _frozen_diagnostics(
-            rules, dict(pending[index + 1 :]), session, resolutions, jobs=jobs, source_inputs=source_inputs
-        )
-        if frozen is not None:
-            diags.extend(frozen)
-            return diags
+    for index in range(start, len(pending) + 1):
+        if (
+            handoff
+            and len(pending) - index >= FROZEN_HANDOFF_MIN_FILES
+            and (resolutions := session.local_source.saturated_resolutions()) is not None
+        ):
+            handoff = False
+            frozen = _frozen_diagnostics(
+                rules, dict(pending[index:]), session, resolutions, jobs=jobs, source_inputs=source_inputs, pool=pool
+            )
+            if frozen is not None:
+                return [*diags, *frozen]
+        if index < len(pending):
+            path, source = pending[index]
+            diags.extend(check_source(rules, path, source, session=session))
     return diags
 
 
@@ -233,12 +278,15 @@ def _frozen_diagnostics(
     *,
     jobs: int,
     source_inputs: PreparedSourceInputs | None,
+    pool: SpeculativePool | None = None,
 ) -> list[Diagnostic] | None:
     from sarj_python_lint._parallel import FrozenResolutions, check_parallel  # ruff: ignore[import-outside-top-level] -- serial API users do not need multiprocessing.
 
     if session.project is not None and not session.project.value_origins_complete:
         return None
     frozen = FrozenResolutions(resolutions, session.local_source.cache_keys().modules)
+    if pool is not None:
+        return pool.frozen(remaining, frozen)
     return check_parallel(
         [type(rule) for rule in rules],
         remaining,
