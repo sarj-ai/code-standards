@@ -876,7 +876,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.test_without_explicit_oracle",
         class_name="NoExplicitTestOracle",
         code="SARJ495",
-        description="A collected test has no visible assertion or exception oracle.",
+        description="A collected test leaves a claimed outcome unobserved.",
         aliases=(),
         enabled_by_default=False,
     ),

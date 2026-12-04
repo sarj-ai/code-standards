@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "e30d4aca8c5981e22ee4ed33ba5534df322da2f4a6057baec987743637a0d157",
-  "cliSha256": "c1b16553c46f74787027065f88ca92bcff3b61c3fa71c79ea327635885acd69b",
+  "catalogSha256": "6cef56a8c3b32b21da231a6e05e69497d39bc2ed76c716bf8566c83dc628146f",
+  "cliSha256": "cf4886a667c49a018191e499f4841ff8fa86a3cee48d87519f4672407aedaf86",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -26063,7 +26063,7 @@
           "files": [
             {
               "path": "tests/test_delivery.py",
-              "source": "def test_delivery(sender):\n    deliver(\"hello\", sender)\n    assert sender.messages == [\"hello\"]\n"
+              "source": "from delivery import receipt\n\n\ndef test_delivery_returns_receipt():\n    result = receipt(\"hello\")\n    assert result.sent\n"
             }
           ],
           "fixedFiles": [],
@@ -26071,14 +26071,14 @@
           "id": "observed-effect",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "The assertion distinguishes a missing delivery"
+          "title": "The assertion checks the receipt"
         },
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "tests/test_delivery.py",
-              "source": "def test_delivery():\n    deliver(\"hello\")\n"
+              "source": "from delivery import receipt\n\n\ndef test_delivery_returns_receipt():\n    receipt(\"hello\")\n"
             }
           ],
           "fixedFiles": [],
@@ -26086,7 +26086,7 @@
           "id": "unobserved-effect",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "Observe whether the requested side effect occurred"
+          "title": "Observe the returned value"
         }
       ],
       "optionsSchemaSource": null
