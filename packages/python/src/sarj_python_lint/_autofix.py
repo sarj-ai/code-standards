@@ -30,7 +30,7 @@ from sarj_python_lint._autofix_sql_projection import alias_fixes as sql_alias_fi
 from sarj_python_lint._autofix_tests import fixes as testing_fixes
 from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint._fixes import apply_fixes as apply_native_fixes
-from sarj_python_lint.rule_base import Severity
+from sarj_python_lint.rule_base import AutofixPolicy, Severity
 from sarj_python_lint.rules import (
     REGISTRY,
     duplicate_adjacent_exception_handler as exception_rule,
@@ -474,16 +474,17 @@ def _alias_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
 
 
 def _native_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
-    if not diagnostic.fixes:
+    fixes = tuple(fix for fix in diagnostic.fixes if fix.safety is AutofixPolicy.SAFE)
+    if not fixes:
         return []
-    validated = apply_native_fixes(source.text, diagnostic.fixes)
+    validated = apply_native_fixes(source.text, fixes)
     edits = [
         TextEdit(
             source.offset(edit.start_line, edit.start_col - 1),
             source.offset(edit.end_line, edit.end_col - 1),
             edit.replacement,
         )
-        for fix in diagnostic.fixes
+        for fix in fixes
         for edit in fix.edits
     ]
     if apply_edits(source.text, edits) != validated:
@@ -1481,6 +1482,7 @@ _BUILDERS: Final[dict[str, Callable[[_Source, Diagnostic], list[TextEdit]]]] = {
     "SARJ528": _declared_contract_fix,
     "SARJ531": _alias_fix,
     "SARJ567": _native_fix,
+    "SARJ592": _native_fix,
     "SARJ607": _native_fix,
     "SARJ477": _parameter_fix,
     "SARJ488": _exception_fix,
