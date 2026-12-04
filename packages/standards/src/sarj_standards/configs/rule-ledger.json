@@ -104,7 +104,6 @@
       "no-invalid-argument-name-suppression",
       "no-invalid-pydantic-bypass",
       "no-invalid-pydantic-validator-return",
-      "no-isinstance-type-error-guard",
       "no-loguru-exc-info",
       "no-loguru-printf-format",
       "no-magic-arithmetic",
@@ -808,7 +807,6 @@
       "SARJ614",
       "SARJ615",
       "SARJ618",
-      "SARJ619",
       "SARJ620",
       "SARJ621",
       "SARJ624",
@@ -1399,6 +1397,13 @@
       "note": "Strict validation is a model-specific choice; remove this rule selector or suppression and configure Pydantic strictness where required."
     },
     {
+      "id": "SARJ619",
+      "kind": "code",
+      "status": "removed",
+      "replacement": null,
+      "note": "Remove this selector or suppression. Keep TypeError guards that validate untrusted input and express owned contracts in their annotations."
+    },
+    {
       "id": "add-constraint-not-valid",
       "kind": "sql",
       "status": "renamed",
@@ -1670,6 +1675,13 @@
       "status": "removed",
       "replacement": null,
       "note": "Removed in sarj-python-lint 0.37.0. Delete the `sarj-no-implicit-attribute-access` pre-commit hook; there is no replacement."
+    },
+    {
+      "id": "no-isinstance-type-error-guard",
+      "kind": "python",
+      "status": "removed",
+      "replacement": null,
+      "note": "Remove this selector or suppression. Keep TypeError guards that validate untrusted input and express owned contracts in their annotations."
     },
     {
       "id": "no-isinstance-union-chain",

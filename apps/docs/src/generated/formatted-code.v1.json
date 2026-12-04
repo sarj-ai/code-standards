@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "a6833a710691f75848072c5001d33db08935d3bfb51dbbc8ce783b44dd8c6a9a",
-  "cliSha256": "affa6083e0ff2f29fb86afa41ab9bfe7352825ceb9a174ab30b923977596addc",
+  "catalogSha256": "bd959ad1cbe9bf42084c720f1294153dd94fd6d65e63f052e5e1e4950577e15d",
+  "cliSha256": "e12a287d0ed92b765725d60583f0548d0933caef5842932b6ad20c6169c6d408",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -16137,41 +16137,6 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The validator output satisfies the stored field contract"
-        }
-      ],
-      "optionsSchemaSource": null
-    },
-    "python:no-isinstance-type-error-guard": {
-      "examples": [
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/ports.py",
-              "source": "def port(value: int) -> int:\n    return value\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/ports.py",
-          "id": "declared-type",
-          "outcome": "accept",
-          "scenarioId": "primary",
-          "title": "The signature admits only the accepted type"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app/ports.py",
-              "source": "def port(value: object) -> int:\n    if not isinstance(value, int):\n        raise TypeError(value)\n    return value\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/ports.py",
-          "id": "runtime-type-guard",
-          "outcome": "reject",
-          "scenarioId": "primary",
-          "title": "A parameter accepts a type the function rejects"
         }
       ],
       "optionsSchemaSource": null

@@ -53,15 +53,6 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
-        rule_id=RuleId("no-isinstance-type-error-guard"),
-        module="sarj_python_lint.rules.no_isinstance_type_error_guard",
-        class_name="NoIsinstanceTypeErrorGuard",
-        code="SARJ619",
-        description="Declare the accepted type instead of raising TypeError after an isinstance check.",
-        aliases=(),
-        enabled_by_default=True,
-    ),
-    RuleDescriptor(
         rule_id=RuleId("no-per-call-http-client"),
         module="sarj_python_lint.rules.no_per_call_http_client",
         class_name="NoPerCallHttpClient",
