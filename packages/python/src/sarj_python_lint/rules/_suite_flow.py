@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
 
 _MAX_DEPTH = 12
@@ -93,6 +93,20 @@ def previous_statements(node: ast.stmt, parent: ast.AST) -> tuple[ast.stmt, ...]
         if node in statements:
             return tuple(statements[: statements.index(node)])
     return ()
+
+
+def statement_dominates(statement: ast.stmt, at: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    owner = parents.get(statement)
+    if owner is None or not isinstance(at, ast.expr | ast.stmt) or statement.lineno >= at.lineno:
+        return False
+    current: ast.AST = at
+    while (parent := parents.get(current)) is not None:
+        if parent is owner:
+            return isinstance(current, ast.stmt) and statement in previous_statements(current, owner)
+        if isinstance(parent, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+            return False
+        current = parent
+    return False
 
 
 def _statement_suites(parent: ast.AST) -> Iterator[list[ast.stmt]]:

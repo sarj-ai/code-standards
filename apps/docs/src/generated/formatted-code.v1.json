@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "1175bfcfdedfba3be5ba547bdf5ac9ca19d2dc37399ce5f92a7b18df3061341c",
-  "cliSha256": "a4b6204df4f6fce596bcb2fbf9f99f3f190ada84a46d8451458f9b57f82be50d",
+  "catalogSha256": "06e1495d866759134aacf7931a1f5f71f92f01043807e7906f866b3524fd0fc3",
+  "cliSha256": "c1a8b1f26fc83f16542d8b7595fd53adc5f2b8c6d14d33470658d44152ce33ad",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -23369,177 +23369,6 @@
       ],
       "optionsSchemaSource": null
     },
-    "python:prefer-typed-mapping-get": {
-      "examples": [
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app/router.py",
-              "source": "from fastapi import Request\n\n\ndef attempt(request: Request) -> int:\n    return int(request.headers.get(\"x-delivery-attempt\", \"1\"))\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/router.py",
-          "id": "http-header-coercion",
-          "outcome": "reject",
-          "scenarioId": "http-header-contract",
-          "title": "Name the parsed HTTP header contract"
-        },
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/router.py",
-              "source": "from typing import Annotated\nfrom fastapi import Header\n\n\ndef attempt(value: Annotated[int, Header(alias=\"x-delivery-attempt\")] = 1) -> int:\n    return value\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/router.py",
-          "id": "http-header-contract",
-          "outcome": "accept",
-          "scenarioId": "http-header-contract",
-          "title": "FastAPI owns the typed header admission"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app/__init__.py",
-              "source": "# package\n"
-            },
-            {
-              "path": "app/parser.py",
-              "source": "import json\n\n\ndef parse(text: str) -> dict[str, object]:\n    return json.loads(text)\n"
-            },
-            {
-              "path": "app/state.py",
-              "source": "from .parser import parse\n\n\ndef name(text: str):\n    return parse(text).get(\"name\")\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/state.py",
-          "id": "imported-parser-contract",
-          "outcome": "reject",
-          "scenarioId": "imported-return",
-          "title": "Imported parsing helpers keep their raw mapping contract"
-        },
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/__init__.py",
-              "source": "# package\n"
-            },
-            {
-              "path": "app/parser.py",
-              "source": "from pydantic import BaseModel\n\n\nclass State(BaseModel):\n    labels: dict[str, str]\n\n\ndef parse(text: str) -> State:\n    return State.model_validate_json(text)\n"
-            },
-            {
-              "path": "app/state.py",
-              "source": "from .parser import parse\n\n\ndef name(text: str):\n    return parse(text).labels.get(\"name\")\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/state.py",
-          "id": "imported-validated-model",
-          "outcome": "accept",
-          "scenarioId": "imported-return",
-          "title": "An imported parser validates a named model"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app/state.py",
-              "source": "def service_name(state: dict[str, object]):\n    return state.get(\"name\")\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/state.py",
-          "id": "opaque-get",
-          "outcome": "reject",
-          "scenarioId": "primary",
-          "title": "The field has no declared type"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app/messages.py",
-              "source": "from livekit.agents.llm import ChatMessage\n\n\ndef enabled(message: ChatMessage) -> bool:\n    if message.extra.get(\"enabled\"):\n        return True\n    return False\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/messages.py",
-          "id": "sdk-metadata-condition",
-          "outcome": "reject",
-          "scenarioId": "sdk-metadata-contract",
-          "title": "Name the interpreted SDK metadata fields"
-        },
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/messages.py",
-              "source": "from typing import Annotated\nfrom livekit.agents.llm import ChatMessage\nfrom pydantic import BaseModel, BeforeValidator\n\n\nclass Flags(BaseModel):\n    enabled: Annotated[bool, BeforeValidator(bool)] = False\n\n\ndef enabled(message: ChatMessage) -> bool:\n    return Flags.model_validate(message.extra).enabled\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/messages.py",
-          "id": "sdk-metadata-model",
-          "outcome": "accept",
-          "scenarioId": "sdk-metadata-contract",
-          "title": "Parse a metadata flag while preserving truthiness"
-        },
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/state.py",
-              "source": "from typing import TypedDict\n\n\nclass State(TypedDict):\n    name: str\n\n\ndef service_name(state: State) -> str | None:\n    return state.get(\"name\")\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/state.py",
-          "id": "typed-get",
-          "outcome": "accept",
-          "scenarioId": "primary",
-          "title": "TypedDict retains the field contract"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app/state.py",
-              "source": "import json\n\n\ndef name(text: str):\n    state = json.loads(text)\n    return state.get(\"name\")\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/state.py",
-          "id": "unchecked-json",
-          "outcome": "reject",
-          "scenarioId": "decoded-json",
-          "title": "Decoded JSON still needs validation"
-        },
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/state.py",
-              "source": "from pydantic import BaseModel\n\n\nclass State(BaseModel):\n    name: str\n\n\ndef name(text: str) -> str:\n    return State.model_validate_json(text).name\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/state.py",
-          "id": "validated-json",
-          "outcome": "accept",
-          "scenarioId": "decoded-json",
-          "title": "Validate JSON before reading its fields"
-        }
-      ],
-      "optionsSchemaSource": null
-    },
     "python:prefer-typed-settings-field": {
       "examples": [
         {
@@ -25262,6 +25091,82 @@
           "expectedCount": 1,
           "files": [
             {
+              "path": "app/router.py",
+              "source": "from fastapi import Request\n\n\ndef attempt(request: Request) -> int:\n    return int(request.headers.get(\"x-delivery-attempt\", \"1\"))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/router.py",
+          "id": "http-header-coercion",
+          "outcome": "reject",
+          "scenarioId": "http-header-contract",
+          "title": "Name the parsed HTTP header contract"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/router.py",
+              "source": "from typing import Annotated\nfrom fastapi import Header\n\n\ndef attempt(value: Annotated[int, Header(alias=\"x-delivery-attempt\")] = 1) -> int:\n    return value\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/router.py",
+          "id": "http-header-contract",
+          "outcome": "accept",
+          "scenarioId": "http-header-contract",
+          "title": "FastAPI owns the typed header admission"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "# package\n"
+            },
+            {
+              "path": "app/parser.py",
+              "source": "import json\n\n\ndef parse(text: str) -> dict[str, object]:\n    return json.loads(text)\n"
+            },
+            {
+              "path": "app/state.py",
+              "source": "from .parser import parse\n\n\ndef name(text: str):\n    return parse(text).get(\"name\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/state.py",
+          "id": "imported-parser-contract",
+          "outcome": "reject",
+          "scenarioId": "imported-return",
+          "title": "Imported parsing helpers keep their raw mapping contract"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "# package\n"
+            },
+            {
+              "path": "app/parser.py",
+              "source": "from pydantic import BaseModel\n\n\nclass State(BaseModel):\n    labels: dict[str, str]\n\n\ndef parse(text: str) -> State:\n    return State.model_validate_json(text)\n"
+            },
+            {
+              "path": "app/state.py",
+              "source": "from .parser import parse\n\n\ndef name(text: str):\n    return parse(text).labels.get(\"name\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/state.py",
+          "id": "imported-validated-model",
+          "outcome": "accept",
+          "scenarioId": "imported-return",
+          "title": "An imported parser validates a named model"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
               "path": "app/claims.py",
               "source": "def verified(raw: dict[str, object]) -> bool:\n    match raw.get(\"factor_age\"):\n        case [int(), int(age)] if not isinstance(age, bool):\n            return age >= 0\n        case _:\n            return False\n"
             }
@@ -25272,6 +25177,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A match statement parses an opaque field by hand"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/state.py",
+              "source": "def service_name(state: dict[str, object]):\n    return state.get(\"name\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/state.py",
+          "id": "opaque-get",
+          "outcome": "reject",
+          "scenarioId": "fixed-field-read",
+          "title": "The field has no declared type"
         },
         {
           "expectedCount": 1,
@@ -25302,6 +25222,81 @@
           "outcome": "accept",
           "scenarioId": "json-value-input",
           "title": "Generic JSON forwarding does not invent a record contract"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/messages.py",
+              "source": "from livekit.agents.llm import ChatMessage\n\n\ndef enabled(message: ChatMessage) -> bool:\n    if message.extra.get(\"enabled\"):\n        return True\n    return False\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/messages.py",
+          "id": "sdk-metadata-condition",
+          "outcome": "reject",
+          "scenarioId": "sdk-metadata-contract",
+          "title": "Name the interpreted SDK metadata fields"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/messages.py",
+              "source": "from typing import Annotated\nfrom livekit.agents.llm import ChatMessage\nfrom pydantic import BaseModel, BeforeValidator\n\n\nclass Flags(BaseModel):\n    enabled: Annotated[bool, BeforeValidator(bool)] = False\n\n\ndef enabled(message: ChatMessage) -> bool:\n    return Flags.model_validate(message.extra).enabled\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/messages.py",
+          "id": "sdk-metadata-model",
+          "outcome": "accept",
+          "scenarioId": "sdk-metadata-contract",
+          "title": "Parse a metadata flag while preserving truthiness"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/state.py",
+              "source": "from typing import TypedDict\n\n\nclass State(TypedDict):\n    name: str\n\n\ndef service_name(state: State) -> str | None:\n    return state.get(\"name\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/state.py",
+          "id": "typed-get",
+          "outcome": "accept",
+          "scenarioId": "fixed-field-read",
+          "title": "TypedDict retains the field contract"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/state.py",
+              "source": "import json\n\n\ndef name(text: str):\n    state = json.loads(text)\n    return state.get(\"name\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/state.py",
+          "id": "unchecked-json",
+          "outcome": "reject",
+          "scenarioId": "decoded-json",
+          "title": "Decoded JSON still needs validation"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/state.py",
+              "source": "from pydantic import BaseModel\n\n\nclass State(BaseModel):\n    name: str\n\n\ndef name(text: str) -> str:\n    return State.model_validate_json(text).name\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/state.py",
+          "id": "validated-json",
+          "outcome": "accept",
+          "scenarioId": "decoded-json",
+          "title": "Validate JSON before reading its fields"
         }
       ],
       "optionsSchemaSource": null

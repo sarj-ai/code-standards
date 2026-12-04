@@ -12,7 +12,13 @@ from sarj_python_lint.rules._native_object_contracts import (
     builtin_symbol,
     source_position,
 )
-from sarj_python_lint.rules._suite_flow import control_condition, literal_truth, previous_statements, reachable_branch
+from sarj_python_lint.rules._suite_flow import (
+    control_condition,
+    literal_truth,
+    previous_statements,
+    reachable_branch,
+    statement_dominates,
+)
 from sarj_python_lint.rules._test_composition import call_arguments, direct_nodes
 from sarj_python_lint.rules.require_pydantic_for_mapping_shape import MappingShapeFacts
 
@@ -560,8 +566,7 @@ class OpaqueContractFacts:
     def _accepted_arguments(self, call: ast.Call) -> tuple[ast.expr, ...]:
         if native := self.native.arguments(call):
             return native
-        qualified = self.facts.qualified(call.func, call)
-        universal = qualified in _OPAQUE_INPUTS or (
+        universal = self.facts.qualified(call.func, call) in _OPAQUE_INPUTS or (
             len(call.args) == 1
             and not call.keywords
             and not isinstance(call.args[0], ast.Starred)
@@ -686,7 +691,7 @@ class OpaqueContractFacts:
             if use is not receiver and provenance.runtime_binding(receiver.id, use) is binding
         )
         return bool(uses) and all(
-            statement_dominates(assignment, use, self.context) and self._negative_test_call(use) for use in uses
+            statement_dominates(assignment, use, self.context.parents) and self._negative_test_call(use) for use in uses
         )
 
     def _negative_test_call(self, value: ast.expr) -> bool:
@@ -843,7 +848,7 @@ class OpaqueContractFacts:
             value = statement.value
         else:
             return None
-        return value if value is not None and statement_dominates(statement, at, self.context) else None
+        return value if value is not None and statement_dominates(statement, at, self.context.parents) else None
 
     def _raw_annotation(self, parameter: ast.arg | None) -> bool:
         return (
@@ -1342,20 +1347,6 @@ def _preceding_conditions(node: ast.stmt, parent: ast.AST) -> Iterator[tuple[ast
                 yield sibling.test, False
             case _:
                 pass
-
-
-def statement_dominates(statement: ast.stmt, at: ast.AST, context: PythonFileContext) -> bool:
-    owner = context.parents.get(statement)
-    if owner is None or statement.lineno >= source_position(at)[0]:
-        return False
-    current = at
-    while (parent := context.parents.get(current)) is not None:
-        if parent is owner:
-            return isinstance(current, ast.stmt) and statement in previous_statements(current, owner)
-        if isinstance(parent, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
-            return False
-        current = parent
-    return False
 
 
 def _terminates(body: list[ast.stmt]) -> bool:

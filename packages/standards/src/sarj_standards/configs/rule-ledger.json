@@ -233,7 +233,6 @@
       "prefer-str-enum",
       "prefer-struct-over-namedtuple",
       "prefer-typed-cli",
-      "prefer-typed-mapping-get",
       "prefer-typed-settings-field",
       "prefer-validated-uuid-comparison",
       "prefer-walrus-awaited-none-guard",
@@ -733,7 +732,6 @@
       "SARJ532",
       "SARJ533",
       "SARJ534",
-      "SARJ535",
       "SARJ536",
       "SARJ537",
       "SARJ538",
@@ -1376,6 +1374,13 @@
       "note": "Replace SARJ518 suppressions and baselines with SARJ560; no-psycopg-execution-in-loop owns the same findings."
     },
     {
+      "id": "SARJ535",
+      "kind": "code",
+      "status": "removed",
+      "replacement": null,
+      "note": "Use SARJ521 for fixed-field mapping reads. Remove this selector or suppression for computed-key lookups, which no longer report."
+    },
+    {
       "id": "SARJ546",
       "kind": "code",
       "status": "renamed",
@@ -1892,6 +1897,13 @@
       "status": "removed",
       "replacement": null,
       "note": "Remove this hook from pre-commit; numeric durations are required by common SDK, protocol, serialization, timeout, TTL, and metrics boundaries, so syntax cannot require timedelta without widespread false positives. There is no replacement."
+    },
+    {
+      "id": "prefer-typed-mapping-get",
+      "kind": "python",
+      "status": "removed",
+      "replacement": null,
+      "note": "Use SARJ521 for fixed-field mapping reads. Remove this selector or suppression for computed-key lookups, which no longer report."
     },
     {
       "id": "prefer-walrus-none-guard",

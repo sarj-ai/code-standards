@@ -3221,14 +3221,6 @@
       "outcome": "Ship SARJ534 at WARNING without autofix. Prefer returning actually validated domain values; do not merely rename TypeGuard to TypeIs or insert casts. Preserve indispensable low-level refinements with an explained exact-code exception."
     },
     {
-      "task": "rule-audit/python/prefer-typed-mapping-get",
-      "family": "python",
-      "ruleId": "prefer-typed-mapping-get",
-      "state": "pending",
-      "evidence": "Known Any/object/JsonValue string mappings, unchecked JSON, local returns, aliases and chained reads have paired controls. Precise maps, TypedDicts, raw normalization callbacks and unproven receivers retain their documented boundaries. The pinned pre-integration record packages/python/benchmarks/typed-python-boundaries.json covers five affected rules with 111 valid labeled cases (51 TP, 60 TN, zero inspected FP/FN) and three explicit malformed-source rejections. Its repeated cold/warm measurements retain their historical source frame; they are not fleet-recall or combined-current-engine performance claims. Private source and identifying pins remain private. Broader field calibration remains pending. Integrated native validation passes all 43 module cases. A deterministic stratified review of the largest warning cluster spans all twelve affected source paths; no safe automatic change to missing-field, default or runtime shape contracts was established. Autofix remains unavailable; broader field calibration remains pending. HTTP scalar coercion and explicitly typed SDK metadata conditions now have native positive, transport/normalization, alias/shadow, mutation and malformed boundaries. Same-input 174-file native evaluation retains all 283 prior diagnostic rows as a privacy-safe multiset and adds 19 expected rows; private fingerprint collisions prevent a claim of unique per-file identity retention. Source-owned shared import and dominance facts are reused. Prototype measurements remain historical after API integration; complete final-engine measurements and independent review remain required.",
-      "outcome": "Ship SARJ535 at WARNING without autofix. Validate external data into named models and use precise trusted internal contracts. Preserve typed get calls and review missing-field/default behavior manually; field calibration remains pending. Keep WARNING with no autofix. Preserve scalar grammar, fallback precedence, defaults and truthiness when introducing a named contract; no generic attribute-name or TypeVar ban is included."
-    },
-    {
       "task": "rule-audit/python/prefer-optional-composite",
       "family": "python",
       "ruleId": "prefer-optional-composite",
