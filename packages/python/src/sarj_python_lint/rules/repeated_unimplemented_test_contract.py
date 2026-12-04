@@ -291,7 +291,6 @@ def _bare_stub(method: _Method, imports: ImportIndex) -> bool:
 def _stable_base(unit: SourceUnit, expression: ast.expr) -> bool:
     if unit.tree is None:
         return False
-    imports = ImportIndex.from_tree(unit.tree, module_scope_only=True)
-    return imports.resolved_qualified_name(expression) is not None or (
+    return ImportIndex.from_tree(unit.tree, module_scope_only=True).resolved_qualified_name(expression) is not None or (
         isinstance(expression, ast.Name) and stable_local_class(unit, expression.id)
     )

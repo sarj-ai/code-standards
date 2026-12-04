@@ -289,8 +289,7 @@ class PreferWalrusComprehensionFilter(Rule):
             return []
         if "for" not in source or "if" not in source or "(" not in source:
             return []
-        tree = context.tree
-        if tree is None:
+        if context.tree is None:
             return []
 
         comprehensions = context.nodes(ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)

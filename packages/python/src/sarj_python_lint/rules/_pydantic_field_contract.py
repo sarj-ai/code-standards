@@ -180,8 +180,7 @@ def _inert_expr(node: ast.AST, context: PythonFileContext) -> bool:
 
 
 def _inert_pydantic_call(node: ast.Call, context: PythonFileContext) -> bool:
-    target = context.imports.resolved_qualified_name(node.func)
-    if target not in {
+    if context.imports.resolved_qualified_name(node.func) not in {
         "pydantic.Field",
         "pydantic.fields.Field",
         "pydantic.ConfigDict",

@@ -405,8 +405,7 @@ class _Facts:
         call = statement.value
         if not isinstance(call.func, ast.Attribute) or call.func.attr not in LOG_METHODS:
             return False
-        target = self.qualified(call.func)
-        if target not in {f"loguru.logger.{call.func.attr}", f"logging.{call.func.attr}"}:
+        if self.qualified(call.func) not in {f"loguru.logger.{call.func.attr}", f"logging.{call.func.attr}"}:
             return False
         for value in (*call.args, *(keyword.value for keyword in call.keywords)):
             for node in ast.walk(value):

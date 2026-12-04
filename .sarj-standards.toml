@@ -1,5 +1,5 @@
 # Managed by `code-standards setup`; commit this file.
-bundle = "9.221.1"
+bundle = "9.222.0"
 rule_profile = "all"
 schema = 4
 
@@ -39,6 +39,9 @@ kotlin = "."
 python = "."
 swift = "."
 typescript = "packages/typescript"
+
+[baseline]
+diagnostics = "diagnostic-baseline.json"
 
 [hooks]
 manager = "lefthook"

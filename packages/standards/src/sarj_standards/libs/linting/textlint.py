@@ -1831,8 +1831,7 @@ def _workflow_step_nodes(source: str) -> list[MappingNode]:
     jobs = _mapping_value(document, "jobs")
     if not isinstance(jobs, MappingNode):
         return steps
-    job_items = mapping_items(jobs)
-    for _job_name, job in job_items:
+    for _job_name, job in mapping_items(jobs):
         if not isinstance(job, MappingNode):
             continue
         sequence = _mapping_value(job, "steps")
@@ -2197,8 +2196,7 @@ def _shell_iac_source_findings(path: Path, relative: str, source: str) -> list[F
                 tainted.add(assignment)
             continue
 
-        direct_assert = _shell_asserts_source(tokens, path_names, tainted)
-        if direct_assert:
+        if _shell_asserts_source(tokens, path_names, tainted):
             findings.append(
                 Finding(
                     path,
@@ -2417,8 +2415,7 @@ def _shell_operands(tokens: Sequence[str], value_options: frozenset[str], patter
 def _shell_reads_iac(tokens: Sequence[str], path_names: set[str]) -> bool:
     if not tokens:
         return False
-    command = _shell_command(tokens[0])
-    if command not in _SHELL_SOURCE_READ_COMMANDS:
+    if _shell_command(tokens[0]) not in _SHELL_SOURCE_READ_COMMANDS:
         return False
     return _shell_has_iac_path(tokens[1:], path_names)
 
@@ -2526,8 +2523,7 @@ def _markdown_command_argument_findings(path: Path, relative: str, source: str) 
         if marker == fence_marker and marker_length >= fence_length and not stripped[marker_length:].strip():
             fence = None
             continue
-        unsafe = _unsafe_command_argument_line(line, language, pending)
-        if unsafe:
+        if _unsafe_command_argument_line(line, language, pending):
             findings.append(
                 Finding(
                     path,
@@ -3269,8 +3265,7 @@ def _has_attached_pattern_value(item: str, pattern_options: set[str]) -> bool:
 def _inactive_config_run_leader(
     path: Path, lines: list[str], first: _StandaloneComment, run: list[tuple[int, str]], *, start: int, end: int
 ) -> int | None:
-    suppressions = _comment_run_suppressions(run)
-    if "SARJ301" in suppressions:
+    if "SARJ301" in _comment_run_suppressions(run):
         return None
     effective = [
         (line, body)

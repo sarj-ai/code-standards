@@ -509,8 +509,7 @@ def _refinement_boundary(
     index = int(bound)
     if len(positional) <= index:
         return False
-    parameter = positional[index]
-    if annotation is parameter.annotation:
+    if annotation is positional[index].annotation:
         parsed = context.annotation_semantics.parse(annotation)
         return parsed is not None and _opaque(parsed, facts, annotation)
     return False

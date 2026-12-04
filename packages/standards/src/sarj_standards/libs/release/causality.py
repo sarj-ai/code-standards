@@ -175,8 +175,7 @@ def _supersession_violations(
             target.format,
             label=f"{before}:{target.manifest}",
         )
-        target_name = ReleaseTargetId(name)
-        if tag_checker(root, target_name, version=prior_version, commit=before, runner=runner):
+        if tag_checker(root, ReleaseTargetId(name), version=prior_version, commit=before, runner=runner):
             continue
         if not _publications_are_absent(target, version=prior_version, publication_checker=checker):
             supersession_violations.append(
