@@ -82,16 +82,26 @@ class CoreIAC:
         recorded = frozenset(entries)
         found = self._current_contracts(entries)
         gone, added = recorded - found, found - recorded
-        relocated = cache(partial(self._relocated, gone))
-        targets = cache(lambda: frozenset(relocated().values()))
-        if added and not added <= targets():
+        follow = cache(self._follow_relocations)
+
+        @cache
+        def relocated(contract: GuardContract) -> bool:
+            # A relocation keeps kind and text, so only matching gone guards need a history search.
+            origins = [
+                entry
+                for entry in gone
+                if (entry.kind, entry.shape) == (contract.kind, contract.shape) and follow(entry) == contract
+            ]
+            return len(origins) == 1
+
+        if not all(relocated(contract) for contract in added):
             message = "new or changed Terraform guard contract"
             raise ValueError(message)
-        deleted = {entry for entry in gone if not self._exists(entry.path)}
-        if deleted and not deleted <= relocated().keys():
-            message = "guard contract input is missing, non-regular or oversized"
-            raise ValueError(message)
-        return GuardContracts(self.root, found & recorded, targets)
+        for entry in gone:
+            if not self._exists(entry.path) and ((target := follow(entry)) is None or not relocated(target)):
+                message = "guard contract input is missing, non-regular or oversized"
+                raise ValueError(message)
+        return GuardContracts(self.root, found & recorded, relocated)
 
     def _configured_manifest(self) -> tuple[tuple[str, ...], str] | None:
         manifest = load(self.root)
@@ -248,16 +258,6 @@ class CoreIAC:
     def _exists(self, path: str) -> bool:
         candidate = self.root / path
         return candidate.exists() or candidate.is_symlink()
-
-    def _relocated(self, gone: frozenset[GuardContract]) -> dict[GuardContract, GuardContract]:
-        result: dict[GuardContract, GuardContract] = {}
-        for entry in sorted(gone, key=lambda item: (item.path, item.owner, item.kind, item.shape)):
-            target = self._follow_relocations(entry)
-            if target is not None:
-                result[entry] = target
-        if len(set(result.values())) != len(result):
-            return {}
-        return result
 
     def _follow_relocations(self, entry: GuardContract) -> GuardContract | None:
         from sarj_iac_lint.guard_contracts import relocated_contract  # ruff: ignore[import-outside-top-level] -- load only for selected IaC contract analysis.

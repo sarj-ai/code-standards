@@ -46,14 +46,14 @@ class GuardContract:
 class GuardContracts:
     root: Path
     entries: frozenset[GuardContract]
-    relocations: Callable[[], frozenset[GuardContract]] | None = field(default=None, compare=False, repr=False)
+    relocations: Callable[[GuardContract], bool] | None = field(default=None, compare=False, repr=False)
 
     def accepts(self, path: Path, owner: Block, guard: Block) -> bool:
         relative = path.resolve().relative_to(self.root.resolve()).as_posix()
         contract = _contract(relative, owner, guard)
         if contract in self.entries:
             return True
-        return owner.type == "resource" and self.relocations is not None and contract in self.relocations()
+        return owner.type == "resource" and self.relocations is not None and self.relocations(contract)
 
 
 def relative_tf_path(value: str) -> str:
