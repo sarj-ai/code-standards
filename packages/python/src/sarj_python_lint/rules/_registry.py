@@ -315,7 +315,6 @@ from sarj_python_lint.rules.prefer_semantic_temporal_types import PreferSemantic
 from sarj_python_lint.rules.prefer_single_parametrize_contract import PreferSingleParametrizeContract
 from sarj_python_lint.rules.prefer_single_psycopg_cursor import PreferSinglePsycopgCursor
 from sarj_python_lint.rules.prefer_typed_cli import PreferTypedCli
-from sarj_python_lint.rules.prefer_typed_mapping_get import PreferTypedMappingGet
 from sarj_python_lint.rules.prefer_typed_settings_field import PreferTypedSettingsField
 from sarj_python_lint.rules.prefer_validated_uuid_comparison import PreferValidatedUuidComparison
 from sarj_python_lint.rules.preserve_json_merge_patch_nulls import PreserveJsonMergePatchNulls
@@ -410,7 +409,6 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         AsyncExecutorShutdown.id: AsyncExecutorShutdown,
         NanHiddenByBuiltinMin.id: NanHiddenByBuiltinMin,
         FailedProbeZeroThreshold.id: FailedProbeZeroThreshold,
-        PreferTypedMappingGet.id: PreferTypedMappingGet,
         PreferRuntimeValidation.id: PreferRuntimeValidation,
         PreferTypedCli.id: PreferTypedCli,
         PreferGroupedSettings.id: PreferGroupedSettings,
