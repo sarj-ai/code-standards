@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "6cef56a8c3b32b21da231a6e05e69497d39bc2ed76c716bf8566c83dc628146f",
-  "cliSha256": "cf4886a667c49a018191e499f4841ff8fa86a3cee48d87519f4672407aedaf86",
+  "catalogSha256": "3f2deffc6175e32e08b31ba1f02df8b6227d92a8ef639d193145cf199456946a",
+  "cliSha256": "40b2a74c031954e9debe1817a672f36e1840d06c0b3b27e4f1c5c2df00dfc72b",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -21964,30 +21964,30 @@
           "files": [
             {
               "path": "app.py",
-              "source": "from collections.abc import Callable\nfrom types import ModuleType\n\n\ndef load(import_module: Callable[[str], ModuleType]): ...\n"
+              "source": "def parse(raw: object) -> str:\n    if not isinstance(raw, str):\n        raise TypeError\n    return raw\n"
             }
           ],
           "fixedFiles": [],
           "focusPath": "app.py",
-          "id": "module-contract",
+          "id": "opaque-input",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "A module result has its standard type"
+          "title": "The parser checks an unknown input"
         },
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "app.py",
-              "source": "from collections.abc import Callable\n\n\ndef load(import_module: Callable[[str], object]): ...\n"
+              "source": "def receipt() -> dict[str, object]:\n    return {\"accepted\": True, \"id\": \"call\"}\n"
             }
           ],
           "fixedFiles": [],
           "focusPath": "app.py",
-          "id": "opaque-importer",
+          "id": "owned-record",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "The importer erases its module result"
+          "title": "The producer erases a known record shape"
         },
         {
           "expectedCount": 0,
