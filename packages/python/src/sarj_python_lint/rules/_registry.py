@@ -71,7 +71,6 @@ from sarj_python_lint.rules.no_injected_module_loader import NoInjectedModuleLoa
 from sarj_python_lint.rules.no_input_model_mutation import NoInputModelMutation
 from sarj_python_lint.rules.no_interpreter_source_arguments import NoInterpreterSourceArguments
 from sarj_python_lint.rules.no_invalid_argument_name_suppression import NoInvalidArgumentNameSuppression
-from sarj_python_lint.rules.no_isinstance_type_error_guard import NoIsinstanceTypeErrorGuard
 from sarj_python_lint.rules.no_loguru_exc_info import NoLoguruExcInfo
 from sarj_python_lint.rules.no_loguru_printf_format import NoLoguruPrintfFormat
 from sarj_python_lint.rules.no_mocked_pydantic_value_object import NoMockedPydanticValueObject
@@ -344,7 +343,6 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         PreserveJsonMergePatchNulls.id: PreserveJsonMergePatchNulls,
         NoPerCallTypeAdapter.id: NoPerCallTypeAdapter,
         NoPydanticValidatorDecorator.id: NoPydanticValidatorDecorator,
-        NoIsinstanceTypeErrorGuard.id: NoIsinstanceTypeErrorGuard,
         NoPerCallHttpClient.id: NoPerCallHttpClient,
         MergeConvergingAdjacentGuards.id: MergeConvergingAdjacentGuards,
         NoPydanticValidationOptOut.id: NoPydanticValidationOptOut,
