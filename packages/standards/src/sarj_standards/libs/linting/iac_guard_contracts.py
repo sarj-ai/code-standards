@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import asdict
+from collections.abc import Callable, Mapping
+from dataclasses import asdict, dataclass
 from functools import cache, cached_property, partial
 from itertools import batched, groupby
 import json
@@ -19,10 +20,10 @@ from sarj_standards.libs.typed_containers import is_object_list, is_object_mappi
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Iterator, Sequence
     from pathlib import Path
 
-    from sarj_iac_lint.guard_contracts import GuardContract, GuardContracts, ModuleSources
+    from sarj_iac_lint.guard_contracts import GuardContract, GuardContracts
 
 
 CONTRACT_PATH = ".sarj-terraform-guards.json"
@@ -35,13 +36,15 @@ _PENDING = "pending"
 _PROMOTION_PARENT_COUNT = 2
 _TREE_BATCH_SIZE = 64
 
+type _Sources = Callable[[str], Mapping[str, str]]
+
 
 class CoreIAC:
     def __init__(self, root: Path, *, staged: bool = False) -> None:
         self.root = root.resolve()
         self.staged = staged
         self.environment = staged_environment(self.root) if staged else isolated_environment()
-        self._readers: dict[str, ModuleSources] = {}
+        self._readers: dict[str, _Sources] = {}
 
     def initialize(self, paths: Sequence[str], *, original_revision: str) -> str:
         self._revision(original_revision)
@@ -86,13 +89,10 @@ class CoreIAC:
 
         @cache
         def relocated(contract: GuardContract) -> bool:
-            # A relocation keeps kind and text, so only matching gone guards need a history search.
-            origins = [
-                entry
-                for entry in gone
-                if (entry.kind, entry.shape) == (contract.kind, contract.shape) and follow(entry) == contract
+            same_text_origins = [
+                entry for entry in gone if (entry.kind, entry.shape) == (contract.kind, contract.shape)
             ]
-            return len(origins) == 1
+            return [follow(entry) for entry in same_text_origins].count(contract) == 1
 
         if not all(relocated(contract) for contract in added):
             message = "new or changed Terraform guard contract"
@@ -234,7 +234,9 @@ class CoreIAC:
     def _tree_modes(self, revision: str, paths: Sequence[str]) -> dict[str, str]:
         modes: dict[str, str] = {}
         for batch in batched(paths, _TREE_BATCH_SIZE, strict=False):
-            modes.update(_records(self._git("ls-tree", "-z", revision, "--", *batch)))
+            modes.update(
+                (record.path, record.mode) for record in _records(self._git("ls-tree", "-z", revision, "--", *batch))
+            )
         return modes
 
     def _current_contracts(self, entries: Sequence[GuardContract]) -> frozenset[GuardContract]:
@@ -244,16 +246,21 @@ class CoreIAC:
         present = [path for path in paths if self._exists(path)]
         current = frozenset(entry for path in present for entry in contracts_for_source(path, self._read_file(path)))
         if self.staged:
-            indexed = frozenset(
-                entry
-                for path, source in zip(present, self._index_files(present) if present else (), strict=True)
-                for entry in contracts_for_source(path, source)
-            )
-            absent = [path for path in paths if path not in present]
-            if indexed != current or (absent and self._git("ls-files", "-z", "--", *absent)):
-                message = "staged guard contracts differ from analyzed worktree"
-                raise ValueError(message)
+            self._check_staged_contracts(current, present, [path for path in paths if path not in present])
         return current
+
+    def _check_staged_contracts(
+        self, current: frozenset[GuardContract], present: Sequence[str], absent: Sequence[str]
+    ) -> None:
+        from sarj_iac_lint.guard_contracts import contracts_for_source  # ruff: ignore[import-outside-top-level] -- use the native guard parser after immutable provenance is verified.
+
+        sources = self._index_files(present) if present else ()
+        indexed = frozenset(
+            entry for path, source in zip(present, sources, strict=True) for entry in contracts_for_source(path, source)
+        )
+        if indexed != current or (absent and self._git("ls-files", "-z", "--", *absent)):
+            message = "staged guard contracts differ from analyzed worktree"
+            raise ValueError(message)
 
     def _exists(self, path: str) -> bool:
         candidate = self.root / path
@@ -267,7 +274,11 @@ class CoreIAC:
         for _ in range(_MAX_RELOCATIONS):
             try:
                 evidence = self._removal_evidence(current)
-                target = None if evidence is None else relocated_contract(current, *evidence)
+                target = (
+                    None
+                    if evidence is None
+                    else relocated_contract(current, evidence.before, evidence.after, evidence.directories)
+                )
                 if target is None or target in seen:
                     return None
                 if self._present(target):
@@ -278,7 +289,7 @@ class CoreIAC:
             current = target
         return None
 
-    def _removal_evidence(self, entry: GuardContract) -> tuple[ModuleSources, ModuleSources, frozenset[str]] | None:
+    def _removal_evidence(self, entry: GuardContract) -> _Evidence | None:
         if not self._git("rev-parse", "--verify", "--quiet", "HEAD", absent_ok=True):
             return None
         history = self._git(
@@ -294,14 +305,14 @@ class CoreIAC:
             entry.path,
         )
         versions = _path_versions(history)
-        contains = self._blobs_containing(entry, sorted({blob for _, blob in versions if blob}))
-        if versions and versions[0][1] in contains:
+        contains = self._blobs_containing(entry, sorted({version.blob for version in versions if version.blob}))
+        if versions and versions[0].blob in contains:
             return self._pending_evidence(entry)
         newer = None
-        for commit, blob in versions:
-            if blob in contains:
+        for version in versions:
+            if version.blob in contains:
                 return None if newer is None else self._commit_evidence(newer, entry)
-            newer = commit
+            newer = version.commit
         return None
 
     def _blobs_containing(self, entry: GuardContract, blobs: Sequence[str]) -> frozenset[str]:
@@ -316,20 +327,20 @@ class CoreIAC:
                 continue
         return frozenset(found)
 
-    def _commit_evidence(
-        self, commit: str, entry: GuardContract
-    ) -> tuple[ModuleSources, ModuleSources, frozenset[str]]:
+    def _commit_evidence(self, commit: str, entry: GuardContract) -> _Evidence:
         changed = self._git("diff-tree", "-r", "-z", "--name-only", "--no-renames", f"{commit}^1", commit)
-        return self._reader(f"{commit}^1"), self._reader(commit), _evidence_directories(entry, changed)
+        return _Evidence(self._reader(f"{commit}^1"), self._reader(commit), _evidence_directories(entry, changed))
 
-    def _pending_evidence(self, entry: GuardContract) -> tuple[ModuleSources, ModuleSources, frozenset[str]]:
-        return self._reader("HEAD"), self._reader(_PENDING), _evidence_directories(entry, self._pending_changes)
+    def _pending_evidence(self, entry: GuardContract) -> _Evidence:
+        return _Evidence(
+            self._reader("HEAD"), self._reader(_PENDING), _evidence_directories(entry, self._pending_changes)
+        )
 
     @cached_property
     def _pending_changes(self) -> str:
         if self.staged:
             return self._git("diff", "--cached", "-z", "--name-only", "--no-renames", "HEAD")
-        return self._git("diff", "-z", "--name-only", "--no-renames", "HEAD") + self._listing(
+        return self._git("diff", "-z", "--name-only", "--no-renames", "HEAD") + self._uncapped_git(
             "ls-files", "-z", "--others", "--exclude-standard"
         )
 
@@ -343,7 +354,7 @@ class CoreIAC:
                 return False
         return True
 
-    def _reader(self, tree: str) -> ModuleSources:
+    def _reader(self, tree: str) -> _Sources:
         if tree == _PENDING and not self.staged:
             tree = _WORKTREE
         if tree not in self._readers:
@@ -352,32 +363,33 @@ class CoreIAC:
 
     def _directory_sources(self, tree: str, directory: str) -> Mapping[str, str]:
         if tree == _WORKTREE:
-            folder = self.root / directory
-            if folder.is_symlink() or not folder.is_dir():
-                return {}
-            names = sorted(child.name for child in folder.iterdir() if child.is_file() and not child.is_symlink())
-            return {
-                path: self._read_file(path)
-                for name in names
-                if name.endswith(".tf")
-                for path in (posixpath.join(directory, name),)
-            }
+            return self._worktree_directory(directory)
         if tree == _PENDING:
-            listing = self._listing("ls-files", "--stage", "-z", "--", directory or ".")
-            prefix = ":"
-        else:
-            result = self._run(("ls-tree", "-z", f"{tree}:{directory}"))
-            if result.returncode:
-                return {}
-            listing = result.stdout.decode("utf-8")
-            prefix = f"{tree}:"
-        paths = [
-            path
-            for name, mode in _records(listing)
-            if mode == "100644" and name.endswith(".tf")
-            for path in (name if tree == _PENDING else posixpath.join(directory, name),)
-            if posixpath.dirname(path) == directory
+            listing = self._uncapped_git("ls-files", "--stage", "-z", "--", directory or ".")
+            records = [record for record in _records(listing) if posixpath.dirname(record.path) == directory]
+            return self._regular_tf_blobs(":", records)
+        result = self._run(("ls-tree", "-z", f"{tree}:{directory}"))
+        if result.returncode:
+            return {}
+        records = [
+            _Record(posixpath.join(directory, record.path), record.mode)
+            for record in _records(result.stdout.decode("utf-8"))
         ]
+        return self._regular_tf_blobs(f"{tree}:", records)
+
+    def _worktree_directory(self, directory: str) -> Mapping[str, str]:
+        folder = self.root / directory
+        if folder.is_symlink() or not folder.is_dir():
+            return {}
+        names = sorted(child.name for child in folder.iterdir() if child.is_file() and not child.is_symlink())
+        return {
+            path: self._read_file(path)
+            for path in (posixpath.join(directory, name) for name in names)
+            if path.endswith(".tf")
+        }
+
+    def _regular_tf_blobs(self, prefix: str, records: Sequence[_Record]) -> Mapping[str, str]:
+        paths = [record.path for record in records if record.mode == "100644" and record.path.endswith(".tf")]
         return dict(zip(paths, self._blobs([f"{prefix}{path}" for path in paths]) if paths else (), strict=True))
 
     def _verify_current(self, entries: Sequence[GuardContract]) -> None:
@@ -390,8 +402,8 @@ class CoreIAC:
 
     def _index_files(self, paths: Sequence[str]) -> tuple[str, ...]:
         modes: dict[str, str] = {}
-        for path, mode in _records(self._git("ls-files", "--stage", "-z", "--", *paths)):
-            modes.setdefault(path, mode)
+        for record in _records(self._git("ls-files", "--stage", "-z", "--", *paths)):
+            modes.setdefault(record.path, record.mode)
         if any(modes.get(path) != "100644" for path in paths):
             message = "contracted guard missing or not a regular file in active index"
             raise ValueError(message)
@@ -436,8 +448,7 @@ class CoreIAC:
             offset = header_end + 2 + size
         return tuple(blobs)
 
-    def _listing(self, *arguments: str) -> str:
-        # Recursive listings grow with the repository; blob reads keep the per-file limit.
+    def _uncapped_git(self, *arguments: str) -> str:
         result = self._run(arguments)
         result.check_returncode()
         return result.stdout.decode("utf-8")
@@ -490,26 +501,44 @@ def _entry_path(value: object) -> str:
     return relative_tf_path(path)
 
 
-def _records(listing: str) -> Iterator[tuple[str, str]]:
+@dataclass(frozen=True, slots=True)
+class _Record:
+    path: str
+    mode: str
+
+
+@dataclass(frozen=True, slots=True)
+class _PathVersion:
+    commit: str
+    blob: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class _Evidence:
+    before: _Sources
+    after: _Sources
+    directories: frozenset[str]
+
+
+def _records(listing: str) -> Iterator[_Record]:
     for record in listing.split("\0"):
         if record:
             metadata, path = record.split("\t", maxsplit=1)
-            yield path, metadata.split(maxsplit=1)[0]
+            yield _Record(path, metadata.split(maxsplit=1)[0])
 
 
-def _path_versions(history: str) -> list[tuple[str, str | None]]:
-    versions: list[tuple[str, str | None]] = []
+def _path_versions(history: str) -> list[_PathVersion]:
+    versions: list[_PathVersion] = []
     for line in history.splitlines():
         if _OID.fullmatch(line):
-            versions.append((line, None))
+            versions.append(_PathVersion(line, None))
         elif line.startswith(":") and versions:
             _, mode, _, blob, _ = line[1:].split("\t", maxsplit=1)[0].split(maxsplit=4)
-            versions[-1] = (versions[-1][0], blob if mode == "100644" else None)
+            versions[-1] = _PathVersion(versions[-1].commit, blob if mode == "100644" else None)
     return versions
 
 
 def _evidence_directories(entry: GuardContract, changed: str) -> frozenset[str]:
-    # Terraform rejects a `moved` block whose `from` is still declared, so it lands with the removal.
     directories = {posixpath.dirname(path) for path in changed.split("\0") if path.endswith(".tf")}
     return frozenset({posixpath.dirname(entry.path), *directories})
 

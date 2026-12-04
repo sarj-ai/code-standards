@@ -104,36 +104,57 @@ def relocated_contract(
     origin = (posixpath.dirname(contract.path), *contract.owner[1:])
     found: set[GuardContract] = set()
     for directory in sorted(set(evidence_directories)):
-        for _, moved in _blocks(after(directory), "moved"):
-            # Terraform reads `from` against the old configuration, whose module calls may be gone now.
-            source = _resolve(before, directory, moved.attribute("from"))
-            target = _resolve(after, directory, moved.attribute("to"))
-            if source is None or target is None or (source.directory, source.resource_type, source.name) != origin:
+        for moved in _blocks(after(directory), "moved"):
+            source = _resolve(before, directory, moved.block.attribute("from"))
+            target = _resolve(after, directory, moved.block.attribute("to"))
+            if (
+                source is None
+                or target is None
+                or (source.directory, source.resource_type, source.name) != origin
+                or target.resource_type != source.resource_type
+            ):
                 continue
-            if target.resource_type != source.resource_type:
-                continue
-            relocated = _carried_guard(contract, after(target.directory), target)
-            if relocated is not None and _same_inputs(relocated[1], (source, before), (target, after)):
-                found.add(relocated[0])
+            carried = _carried_guard(contract, target)
+            if carried is not None and _same_inputs(carried.guard, source, target):
+                found.add(carried.contract)
     return found.pop() if len(found) == 1 else None
 
 
 @dataclass(frozen=True, slots=True)
+class _Located:
+    path: str
+    block: Block
+
+
+@dataclass(frozen=True, slots=True)
+class _Call:
+    directory: str
+    block: Block
+
+
+@dataclass(frozen=True, slots=True)
 class _Target:
+    sources: ModuleSources
     directory: str
     resource_type: str
     name: str
-    calls: tuple[tuple[str, Block], ...]
+    calls: tuple[_Call, ...]
 
 
-def _blocks(sources: Mapping[str, str], block_type: str) -> tuple[tuple[str, Block], ...]:
-    found: list[tuple[str, Block]] = []
+@dataclass(frozen=True, slots=True)
+class _Carried:
+    contract: GuardContract
+    guard: Block
+
+
+def _blocks(sources: Mapping[str, str], block_type: str) -> tuple[_Located, ...]:
+    found: list[_Located] = []
     for path, source in sorted(sources.items()):
         parsed = document_result(source)
         if not isinstance(parsed, ParsedDocument):
             message = f"cannot establish a guard relocation from malformed HCL: {path}"
             raise TypeError(message)
-        found.extend((path, block) for block in parsed.root.blocks if block.type == block_type)
+        found.extend(_Located(path, block) for block in parsed.root.blocks if block.type == block_type)
     return tuple(found)
 
 
@@ -141,21 +162,21 @@ def _resolve(sources: ModuleSources, directory: str, attribute: Attribute | None
     segments = None if attribute is None else _address_segments(attribute.value)
     if segments is None or len(segments) % _RESOURCE_SEGMENTS or len(segments) < _RESOURCE_SEGMENTS:
         return None
-    calls: list[tuple[str, Block]] = []
+    calls: list[_Call] = []
     modules = segments[:-_RESOURCE_SEGMENTS]
     for kind, name in zip(modules[::2], modules[1::2], strict=True):
         if kind != "module":
             return None
-        matches = [block for _, block in _blocks(sources(directory), "module") if block.labels == (name,)]
+        matches = [found.block for found in _blocks(sources(directory), "module") if found.block.labels == (name,)]
         target = _local_module(directory, matches[0]) if len(matches) == 1 else None
         if target is None:
             return None
-        calls.append((directory, matches[0]))
+        calls.append(_Call(directory, matches[0]))
         directory = target
     resource_type, name = segments[-_RESOURCE_SEGMENTS:]
     if resource_type in {"module", "data"}:
         return None
-    return _Target(directory, resource_type, name, tuple(calls))
+    return _Target(sources, directory, resource_type, name, tuple(calls))
 
 
 def _address_segments(value: str) -> tuple[str, ...] | None:
@@ -189,85 +210,87 @@ def _local_module(directory: str, call: Block) -> str | None:
     return "" if target == "." else target
 
 
-def _carried_guard(
-    contract: GuardContract, sources: Mapping[str, str], target: _Target
-) -> tuple[GuardContract, Block] | None:
+def _carried_guard(contract: GuardContract, target: _Target) -> _Carried | None:
     carried = [
-        (relocated, guard)
-        for path, block in _blocks(sources, "resource")
-        if block.labels == (target.resource_type, target.name)
-        for guard in owned_guards(block)
-        if (relocated := _contract(path, block, guard)).kind == contract.kind and relocated.shape == contract.shape
+        _Carried(relocated, guard)
+        for found in _blocks(target.sources(target.directory), "resource")
+        if found.block.labels == (target.resource_type, target.name)
+        for guard in owned_guards(found.block)
+        if (relocated := _contract(found.path, found.block, guard)).kind == contract.kind
+        and relocated.shape == contract.shape
     ]
     return carried[0] if len(carried) == 1 else None
 
 
-def _same_inputs(guard: Block, source: tuple[_Target, ModuleSources], target: tuple[_Target, ModuleSources]) -> bool:
-    inputs = _inputs(guard)
-    if inputs is None:
+def _same_inputs(guard: Block, source: _Target, target: _Target) -> bool:
+    names = _only_variable_reads(guard)
+    if names is None:
         return False
-    for name in inputs:
-        before, after = _bound_input(name, *source), _bound_input(name, *target)
-        if before is None or before != after:
+    for name in names:
+        before = _unchanged_root_variable(name, source)
+        if before is None or before != _unchanged_root_variable(name, target):
             return False
     return True
 
 
-def _inputs(guard: Block) -> frozenset[str] | None:
-    # Any other identifier, `self` included, may read context the move changed, so it fails closed.
+def _only_variable_reads(guard: Block) -> frozenset[str] | None:
     names: set[str] = set()
-    expressions = [
-        expression
-        for attribute in guard.attributes
-        for expression in (attribute.value, *template_expressions(attribute.value))
-    ]
-    for expression in expressions:
-        parts = tokens(expression)
-        for index, part in enumerate(parts):
-            if not _IDENTIFIER.match(part):
-                continue
-            root, _, rest = part.partition(".")
-            if part in _LITERALS or (not rest and index + 1 < len(parts) and parts[index + 1] == "("):
-                continue
-            name = rest.split(".", 1)[0]
-            if root != "var" or not _IDENTIFIER.fullmatch(name):
+    for attribute in guard.attributes:
+        for expression in (attribute.value, *template_expressions(attribute.value)):
+            read = _expression_variables(expression)
+            if read is None:
                 return None
-            names.add(name)
+            names |= read
     for child in guard.blocks:
-        nested = _inputs(child)
+        nested = _only_variable_reads(child)
         if nested is None:
             return None
         names |= nested
     return frozenset(names)
 
 
-def _bound_input(name: str, target: _Target, sources: ModuleSources) -> str | None:
-    # Only a root variable passed through unchanged means the same before and after the change.
+def _expression_variables(expression: str) -> frozenset[str] | None:
+    parts = tokens(expression)
+    names: set[str] = set()
+    for index, part in enumerate(parts):
+        root, _, rest = part.partition(".")
+        is_call = not rest and index + 1 < len(parts) and parts[index + 1] == "("
+        if not _IDENTIFIER.match(part) or part in _LITERALS or is_call:
+            continue
+        name = rest.split(".", 1)[0]
+        if root != "var" or not _IDENTIFIER.fullmatch(name):
+            return None
+        names.add(name)
+    return frozenset(names)
+
+
+def _unchanged_root_variable(name: str, target: _Target) -> str | None:
     inner: list[Mapping[str, tuple[str, ...]] | None] = []
     directory = target.directory
-    for hop, call in reversed(target.calls):
-        inner.append(_declaration(sources(directory), name))
-        argument = call.attribute(name)
+    for call in reversed(target.calls):
+        inner.append(_declaration(target.sources(directory), name))
+        argument = call.block.attribute(name)
         forwarded = None if argument is None else literal_token(argument.value)
         if forwarded is None or not forwarded.startswith("var."):
             return None
         name = forwarded.removeprefix("var.")
-        directory = hop
-    root = _declaration(sources(directory), name)
+        directory = call.directory
+    root = _declaration(target.sources(directory), name)
     if root is None or not _IDENTIFIER.fullmatch(name):
         return None
-    return name if all(_passes_through(declaration, root) for declaration in inner) else None
+    return name if all(_passes_value_unchanged(declaration, root) for declaration in inner) else None
 
 
 def _declaration(sources: Mapping[str, str], name: str) -> Mapping[str, tuple[str, ...]] | None:
-    matches = [block for _, block in _blocks(sources, "variable") if block.labels == (name,)]
+    matches = [found.block for found in _blocks(sources, "variable") if found.block.labels == (name,)]
     if len(matches) != 1:
         return None
     return {attribute.name: tokens(attribute.value) for attribute in matches[0].attributes}
 
 
-def _passes_through(declaration: Mapping[str, tuple[str, ...]] | None, root: Mapping[str, tuple[str, ...]]) -> bool:
-    # A module input converts to its `type`, and swaps null for `default` only when `nullable = false`.
+def _passes_value_unchanged(
+    declaration: Mapping[str, tuple[str, ...]] | None, root: Mapping[str, tuple[str, ...]]
+) -> bool:
     if declaration is None or declaration.get("nullable", ("true",)) != ("true",):
         return False
     return "type" not in declaration or declaration["type"] == root.get("type")
