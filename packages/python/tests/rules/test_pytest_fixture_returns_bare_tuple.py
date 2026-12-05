@@ -784,3 +784,22 @@ def test_fixture_decorator_scan_does_not_copy_aliases_per_statement() -> None:
         tracemalloc.stop()
     assert [declaration.name for declaration in declarations] == ["pair"]
     assert peak < 8 * 1024 * 1024
+
+
+def test_fixture_decorator_scan_releases_alias_sets_as_decorators_rebind_them() -> None:
+    aliases = 1_400
+    source = "\n".join(
+        [
+            *(f"from pytest import fixture as f{index}" for index in range(aliases)),
+            *(f"@f{index}\ndef f{index}():\n    return 1, 2" for index in range(aliases)),
+        ]
+    )
+    tree = ast.parse(source)
+    tracemalloc.start()
+    try:
+        declarations = list(fixture_declarations(tree))
+        _current, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert [declaration.name for declaration in declarations] == [f"f{index}" for index in range(aliases)]
+    assert peak < 8 * 1024 * 1024

@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import ast
 from bisect import bisect_left
-from itertools import islice, pairwise
+from itertools import pairwise
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, ClassVar, NamedTuple, final, override
+from typing import TYPE_CHECKING, ClassVar, NamedTuple, override
 from weakref import WeakKeyDictionary
 
 from sarj_python_lint.rule_base import (
@@ -24,7 +24,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Iterator, Mapping
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -174,26 +174,37 @@ def fixture_declarations(tree: ast.Module) -> Iterator[FixtureDeclaration]:
 
 def _fixture_declarations(tree: ast.Module) -> Iterator[FixtureDeclaration]:
     decorated = [function for function in _discoverable_functions(tree) if function.node.decorator_list]
-    method_lines: dict[ast.ClassDef, set[int]] = {}
+    module_requests: dict[ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef, int] = {}
+    methods: dict[ast.ClassDef, dict[ast.FunctionDef | ast.AsyncFunctionDef, int]] = {}
     for node, owner in decorated:
-        if owner is not None:
-            method_lines.setdefault(owner, set()).add(node.lineno)
-    module = _DecoratorPrefixes(
-        tree.body, _NO_FIXTURE_DECORATORS, {(node if owner is None else owner).lineno for node, owner in decorated}
+        if owner is None:
+            module_requests[node] = node.lineno
+        else:
+            methods.setdefault(owner, {})[node] = node.lineno
+    module_requests.update((owner, owner.lineno) for owner in methods)
+    found: dict[ast.stmt, FixtureDeclaration] = {}
+    for target, state in _decorator_states(tree.body, _NO_FIXTURE_DECORATORS, module_requests):
+        match target:
+            case ast.ClassDef():
+                targets = _decorator_states(target.body, state, methods[target])
+            case _:
+                targets = ((target, state),)
+        for node, fixture_names in targets:
+            if declaration := _declaration(node, fixture_names):
+                found[node] = declaration
+    return (found[node] for node, _owner in decorated if node in found)
+
+
+def _declaration(
+    node: ast.FunctionDef | ast.AsyncFunctionDef, fixture_names: _FixtureDecorators
+) -> FixtureDeclaration | None:
+    fixture_name = _fixture_name(node, fixture_names)
+    if fixture_name is None:
+        return None
+    decorator = next(
+        dec for dec in node.decorator_list if _names_fixture(dec, fixture_names.names, fixture_names.roots)
     )
-    owners = {
-        owner: _DecoratorPrefixes(owner.body, module.before(owner.lineno), lines)
-        for owner, lines in method_lines.items()
-    }
-    for node, owner in decorated:
-        fixture_names = (module if owner is None else owners[owner]).before(node.lineno)
-        fixture_name = _fixture_name(node, fixture_names)
-        if fixture_name is None:
-            continue
-        decorator = next(
-            dec for dec in node.decorator_list if _names_fixture(dec, fixture_names.names, fixture_names.roots)
-        )
-        yield FixtureDeclaration(node, fixture_name, decorator)
+    return FixtureDeclaration(node, fixture_name, decorator)
 
 
 def _bare_tuple_results(tree: ast.Module) -> list[_TupleResult]:
@@ -251,32 +262,32 @@ def _decorators_before(
     before_line: int,
     inherited: _FixtureDecorators = _NO_FIXTURE_DECORATORS,
 ) -> _FixtureDecorators:
-    return _DecoratorPrefixes(statements, inherited, (before_line,)).before(before_line)
+    return next(_decorator_states(statements, inherited, {None: before_line}))[1]
 
 
-@final
-class _DecoratorPrefixes:
-    def __init__(self, statements: list[ast.stmt], inherited: _FixtureDecorators, before_lines: Iterable[int]) -> None:
-        self._lines = [statement.lineno for statement in statements]
-        self._ordered = all(left <= right for left, right in pairwise(self._lines))
-        self._states: dict[int, _FixtureDecorators] = {}
-        names, roots, modified = set(inherited.names), dict(inherited.roots), set(inherited.modified)
-        state, done = inherited, 0
-        for stop in sorted({self._stop(line) for line in before_lines}):
-            for statement in islice(statements, done, stop):
-                _advance(statement, inherited, names, roots, modified)
-            done = stop
-            if state.names != names or state.roots != roots or state.modified != modified:
-                state = _FixtureDecorators(frozenset(names), dict(roots), frozenset(modified))
-            self._states[stop] = state
-
-    def before(self, before_line: int) -> _FixtureDecorators:
-        return self._states[self._stop(before_line)]
-
-    def _stop(self, before_line: int) -> int:
-        if self._ordered:
-            return bisect_left(self._lines, before_line)
-        return next((index for index, line in enumerate(self._lines) if line >= before_line), len(self._lines))
+def _decorator_states[K](
+    statements: list[ast.stmt], inherited: _FixtureDecorators, requests: Mapping[K, int]
+) -> Iterator[tuple[K, _FixtureDecorators]]:
+    lines = [statement.lineno for statement in statements]
+    ordered = all(left <= right for left, right in pairwise(lines))
+    keys_by_stop: dict[int, list[K]] = {}
+    for key, before_line in requests.items():
+        stop = (
+            bisect_left(lines, before_line)
+            if ordered
+            else next((index for index, line in enumerate(lines) if line >= before_line), len(lines))
+        )
+        keys_by_stop.setdefault(stop, []).append(key)
+    names, roots, modified = set(inherited.names), dict(inherited.roots), set(inherited.modified)
+    state, done = inherited, 0
+    for stop in sorted(keys_by_stop):
+        for statement in statements[done:stop]:
+            _advance(statement, inherited, names, roots, modified)
+        done = stop
+        if state.names != names or state.roots != roots or state.modified != modified:
+            state = _FixtureDecorators(frozenset(names), dict(roots), frozenset(modified))
+        for key in keys_by_stop[stop]:
+            yield key, state
 
 
 def _advance(
