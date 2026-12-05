@@ -33,7 +33,6 @@ from sarj_standards.libs.adoption import doctor, manifest as adoption_manifest, 
 from sarj_standards.libs.diagnostics import baseline as diagnostic_baseline
 from sarj_standards.libs.json_boundary import parse_json
 from sarj_standards.libs.linting import repo_standards
-from sarj_standards.libs.linting.baseline_budget import without_baselined_diagnostics
 
 
 if TYPE_CHECKING:
@@ -758,7 +757,7 @@ def test_canonical_repository_gate_enforces_only_opted_in_new_warnings(
     if include_warnings:
         fingerprint = report.diagnostics[0].fingerprint
         assert fingerprint is not None
-        visible = without_baselined_diagnostics(report, {fingerprint: 1})
+        visible = api._without_baselined_diagnostics(report, {fingerprint: 1})  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- A real native warning must survive an exact central budget.
         assert visible.exit_code == 1
         assert visible.diagnostics == report.diagnostics
     arguments = ["--root", str(tmp_path), "check", "--format", "json"]

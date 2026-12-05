@@ -6,9 +6,9 @@ import sys
 from typing import Annotated
 
 from sarj_standards import __version__
+from sarj_standards.api import _without_baselined_diagnostics  # pyright: ignore[reportPrivateUsage]  # sarj-noqa: SARJ048 -- dogfood must apply the exact count-aware filter `code-standards check` uses without changing the released package.
 from sarj_standards.libs.diagnostics import Severity, baseline
 from sarj_standards.libs.linting.analysis import analyze
-from sarj_standards.libs.linting.baseline_budget import without_baselined_diagnostics
 from sarj_standards.libs.linting.runner import GroupedPaths
 from sarj_standards.libs.rules import RuleEngine, RuleId, RuleSelection, RuleSelector
 import typer
@@ -26,7 +26,7 @@ def main(
         expected_bundle_version=__version__,
         expected_catalog_digest=baseline.bundled_catalog_digest(),
     )
-    report = without_baselined_diagnostics(
+    report = _without_baselined_diagnostics(
         analyze(
             files,
             root=root,

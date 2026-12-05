@@ -59,7 +59,6 @@ from sarj_standards.libs.diagnostics import (
 from sarj_standards.libs.json_boundary import parse_json
 from sarj_standards.libs.linting import analysis as analysis_module, external as external_module, oxlint
 from sarj_standards.libs.linting.analysis import analyze as analyze_paths, normalize_native, report_from_tools
-from sarj_standards.libs.linting.baseline_budget import without_baselined_diagnostics
 from sarj_standards.libs.linting.policy import Policy
 from sarj_standards.libs.rules import RuleEngine, RuleId, RuleSelection, RuleSelector
 from sarj_standards.libs.schema_boundary import validate_local_schema
@@ -317,7 +316,7 @@ def test_native_policy_failure_preserves_warning_severity_in_every_report_format
     assert as_table(list_field(run, "results")[0])["level"] == "warning"
 
     normalized = api._with_warning_severity(report, frozenset({RuleSelector(RuleEngine.PYTHON, RuleId("unrelated"))}))  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal _with_warning_severity contract directly with controlled fixture data.
-    visible = without_baselined_diagnostics(normalized, {"a" * 64: 1})
+    visible = api._without_baselined_diagnostics(normalized, {"a" * 64: 1})  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal _without_baselined_diagnostics contract directly with controlled fixture data.
     assert visible.exit_code == 1
     assert visible.diagnostics == (warning,)
     assert visible.tools[0].policy_failed is True

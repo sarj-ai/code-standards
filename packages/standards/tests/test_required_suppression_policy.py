@@ -8,7 +8,6 @@ from sarj_standards import api
 from sarj_standards.libs.adoption.manifest import ExclusionOverride, Manifest
 from sarj_standards.libs.diagnostics import Completion, Conclusion, TrustMode, baseline
 from sarj_standards.libs.linting.analysis import analyze, report_from_tools
-from sarj_standards.libs.linting.baseline_budget import without_baselined_diagnostics
 from sarj_standards.libs.linting.external import analyze_external
 from sarj_standards.libs.linting.policy import Policy
 
@@ -83,7 +82,7 @@ def test_native_suppression_policy_cannot_be_excluded_or_baselined(
     assert "required-source-policy" in finding.tags
     assert not baseline.is_baselineable(finding)
     assert finding.fingerprint is not None
-    active = without_baselined_diagnostics(report, {finding.fingerprint: 100})
+    active = api._without_baselined_diagnostics(report, {finding.fingerprint: 100})  # ruff: ignore[private-member-access] -- exercise the full gate's existing-baseline filter.  # pyright: ignore[reportPrivateUsage]
     assert any(item.code == code for item in active.diagnostics)
 
 
@@ -105,7 +104,7 @@ def test_upstream_suppression_policy_cannot_be_excluded_or_baselined(tmp_path: P
     assert len(findings) == 1
     finding = findings[0]
     assert finding.fingerprint is not None
-    active = without_baselined_diagnostics(report, {finding.fingerprint: 100})
+    active = api._without_baselined_diagnostics(report, {finding.fingerprint: 100})  # ruff: ignore[private-member-access] -- exercise the full gate's existing-baseline filter.  # pyright: ignore[reportPrivateUsage]
     assert len(active.diagnostics) == 1
 
 

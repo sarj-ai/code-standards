@@ -14,7 +14,6 @@ from sarj_standards.libs.diagnostics import Completion, Diagnostic, Location, Po
 from sarj_standards.libs.json_boundary import parse_unique_json
 from sarj_standards.libs.linting import autofix, format_only, suppression_descriptions
 from sarj_standards.libs.linting.analysis import report_from_tools
-from sarj_standards.libs.linting.baseline_budget import without_baselined_diagnostics
 
 
 @dataclass(slots=True)
@@ -163,7 +162,7 @@ def test_baseline_guard_keeps_budgets_without_hiding_new_diagnostics(project: Pa
     budget = baseline.Budget({"a" * 64: 1}, None)
 
     scope = api._analysis_changed_scope(project, report, budget, staged=True, trusted=True)  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- exercise the real changed-line/budget seam with an installed formatter, without mocking analysis output.
-    filtered = without_baselined_diagnostics(report, budget.counts, changed_scope=scope)
+    filtered = api._without_baselined_diagnostics(report, budget.counts, changed_scope=scope)  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- verify actual budget filtering after source classification.
 
     assert filtered.diagnostics == ((existing, new) if changed_code else (new,))
 
@@ -202,7 +201,7 @@ def test_more_than_512_sources_keep_layout_proofs_and_baseline_budgets(project: 
     report = report_from_tools(project, (ToolReport("oxlint", Completion.COMPLETE, diagnostics=(*existing, new)),))
     budget = baseline.Budget({"a" * 64: len(names)}, None)
     scope = api._analysis_changed_scope(project, report, budget, staged=True, trusted=True)  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- exercise the real large changed-line/budget seam.
-    filtered = without_baselined_diagnostics(report, budget.counts, changed_scope=scope)
+    filtered = api._without_baselined_diagnostics(report, budget.counts, changed_scope=scope)  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- global budgets must retain new findings and semantic edits across batches.
     assert filtered.diagnostics == (existing[-1], new)
 
 
@@ -347,7 +346,7 @@ def test_native_python_type_ignore_description_retains_accepted_budget(tmp_path:
     assert fingerprint is not None
     budget = baseline.Budget({fingerprint: 1}, None)
     scope = api._analysis_changed_scope(tmp_path, current, budget, staged=True, trusted=True)  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- exercise native findings through the real staged compatibility seam.
-    filtered = without_baselined_diagnostics(current, budget.counts, changed_scope=scope)
+    filtered = api._without_baselined_diagnostics(current, budget.counts, changed_scope=scope)  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- verify accepted native fingerprints remain budgeted.
     assert filtered.diagnostics == ()
 
     policy = standards.analyze([str(source)], staged=True, trust=api.TrustMode.TRUSTED, rules=rules)
@@ -519,7 +518,7 @@ def test_python_description_proof_keeps_count_growth_and_required_floors(tmp_pat
     )
     budget = baseline.Budget({existing.fingerprint: 1, "f" * 64: 0, "e" * 64: 9}, None)
     scope = api._analysis_changed_scope(tmp_path, report, budget, staged=True, trusted=True)  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- actual native finding and lexical proof with count/new/floor controls.
-    filtered = without_baselined_diagnostics(report, budget.counts, changed_scope=scope)
+    filtered = api._without_baselined_diagnostics(report, budget.counts, changed_scope=scope)  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- one accepted occurrence cannot absorb growth or required findings.
     assert filtered.diagnostics == (existing, new, floor)
 
 
