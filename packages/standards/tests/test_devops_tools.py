@@ -598,3 +598,28 @@ def test_replaced_local_executable_is_attested_again(tmp_path: Path, monkeypatch
     with pytest.raises(NativeToolError, match=r"shfmt 3\.13\.0 is installed; exact version 3\.14\.1"):
         checked_tool("shfmt", root=tmp_path)
     assert probes.read_text(encoding="utf-8") == "probeprobe"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the local mise and shfmt fixtures are POSIX scripts")
+def test_mise_resolved_shfmt_is_looked_up_and_attested_once_per_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    installation = tmp_path / "installed"
+    probes = _local_shfmt(installation, "echo v3.14.1")
+    lookups = tmp_path / "lookups.log"
+    mise = tmp_path / "tools/mise"
+    mise.parent.mkdir()
+    mise.write_text(
+        "#!/bin/sh\n"
+        f'printf "%s " "$4" >> "{lookups}"\n'
+        f'case "$4" in where) echo "{installation}" ;; which) echo "{installation}/bin/shfmt" ;; *) exit 1 ;; esac\n',
+        encoding="utf-8",
+    )
+    mise.chmod(0o755)
+    monkeypatch.setenv("PATH", str(mise.parent))
+    monkeypatch.chdir(tmp_path)
+
+    assert [shell_ast.parse_shell("make test")["Type"] for _ in range(25)] == ["File"] * 25
+    assert [shell_ast.make_shell_parser()("make lint")["Type"] for _ in range(5)] == ["File"] * 5
+    assert lookups.read_text(encoding="utf-8") == "where which "
+    assert probes.read_text(encoding="utf-8") == "probe"

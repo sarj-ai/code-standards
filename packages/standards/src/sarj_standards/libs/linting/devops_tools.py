@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
+from itertools import chain
 import os
 from pathlib import Path
 import re
@@ -176,33 +178,27 @@ def _installed_tool(tool: NativeTool, *, root: Path, runner: ProcessExecutor, ma
         managed=managed,
         cwd=Path.cwd(),
         root=root,
-        environment=tuple(sorted(f"{name}={value}" for name, value in os.environ.items())),  # ruff: ignore[banned-api] -- executable resolution reads PATH and mise's environment.
+        environment=tuple(chain.from_iterable(os.environ.items())),  # ruff: ignore[banned-api] -- resolution and the inherited probe environment both read it.
     )
     with _LOCAL_ATTESTATIONS_LOCK:
         attestation = _LOCAL_ATTESTATIONS.setdefault(key, _LocalAttestation())
     with attestation.lock:
         cached = attestation.tool
-        if (
-            cached is not None
-            and attestation.identity is not None
-            and _executable_identity(cached) == attestation.identity
-        ):
-            return cached
+        if cached is not None and cached.executable is not None:
+            with suppress(OSError):
+                if _executable_identity(cached.executable) == attestation.identity:
+                    return cached
         attestation.tool = None
         resolved = _resolved_tool(tool, root=root, runner=runner, managed=managed)
-        attestation.identity = _executable_identity(resolved)
-        attestation.tool = resolved
+        if resolved.executable is not None:
+            attestation.identity = _executable_identity(resolved.executable)
+            attestation.tool = resolved
         return resolved
 
 
-def _executable_identity(tool: NativeTool) -> _ExecutableIdentity | None:
-    if tool.executable is None:
-        return None
-    try:
-        path = tool.executable.resolve(strict=True)
-        status = path.stat()
-    except OSError:
-        return None
+def _executable_identity(executable: Path) -> _ExecutableIdentity:
+    path = executable.resolve(strict=True)
+    status = path.stat()
     return _ExecutableIdentity(
         path=path, device=status.st_dev, inode=status.st_ino, size=status.st_size, modified_ns=status.st_mtime_ns
     )
