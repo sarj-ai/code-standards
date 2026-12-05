@@ -34,12 +34,9 @@ if ((status != 0)); then
   exit "$status"
 fi
 if [[ -n "$output" ]]; then
-  printf '%s\n' "$output" | awk '
-    NR <= 50 { print }
-    { last = $0 }
-    END {
-      if (NR > 51) printf "dogfood: %d additional output lines omitted; run .github/scripts/dogfood-python.py directly for full output\n", NR - 51
-      if (NR > 50) print last
-    }'
+  printf '%s\n' "$output" | awk -v full="${DOGFOOD_FULL_OUTPUT:-0}" '
+    /^code-standards/ || full == "1" || ++shown <= 50 { print; next }
+    { omitted++ }
+    END { if (omitted) printf "dogfood: %d diagnostic lines omitted; rerun with DOGFOOD_FULL_OUTPUT=1 for full output\n", omitted }'
 fi
 printf 'dogfood: %d Python rules, %d source files, 0 blocking diagnostics\n' "${#python_rules[@]}" "${#python_files[@]}"
