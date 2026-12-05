@@ -239,6 +239,37 @@ def test_policy_analysis_hides_only_exact_baselined_diagnostics(tmp_path: Path) 
     assert "baseline-notice" in to_sarif(policy)
 
 
+def test_baseline_prioritizes_error_over_warning_with_same_fingerprint(tmp_path: Path) -> None:
+    source = tmp_path / "service.py"
+    source.write_text(
+        "from pkg import RequestError, ResponseError\n\n"
+        "def is_request_error(error):\n"
+        "    if isinstance(error, RequestError):\n"
+        "        return True\n"
+        "    return False\n\n"
+        "def status(error):\n"
+        "    if isinstance(error, RequestError):\n"
+        "        return 400\n"
+        "    if isinstance(error, ResponseError):\n"
+        "        return 500\n"
+        "    return 200\n",
+        encoding="utf-8",
+    )
+    standards = api.Standards(tmp_path)
+    rules = ["python:prefer-match-type-dispatch"]
+    warning, error = standards.analyze([str(source)], rules=rules, mode=api.AnalysisMode.RAW).diagnostics
+    assert (warning.severity, error.severity) == (Severity.WARNING, Severity.ERROR)
+    assert warning.fingerprint == error.fingerprint
+    baseline_path = tmp_path / "diagnostic-baseline.json"
+    baseline_path.write_text(_policy_baseline((error,)), encoding="utf-8")
+    (tmp_path / MANIFEST_NAME).write_text(_manifest(baseline_path.name).render(), encoding="utf-8")
+
+    policy = standards.analyze([str(source)], rules=rules)
+
+    assert policy.diagnostics == (warning,)
+    assert policy.exit_code == 0
+
+
 @pytest.mark.parametrize("staged", [False, True], ids=("file-check", "staged-check"))
 @pytest.mark.parametrize(
     ("selector", "filename", "source", "published_fingerprint"),

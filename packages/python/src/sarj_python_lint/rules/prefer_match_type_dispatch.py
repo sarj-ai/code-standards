@@ -4,6 +4,7 @@ import ast
 import builtins
 from dataclasses import dataclass
 import inspect
+from itertools import pairwise
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, final, override
 
@@ -123,7 +124,7 @@ class PreferMatchTypeDispatch(ProjectRule):
         limitations=(
             "Safe fixes require a closed private nested synchronous helper with proven inert containing scopes and exact primitive literal callers. Only comment-free builtin class-check ladders on one parameter qualify; unknown subjects, callbacks, frame/closure escapes, sibling checks, grouped conditions, guards and custom classes remain review-only.",
             "General dispatch errors require two or more adjacent, unguarded `isinstance` branches over the same simple name. Repeated isinstance calls joined only by or on that same name are also checked; use an OR class pattern for shared behavior.",
-            "Other statement-level isinstance checks whose classes can be class patterns are warnings: an if/elif chain led by a positive check (optionally followed by `and` guards or OR-ed with `subject is None`), a negated check with a plain else, and a return or assignment of an isinstance-led `and` or of a conditional expression. Later checks of a terminating same-subject sequence join the first finding.",
+            "Other statement-level isinstance checks whose classes can be class patterns default to warnings, including an if/elif chain led by a positive check (optionally followed by `and` guards or OR-ed with `subject is None`), a negated check with a plain else, and a return or assignment of an isinstance-led `and` or of a conditional expression. These if findings are errors when the first two tests are bare `isinstance` calls on the same subject, with the second test in the first `elif` or the immediately following sibling `if` when the first `if` has a terminating body and no `else`. Later checks of a terminating same-subject sequence join the first finding.",
             "A single class test followed by an explicit is-not-None presence check can use an if when its fallback does nothing. A class-only match with that guard and one direct use of the optional value receives manual guidance. Preserve capture scope, short-circuit order and observable attribute reads. Structural patterns and meaningful fallbacks remain eligible for match.",
             "Asserts, comprehension and lambda filters, call arguments, nested conditional expressions, while tests, bare predicate returns, non-leading conjuncts, negated guards without else, and subjects other than names or attribute chains remain allowed because no match statement fits there cleanly. Classes must be builtins, file-local classes or non-typing imports; CONSTANT_STYLE names are presumed runtime type tuples. A keyword sub-pattern on a missing attribute falls through instead of raising AttributeError.",
             "Guarded dispatch over proven stdlib AST classes is an error; other proven classes retain a manual warning. Keep the type check first, preserve guard order and retain the fallback. Guards with assignment expressions, await or yield are excluded. Imported classes without source proof remain excluded; this extension has no automatic fix.",
@@ -665,9 +666,13 @@ def _single_check_findings(context: PythonFileContext, existing: list[Diagnostic
     subjects: dict[int, str] = {}
     findings: list[Diagnostic] = []
     for node in context.nodes(ast.If, ast.Return, ast.Assign, ast.AnnAssign):
+        severity = Severity.WARNING
         match node:
             case ast.If():
-                flagged = _starts_if_check(node, context.parents.get(node), checks, reported, subjects)
+                parent = context.parents.get(node)
+                flagged = _starts_if_check(node, parent, checks, reported, subjects)
+                if flagged and _has_two_bare_class_arms(node, parent, checks):
+                    severity = Severity.ERROR
             case _:
                 flagged = _value_checks_type(node.value, checks)
         if flagged:
@@ -679,10 +684,29 @@ def _single_check_findings(context: PythonFileContext, existing: list[Diagnostic
                     "SARJ080",
                     "Use match/case class patterns instead of this isinstance check; absorb subject attribute tests "
                     "as keyword sub-patterns, keep other conditions as case guards and use `case _` for the fallback.",
-                    severity=Severity.WARNING,
+                    severity=severity,
                 )
             )
     return findings
+
+
+def _has_two_bare_class_arms(node: ast.If, parent: ast.AST | None, checks: _CheckParser) -> bool:
+    if not isinstance(node.test, ast.Call) or (subject := checks.subject(node.test)) is None:
+        return False
+    match node.orelse:
+        case [ast.If(test=ast.Call() as test, col_offset=column)] if column == node.col_offset:
+            return checks.subject(test) == subject
+        case [] if parent is not None and body_terminates(node.body):
+            return any(
+                isinstance(following, ast.If)
+                and isinstance(following.test, ast.Call)
+                and checks.subject(following.test) == subject
+                for block in _statement_blocks(parent)
+                for current, following in pairwise(block)
+                if current is node
+            )
+        case _:
+            return False
 
 
 def _starts_if_check(

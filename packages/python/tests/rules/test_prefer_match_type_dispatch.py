@@ -2269,6 +2269,76 @@ def test_guarded_run_ending_in_reported_elif_ladder_has_one_finding() -> None:
 
 
 @pytest.mark.parametrize(
+    ("source", "line"),
+    [
+        (
+            (
+                "from app.models import HttpReadFailure, TransportReadFailure\n"
+                "def retry(self):\n"
+                "    if isinstance(self.failure, TransportReadFailure):\n        return True\n"
+                "    if isinstance(self.failure, HttpReadFailure):\n        return self.failure.retryable\n"
+                "    return False\n"
+            ),
+            3,
+        ),
+        (
+            (
+                "from pydantic import BaseModel\n"
+                "class LookupIssue(BaseModel):\n    pass\n"
+                "class VerificationDeadline(BaseModel):\n    pass\n"
+                "class VerificationSuccess(BaseModel):\n    pass\n"
+                "def classify(detail):\n"
+                "    if isinstance(detail, LookupIssue | VerificationDeadline):\n        kind = 'failed'\n"
+                "    elif isinstance(detail, VerificationSuccess):\n        kind = 'passed'\n"
+                "    else:\n        kind = 'unknown'\n"
+                "    return kind\n"
+            ),
+            9,
+        ),
+        (
+            (
+                "import httpx\n"
+                "class UnexpectedStatus(Exception):\n    pass\n"
+                "def status(exc):\n"
+                "    if isinstance(exc, UnexpectedStatus):\n        return exc.status_code\n"
+                "    if isinstance(exc, httpx.HTTPStatusError):\n        return exc.response.status_code\n"
+                "    return None\n"
+            ),
+            5,
+        ),
+    ],
+    ids=["attribute-subject", "model-union", "imported-exception"],
+)
+def test_flags_multi_arm_statement_type_dispatch_as_error(source: str, line: int) -> None:
+    [finding] = _check_all(source)
+    assert (finding.line, finding.col, finding.severity) == (line, 5, Severity.ERROR)
+    assert _SINGLE_CHECK in finding.message
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        (
+            "    if isinstance(e, ValueError) and cond:\n        return 1\n"
+            "    if isinstance(e, RequestError):\n        return 2\n"
+            "    if isinstance(e, ResponseError):\n        return 3\n"
+        ),
+        (
+            "    if isinstance(e, ValueError):\n        return 1\n"
+            "    elif cond:\n        return 2\n"
+            "    elif isinstance(e, RequestError):\n        return 3\n"
+        ),
+    ],
+    ids=["guarded-first-arm", "unrelated-second-arm"],
+)
+def test_warns_when_an_initial_class_test_is_guarded_or_missing(body: str) -> None:
+    source = f"from pkg import RequestError, ResponseError\ndef classify(e, cond):\n{body}"
+    [finding] = _check_all(source)
+    assert (finding.line, finding.col, finding.severity) == (3, 5, Severity.WARNING)
+    assert _SINGLE_CHECK in finding.message
+
+
+@pytest.mark.parametrize(
     "body",
     [
         "    renderer = session.tts\n    return isinstance(renderer, Adapter) and renderer.index is None\n",
@@ -2279,6 +2349,8 @@ def test_guarded_run_ending_in_reported_elif_ladder_has_one_finding() -> None:
         "    if isinstance(session, mod.Thing) and session.ready:\n        return 1\n    return 2\n",
         "    if not isinstance(session, Exception):\n        a = 1\n    else:\n        a = 2\n    return a\n",
         "    if session is None:\n        return 0\n    elif isinstance(session, Local):\n        return 1\n    return 2\n",
+        "    if isinstance(session, Adapter):\n        return 1\n    else:\n        return 2\n",
+        "    if isinstance(session, list):\n        return 1\n    if not isinstance(session, dict):\n        return 2\n",
     ],
     ids=[
         "return-conjunct",
@@ -2289,6 +2361,8 @@ def test_guarded_run_ending_in_reported_elif_ladder_has_one_finding() -> None:
         "module-class",
         "negated-else",
         "elif",
+        "single-else",
+        "positive-then-negated",
     ],
 )
 def test_flags_single_statement_type_check_as_warning(body: str) -> None:
@@ -2296,6 +2370,14 @@ def test_flags_single_statement_type_check_as_warning(body: str) -> None:
     [finding] = _check_all(source)
     assert finding.severity == Severity.WARNING
     assert _SINGLE_CHECK in finding.message
+
+
+def test_terminating_checks_on_different_subjects_warn_separately() -> None:
+    source = "def parse(first, second):\n    if isinstance(first, list):\n        return 1\n    if isinstance(second, dict):\n        return 2\n"
+    assert [(finding.line, finding.severity) for finding in _check_all(source)] == [
+        (2, Severity.WARNING),
+        (4, Severity.WARNING),
+    ]
 
 
 @pytest.mark.parametrize(
