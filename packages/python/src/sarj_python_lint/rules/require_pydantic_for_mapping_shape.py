@@ -47,6 +47,7 @@ _WRAPPERS = frozenset({"Annotated", "Final", "ClassVar", "Required", "NotRequire
 _MAX_DEPTH = 32
 _MAPPING_ARITY = 2
 _MIN_VALIDATED_KEYS = 3
+_VALIDATION_METHODS = frozenset({"model_validate", "model_validate_json", "validate_python", "validate_json"})
 _FIELD_MESSAGE = "Declare this opaque mapping field in a named Pydantic model or a precise internal record."
 _HEADER_MESSAGE = "Parse these HTTP header fields through a named Pydantic model or FastAPI Header contract; preserve fallback precedence, defaults and scalar parsing behavior."
 _SDK_MESSAGE = (
@@ -504,14 +505,10 @@ def _fixed_reads(facts: MappingShapeFacts) -> dict[ast.expr, str]:
     return findings
 
 
-@dataclass(frozen=True, slots=True)
-class _ValidationGroup:
-    function: ast.FunctionDef | ast.AsyncFunctionDef
-    binding: ast.AST
-
-
 def _validated_reads(facts: MappingShapeFacts) -> Iterator[ast.expr]:
-    groups: defaultdict[_ValidationGroup, defaultdict[str, list[ast.expr]]] = defaultdict(lambda: defaultdict(list))
+    groups: defaultdict[tuple[ast.FunctionDef | ast.AsyncFunctionDef, ast.AST], defaultdict[str, list[ast.expr]]] = (
+        defaultdict(lambda: defaultdict(list))
+    )
     for call in facts.context.nodes(ast.Call):
         if (
             (field := _validated_field(call, facts)) is None
@@ -522,25 +519,19 @@ def _validated_reads(facts: MappingShapeFacts) -> Iterator[ast.expr]:
         ):
             continue
         _, binding, key = site
-        groups[_ValidationGroup(function, binding)][key].append(field)
+        groups[function, binding][key].append(field)
     for reads in groups.values():
         if len(reads) >= _MIN_VALIDATED_KEYS:
             yield from chain.from_iterable(reads.values())
 
 
 def _validated_field(call: ast.Call, facts: MappingShapeFacts) -> ast.expr | None:
-    match call:
-        case ast.Call(
-            func=ast.Attribute(attr="model_validate" | "model_validate_json" | "validate_python" | "validate_json"),
-            args=[field, *_],
-        ):
-            pass
-        case _:
-            return None
-    match field:
-        case ast.Call(func=serializer) if facts.qualified(serializer, field) == "json.dumps":
-            field = field.args[0] if field.args else next((kw.value for kw in field.keywords if kw.arg == "obj"), field)
-        case _:
+    if not call.args or not isinstance(call.func, ast.Attribute) or call.func.attr not in _VALIDATION_METHODS:
+        return None
+    match call.args[0]:
+        case ast.Call(func=serializer, args=[inner, *_]) as outer if facts.qualified(serializer, outer) == "json.dumps":
+            field = inner
+        case field:
             pass
     return field if facts.field(field) is field else None
 
