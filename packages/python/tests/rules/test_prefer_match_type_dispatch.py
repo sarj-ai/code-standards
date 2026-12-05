@@ -28,7 +28,12 @@ def _check_all(source: str, path: str = "python/app/parser.py") -> list[Diagnost
 
 
 def _check(source: str, path: str = "python/app/parser.py") -> list[Diagnostic]:
-    return [finding for finding in _check_all(source, path) if _SINGLE_CHECK not in finding.message]
+    return [
+        finding
+        for finding in _check_all(source, path)
+        if _SINGLE_CHECK not in finding.message
+        and not finding.message.startswith("Use match/case class patterns for this isinstance dispatch on ")
+    ]
 
 
 _MIXED_PROBLEM = RuleProblem(
@@ -2269,7 +2274,7 @@ def test_guarded_run_ending_in_reported_elif_ladder_has_one_finding() -> None:
 
 
 @pytest.mark.parametrize(
-    ("source", "line"),
+    ("source", "line", "subject"),
     [
         (
             (
@@ -2280,6 +2285,7 @@ def test_guarded_run_ending_in_reported_elif_ladder_has_one_finding() -> None:
                 "    return False\n"
             ),
             3,
+            "self.failure",
         ),
         (
             (
@@ -2294,6 +2300,7 @@ def test_guarded_run_ending_in_reported_elif_ladder_has_one_finding() -> None:
                 "    return kind\n"
             ),
             9,
+            "detail",
         ),
         (
             (
@@ -2305,14 +2312,19 @@ def test_guarded_run_ending_in_reported_elif_ladder_has_one_finding() -> None:
                 "    return None\n"
             ),
             5,
+            "exc",
         ),
     ],
     ids=["attribute-subject", "model-union", "imported-exception"],
 )
-def test_flags_multi_arm_statement_type_dispatch_as_error(source: str, line: int) -> None:
+def test_flags_multi_arm_statement_type_dispatch_as_error(source: str, line: int, subject: str) -> None:
     [finding] = _check_all(source)
     assert (finding.line, finding.col, finding.severity) == (line, 5, Severity.ERROR)
-    assert _SINGLE_CHECK in finding.message
+    assert finding.message == (
+        f"Use match/case class patterns for this isinstance dispatch on '{subject}'; "
+        "keep other conditions as case guards, and end with `case _` for a fallback or "
+        "assert_never for a closed union."
+    )
 
 
 @pytest.mark.parametrize(

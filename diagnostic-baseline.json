@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "provenance": {
-    "bundleVersion": "9.228.0",
+    "bundleVersion": "9.229.0",
     "consumerBaseSha": "fb2c5ced14ed4bd55583b618c60be49fc94c6a20",
-    "catalogDigest": "0b1ca3a3d2776a94ddee4b494f01d8f550c540fce5ee87ddf46d06ee5ca4e7c1"
+    "catalogDigest": "00e381fd6eb2501dc458ada4b9e4764e588d89a0d402f7bbcac3f10943d830cf"
   },
   "diagnostics": [
     {
@@ -1916,6 +1916,146 @@
       "ruleId": "prefer-explicit-value-model-construction",
       "path": "packages/standards/src/sarj_standards/libs/rules/evaluation.py",
       "count": 2
+    },
+    {
+      "fingerprint": "3c75b9ce7cc1c8da6340d8941d06e36fc2a72ae26b26001b43fd14f547041aab",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-type-dispatch",
+      "path": "packages/iac/src/sarj_iac_lint/rules/no_dead_environment_input.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "fd86d8f58f00ce0989d2588db1749ce8f4dddc1b704c1fbbf0a2e15cd308027e",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-type-dispatch",
+      "path": "packages/python/src/sarj_python_lint/rules/_data_union_discriminator.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "3291d081eafa3714f044c3e479f9fa829320d8cf0c3433905c398ce7e23e0536",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-type-dispatch",
+      "path": "packages/python/src/sarj_python_lint/rules/async_mock_call_without_await_assertion.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "1d7c7d24be41ac41def0379f3cd6ea7acbf2a2233a9cc2d00ea0e335642f515c",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-type-dispatch",
+      "path": "packages/python/src/sarj_python_lint/rules/mock_without_spec.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "6fe3451334f8b5084333c01ffe719584eced36213c155ca05071407367444390",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-type-dispatch",
+      "path": "packages/python/src/sarj_python_lint/rules/mock_without_spec.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "053b972d02f527b07e3e7f97c5a080a73874548ecaea8144cf3e1c29cbc98624",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-type-dispatch",
+      "path": "packages/python/src/sarj_python_lint/rules/no_sys_path_mutation.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "75737edaf60a91c3e3f20004b2a9912724d212114f967252c59e4cc06ad87d1f",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-type-dispatch",
+      "path": "packages/python/src/sarj_python_lint/rules/no_tautological_expect.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "4532dee9bf9964c8de9235af8d686db4713ba9e4574fdf0255c26bee843cee44",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-type-dispatch",
+      "path": "packages/python/src/sarj_python_lint/rules/prefer_walrus_awaited_none_guard.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "4a6588a3ec62bae0165207e66362da56ed28d3aacb9a20183b6feb6d4c5594dd",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-type-dispatch",
+      "path": "packages/python/src/sarj_python_lint/rules/require_pydantic_for_mapping_shape.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "a898c9fb0252db771325a6e417b4e1e490d83aad7878e500187b01237330dd14",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-type-dispatch",
+      "path": "packages/sql/src/sarj_sql_lint/_autofix_literals.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "1aaa65bc51136a9b3ef17666e353625045b6b4abda686d82c2dc526854392e82",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-type-dispatch",
+      "path": "packages/sql/src/sarj_sql_lint/rules/no_noop_migration_down.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "c73242b6fb3420286600011c85cdf9aa82f48b4bd28000414d1212c9dd0badfa",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-type-dispatch",
+      "path": "packages/sql/src/sarj_sql_lint/rules/prefer_constrained_status.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "085001d61529bbede6ee6ea25364ff3f73a80313e7ba98316983a0410deef01a",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-type-dispatch",
+      "path": "packages/standards/src/sarj_standards/libs/linting/cloudbuild.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "92ddf5d1727c927a776c0fe7f7b637d061b45d0d20e22f809cdf24878bc16cea",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-type-dispatch",
+      "path": "packages/standards/src/sarj_standards/libs/linting/devops_programs.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "cc9de368d6244f8ab831dc51604b9df84ac39ccc1029ffadacda8b453fa12bbd",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-type-dispatch",
+      "path": "packages/standards/src/sarj_standards/libs/linting/devops_schema.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "56a52f10f186c7427f82b7caffc87433323805e785f854a311ec7b1593ac8155",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-type-dispatch",
+      "path": "packages/standards/src/sarj_standards/libs/linting/native_byte_process.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "7271c7e7c8dc65bc69905db05ef5e5d244f60bf12185be53071713970547a550",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-type-dispatch",
+      "path": "packages/standards/src/sarj_standards/libs/linting/text_rules/_slack_payload.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "295d738acb3d0752dd3a33a06d3a0ef8d60996596fe82ec870e45be53b595dae",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-type-dispatch",
+      "path": "packages/standards/src/sarj_standards/libs/linting/text_rules/slack_event_text_in_mrkdwn.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "ba5f5723efc462e2f6ef2f8a0f8c8d3614b02025266ade39ec783d291bf954ff",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-type-dispatch",
+      "path": "packages/standards/src/sarj_standards/libs/repository/comment_corpus.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "1767981c5aaf1c9986a20ff57fce2bd5900af0de7ef0f98086dfb7122dac7a28",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-type-dispatch",
+      "path": "packages/standards/tests/text_rules/test_cloudbuild_contract.py",
+      "count": 1
     },
     {
       "fingerprint": "579e96d461754f2881960cd3183010128876dba205d988f237ccb4b8a4923aca",

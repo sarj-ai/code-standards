@@ -924,30 +924,17 @@ def _without_baselined_diagnostics(
         remaining[fingerprint] = budget - 1
         return False
 
-    baselined_errors: list[set[int]] = [set() for _ in report.tools]
-    for item, indices in zip(report.tools, baselined_errors, strict=True):
-        if not item.policy_failed:
-            indices.update(
-                index
-                for index, diagnostic in enumerate(item.diagnostics)
-                if diagnostic.severity is Severity.ERROR and not active(diagnostic)
-            )
-
-    def filter_tool(item: ToolReport, hidden_errors: set[int]) -> ToolReport:
+    def filter_tool(item: ToolReport) -> ToolReport:
         if item.policy_failed:
             return item
-        diagnostics = tuple(
-            diagnostic
-            for index, diagnostic in enumerate(item.diagnostics)
-            if index not in hidden_errors and (diagnostic.severity is Severity.ERROR or active(diagnostic))
-        )
+        diagnostics = tuple(diagnostic for diagnostic in item.diagnostics if active(diagnostic))
         return replace(
             item,
             diagnostics=diagnostics,
             baselined_count=item.baselined_count + len(item.diagnostics) - len(diagnostics),
         )
 
-    tools = tuple(map(filter_tool, report.tools, baselined_errors, strict=True))
+    tools = tuple(filter_tool(item) for item in report.tools)
     if compatibility is not None and compatibility.issues:
         tools = (*tools, ToolReport("sarj-standards", Completion.FAILED, issues=tuple(compatibility.issues)))
     return report_from_tools(report.root, tools, coverage=report.coverage)

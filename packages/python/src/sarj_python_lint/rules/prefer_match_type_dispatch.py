@@ -667,12 +667,21 @@ def _single_check_findings(context: PythonFileContext, existing: list[Diagnostic
     findings: list[Diagnostic] = []
     for node in context.nodes(ast.If, ast.Return, ast.Assign, ast.AnnAssign):
         severity = Severity.WARNING
+        message = (
+            "Use match/case class patterns instead of this isinstance check; absorb subject attribute tests "
+            "as keyword sub-patterns, keep other conditions as case guards and use `case _` for the fallback."
+        )
         match node:
             case ast.If():
                 parent = context.parents.get(node)
                 flagged = _starts_if_check(node, parent, checks, reported, subjects)
-                if flagged and _has_two_bare_class_arms(node, parent, checks):
+                if flagged and (subject := _bare_class_dispatch_subject(node, parent, checks)) is not None:
                     severity = Severity.ERROR
+                    message = (
+                        f"Use match/case class patterns for this isinstance dispatch on '{subject}'; "
+                        "keep other conditions as case guards, and end with `case _` for a fallback or "
+                        "assert_never for a closed union."
+                    )
             case _:
                 flagged = _value_checks_type(node.value, checks)
         if flagged:
@@ -682,22 +691,21 @@ def _single_check_findings(context: PythonFileContext, existing: list[Diagnostic
                     node.lineno,
                     node.col_offset + 1,
                     "SARJ080",
-                    "Use match/case class patterns instead of this isinstance check; absorb subject attribute tests "
-                    "as keyword sub-patterns, keep other conditions as case guards and use `case _` for the fallback.",
+                    message,
                     severity=severity,
                 )
             )
     return findings
 
 
-def _has_two_bare_class_arms(node: ast.If, parent: ast.AST | None, checks: _CheckParser) -> bool:
+def _bare_class_dispatch_subject(node: ast.If, parent: ast.AST | None, checks: _CheckParser) -> str | None:
     if not isinstance(node.test, ast.Call) or (subject := checks.subject(node.test)) is None:
-        return False
+        return None
     match node.orelse:
         case [ast.If(test=ast.Call() as test, col_offset=column)] if column == node.col_offset:
-            return checks.subject(test) == subject
+            matches = checks.subject(test) == subject
         case [] if parent is not None and body_terminates(node.body):
-            return any(
+            matches = any(
                 isinstance(following, ast.If)
                 and isinstance(following.test, ast.Call)
                 and checks.subject(following.test) == subject
@@ -706,7 +714,8 @@ def _has_two_bare_class_arms(node: ast.If, parent: ast.AST | None, checks: _Chec
                 if current is node
             )
         case _:
-            return False
+            return None
+    return subject if matches else None
 
 
 def _starts_if_check(
