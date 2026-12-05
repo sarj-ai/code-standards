@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from types import MappingProxyType
 from typing import TYPE_CHECKING
@@ -466,18 +468,30 @@ def test_managed_knip_keeps_mise_queries_short_before_attesting_aliased_native_v
     ]
 
 
-def _local_shfmt(directory: Path, version_command: str) -> Path:
-    executable = directory / "bin" / "shfmt"
-    executable.parent.mkdir()
-    probes = directory / "probes.log"
-    executable.write_text(
+def _write_shfmt(executable: Path, probes: Path, version_command: str) -> None:
+    staged = executable.with_name(f"{executable.name}.staged")
+    staged.write_text(
         "#!/bin/sh\n"
         f'if [ "$1" = --version ]; then printf probe >> "{probes}"; {version_command}; fi\n'
         """printf '{"Type":"File","Stmts":[]}'\n""",
         encoding="utf-8",
     )
-    executable.chmod(0o755)
+    staged.chmod(0o755)
+    staged.replace(executable)
+
+
+def _local_shfmt(directory: Path, version_command: str) -> Path:
+    executable = directory / "bin" / "shfmt"
+    executable.parent.mkdir(parents=True)
+    probes = directory / "probes.log"
+    _write_shfmt(executable, probes, version_command)
     return probes
+
+
+def _versioned_root(directory: Path, version: str) -> Path:
+    directory.mkdir()
+    (directory / "VERSION").write_text(f"{version}\n", encoding="utf-8")
+    return directory
 
 
 def _failed_parse_seconds(match: str) -> float:
@@ -513,11 +527,74 @@ def test_local_shfmt_with_wrong_version_fails_every_parse(tmp_path: Path, monkey
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the local shfmt fixture is a POSIX script")
 def test_hanging_local_shfmt_probe_fails_within_its_bound(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    _local_shfmt(tmp_path, f"exec {shutil.which('sleep')} 30")
+    probes = _local_shfmt(tmp_path, f"exec {shutil.which('sleep')} 30")
     monkeypatch.setenv("PATH", str(tmp_path / "bin"))
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- shorten the owned version deadline so a real hung probe stays fast.
-        devops_tools, "_VERSION_QUERY_TIMEOUTS", MappingProxyType({"shfmt": 0.5})
+        devops_tools, "_VERSION_QUERY_TIMEOUTS", MappingProxyType({"shfmt": 2})
     )
 
-    assert max(_failed_parse_seconds(r"shfmt query timed out after 0\.5 seconds") for _ in range(2)) < 5
+    assert max(_failed_parse_seconds(r"shfmt query timed out after 2\.0 seconds") for _ in range(2)) < 5
+    assert probes.read_text(encoding="utf-8") == "probeprobe"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the local shfmt fixture is a POSIX script")
+def test_local_attestation_is_not_reused_from_another_working_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    current = _local_shfmt(tmp_path / "current", "echo v3.14.1")
+    stale = _local_shfmt(tmp_path / "stale", "echo v3.13.0")
+    monkeypatch.setenv("PATH", "bin")
+    monkeypatch.chdir(tmp_path / "current")
+    assert checked_tool("shfmt", root=tmp_path).executable == (tmp_path / "current/bin/shfmt").resolve()
+
+    monkeypatch.chdir(tmp_path / "stale")
+    with pytest.raises(NativeToolError, match=r"shfmt 3\.13\.0 is installed; exact version 3\.14\.1"):
+        checked_tool("shfmt", root=tmp_path)
+    assert [current.read_text(encoding="utf-8"), stale.read_text(encoding="utf-8")] == ["probe", "probe"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the local shfmt fixture is a POSIX script")
+def test_local_attestation_is_not_reused_for_another_probe_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    probes = _local_shfmt(tmp_path, 'read -r version < VERSION; echo "v$version"')
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+    current = _versioned_root(tmp_path / "current", "3.14.1")
+    stale = _versioned_root(tmp_path / "stale", "3.13.0")
+
+    assert checked_tool("shfmt", root=current).executable == (tmp_path / "bin/shfmt").resolve()
+    with pytest.raises(NativeToolError, match=r"shfmt 3\.13\.0 is installed; exact version 3\.14\.1"):
+        checked_tool("shfmt", root=stale)
+    assert probes.read_text(encoding="utf-8") == "probeprobe"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the local shfmt fixture is a POSIX script")
+def test_concurrent_first_callers_share_one_local_probe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    probes = _local_shfmt(tmp_path, f"{shutil.which('sleep')} 0.5; echo v3.14.1")
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+    start = threading.Barrier(8, timeout=30)
+
+    def attest(_caller: int) -> Path | None:
+        start.wait()
+        return checked_tool("shfmt", root=tmp_path).executable
+
+    with ThreadPoolExecutor(max_workers=8) as callers:
+        executables = set(callers.map(attest, range(8)))
+
+    assert executables == {(tmp_path / "bin/shfmt").resolve()}
+    assert probes.read_text(encoding="utf-8") == "probe"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the local shfmt fixture is a POSIX script")
+def test_replaced_local_executable_is_attested_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    probes = _local_shfmt(tmp_path, "echo v3.14.1")
+    executable = tmp_path / "bin/shfmt"
+    monkeypatch.setenv("PATH", str(executable.parent))
+    assert checked_tool("shfmt", root=tmp_path).executable == executable.resolve()
+    assert checked_tool("shfmt", root=tmp_path).executable == executable.resolve()
+
+    _write_shfmt(executable, probes, "echo v3.13.0")
+    with pytest.raises(NativeToolError, match=r"shfmt 3\.13\.0 is installed; exact version 3\.14\.1"):
+        checked_tool("shfmt", root=tmp_path)
+    assert probes.read_text(encoding="utf-8") == "probeprobe"

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 import os
 from pathlib import Path
 import re
@@ -8,6 +8,7 @@ import shutil
 import stat
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- catch bounded version-query failures.
 import sys
+import threading
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
@@ -112,10 +113,29 @@ _VERSION_QUERY_TIMEOUTS: Final = MappingProxyType({"knip": 15})
 class _LocalToolKey:
     tool: NativeTool
     managed: bool
+    cwd: Path
+    root: Path
     environment: tuple[str, ...]
 
 
-_ATTESTED_LOCAL_TOOLS: Final[dict[_LocalToolKey, NativeTool]] = {}
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _ExecutableIdentity:
+    path: Path
+    device: int
+    inode: int
+    size: int
+    modified_ns: int
+
+
+@dataclass(slots=True)
+class _LocalAttestation:
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    tool: NativeTool | None = None
+    identity: _ExecutableIdentity | None = None
+
+
+_LOCAL_ATTESTATIONS_LOCK: Final = threading.Lock()
+_LOCAL_ATTESTATIONS: Final[dict[_LocalToolKey, _LocalAttestation]] = {}
 
 
 class NativeToolError(ValueError):
@@ -154,11 +174,38 @@ def _installed_tool(tool: NativeTool, *, root: Path, runner: ProcessExecutor, ma
     key = _LocalToolKey(
         tool=tool,
         managed=managed,
+        cwd=Path.cwd(),
+        root=root,
         environment=tuple(sorted(f"{name}={value}" for name, value in os.environ.items())),  # ruff: ignore[banned-api] -- executable resolution reads PATH and mise's environment.
     )
-    if (attested := _ATTESTED_LOCAL_TOOLS.get(key)) is None:
-        attested = _ATTESTED_LOCAL_TOOLS[key] = _resolved_tool(tool, root=root, runner=runner, managed=managed)
-    return attested
+    with _LOCAL_ATTESTATIONS_LOCK:
+        attestation = _LOCAL_ATTESTATIONS.setdefault(key, _LocalAttestation())
+    with attestation.lock:
+        cached = attestation.tool
+        if (
+            cached is not None
+            and attestation.identity is not None
+            and _executable_identity(cached) == attestation.identity
+        ):
+            return cached
+        attestation.tool = None
+        resolved = _resolved_tool(tool, root=root, runner=runner, managed=managed)
+        attestation.identity = _executable_identity(resolved)
+        attestation.tool = resolved
+        return resolved
+
+
+def _executable_identity(tool: NativeTool) -> _ExecutableIdentity | None:
+    if tool.executable is None:
+        return None
+    try:
+        path = tool.executable.resolve(strict=True)
+        status = path.stat()
+    except OSError:
+        return None
+    return _ExecutableIdentity(
+        path=path, device=status.st_dev, inode=status.st_ino, size=status.st_size, modified_ns=status.st_mtime_ns
+    )
 
 
 def _resolved_tool(tool: NativeTool, *, root: Path, runner: ProcessExecutor, managed: bool) -> NativeTool:
