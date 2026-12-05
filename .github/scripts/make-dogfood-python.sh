@@ -22,11 +22,11 @@ if ((${#python_files[@]} == 0 || ${#python_rules[@]} == 0)); then
 fi
 rule_args=()
 for rule in "${python_rules[@]}"; do
-  rule_args+=(--rule "python:$rule")
+  rule_args+=(--rule "$rule")
 done
 set +e
-output="$(uv run --quiet --project packages/standards --frozen code-standards --root . check --trust-repository-code \
-  --jobs "$(((${1:-1} > 1) ? 2 : 1))" "${rule_args[@]}" -- "${python_files[@]}" 2>&1)"
+output="$(uv run --quiet --project packages/standards --frozen python .github/scripts/dogfood-python.py \
+  --jobs "${1:-1}" "${rule_args[@]}" -- "${python_files[@]}" 2>&1)"
 status=$?
 set -e
 if ((status != 0)); then
@@ -36,8 +36,10 @@ fi
 if [[ -n "$output" ]]; then
   printf '%s\n' "$output" | awk '
     NR <= 50 { print }
+    { last = $0 }
     END {
-      if (NR > 50) printf "dogfood: %d additional output lines omitted; run code-standards check directly for full output\n", NR - 50
+      if (NR > 51) printf "dogfood: %d additional output lines omitted; run .github/scripts/dogfood-python.py directly for full output\n", NR - 51
+      if (NR > 50) print last
     }'
 fi
 printf 'dogfood: %d Python rules, %d source files, 0 blocking diagnostics\n' "${#python_rules[@]}" "${#python_files[@]}"
