@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+import os
 from pathlib import Path
 import re
 import shutil
@@ -107,6 +108,16 @@ TOOLS: Final = MappingProxyType({spec.tool.name: spec.tool for spec in _MANAGED_
 _VERSION_QUERY_TIMEOUTS: Final = MappingProxyType({"knip": 15})
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _LocalToolKey:
+    tool: NativeTool
+    managed: bool
+    environment: tuple[str, ...]
+
+
+_ATTESTED_LOCAL_TOOLS: Final[dict[_LocalToolKey, NativeTool]] = {}
+
+
 class NativeToolError(ValueError):
     pass
 
@@ -138,6 +149,19 @@ def checked_runtime_tool(tool: NativeTool, *, root: Path, runner: ProcessExecuto
 
 
 def _installed_tool(tool: NativeTool, *, root: Path, runner: ProcessExecutor, managed: bool) -> NativeTool:
+    if runner is not DEFAULT_EXECUTOR:
+        return _resolved_tool(tool, root=root, runner=runner, managed=managed)
+    key = _LocalToolKey(
+        tool=tool,
+        managed=managed,
+        environment=tuple(sorted(f"{name}={value}" for name, value in os.environ.items())),  # ruff: ignore[banned-api] -- executable resolution reads PATH and mise's environment.
+    )
+    if (attested := _ATTESTED_LOCAL_TOOLS.get(key)) is None:
+        attested = _ATTESTED_LOCAL_TOOLS[key] = _resolved_tool(tool, root=root, runner=runner, managed=managed)
+    return attested
+
+
+def _resolved_tool(tool: NativeTool, *, root: Path, runner: ProcessExecutor, managed: bool) -> NativeTool:
     if executor_capabilities(runner).tool_resolution is ToolResolution.PROVIDED:
         return _attest(tool, root=root, runner=runner)
     adjacent = shutil.which(tool.name, path=str(Path(sys.executable).parent))

@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import shutil
 import subprocess
 import sys
+import time
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 import pytest
 
 from sarj_standards.libs.adoption import devops, doctor, lifecycle, manifest
-from sarj_standards.libs.linting import devops_tools
+from sarj_standards.libs.linting import devops_tools, shell_ast
 from sarj_standards.libs.linting.devops_tools import NativeToolError, checked_tool, installed_compose_version
 from sarj_standards.libs.linting.external import ProcessOutput, run_process
 from sarj_standards.libs.linting.process import ProcessCapabilities, ProcessRequest, RequestExecutor
@@ -461,3 +464,60 @@ def test_managed_knip_keeps_mise_queries_short_before_attesting_aliased_native_v
         ((str(mise), "--no-config", "--no-env", "--no-hooks", "which", "--tool", "npm:knip@6.48.0", "knip"), 5),
         ((str(executable), "--version"), 15),
     ]
+
+
+def _local_shfmt(directory: Path, version_command: str) -> Path:
+    executable = directory / "bin" / "shfmt"
+    executable.parent.mkdir()
+    probes = directory / "probes.log"
+    executable.write_text(
+        "#!/bin/sh\n"
+        f'if [ "$1" = --version ]; then printf probe >> "{probes}"; {version_command}; fi\n'
+        """printf '{"Type":"File","Stmts":[]}'\n""",
+        encoding="utf-8",
+    )
+    executable.chmod(0o755)
+    return probes
+
+
+def _failed_parse_seconds(match: str) -> float:
+    started = time.monotonic()
+    with pytest.raises(shell_ast.ShellParseError, match=match):
+        shell_ast.parse_shell("make test")
+    return time.monotonic() - started
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the local shfmt fixture is a POSIX script")
+def test_local_shfmt_is_attested_once_per_process_across_parses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    probes = _local_shfmt(tmp_path, "echo v3.14.1; exit 0")
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+    monkeypatch.chdir(tmp_path)
+
+    assert [shell_ast.parse_shell("make test")["Type"] for _ in range(25)] == ["File"] * 25
+    assert [shell_ast.make_shell_parser()("make lint")["Type"] for _ in range(5)] == ["File"] * 5
+    assert probes.read_text(encoding="utf-8") == "probe"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the local shfmt fixture is a POSIX script")
+def test_local_shfmt_with_wrong_version_fails_every_parse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    probes = _local_shfmt(tmp_path, "echo v3.13.0; exit 0")
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+    monkeypatch.chdir(tmp_path)
+
+    _failed_parse_seconds(r"shfmt 3\.13\.0 is installed; exact version 3\.14\.1")
+    _failed_parse_seconds(r"shfmt 3\.13\.0 is installed; exact version 3\.14\.1")
+    assert probes.read_text(encoding="utf-8") == "probeprobe"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the local shfmt fixture is a POSIX script")
+def test_hanging_local_shfmt_probe_fails_within_its_bound(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _local_shfmt(tmp_path, f"exec {shutil.which('sleep')} 30")
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- shorten the owned version deadline so a real hung probe stays fast.
+        devops_tools, "_VERSION_QUERY_TIMEOUTS", MappingProxyType({"shfmt": 0.5})
+    )
+
+    assert max(_failed_parse_seconds(r"shfmt query timed out after 0\.5 seconds") for _ in range(2)) < 5
