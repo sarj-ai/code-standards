@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from itertools import chain
 import os
 from pathlib import Path
 import re
@@ -8,13 +9,15 @@ import shutil
 import stat
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- catch bounded version-query failures.
 import sys
+import threading
+import time
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
 from sarj_standards._meta import CONFIGS_DIR
 from sarj_standards.libs.json_boundary import parse_json
 from sarj_standards.libs.linting.external import DEFAULT_EXECUTOR, ProcessExecutor, ProcessOutput, process_request
-from sarj_standards.libs.linting.process import ToolResolution, executor_capabilities
+from sarj_standards.libs.linting.process import ToolResolution, executor_capabilities, raise_if_cancelled
 from sarj_standards.libs.typed_containers import is_object_mapping
 
 
@@ -106,16 +109,50 @@ TOOLS: Final = MappingProxyType({spec.tool.name: spec.tool for spec in _MANAGED_
 
 
 _VERSION_QUERY_TIMEOUTS: Final = MappingProxyType({"knip": 15})
+_MEMOIZED_TOOLS: Final = frozenset({"shfmt", "shellcheck"})
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class _LocalToolKey:
     tool: NativeTool
     managed: bool
+    cwd: Path
+    root: Path
     environment: tuple[str, ...]
 
 
-_ATTESTED_LOCAL_TOOLS: Final[dict[_LocalToolKey, NativeTool]] = {}
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _ExecutableIdentity:
+    path: Path
+    device: int
+    inode: int
+    size: int
+    modified_ns: int
+    mode: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _Attested:
+    tool: NativeTool
+    identity: _ExecutableIdentity | None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _MiseInstall:
+    tool: NativeTool
+    owned: bool
+
+
+@dataclass(slots=True)
+class _AttestationSlot:
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    generation: int = 0
+    outcome: _Attested | Exception | None = None
+
+
+_CANCELLATION_POLL_SECONDS: Final = 0.05
+_LOCAL_ATTESTATIONS_LOCK: Final = threading.Lock()
+_LOCAL_ATTESTATIONS: Final[dict[_LocalToolKey, _AttestationSlot]] = {}
 
 
 class NativeToolError(ValueError):
@@ -149,19 +186,82 @@ def checked_runtime_tool(tool: NativeTool, *, root: Path, runner: ProcessExecuto
 
 
 def _installed_tool(tool: NativeTool, *, root: Path, runner: ProcessExecutor, managed: bool) -> NativeTool:
-    if runner is not DEFAULT_EXECUTOR:
-        return _resolved_tool(tool, root=root, runner=runner, managed=managed)
+    if runner is not DEFAULT_EXECUTOR or tool.name not in _MEMOIZED_TOOLS:
+        return _resolved_tool(tool, root=root, runner=runner, managed=managed).tool
+    bound = _version_query_seconds(tool)
+    deadline = time.monotonic() + bound
     key = _LocalToolKey(
         tool=tool,
         managed=managed,
-        environment=tuple(sorted(f"{name}={value}" for name, value in os.environ.items())),  # ruff: ignore[banned-api] -- executable resolution reads PATH and mise's environment.
+        cwd=Path.cwd(),
+        root=root,
+        environment=tuple(chain.from_iterable(os.environ.items())),  # ruff: ignore[banned-api] -- resolution and the inherited probe environment both read it.
     )
-    if (attested := _ATTESTED_LOCAL_TOOLS.get(key)) is None:
-        attested = _ATTESTED_LOCAL_TOOLS[key] = _resolved_tool(tool, root=root, runner=runner, managed=managed)
-    return attested
+    with _LOCAL_ATTESTATIONS_LOCK:
+        slot = _LOCAL_ATTESTATIONS.setdefault(key, _AttestationSlot())
+    seen = slot.generation
+    acquired = False
+    try:
+        while not acquired:
+            acquired = slot.lock.acquire(timeout=max(0.0, min(_CANCELLATION_POLL_SECONDS, deadline - time.monotonic())))
+            _raise_if_abandoned(tool, bound=bound, deadline=deadline)
+        waited = slot.generation != seen
+        match slot.outcome:
+            case Exception() as failure if waited:
+                raise failure
+            case _Attested() as attested if _unchanged(attested):
+                _raise_if_abandoned(tool, bound=bound, deadline=deadline)
+                return attested.tool
+            case _Attested(identity=None):
+                pass
+            case _:
+                _raise_if_abandoned(tool, bound=bound, deadline=deadline)
+                try:
+                    attested = _resolved_tool(tool, root=root, runner=runner, managed=managed)
+                except Exception as error:
+                    slot.outcome = error
+                    slot.generation += 1
+                    raise
+                slot.outcome = attested
+                slot.generation += 1
+                return attested.tool
+    finally:
+        if acquired:
+            slot.lock.release()
+    _raise_if_abandoned(tool, bound=bound, deadline=deadline)
+    return _resolved_tool(tool, root=root, runner=runner, managed=managed).tool
 
 
-def _resolved_tool(tool: NativeTool, *, root: Path, runner: ProcessExecutor, managed: bool) -> NativeTool:
+def _raise_if_abandoned(tool: NativeTool, *, bound: float, deadline: float) -> None:
+    raise_if_cancelled(None)
+    if time.monotonic() >= deadline:
+        msg = f"{tool.name} query timed out after {bound} seconds"
+        raise NativeToolError(msg)
+
+
+def _unchanged(attested: _Attested) -> bool:
+    try:
+        return attested.identity is not None and _executable_identity(attested.tool.executable) == attested.identity
+    except OSError:
+        return False
+
+
+def _executable_identity(executable: Path | None) -> _ExecutableIdentity | None:
+    if executable is None:
+        return None
+    path = executable.resolve(strict=True)
+    status = path.stat()
+    return _ExecutableIdentity(
+        path=path,
+        device=status.st_dev,
+        inode=status.st_ino,
+        size=status.st_size,
+        modified_ns=status.st_mtime_ns,
+        mode=status.st_mode,
+    )
+
+
+def _resolved_tool(tool: NativeTool, *, root: Path, runner: ProcessExecutor, managed: bool) -> _Attested:
     if executor_capabilities(runner).tool_resolution is ToolResolution.PROVIDED:
         return _attest(tool, root=root, runner=runner)
     adjacent = shutil.which(tool.name, path=str(Path(sys.executable).parent))
@@ -187,21 +287,30 @@ def _resolved_tool(tool: NativeTool, *, root: Path, runner: ProcessExecutor, man
         if first_error is not None:
             raise first_error from None
         raise
-    return _attest(installed, root=root, runner=runner)
+    return _attest(installed.tool, root=root, runner=runner, version_pinned=installed.owned)
 
 
-def _attest(tool: NativeTool, *, root: Path, runner: ProcessExecutor) -> NativeTool:
+def _attest(tool: NativeTool, *, root: Path, runner: ProcessExecutor, version_pinned: bool = False) -> _Attested:
+    before = _executable_identity(tool.executable)
     output = _version_output(
         _argv(tool, tool.version_args),
         root=root,
         runner=runner,
-        timeout_seconds=_VERSION_QUERY_TIMEOUTS.get(tool.name, 5),
+        timeout_seconds=_version_query_seconds(tool),
     )
     actual = _version(tool, output.stderr if tool.version_stderr else output.stdout)
     if output.returncode or actual != tool.version:
         msg = f"{tool.name} {actual} is installed; exact version {tool.version} is required"
         raise NativeToolError(msg)
-    return tool
+    if _executable_identity(tool.executable) != before:
+        msg = f"{tool.name} changed during its version query; attest it again"
+        raise NativeToolError(msg)
+    cacheable = version_pinned and before is not None and before.inode != 0
+    return _Attested(tool=tool, identity=before if cacheable else None)
+
+
+def _version_query_seconds(tool: NativeTool) -> float:
+    return float(_VERSION_QUERY_TIMEOUTS.get(tool.name, 5))
 
 
 def _version_output(
@@ -248,7 +357,7 @@ def installed_compose_version(root: Path, *, runner: ProcessExecutor = DEFAULT_E
     return exact if re.fullmatch(r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)", exact) is not None else None
 
 
-def _mise_tool(tool: NativeTool, *, root: Path, runner: ProcessExecutor) -> NativeTool:
+def _mise_tool(tool: NativeTool, *, root: Path, runner: ProcessExecutor) -> _MiseInstall:
     mise = shutil.which("mise")
     if mise is None:
         msg = f"{tool.name} {tool.version} is missing; run explicit setup to install pinned native tools"
@@ -266,6 +375,7 @@ def _mise_tool(tool: NativeTool, *, root: Path, runner: ProcessExecutor) -> Nati
         msg = f"mise has no unambiguous installed {tool.name} {tool.version}; run explicit setup"
         raise NativeToolError(msg)
     installation = Path(lines[0]).resolve(strict=True)
+    mise_owned = installation.is_relative_to(Path(lines[0]).parent.parent.resolve())
     binary = "docker-compose" if tool.name == "docker" else tool.name
     output = _version_output(
         (
@@ -290,7 +400,9 @@ def _mise_tool(tool: NativeTool, *, root: Path, runner: ProcessExecutor) -> Nati
     if not stat.S_ISREG(resolved.stat().st_mode):
         msg = f"mise's installed {tool.name} does not expose one regular native executable"
         raise NativeToolError(msg)
-    return replace(tool, executable=resolved, standalone_compose=tool.name == "docker")
+    return _MiseInstall(
+        tool=replace(tool, executable=resolved, standalone_compose=tool.name == "docker"), owned=mise_owned
+    )
 
 
 def _argv(tool: NativeTool, args: tuple[str, ...]) -> tuple[str, ...]:
