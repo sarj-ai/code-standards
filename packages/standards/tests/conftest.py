@@ -1,8 +1,15 @@
 from __future__ import annotations
 
 import os
+from typing import TYPE_CHECKING
 
 import pytest
+
+from sarj_standards.libs.linting import devops_tools
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 @pytest.fixture(autouse=True)
@@ -11,6 +18,19 @@ def isolate_enclosing_git_hook(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in tuple(os.environ):  # ruff: ignore[banned-api] -- tests must sanitize inherited hook routing.
         if name.startswith("GIT_"):
             monkeypatch.delenv(name)
+
+
+@pytest.fixture(autouse=True)
+def forget_local_attestations(monkeypatch: pytest.MonkeyPatch) -> Callable[[], None]:
+    """Start every test, or a test's later phase, without process-cached native attestations."""
+
+    def forget() -> None:
+        monkeypatch.setattr(  # sarj-noqa: SARJ445 -- isolate the process-lifetime attestation memo per test.
+            devops_tools, "_LOCAL_ATTESTATIONS", {}
+        )
+
+    forget()
+    return forget
 
 
 def _failure_preview(report: pytest.TestReport) -> str:

@@ -1,24 +1,35 @@
 from __future__ import annotations
 
+from concurrent.futures import Future
+from contextlib import suppress
 from dataclasses import dataclass, replace
+from itertools import chain
+import os
 from pathlib import Path
 import re
 import shutil
 import stat
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- catch bounded version-query failures.
 import sys
+import threading
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
 from sarj_standards._meta import CONFIGS_DIR
 from sarj_standards.libs.json_boundary import parse_json
 from sarj_standards.libs.linting.external import DEFAULT_EXECUTOR, ProcessExecutor, ProcessOutput, process_request
-from sarj_standards.libs.linting.process import ToolResolution, executor_capabilities
+from sarj_standards.libs.linting.process import (
+    ProcessCancelledError,
+    ToolResolution,
+    current_cancellation,
+    executor_capabilities,
+    raise_if_cancelled,
+)
 from sarj_standards.libs.typed_containers import is_object_mapping
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,6 +118,35 @@ TOOLS: Final = MappingProxyType({spec.tool.name: spec.tool for spec in _MANAGED_
 _VERSION_QUERY_TIMEOUTS: Final = MappingProxyType({"knip": 15})
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _LocalToolKey:
+    tool: NativeTool
+    managed: bool
+    cwd: Path
+    root: Path
+    environment: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _ExecutableIdentity:
+    path: Path
+    device: int
+    inode: int
+    size: int
+    modified_ns: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _Attested:
+    tool: NativeTool
+    identity: _ExecutableIdentity | None
+
+
+_CANCELLATION_POLL_SECONDS: Final = 0.05
+_LOCAL_ATTESTATIONS_LOCK: Final = threading.Lock()
+_LOCAL_ATTESTATIONS: Final[dict[_LocalToolKey, Future[_Attested]]] = {}
+
+
 class NativeToolError(ValueError):
     pass
 
@@ -138,6 +178,74 @@ def checked_runtime_tool(tool: NativeTool, *, root: Path, runner: ProcessExecuto
 
 
 def _installed_tool(tool: NativeTool, *, root: Path, runner: ProcessExecutor, managed: bool) -> NativeTool:
+    if runner is not DEFAULT_EXECUTOR:
+        return _resolved_tool(tool, root=root, runner=runner, managed=managed).tool
+    key = _LocalToolKey(
+        tool=tool,
+        managed=managed,
+        cwd=Path.cwd(),
+        root=root,
+        environment=tuple(chain.from_iterable(os.environ.items())),  # ruff: ignore[banned-api] -- resolution and the inherited probe environment both read it.
+    )
+    while True:
+        claim: Future[_Attested] = Future()
+        with _LOCAL_ATTESTATIONS_LOCK:
+            shared = _LOCAL_ATTESTATIONS.setdefault(key, claim)
+        if shared is claim:
+            return _publish_attestation(
+                key, claim, lambda: _resolved_tool(tool, root=root, runner=runner, managed=managed)
+            )
+        try:
+            attested = _awaited_attestation(shared)
+        except ProcessCancelledError:
+            raise_if_cancelled(None)
+            continue
+        if attested.identity is None:
+            return attested.tool
+        with suppress(OSError):
+            if _executable_identity(attested.tool.executable) == attested.identity:
+                return attested.tool
+        _forget_attestation(key, shared)
+
+
+def _awaited_attestation(pending: Future[_Attested]) -> _Attested:
+    cancellation = current_cancellation()
+    while cancellation is not None and not pending.done():
+        if cancellation.wait(_CANCELLATION_POLL_SECONDS):
+            raise_if_cancelled(None)
+    return pending.result()
+
+
+def _publish_attestation(key: _LocalToolKey, claim: Future[_Attested], attest: Callable[[], _Attested]) -> NativeTool:
+    try:
+        attested = attest()
+    except BaseException as error:
+        _forget_attestation(key, claim)
+        claim.set_exception(error)
+        raise
+    if attested.identity is None:
+        _forget_attestation(key, claim)
+    claim.set_result(attested)
+    return attested.tool
+
+
+def _forget_attestation(key: _LocalToolKey, attestation: Future[_Attested]) -> None:
+    with _LOCAL_ATTESTATIONS_LOCK:
+        if _LOCAL_ATTESTATIONS.get(key) is attestation:
+            _LOCAL_ATTESTATIONS.pop(key)
+
+
+def _executable_identity(executable: Path | None) -> _ExecutableIdentity | None:
+    if executable is None:
+        return None
+    path = executable.resolve(strict=True)
+    status = path.stat()
+    return _ExecutableIdentity(
+        path=path, device=status.st_dev, inode=status.st_ino, size=status.st_size, modified_ns=status.st_mtime_ns
+    )
+
+
+def _resolved_tool(tool: NativeTool, *, root: Path, runner: ProcessExecutor, managed: bool) -> _Attested:
     if executor_capabilities(runner).tool_resolution is ToolResolution.PROVIDED:
         return _attest(tool, root=root, runner=runner)
     adjacent = shutil.which(tool.name, path=str(Path(sys.executable).parent))
@@ -166,7 +274,8 @@ def _installed_tool(tool: NativeTool, *, root: Path, runner: ProcessExecutor, ma
     return _attest(installed, root=root, runner=runner)
 
 
-def _attest(tool: NativeTool, *, root: Path, runner: ProcessExecutor) -> NativeTool:
+def _attest(tool: NativeTool, *, root: Path, runner: ProcessExecutor) -> _Attested:
+    before = _executable_identity(tool.executable)
     output = _version_output(
         _argv(tool, tool.version_args),
         root=root,
@@ -177,7 +286,8 @@ def _attest(tool: NativeTool, *, root: Path, runner: ProcessExecutor) -> NativeT
     if output.returncode or actual != tool.version:
         msg = f"{tool.name} {actual} is installed; exact version {tool.version} is required"
         raise NativeToolError(msg)
-    return tool
+    unchanged = before is not None and before.inode != 0 and _executable_identity(tool.executable) == before
+    return _Attested(tool=tool, identity=before if unchanged else None)
 
 
 def _version_output(
