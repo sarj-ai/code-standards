@@ -70,7 +70,7 @@ def test_python_dogfood_keeps_literal_paths_and_rejects_partial_inventory(
     monkeypatch.setenv("OUTPUT_LINES", str(output_lines))
     monkeypatch.setenv("CHECK_STATUS", str(expected))
     result = subprocess.run(
-        ("bash", str(_SCRIPTS / "make-dogfood-python.sh"), "2"),
+        ("bash", str(_SCRIPTS / "make-dogfood-python.sh"), "4"),
         cwd=tmp_path,
         text=True,
         capture_output=True,
@@ -85,7 +85,7 @@ def test_python_dogfood_keeps_literal_paths_and_rejects_partial_inventory(
     else:
         argv = parse_json(arguments.read_text(encoding="utf-8"))
         assert isinstance(argv, list)
-        assert list(argv[-6:]) == ["--rule", "first-rule", "--rule", "second-rule", "--", source]
+        assert list(argv[-6:]) == ["--rule", "python:first-rule", "--rule", "python:second-rule", "--", source]
         assert list(argv[argv.index("--jobs") + 1 : argv.index("--jobs") + 2]) == ["2"]
         diagnostics = [f"native diagnostic {number}" for number in range(output_lines)]
         if failure:
@@ -95,7 +95,7 @@ def test_python_dogfood_keeps_literal_paths_and_rejects_partial_inventory(
             if output_lines > 50:
                 displayed.append(
                     f"dogfood: {output_lines - 50} additional output lines omitted; "
-                    "run sarj-python-lint check directly for full output"
+                    "run code-standards check directly for full output"
                 )
             displayed.append("dogfood: 2 Python rules, 1 source files, 0 blocking diagnostics")
             assert result.stdout == "\n".join(displayed) + "\n"
