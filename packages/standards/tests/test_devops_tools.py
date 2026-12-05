@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
 import shutil
 import subprocess
 import sys
@@ -15,13 +17,18 @@ from sarj_standards.libs.adoption import devops, doctor, lifecycle, manifest
 from sarj_standards.libs.linting import devops_tools, shell_ast
 from sarj_standards.libs.linting.devops_tools import NativeToolError, checked_tool, installed_compose_version
 from sarj_standards.libs.linting.external import ProcessOutput, run_process
-from sarj_standards.libs.linting.process import ProcessCapabilities, ProcessRequest, RequestExecutor
+from sarj_standards.libs.linting.process import (
+    ProcessCancelledError,
+    ProcessCapabilities,
+    ProcessRequest,
+    RequestExecutor,
+    initialize_process_cancellation,
+)
 from tests.process_fakes import FakeProcessExecutor
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
-    from pathlib import Path
 
 
 def test_required_tools_match_dockerfile_variants_and_skip_ignore_files(tmp_path: Path) -> None:
@@ -468,8 +475,7 @@ def test_managed_knip_keeps_mise_queries_short_before_attesting_aliased_native_v
     ]
 
 
-def _write_shfmt(executable: Path, probes: Path, version_command: str) -> None:
-    staged = executable.with_name(f"{executable.name}.staged")
+def _stage_shfmt(staged: Path, probes: Path, version_command: str) -> None:
     staged.write_text(
         "#!/bin/sh\n"
         f'if [ "$1" = --version ]; then printf probe >> "{probes}"; {version_command}; fi\n'
@@ -477,6 +483,11 @@ def _write_shfmt(executable: Path, probes: Path, version_command: str) -> None:
         encoding="utf-8",
     )
     staged.chmod(0o755)
+
+
+def _write_shfmt(executable: Path, probes: Path, version_command: str) -> None:
+    staged = executable.with_name(f"{executable.name}.staged")
+    _stage_shfmt(staged, probes, version_command)
     staged.replace(executable)
 
 
@@ -623,3 +634,136 @@ def test_mise_resolved_shfmt_is_looked_up_and_attested_once_per_process(
     assert [shell_ast.make_shell_parser()("make lint")["Type"] for _ in range(5)] == ["File"] * 5
     assert lookups.read_text(encoding="utf-8") == "where which "
     assert probes.read_text(encoding="utf-8") == "probe"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the local shfmt fixture is a POSIX script")
+def test_callers_waiting_on_a_hung_probe_share_its_single_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    probes = _local_shfmt(tmp_path, f"exec {shutil.which('sleep')} 30")
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- shorten the owned version deadline so a real hung probe stays fast.
+        devops_tools, "_VERSION_QUERY_TIMEOUTS", MappingProxyType({"shfmt": 2})
+    )
+    start = threading.Barrier(3, timeout=30)
+
+    def attest(_caller: int) -> float:
+        start.wait()
+        started = time.monotonic()
+        with pytest.raises(NativeToolError, match=r"shfmt query timed out after 2\.0 seconds"):
+            checked_tool("shfmt", root=tmp_path)
+        return time.monotonic() - started
+
+    with ThreadPoolExecutor(max_workers=3) as callers:
+        elapsed = list(callers.map(attest, range(3)))
+
+    assert max(elapsed) < 3.5
+    assert probes.read_text(encoding="utf-8") == "probe"
+    with pytest.raises(NativeToolError, match="query timed out"):
+        checked_tool("shfmt", root=tmp_path)
+    assert probes.read_text(encoding="utf-8") == "probeprobe"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the local shfmt fixture is a POSIX script")
+def test_executable_replaced_during_its_probe_is_attested_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    executable = tmp_path / "bin/shfmt"
+    upgrade = tmp_path / "bin/shfmt.upgrade"
+    probes = _local_shfmt(tmp_path, f'{shutil.which("mv")} "{upgrade}" "$0"; echo v3.14.1')
+    _stage_shfmt(upgrade, probes, "echo v3.13.0")
+    monkeypatch.setenv("PATH", str(executable.parent))
+
+    assert checked_tool("shfmt", root=tmp_path).executable == executable.resolve()
+    assert not upgrade.exists()
+    with pytest.raises(NativeToolError, match=r"shfmt 3\.13\.0 is installed; exact version 3\.14\.1"):
+        checked_tool("shfmt", root=tmp_path)
+    assert probes.read_text(encoding="utf-8") == "probeprobe"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the local shfmt fixture is a POSIX script")
+def test_executable_without_a_unique_inode_is_attested_on_every_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    probes = _local_shfmt(tmp_path, "echo v3.14.1")
+    executable = tmp_path / "bin/shfmt"
+    monkeypatch.setenv("PATH", str(executable.parent))
+    native_stat = Path.stat
+
+    def stat_without_inode(path: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+        status = native_stat(path, follow_symlinks=follow_symlinks)
+        return os.stat_result((status.st_mode, 0, *tuple(status)[2:]), {"st_mtime_ns": status.st_mtime_ns})
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- model Windows file systems that report no unique st_ino.
+        Path, "stat", stat_without_inode
+    )
+    assert checked_tool("shfmt", root=tmp_path).executable == executable.resolve()
+    modified_ns = native_stat(executable).st_mtime_ns
+    _write_shfmt(executable, probes, "echo v3.13.0")
+    os.utime(executable, ns=(modified_ns, modified_ns))
+
+    with pytest.raises(NativeToolError, match=r"shfmt 3\.13\.0 is installed; exact version 3\.14\.1"):
+        checked_tool("shfmt", root=tmp_path)
+    assert probes.read_text(encoding="utf-8") == "probeprobe"
+
+
+def _hung_shfmt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    probes = _local_shfmt(tmp_path, f"exec {shutil.which('sleep')} 30")
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- shorten the owned version deadline so a real hung probe stays fast.
+        devops_tools, "_VERSION_QUERY_TIMEOUTS", MappingProxyType({"shfmt": 2})
+    )
+    return probes
+
+
+def _await_first_probe(probes: Path) -> None:
+    deadline = time.monotonic() + 10
+    while not probes.exists():
+        assert time.monotonic() < deadline, "the owning caller never started its probe"
+        time.sleep(0.01)
+    time.sleep(0.3)
+
+
+def _attest_with(cancellation: threading.Event | None, root: Path) -> None:
+    initialize_process_cancellation(cancellation)
+    checked_tool("shfmt", root=root)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the local shfmt fixture is a POSIX script")
+def test_cancelled_waiter_leaves_an_in_flight_probe_promptly(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    probes = _hung_shfmt(tmp_path, monkeypatch)
+    cancellation = threading.Event()
+
+    with ThreadPoolExecutor(max_workers=2) as callers:
+        owner = callers.submit(_attest_with, None, tmp_path)
+        _await_first_probe(probes)
+        started = time.monotonic()
+        waiter = callers.submit(_attest_with, cancellation, tmp_path)
+        time.sleep(0.3)
+        cancellation.set()
+        with pytest.raises(ProcessCancelledError):
+            waiter.result()
+        assert time.monotonic() - started < 1
+        with pytest.raises(NativeToolError, match="query timed out"):
+            owner.result()
+
+    assert probes.read_text(encoding="utf-8") == "probe"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the local shfmt fixture is a POSIX script")
+def test_owner_cancellation_is_not_shared_with_waiting_callers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    probes = _hung_shfmt(tmp_path, monkeypatch)
+    cancellation = threading.Event()
+
+    with ThreadPoolExecutor(max_workers=2) as callers:
+        owner = callers.submit(_attest_with, cancellation, tmp_path)
+        _await_first_probe(probes)
+        waiter = callers.submit(_attest_with, None, tmp_path)
+        time.sleep(0.3)
+        cancellation.set()
+        with pytest.raises(ProcessCancelledError):
+            owner.result()
+        with pytest.raises(NativeToolError, match="query timed out"):
+            waiter.result()
+
+    assert probes.read_text(encoding="utf-8") == "probeprobe"
