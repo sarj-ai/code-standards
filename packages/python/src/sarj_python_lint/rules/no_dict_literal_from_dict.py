@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
@@ -36,6 +37,7 @@ class NoDictLiteralFromDict(Rule):
             "The rule matches call syntax and leaves the receiver class unresolved.",
             "It skips from_dict of a variable, of a call result, or of a dict containing a spread.",
             "It deliberately excludes model_validate, **{...} and validate_python literals.",
+            "Test and test-support paths are skipped.",
         ),
         examples=(
             RuleExample(
@@ -66,7 +68,13 @@ class NoDictLiteralFromDict(Rule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
-        if "from_dict" not in context.symbol_source or context.generated or context.tree is None:
+        if (
+            "from_dict" not in context.symbol_source
+            or context.generated
+            or context.tree is None
+            or is_test_path(context.path)
+            or is_test_support_path(context.path)
+        ):
             return []
         findings: list[Diagnostic] = []
         for call in context.nodes(ast.Call):

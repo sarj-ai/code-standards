@@ -27,9 +27,13 @@ def test_ignores_near_misses(source: str) -> None:
     assert NoDictLiteralFromDict().check(Path("case.py"), source) == []
 
 
-def test_reports_at_call_in_test_file() -> None:
-    (finding,) = NoDictLiteralFromDict().check(Path("tests/test_body.py"), f"body = {_CALL}\n")
+def test_reports_at_call() -> None:
+    (finding,) = NoDictLiteralFromDict().check(Path("case.py"), f"body = {_CALL}\n")
     assert (finding.line, finding.col) == (1, 8)
+
+
+def test_skips_test_file() -> None:
+    assert NoDictLiteralFromDict().check(Path("tests/test_body.py"), f"body = {_CALL}\n") == []
 
 
 def test_skips_generated_file() -> None:
