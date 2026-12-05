@@ -11,6 +11,7 @@ from sarj_standards._meta import RUFF_STRICT
 from sarj_standards.libs.adoption.manifest import ExclusionOverride, Manifest
 from sarj_standards.libs.diagnostics import Completion, TrustMode, baseline
 from sarj_standards.libs.linting.analysis import report_from_tools
+from sarj_standards.libs.linting.baseline_budget import without_baselined_diagnostics
 from sarj_standards.libs.linting.external import ProcessOutput, analyze_external, run_process
 from sarj_standards.libs.linting.policy import Policy
 from tests.process_fakes import FakeProcessExecutor
@@ -80,7 +81,7 @@ def test_baseline_cannot_authorize_required_apis(tmp_path: Path, source: str) ->
     fingerprint = report.diagnostics[0].fingerprint
     assert fingerprint is not None
 
-    active = api._without_baselined_diagnostics(report, {fingerprint: 1})  # ruff: ignore[private-member-access] -- verify the canonical baseline filter.  # pyright: ignore[reportPrivateUsage]
+    active = without_baselined_diagnostics(report, {fingerprint: 1})
 
     assert len(active.diagnostics) == 1
     assert '"diagnostics": []' in baseline.render(report.diagnostics)

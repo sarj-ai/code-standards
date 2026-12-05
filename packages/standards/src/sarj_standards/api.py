@@ -58,7 +58,7 @@ from .libs.diagnostics import (
 )
 from .libs.filesystem import is_link_like
 from .libs.linting.analysis import analyze as analyze_paths, report_from_tools
-from .libs.linting.baseline_budget import without_baselined_diagnostics as _without_baselined_diagnostics
+from .libs.linting.baseline_budget import without_baselined_diagnostics
 from .libs.linting.execution_plan import analysis_jobs
 from .libs.linting.external import UpstreamRules, analyze_external
 from .libs.linting.library_policy import (
@@ -429,7 +429,7 @@ class Standards:
                 combined = _with_warning_severity(combined, _warning_rule_keys(normalized_mode, rule_selection))
             return _validated_initial_import(
                 _with_coverage(
-                    _without_baselined_diagnostics(
+                    without_baselined_diagnostics(
                         combined,
                         baseline_budget.counts,
                         changed_scope=changed_scope,
@@ -501,7 +501,7 @@ class Standards:
         )
         return _validated_initial_import(
             _with_coverage(
-                _without_baselined_diagnostics(
+                without_baselined_diagnostics(
                     combined, baseline_budget.counts, changed_scope=changed_scope, provenance=baseline_budget.provenance
                 ),
                 coverage,

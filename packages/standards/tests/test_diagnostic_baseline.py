@@ -37,6 +37,7 @@ from sarj_standards.libs.diagnostics.serialize import to_github, to_sarif, to_te
 from sarj_standards.libs.json_boundary import parse_unique_json
 from sarj_standards.libs.linting import external
 from sarj_standards.libs.linting.analysis import report_from_tools
+from sarj_standards.libs.linting.baseline_budget import without_baselined_diagnostics
 from sarj_standards.libs.linting.policy import Policy
 from sarj_standards.libs.rules import oxlint_ids
 
@@ -163,9 +164,7 @@ def test_makefile_guard_cannot_be_captured_or_hidden_by_a_diagnostic_baseline(tm
     )
     raw = report_from_tools(tmp_path, (ToolReport("repo-standards", Completion.COMPLETE, diagnostics=(guarded,)),))
 
-    visible = api._without_baselined_diagnostics(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal _without_baselined_diagnostics contract directly with controlled fixture data.
-        raw, {"a" * 64: 100}
-    )
+    visible = without_baselined_diagnostics(raw, {"a" * 64: 100})
 
     assert not baseline.is_baselineable(guarded)
     assert baseline.is_baselineable(unrelated)
@@ -206,7 +205,7 @@ def test_hiding_the_last_baselined_finding_preserves_failed_input_coverage(tmp_p
     coverage = (CoverageNotice("sql", "requested input unavailable", 1),)
     report = report_from_tools(tmp_path, (ToolReport("ruff", Completion.COMPLETE, (diagnostic,)),), coverage=coverage)
 
-    visible = api._without_baselined_diagnostics(report, {"a" * 64: 1})  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- baseline removal must not erase independent failed input coverage.
+    visible = without_baselined_diagnostics(report, {"a" * 64: 1})
 
     assert visible.diagnostics == ()
     assert visible.tools[0].baselined_count == 1
@@ -1134,7 +1133,7 @@ def test_deletion_hunks_preserve_baselines_away_from_surviving_boundaries(
         for index in range(len(after.splitlines()))
     )
     report = report_from_tools(tmp_path, (ToolReport("ruff", Completion.COMPLETE, findings),))
-    visible = api._without_baselined_diagnostics(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal _without_baselined_diagnostics contract directly with controlled fixture data.
+    visible = without_baselined_diagnostics(
         report,
         {finding.fingerprint: 1 for finding in findings if finding.fingerprint is not None},
         changed_scope=scope,
@@ -1233,9 +1232,7 @@ def test_existing_baseline_fingerprint_hides_only_matching_react_doctor_debt(tmp
         (ToolReport("react-doctor", Completion.COMPLETE, (finding, new_finding)),),
     )
 
-    visible = api._without_baselined_diagnostics(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal _without_baselined_diagnostics contract directly with controlled fixture data.
-        report, {"a" * 64: 1}
-    )
+    visible = without_baselined_diagnostics(report, {"a" * 64: 1})
 
     assert visible.diagnostics == (new_finding,)
     assert visible.tools[0].baselined_count == 1
