@@ -485,6 +485,29 @@ def test_diagnostic_baseline_rejects_ambiguous_json(tmp_path: Path, contents: st
         baseline.load(path)
 
 
+@pytest.fixture
+def shipped_configs(tmp_path: Path) -> Path:
+    (tmp_path / "ruff.strict.toml").write_text("line-length = 120\n", encoding="utf-8")
+    return tmp_path
+
+
+def test_catalog_digest_ignores_installed_node_dependencies(shipped_configs: Path) -> None:
+    shipped = baseline.catalog_digest(shipped_configs)
+    installed = shipped_configs / "action-parser" / "node_modules" / "yaml"
+    installed.mkdir(parents=True)
+    (installed / "package.json").write_text("{}\n", encoding="utf-8")
+
+    assert baseline.catalog_digest(shipped_configs) == shipped
+
+
+def test_catalog_digest_tracks_shipped_policy_changes(shipped_configs: Path) -> None:
+    shipped = baseline.catalog_digest(shipped_configs)
+    (shipped_configs / "action-parser").mkdir()
+    (shipped_configs / "action-parser" / "package.json").write_text("{}\n", encoding="utf-8")
+
+    assert baseline.catalog_digest(shipped_configs) != shipped
+
+
 def test_v2_baseline_records_and_validates_provenance(tmp_path: Path) -> None:
     rendered = baseline.render(
         (),

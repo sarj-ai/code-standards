@@ -645,9 +645,14 @@ def tracked_terraform_test_paths(root: Path) -> tuple[str, ...]:
 
 
 def bundled_catalog_digest() -> str:
-    configs = Path(__file__).parents[2] / "configs"
+    return catalog_digest(Path(__file__).parents[2] / "configs")
+
+
+def catalog_digest(configs: Path) -> str:
     digest = sha256()
-    for path in sorted(item for item in configs.rglob("*") if item.is_file()):
+    for path in sorted(
+        item for item in configs.rglob("*") if item.is_file() and "node_modules" not in item.relative_to(configs).parts
+    ):
         digest.update(path.relative_to(configs).as_posix().encode("utf-8"))
         digest.update(b"\0")
         digest.update(path.read_bytes())
