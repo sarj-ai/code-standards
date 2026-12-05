@@ -71,6 +71,7 @@
       "no-database-programmability",
       "no-defaulted-environment-setting",
       "no-delete-statement",
+      "no-dict-literal-from-dict",
       "no-discarded-tagged-outcome",
       "no-discarded-validation-result",
       "no-docstring-type-restatement",
@@ -810,7 +811,8 @@
       "SARJ621",
       "SARJ624",
       "SARJ625",
-      "SARJ631"
+      "SARJ631",
+      "SARJ633"
     ],
     "sql": [
       "SARJ101",
