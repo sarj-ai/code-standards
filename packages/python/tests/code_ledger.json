@@ -414,5 +414,8 @@
   "SARJ634": "no-per-call-client",
   "SARJ635": "no-wide-interface",
   "SARJ752": "no-raising-protocol-method",
-  "SARJ750": "no-collaborator-factory-parameter"
+  "SARJ750": "no-collaborator-factory-parameter",
+  "SARJ753": "no-unimplemented-test-double",
+  "SARJ751": "no-nullable-collaborator",
+  "SARJ754": "no-call-recording-double"
 }

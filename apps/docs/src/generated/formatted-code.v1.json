@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "4da73f1e2a3a940ccc00689617a2a1dc4df73b84933b148f468bfdc380c3edef",
-  "cliSha256": "ba9996c26436f3bf44da270d73ad3841c71099084d906c34b763a417cdbd2cf7",
+  "catalogSha256": "9a9e6ca667065f7f0a358e89acd653d2f709544e7841231d89d95b0f3510c2d5",
+  "cliSha256": "e4734dfbc5126fedba14b38c2a9e48195834a14be14c087da01ae6438d1fb0bf",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -13691,6 +13691,65 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-call-recording-double": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/notifier.py",
+              "source": "from abc import ABC, abstractmethod\n\n\nclass Notifier(ABC):\n    @abstractmethod\n    async def send(self, text: str) -> bool: ...\n"
+            },
+            {
+              "path": "tests/__init__.py",
+              "source": "\"\"\"Tests.\"\"\"\n"
+            },
+            {
+              "path": "tests/test_notifier.py",
+              "source": "from unittest.mock import create_autospec\n\nfrom app.notifier import Notifier\n\n\nasync def test_send(make_service) -> None:\n    notifier = create_autospec(Notifier, instance=True, spec_set=True)\n    notifier.send.return_value = True\n    await make_service(notifier).run()\n    notifier.send.assert_awaited_once_with(\"done\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_notifier.py",
+          "id": "autospec",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The test asserts calls on a spec-checked mock"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/notifier.py",
+              "source": "from abc import ABC, abstractmethod\n\n\nclass Notifier(ABC):\n    @abstractmethod\n    async def send(self, text: str) -> bool: ...\n"
+            },
+            {
+              "path": "tests/__init__.py",
+              "source": "\"\"\"Tests.\"\"\"\n"
+            },
+            {
+              "path": "tests/recording.py",
+              "source": "from app.notifier import Notifier\n\n\nclass RecordingNotifier(Notifier):\n    def __init__(self) -> None:\n        self.sent: list[str] = []\n\n    async def send(self, text: str) -> bool:\n        self.sent.append(text)\n        return True\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/recording.py",
+          "id": "call-recorder",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A test class records calls to a contract"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-collaborator-factory-parameter": {
       "examples": [
         {
@@ -16686,6 +16745,57 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-nullable-collaborator": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/canary.py",
+              "source": "from abc import ABC, abstractmethod\n\n\nclass CanaryService(ABC):\n    @abstractmethod\n    async def run(self) -> None: ...\n"
+            },
+            {
+              "path": "app/create_app.py",
+              "source": "from app.canary import CanaryService\n\n\ndef create_app(*, canary_service: CanaryService | None = None) -> object:\n    return {\"canary\": canary_service}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/create_app.py",
+          "id": "nullable-service",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An application factory accepts a nullable service"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/canary.py",
+              "source": "from abc import ABC, abstractmethod\n\n\nclass CanaryService(ABC):\n    @abstractmethod\n    async def run(self) -> None: ...\n"
+            },
+            {
+              "path": "app/create_app.py",
+              "source": "from app.canary import CanaryService\n\n\ndef create_app(*, canary_service: CanaryService) -> object:\n    return {\"canary\": canary_service}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/create_app.py",
+          "id": "required-service",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The factory requires the service; a disabled implementation stands for off"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-nullable-dependency-fallback": {
       "examples": [
         {
@@ -17502,31 +17612,63 @@
           "expectedCount": 0,
           "files": [
             {
-              "path": "tests/fakes/store.py",
-              "source": "class Store:\n    def get(self, key): ...\n    def upsert(self, item): ...\n\n\nclass Recording(Store):\n    def __init__(self):\n        self.writes = []\n\n    def upsert(self, item):\n        self.writes.append(item)\n        return super().upsert(item)\n"
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/contract.py",
+              "source": "from abc import ABC, abstractmethod\n\n\nclass TaskStore(ABC):\n    @abstractmethod\n    async def upsert(self, task: str) -> None: ...\n"
+            },
+            {
+              "path": "app/psql.py",
+              "source": "from app.contract import TaskStore\n\n\nclass PsqlTaskStore(TaskStore):\n    def __init__(self, pool) -> None:\n        self.pool = pool\n\n    async def upsert(self, task: str) -> None:\n        await self.pool.execute(task)\n"
+            },
+            {
+              "path": "tests/__init__.py",
+              "source": "\"\"\"Tests.\"\"\"\n"
+            },
+            {
+              "path": "tests/test_task_store.py",
+              "source": "from unittest.mock import Mock\n\nfrom app.psql import PsqlTaskStore\n\n\nasync def test_schedule(pool, scheduler_for) -> None:\n    spy = Mock(spec_set=PsqlTaskStore, wraps=PsqlTaskStore(pool))\n    await scheduler_for(spy).schedule(\"task\")\n    spy.upsert.assert_awaited_once_with(\"task\")\n"
             }
           ],
           "fixedFiles": [],
-          "focusPath": "tests/fakes/store.py",
-          "id": "delegating-spy",
+          "focusPath": "tests/test_task_store.py",
+          "id": "injected-spy",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "A spy retains actual persistence"
+          "title": "The test spies on the real store"
         },
         {
           "expectedCount": 1,
           "files": [
             {
-              "path": "tests/fakes/store.py",
-              "source": "class Store:\n    def get(self, key): ...\n    def upsert(self, item): ...\n\n\nclass Recording(Store):\n    def __init__(self):\n        self.writes = []\n\n    def upsert(self, item):\n        self.writes.append(item)\n        return item\n"
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/contract.py",
+              "source": "from abc import ABC, abstractmethod\n\n\nclass TaskStore(ABC):\n    @abstractmethod\n    async def upsert(self, task: str) -> None: ...\n"
+            },
+            {
+              "path": "app/psql.py",
+              "source": "from app.contract import TaskStore\n\n\nclass PsqlTaskStore(TaskStore):\n    def __init__(self, pool) -> None:\n        self.pool = pool\n\n    async def upsert(self, task: str) -> None:\n        await self.pool.execute(task)\n"
+            },
+            {
+              "path": "tests/__init__.py",
+              "source": "\"\"\"Tests.\"\"\"\n"
+            },
+            {
+              "path": "tests/task_store.py",
+              "source": "from app.contract import TaskStore\n\n\nclass RecordingTaskStore(TaskStore):\n    def __init__(self) -> None:\n        self.upserts: list[str] = []\n\n    async def upsert(self, task: str) -> None:\n        self.upserts.append(task)\n"
             }
           ],
           "fixedFiles": [],
-          "focusPath": "tests/fakes/store.py",
+          "focusPath": "tests/task_store.py",
           "id": "recording-persistence",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "Recording replaces persistence"
+          "title": "A recording class replaces the PostgreSQL store"
         }
       ],
       "optionsSchemaSource": null
@@ -18880,6 +19022,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Typed value carries the unit"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-unimplemented-test-double": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_dispatch.py",
+              "source": "from unittest.mock import create_autospec\n\nfrom app.dispatch import CallStore\n\n\ndef test_dispatch() -> None:\n    store = create_autospec(CallStore, instance=True, spec_set=True)\n    store.get.return_value = \"call\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_dispatch.py",
+          "id": "autospec",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The test configures a spec-checked mock"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_dispatch.py",
+              "source": "from app.dispatch import CallStore\n\n\nclass FakeCallStore(CallStore):\n    async def get(self, call_id: str) -> str:\n        return call_id\n\n    async def upsert(self, call: str) -> None:\n        raise NotImplementedError\n\n    async def delete(self, call_id: str) -> None:\n        raise NotImplementedError\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_dispatch.py",
+          "id": "stubbed-test-double",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A fake stubs two contract methods"
         }
       ],
       "optionsSchemaSource": null
@@ -24630,49 +24807,6 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Share managed test-client assembly"
-        }
-      ],
-      "optionsSchemaSource": null
-    },
-    "python:repeated-unimplemented-test-contract": {
-      "examples": [
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "tests/__init__.py",
-              "source": "# Example test package.\n"
-            },
-            {
-              "path": "tests/test_store.py",
-              "source": "from abc import ABC, abstractmethod\n\n\nclass Store(ABC):\n    @abstractmethod\n    def read(self, key: str) -> str:\n        pass\n\n\nclass First(Store):\n    def read(self, key: str) -> str:\n        raise NotImplementedError\n\n\nclass Second(Store):\n    def read(self, key: str) -> str:\n        return key\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "tests/test_store.py",
-          "id": "configured-operation",
-          "outcome": "accept",
-          "scenarioId": "primary",
-          "title": "Configured fake behavior belongs to the leaf"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "tests/__init__.py",
-              "source": "# Example test package.\n"
-            },
-            {
-              "path": "tests/test_store.py",
-              "source": "from abc import ABC, abstractmethod\n\n\nclass Store(ABC):\n    @abstractmethod\n    def read(self, key: str) -> str:\n        pass\n\n\nclass First(Store):\n    def read(self, key: str) -> str:\n        raise NotImplementedError\n\n\nclass Second(Store):\n    def read(self, key: str) -> str:\n        raise NotImplementedError\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "tests/test_store.py",
-          "id": "repeated-strict-operation",
-          "outcome": "reject",
-          "scenarioId": "primary",
-          "title": "Two test fakes repeat one unconfigured operation"
         }
       ],
       "optionsSchemaSource": null

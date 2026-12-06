@@ -247,7 +247,7 @@ class TestProvenance:
     ) -> _Binding | None:
         factory = _mock_factory(expression.func, imports)
         if factory in _MOCK_FACTORIES or factory == "create_autospec":
-            return self._mock_expression(expression, bindings, factory=factory)
+            return self._mock_expression(expression, bindings, imports, factory=factory)
         if isinstance(expression.func, ast.Name) and expression.func.id in bindings:
             return None
         contract = self._symbol(expression.func)
@@ -260,8 +260,12 @@ class TestProvenance:
         return None
 
     def _mock_expression(
-        self, expression: ast.Call, bindings: Mapping[str, _Binding], *, factory: str
+        self, expression: ast.Call, bindings: Mapping[str, _Binding], imports: ImportIndex, *, factory: str
     ) -> _Binding | None:
+        wrapped = next((keyword.value for keyword in expression.keywords if keyword.arg == "wraps"), None)
+        if wrapped is not None:
+            target = self._expression(wrapped, bindings, imports)
+            return _Binding(callable=True) if target is not None and target.original is not None else None
         if not _instance_mock(expression, factory=factory):
             return None
         spec = _mock_spec(expression, factory=factory)

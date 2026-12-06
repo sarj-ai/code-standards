@@ -60,6 +60,7 @@
       "no-before-validator-input-mutation",
       "no-blanket-suppression",
       "no-broad-keyword-capture",
+      "no-call-recording-double",
       "no-collaborator-factory-parameter",
       "no-comment-cruft",
       "no-conflicting-pydantic-alias-validation",
@@ -116,6 +117,7 @@
       "no-nested-pydantic-field-validator",
       "no-nominal-rebrand",
       "no-nonlocal-statement",
+      "no-nullable-collaborator",
       "no-nullable-dependency-fallback",
       "no-offset-pagination",
       "no-partial-type-is",
@@ -159,6 +161,7 @@
       "no-test-comments",
       "no-test-method-grafting",
       "no-trailing-numeric-unit-assignment-comment",
+      "no-unimplemented-test-double",
       "no-unique-violation-message-match",
       "no-unknown-pydantic-validator-field",
       "no-unnecessary-docstring",
@@ -257,7 +260,6 @@
       "repeated-kwarg-heavy-call-in-test",
       "repeated-static-call-cases",
       "repeated-test-composition",
-      "repeated-unimplemented-test-contract",
       "replay-contract-insert-requires-duplicate-policy",
       "require-constrained-api-integer",
       "require-exp-on-jwt-decode",
@@ -696,7 +698,6 @@
       "SARJ487",
       "SARJ488",
       "SARJ489",
-      "SARJ490",
       "SARJ491",
       "SARJ492",
       "SARJ493",
@@ -820,7 +821,10 @@
       "SARJ634",
       "SARJ635",
       "SARJ750",
-      "SARJ752"
+      "SARJ751",
+      "SARJ752",
+      "SARJ753",
+      "SARJ754"
     ],
     "sql": [
       "SARJ101",
@@ -1369,6 +1373,13 @@
       "status": "removed",
       "replacement": null,
       "note": "Removed in sarj-python-lint 0.88.0: preserve raw wire-contract assertions; model validation can hide missing fields, coercion, and unexpected fields. Remove this rule from explicit selections."
+    },
+    {
+      "id": "SARJ490",
+      "kind": "code",
+      "status": "removed",
+      "replacement": null,
+      "note": "Remove this selector or suppression. Replace handwritten fakes that stub contract methods with create_autospec(Contract, instance=True, spec_set=True); SARJ753 no-unimplemented-test-double now reports them."
     },
     {
       "id": "SARJ499",
@@ -1964,6 +1975,13 @@
       "status": "renamed",
       "replacement": "repeated-static-call-cases",
       "note": "Replace sarj-repeated-static-call-assertions with sarj-repeated-static-call-cases before upgrading."
+    },
+    {
+      "id": "repeated-unimplemented-test-contract",
+      "kind": "python",
+      "status": "removed",
+      "replacement": null,
+      "note": "Remove this selector or suppression. Replace handwritten fakes that stub contract methods with create_autospec(Contract, instance=True, spec_set=True); SARJ753 no-unimplemented-test-double now reports them."
     },
     {
       "id": "replay-named-store-insert-requires-duplicate-policy",
