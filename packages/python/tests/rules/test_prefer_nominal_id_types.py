@@ -62,6 +62,7 @@ def test_flags_swappable_ids_in_private_decorated_and_test_boundaries(source: st
         "def load(request_id: str, file_id: str) -> None: ...\n",
         "from sqlalchemy.orm import Mapped\nclass Row:\n    file_id: Mapped[str]\n    folder_id: Mapped[str]\n",
         "from pydantic import BaseModel, Field\nclass Wire(BaseModel):\n    file_id: str = Field(alias='fileId')\n",
+        "from uuid import UUID\nfrom pydantic import BaseModel\nclass Job(BaseModel):\n    run_id: UUID | None\n",
     ],
 )
 def test_allows_distinct_nominal_operational_and_wire_ids(source: str) -> None:
@@ -112,8 +113,27 @@ def test_checks_swappable_ids_in_first_party_integration_models() -> None:
                 "    tool_call_id: Annotated[str, WireField(validation_alias='toolCallId')]\n"
                 "    approval_id: str\n"
             ),
-            "wire alias",
+            "Pydantic model",
             ("tool_call_id", "approval_id"),
+        ),
+        (
+            (
+                "from typing import NewType\nfrom uuid import UUID\nfrom pydantic import BaseModel, Field\n"
+                "TaskId = NewType('TaskId', UUID)\n"
+                "class Task(BaseModel):\n    id: TaskId\n    suite_run_id: UUID | None\n"
+                "    voice_canary_run_id: UUID | None\n    priority: int = Field(alias='taskPriority')\n"
+            ),
+            "Pydantic model",
+            ("suite_run_id", "voice_canary_run_id"),
+        ),
+        (
+            (
+                "from typing import NewType\nfrom pydantic import BaseModel\n"
+                "ScenarioId = NewType('ScenarioId', str)\n"
+                "class Message(BaseModel):\n    scenario_id: ScenarioId\n    sip_trunk_id: str | None = None\n"
+            ),
+            "Pydantic model",
+            ("scenario_id", "sip_trunk_id"),
         ),
         (
             (
@@ -253,6 +273,19 @@ def test_warns_on_bare_carriers_for_validated_roles_in_models_and_functions() ->
     ]
     assert all("`PhoneNumber`" in finding.message for finding in findings[:2])
     assert "`ClientId`" in findings[2].message
+
+
+def test_allows_a_matching_validated_id_alias_on_a_model(tmp_path: Path) -> None:
+    findings = _project_check(
+        tmp_path,
+        "from typing import NewType\nfrom pydantic import BaseModel\nfrom example.types import AudioScenarioId\n"
+        "ScenarioId = NewType('ScenarioId', str)\n"
+        "class Message(BaseModel):\n    id: ScenarioId\n    audio_scenario_id: AudioScenarioId\n",
+        "from typing import Annotated\nfrom pydantic import Field\n"
+        "AudioScenarioId = Annotated[str, Field(pattern='^[a-z]+$')]\n",
+    )
+
+    assert findings == []
 
 
 def test_finds_a_validated_integer_role_in_the_owning_distribution(tmp_path: Path) -> None:

@@ -177,7 +177,7 @@ type _Boundary = _Function | ast.ClassDef
 @dataclass(frozen=True, slots=True)
 class _AdditionalBoundary:
     node: _Boundary
-    kind: Literal["TypedDict", "wire alias", "class with a settings-like name", "nested route"]
+    kind: Literal["TypedDict", "wire alias", "class with a settings-like name", "nested route", "Pydantic model"]
     wire_aliases: frozenset[str] = frozenset()
 
     def roles(self, imports: ImportIndex, facts: _TypeFacts) -> list[_IdRole]:
@@ -219,7 +219,7 @@ class PreferNominalIdTypes(Rule):
             "Rebound aliases, generic aliases, carrier names shadowed by type parameters, and mutated or escaped canonical provider namespaces are skipped conservatively across the file.",
             "Provider paths and wire models under adapters or integrations are excluded. First-party integration packages use the ordinary boundary checks.",
             "Generated code, migrations, operational context, settings models, SQLAlchemy Mapped fields, ambiguous imports, and unlike carrier shapes are excluded.",
-            "TypedDict fields, Pydantic wire-aliased fields, non-settings Config, Credentials, and Settings boundaries, and proven nested FastAPI route parameters can receive warnings for newly visible raw ID roles. A name suffix alone does not establish a settings contract.",
+            "TypedDict fields, Pydantic model fields, fields with Pydantic wire aliases, non-settings Config, Credentials, and Settings boundaries, and proven nested FastAPI route parameters can receive warnings for newly visible raw ID roles, with fields that have matching validated domains left to the validated-domain diagnostic. A name suffix alone does not establish a settings contract.",
             "Functions and properties receive a warning when a raw return erases a unique matching nominal ID. Return roles match exactly, optionally after one leading verb, and plural roles require a collection carrier. Methods of classes that inherit a non-marker base keep the inherited return contract and are skipped.",
             "Canonical object, ABC, Protocol and Generic bases do not hide fields or methods declared by the class. Mutated, escaped or rebound providers remain unknown. Other explicit bases stay excluded from the original boundary checks; their inherited API may prescribe raw carriers. Local custom bases do not prove runtime member ownership remains closed.",
         ),
@@ -550,6 +550,7 @@ class PreferNominalIdTypes(Rule):
         existing: list[Diagnostic],
     ) -> list[Diagnostic]:
         imports = context.imports
+        domains = facts.validated_roles or {}
         reported_lines = {diagnostic.line for diagnostic in existing}
         diagnostics: list[Diagnostic] = []
         for boundary in boundaries:
@@ -561,6 +562,7 @@ class PreferNominalIdTypes(Rule):
                     if role.carrier.raw
                     and role.annotation.lineno not in reported_lines
                     and (boundary.kind != "wire alias" or role.name in boundary.wire_aliases)
+                    and ((domain := domains.get(role.name)) is None or domain.carrier != role.carrier.shape)
                 ),
                 None,
             )
@@ -838,13 +840,13 @@ def _additional_class_boundaries(
             continue
         suffix = node.name.endswith(_FORMER_SCHEMA_SUFFIXES)
         fields = _effective_fields(node)
-        aliases = frozenset(name for name, field in fields.items() if _has_pydantic_wire_alias(field, imports))
         if _has_only_marker_bases(node, imports, facts.shadowed_names):
+            aliases = frozenset(name for name, field in fields.items() if _has_pydantic_wire_alias(field, imports))
             boundaries.extend(_marker_class_boundaries(node, suffix=suffix, aliases=aliases))
         elif fields:
             if contracts is None:
                 contracts = DeclaredContracts(context)
-            boundary = _framework_field_boundary(node, contracts, suffix=suffix, aliases=aliases)
+            boundary = _framework_field_boundary(node, contracts, suffix=suffix)
             if boundary is not None:
                 boundaries.append(boundary)
     return boundaries
@@ -862,7 +864,7 @@ def _marker_class_boundaries(node: ast.ClassDef, *, suffix: bool, aliases: froze
 
 
 def _framework_field_boundary(
-    node: ast.ClassDef, contracts: DeclaredContracts, *, suffix: bool, aliases: frozenset[str]
+    node: ast.ClassDef, contracts: DeclaredContracts, *, suffix: bool
 ) -> _AdditionalBoundary | None:
     if contracts.unit is None:
         return None
@@ -871,8 +873,8 @@ def _framework_field_boundary(
         return None
     if contracts.inherits(model, _TYPED_DICT_BASES):
         return _AdditionalBoundary(node, "TypedDict")
-    if (suffix or aliases) and contracts.inherits(model, MODEL_BASES):
-        return _AdditionalBoundary(node, "class with a settings-like name" if suffix else "wire alias", aliases)
+    if contracts.inherits(model, MODEL_BASES):
+        return _AdditionalBoundary(node, "class with a settings-like name" if suffix else "Pydantic model")
     return None
 
 
