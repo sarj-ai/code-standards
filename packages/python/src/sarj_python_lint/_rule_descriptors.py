@@ -53,6 +53,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("duplicate-module-helper"),
+        module="sarj_python_lint.rules.duplicate_module_helper",
+        class_name="DuplicateModuleHelper",
+        code="SARJ760",
+        description="A module-level helper repeats another production module's helper body.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-fixed-message-property-on-model"),
         module="sarj_python_lint.rules.no_fixed_message_property_on_model",
         class_name="NoFixedMessagePropertyOnModel",
