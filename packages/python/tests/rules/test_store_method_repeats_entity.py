@@ -4,6 +4,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.store_method_repeats_entity import StoreMethodRepeatsEntity
 
 
@@ -28,7 +29,7 @@ def test_documented_examples() -> None:
 def test_reports_entity_in_method_name(owner: str, method: str, message: str) -> None:
     source = f"class {owner}:\n    async def {method}(self, key: str) -> None: ...\n"
     findings = StoreMethodRepeatsEntity().check(Path("app/store.py"), source)
-    assert [(item.line, item.col) for item in findings] == [(2, 5)]
+    assert [(item.line, item.col, item.severity) for item in findings] == [(2, 5, Severity.ERROR)]
     assert findings[0].message.endswith(message)
 
 

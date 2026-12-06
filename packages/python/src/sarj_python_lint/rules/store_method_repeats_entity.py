@@ -55,7 +55,7 @@ class StoreMethodRepeatsEntity(Rule):
     id = "store-method-repeats-entity"
     code = "SARJ730"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Store and repository method names must not repeat the entity the class is named after.",
         rationale=(
             "The class name already says which entity a store owns, so `UserStore.update_user` says it twice "
@@ -117,7 +117,7 @@ class StoreMethodRepeatsEntity(Rule):
                 member.col_offset + 1,
                 self.code,
                 f"`{owner.name}.{member.name}` repeats the store's entity; name it `{renamed}`.",
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
             )
             for owner in ast.walk(context.tree)
             if isinstance(owner, ast.ClassDef) and (match := _OWNER.fullmatch(owner.name))
