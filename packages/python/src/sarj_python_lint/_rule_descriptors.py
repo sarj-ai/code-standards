@@ -1254,7 +1254,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.prefer_walrus_awaited_none_guard",
         class_name="PreferWalrusAwaitedNoneGuard",
         code="SARJ432",
-        description="Bind a compact awaited lookup in its immediately following terminal None guard.",
+        description="Bind a compact lookup in its immediately following terminal None guard.",
         aliases=(),
         enabled_by_default=True,
     ),

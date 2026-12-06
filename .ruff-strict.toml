@@ -179,17 +179,18 @@ lines-after-imports        = 2
 force-sort-within-sections = true
 
 [lint.flake8-type-checking]
+# Standard-library dataclasses and NamedTuple classes do not resolve their annotations,
+# and Python 3.14 defers annotation evaluation, so their fields keep TYPE_CHECKING-only
+# names unquoted (UP037) without TC004 asking for runtime imports.
 runtime-evaluated-base-classes = [
   "pydantic.BaseModel",
   "pydantic_settings.BaseSettings",
-  "typing.NamedTuple",
   "typing.TypedDict",
 ]
 runtime-evaluated-decorators = [
   "typer.Typer.command",
   "typer.Typer.callback",
   "pydantic.dataclasses.dataclass",
-  "dataclasses.dataclass",
   "fastapi.APIRouter.post",
   "fastapi.APIRouter.get",
   "fastapi.APIRouter.put",

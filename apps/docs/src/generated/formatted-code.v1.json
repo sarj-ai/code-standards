@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "dc5f561c248acce02f6f6f71479deb60a50abd96b98b3b5e92b4ea7f48d09fa7",
-  "cliSha256": "e8c6d46388ad37fa49444ecd3b5b1a1a938200515d8514340f5cd178cda926cf",
+  "catalogSha256": "5abfa0be63eadae375db6c3d7a4354366b20aa7c955326ccc6dd46cd9a745ffe",
+  "cliSha256": "822fe139a64b3c2abf66e7f568cddb913ddd093e62cd3f4f2bedf2025eba06ea",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -20442,21 +20442,6 @@
     "python:prefer-declarative-batch-validation": {
       "examples": [
         {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app/batches.py",
-              "source": "from pydantic import BaseModel\n\n\nclass Item(BaseModel):\n    value: int\n\n\ndef load(rows: list[object]):\n    return [Item.model_validate(row) for row in rows]\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/batches.py",
-          "id": "homogeneous-validation-comprehension",
-          "outcome": "reject",
-          "scenarioId": "primary",
-          "title": "Declare collection validation once"
-        },
-        {
           "expectedCount": 0,
           "files": [
             {
@@ -20470,6 +20455,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "A named collection schema owns the batch"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/sinks.py",
+              "source": "from pydantic import BaseModel\n\n\nclass Update(BaseModel):\n    name: str\n\n\nclass Field(BaseModel):\n    name: str\n\n\ndef convert(updates: list[Update]):\n    return [Field.model_validate(update.model_dump()) for update in updates]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/sinks.py",
+          "id": "per-item-dump-revalidation",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Each item is dumped and re-validated as another model"
         }
       ],
       "optionsSchemaSource": null
