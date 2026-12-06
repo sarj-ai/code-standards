@@ -283,6 +283,7 @@ from sarj_python_lint.rules.no_unknown_pydantic_validator_field import NoUnknown
 from sarj_python_lint.rules.no_unobserved_task_exception import NoUnobservedTaskException
 from sarj_python_lint.rules.no_unscoped_async_client_factory import NoUnscopedAsyncClientFactory
 from sarj_python_lint.rules.no_value_error_forwarder import NoValueErrorForwarder
+from sarj_python_lint.rules.no_wide_interface import NoWideInterface
 from sarj_python_lint.rules.no_work_verb_get_route import NoWorkVerbGetRoute
 from sarj_python_lint.rules.numeric_literal_separators import NumericLiteralSeparators
 from sarj_python_lint.rules.prefer_application_model_joins import PreferApplicationModelJoins
@@ -341,6 +342,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
         NoDictLiteralFromDict.id: NoDictLiteralFromDict,
         NoPerCallClient.id: NoPerCallClient,
+        NoWideInterface.id: NoWideInterface,
         StableRetryIdempotencyKey.id: StableRetryIdempotencyKey,
         NoEagerAsyncioTaskFanout.id: NoEagerAsyncioTaskFanout,
         PreserveJsonMergePatchNulls.id: PreserveJsonMergePatchNulls,

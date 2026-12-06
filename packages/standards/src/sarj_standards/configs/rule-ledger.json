@@ -167,6 +167,7 @@
       "no-vague-suppression-description",
       "no-value-error-forwarder",
       "no-whole-request-response-payload-in-log",
+      "no-wide-interface",
       "no-work-verb-get-route",
       "numeric-literal-separators",
       "opaque-parametrize-case-needs-id",
@@ -814,7 +815,8 @@
       "SARJ625",
       "SARJ631",
       "SARJ633",
-      "SARJ634"
+      "SARJ634",
+      "SARJ635"
     ],
     "sql": [
       "SARJ101",

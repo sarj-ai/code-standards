@@ -119,6 +119,14 @@
       "outcome": "Ship SARJ634 at WARNING without autofix. Report an imported non-stdlib class constructed and entered by with inside a non-generator method; generators and module-level functions are composition roots and SARJ620 keeps HTTPX. Continue calibration before promotion."
     },
     {
+      "task": "rule-audit/python/no-wide-interface",
+      "family": "python",
+      "ruleId": "no-wide-interface",
+      "state": "pending",
+      "evidence": "Platform has 573 ABC and Protocol declarations outside tests; width is median 1, p95 10, maximum 44. A limit of 12 reports 18. Judged from method lists, 17 mix at least two roles and one single-entity store is debatable. Consumer-subset and signature-type signals occur as often in a 4 to 6 method control group and were not adopted.",
+      "outcome": "Ship SARJ635 at WARNING without autofix. Count abstract methods on an ABC and all methods on a Protocol, with a method and its _many peer counted once. Continue calibration before promotion."
+    },
+    {
       "task": "rule-audit/python/numeric-literal-separators",
       "family": "python",
       "ruleId": "numeric-literal-separators",

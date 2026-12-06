@@ -26,6 +26,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-wide-interface"),
+        module="sarj_python_lint.rules.no_wide_interface",
+        class_name="NoWideInterface",
+        code="SARJ635",
+        description="Split an ABC or Protocol that declares more than 12 operations.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("stable-retry-idempotency-key"),
         module="sarj_python_lint.rules.stable_retry_idempotency_key",
         class_name="StableRetryIdempotencyKey",
