@@ -17,6 +17,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-per-call-client"),
+        module="sarj_python_lint.rules.no_per_call_client",
+        class_name="NoPerCallClient",
+        code="SARJ634",
+        description="Inject a client instead of constructing and closing one inside a single method call.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("stable-retry-idempotency-key"),
         module="sarj_python_lint.rules.stable_retry_idempotency_key",
         class_name="StableRetryIdempotencyKey",

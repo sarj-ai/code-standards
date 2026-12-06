@@ -111,6 +111,14 @@
       "outcome": "Ship at WARNING without autofix. Repeated local bookkeeping is proven; domain intent and runtime defects are not. An intentional mirrored-store control remains non-actionable advice, so reject error promotion. Preserve functional updaters, request identity, retained payloads and independent lifetimes. Broader field calibration remains pending."
     },
     {
+      "task": "rule-audit/python/no-per-call-client",
+      "family": "python",
+      "ruleId": "no-per-call-client",
+      "state": "pending",
+      "evidence": "Platform has 24 with items that enter an imported non-stdlib class; all 24 are clients, sessions or pools and 10 are in methods. Excluding HTTPX, the rule reports 3: two in the reviewed canary runner and one deliberate per-request generated client. Matching by class name found 109 sites, 43 of them factories, and was not adopted.",
+      "outcome": "Ship SARJ634 at WARNING without autofix. Report an imported non-stdlib class constructed and entered by with inside a non-generator method; generators and module-level functions are composition roots and SARJ620 keeps HTTPX. Continue calibration before promotion."
+    },
+    {
       "task": "rule-audit/python/numeric-literal-separators",
       "family": "python",
       "ruleId": "numeric-literal-separators",
