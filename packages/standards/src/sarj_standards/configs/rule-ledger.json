@@ -117,6 +117,7 @@
       "no-nullable-dependency-fallback",
       "no-offset-pagination",
       "no-partial-type-is",
+      "no-per-call-client",
       "no-per-call-http-client",
       "no-per-call-type-adapter",
       "no-positional-psycopg-row-escape",
@@ -812,7 +813,8 @@
       "SARJ624",
       "SARJ625",
       "SARJ631",
-      "SARJ633"
+      "SARJ633",
+      "SARJ634"
     ],
     "sql": [
       "SARJ101",

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "866fc836ee4654b305f839f011cb60399283e8e364f8f62a6033c83ae3178b17",
-  "cliSha256": "e297bf8d1f7b72ccf66f8d2f2f77bdf06aefb90ae6c5d87bc1cf08af2d733bba",
+  "catalogSha256": "81d8159e5add6b64bf3543ee5edb609d3df259763cbfd1bcbce86b926bfe55bf",
+  "cliSha256": "49c30b05c430eff5153cd0fe36760b5467e8c4965b2f176665a660071cd44012",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -16717,6 +16717,41 @@
           "outcome": "reject",
           "scenarioId": "truthiness-value-filter",
           "title": "Truthiness can accept integers and reject the empty string"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-per-call-client": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/service.py",
+              "source": "from sdk import Client\n\n\nclass Service:\n    def __init__(self, client: Client):\n        self._client = client\n\n    def send(self):\n        return self._client.send()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/service.py",
+          "id": "injected-client",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Inject a client owned by the composition root"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/service.py",
+              "source": "from sdk import Client\n\n\nclass Service:\n    def send(self):\n        with Client() as client:\n            return client.send()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/service.py",
+          "id": "per-call-client",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Construct and close a client in one method"
         }
       ],
       "optionsSchemaSource": null
