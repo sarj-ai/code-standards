@@ -81,6 +81,7 @@ class NoPydanticValidatorDecorator(Rule):
     id = "no-pydantic-validator-decorator"
     code = "SARJ618"
     documentation = RuleDocumentation(
+        aliases=("prefer-pydantic-field-bounds",),
         default_level=Severity.ERROR,
         summary="Encode Pydantic invariants in field types instead of validator hooks.",
         rationale="A validator hook means the declared types admit values the model rejects; the invariant lives in imperative code that readers, type checkers and schemas cannot see.",

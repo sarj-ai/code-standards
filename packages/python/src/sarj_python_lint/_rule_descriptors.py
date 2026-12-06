@@ -85,7 +85,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         class_name="NoPydanticValidatorDecorator",
         code="SARJ618",
         description="Encode Pydantic invariants in field types instead of validator hooks.",
-        aliases=(),
+        aliases=("prefer-pydantic-field-bounds",),
         enabled_by_default=True,
     ),
     RuleDescriptor(
