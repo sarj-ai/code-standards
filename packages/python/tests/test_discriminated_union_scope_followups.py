@@ -31,6 +31,12 @@ _CONFIGURATION_BASE = (
     ("source", "expected_count"),
     [
         (_CONFIGURATION_BASE, 1),
+        (
+            _CONFIGURATION_BASE.replace("import Literal, TypeAlias", "import ClassVar, Literal, TypeAlias").replace(
+                "model_config =", "model_config: ClassVar[ConfigDict] ="
+            ),
+            1,
+        ),
         (_CONFIGURATION_BASE.replace("Read: TypeAlias =", "type Read ="), 1),
         (
             _CONFIGURATION_BASE.replace("ConfigDict", "Settings").replace(

@@ -53,6 +53,14 @@ class Batch(BaseModel):
     items: list[int] | None = None
 """
 _CONSTRUCTORS = "Batch(phase='stopped')\nBatch(phase='completed', items=[1])\n"
+_CONSTRUCTOR_PROPERTY = "    @property\n    def item_count(self) -> int:\n        return len(self.items or [])\n"
+_OPAQUE_CONSTRUCTORS = (
+    "def build(previous, items):\n"
+    "    Batch(phase='stopped', items=None)\n"
+    "    Batch(phase='completed', items=previous.items)\n"
+    "    Batch(phase='completed', items=items)\n"
+)
+_PARTIAL_DOMAIN_MODEL = _CONSTRUCTOR_MODEL.replace("'completed']", "'completed', 'queued']")
 
 
 def test_constructor_finding_lists_each_correlated_payload() -> None:
@@ -150,9 +158,70 @@ def test_incomplete_constructor_evidence_abstains(extra: str) -> None:
     assert _check(_CONSTRUCTOR_MODEL + _CONSTRUCTORS + extra) == []
 
 
-@pytest.mark.parametrize("calls", ["", "Batch(phase='completed', items=[1])\n", "Batch(phase=phase, items=[1])\n"])
-def test_requires_two_observed_tags(calls: str) -> None:
-    assert _check(_CONSTRUCTOR_MODEL + calls) == []
+@pytest.mark.parametrize(
+    ("model", "calls", "reports"),
+    [
+        (_CONSTRUCTOR_MODEL, "", False),
+        (_CONSTRUCTOR_MODEL, "Batch(phase='completed', items=[1])\n", False),
+        (_CONSTRUCTOR_MODEL, "Batch(phase=phase, items=[1])\n", False),
+        (_CONSTRUCTOR_MODEL + _CONSTRUCTOR_PROPERTY, _OPAQUE_CONSTRUCTORS, True),
+        (_CONSTRUCTOR_MODEL + _CONSTRUCTOR_PROPERTY.removeprefix("    @property\n"), _OPAQUE_CONSTRUCTORS, False),
+        (_CONSTRUCTOR_MODEL, _CONSTRUCTORS.replace("items=[1]", "items=None"), False),
+        (_CONSTRUCTOR_MODEL, _OPAQUE_CONSTRUCTORS.replace("items=None", "items=items"), False),
+        (_PARTIAL_DOMAIN_MODEL, _OPAQUE_CONSTRUCTORS, False),
+        (_CONSTRUCTOR_MODEL + "    counts: tuple[int, ...] = ()\n", _CONSTRUCTORS, True),
+        (_CONSTRUCTOR_MODEL + "    counts: tuple[int, ...] = (1,)\n", _CONSTRUCTORS, False),
+        (_CONSTRUCTOR_MODEL, _CONSTRUCTORS + "isinstance(value, Batch)\n", True),
+        (_CONSTRUCTOR_MODEL, _CONSTRUCTORS + "isinstance(value, (Batch, str))\n", True),
+    ],
+    ids=(
+        "no-calls",
+        "one-observed-tag",
+        "dynamic-tag",
+        "read-only-property",
+        "ordinary-method",
+        "explicit-none-only",
+        "keyword-on-every-tag",
+        "partial-domain-opaque",
+        "empty-tuple-default",
+        "nonempty-tuple-default",
+        "isinstance",
+        "isinstance-tuple",
+    ),
+)
+def test_constructor_payload_evidence(model: str, calls: str, *, reports: bool) -> None:
+    findings = _check(model + calls)
+    if reports:
+        [finding] = findings
+        assert "`items` with `phase` in {'completed'}" in finding.message
+    else:
+        assert findings == []
+
+
+@pytest.mark.parametrize(
+    ("base_body", "reports"),
+    [
+        ("    model_config = ConfigDict(frozen=True)\n", True),
+        ("    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True)\n", True),
+        ("    inherited: int = 0\n", False),
+    ],
+    ids=("plain-config", "annotated-config", "inherited-field"),
+)
+def test_constructor_proof_for_local_pydantic_base(base_body: str, *, reports: bool) -> None:
+    source = (
+        "from typing import ClassVar, Literal\n"
+        "from pydantic import BaseModel, ConfigDict, Field\n"
+        f"class BatchBase(BaseModel):\n{base_body}"
+        "class Batch(BatchBase):\n"
+        "    phase: Literal['stopped', 'completed']\n"
+        "    items: list[int] | None = Field(default=None)\n"
+    )
+    findings = _check(f"{source}{_CONSTRUCTORS}")
+    if reports:
+        [finding] = findings
+        assert "`items` with `phase` in {'completed'}" in finding.message
+    else:
+        assert findings == []
 
 
 @pytest.mark.parametrize(
