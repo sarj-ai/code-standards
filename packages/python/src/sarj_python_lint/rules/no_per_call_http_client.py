@@ -40,8 +40,8 @@ class NoPerCallHttpClient(Rule):
         category=RuleCategory.ARCHITECTURE,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Reports an import-proven httpx AsyncClient or Client opened as a with or async with item bound to a name in a non-generator function, when every read of that name in the function is an attribute access or an argument to a method on the function's first parameter.",
-            "Clients handed to any other call, returned, stored or read by a nested scope are treated as a composition root and skipped. Generator functions such as lifespans, context-manager factories and fixtures are skipped, as are test and test-support paths.",
+            "Reports an import-proven httpx AsyncClient or Client opened as a with or async with item bound to a name in a non-generator function, when every read of that name in the function is an attribute access or, in a method, an argument to any call.",
+            "Outside methods, passing the client to another call exempts it. Clients that are returned, stored or read by a nested scope are also skipped. Generator functions such as lifespans, context-manager factories and fixtures are skipped, as are test and test-support paths.",
             "SARJ549 owns clients built in __init__ and SARJ577 owns clients hidden in returned objects.",
         ),
         examples=(
@@ -121,10 +121,10 @@ def _used_only_locally(context: PythonFileContext, target: ast.Name) -> bool:
 
 def _local_use(context: PythonFileContext, read: ast.Name, receiver: str | None) -> bool:
     parent = context.parents.get(read)
-    match context.parents.get(parent) if isinstance(parent, ast.keyword) else parent:
+    match context.parents.get(parent) if isinstance(parent, ast.keyword | ast.Starred) else parent:
         case ast.Attribute():
             return True
-        case ast.Call(func=ast.Attribute(value=ast.Name(id=name))):
-            return name == receiver
+        case ast.Call() as call:
+            return receiver is not None and read is not call.func
         case _:
             return False

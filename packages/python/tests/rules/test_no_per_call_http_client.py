@@ -27,6 +27,10 @@ def test_documented_examples() -> None:
             1,
         ),
         (
+            "import httpx\nclass Runner:\n    async def run(self):\n        async with (\n            httpx.AsyncClient() as client,\n            connect() as connection,\n        ):\n            return await Service(client=client, connection=connection).run()\n",
+            1,
+        ),
+        (
             "import httpx\nasync def run(spec):\n    async with httpx.AsyncClient() as client:\n        return await provision(client, spec)\n",
             0,
         ),
