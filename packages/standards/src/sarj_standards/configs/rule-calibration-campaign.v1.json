@@ -95,6 +95,14 @@
       "outcome": "Ship at WARNING. Require a named literal union for owned open-string status members that drive literal comparisons. Qualify any later severity promotion after publication."
     },
     {
+      "task": "rule-audit/python/no-duplicate-type-alias",
+      "family": "python",
+      "ruleId": "no-duplicate-type-alias",
+      "state": "pending",
+      "evidence": "Platform python/ at dev 132ee92 has 356 module-level alias definitions with 16 structurally equal groups; 8 groups (17 definitions) also share a name. The rule reports the 9 later copies and all 9 are true duplicates (NonEmptyStr, Port, Mask, Milliseconds, ScenarioIdUUID, ScheduleConfigIdUUID, ReadOrganization, WriteOrganization). Differently named equal structures were not adopted because names such as GroupId and AccountId mark distinct domains.",
+      "outcome": "Ship SARJ644 at WARNING without autofix (new rules enter at warning by release policy; 9/9 supports promotion after a warning release): report a module-level alias equal in name and normalized structure to one in an earlier module of the project."
+    },
+    {
       "task": "rule-audit/python/no-nonlocal-statement",
       "family": "python",
       "ruleId": "no-nonlocal-statement",
@@ -179,8 +187,8 @@
       "family": "python",
       "ruleId": "prefer-semantic-temporal-types",
       "state": "pending",
-      "evidence": "Focused cases distinguish instants from durations and cover stable native model providers plus rebound, shadowed, mutated and decorated provider near misses. Bounded immutable authoring samples and private motivating snapshots do not establish fleet-wide precision or recall; broader per-rule calibration remains pending. Private sources and identifying provenance remain local.",
-      "outcome": "Keep SARJ573 at WARNING without autofix. Review unit-bearing model fields for datetime or AwareDatetime instants and timedelta durations, preserving protocol-required numeric boundaries and serialized contracts. Complete broader calibration before considering severity promotion."
+      "evidence": "Platform python/ at dev 132ee92: resolving local, imported, type-statement and plain-assignment numeric aliases added 15 findings (DurationSeconds, Milliseconds, WebhookTimeoutMs). A first sample of 20 was 17/20: two Typer CLI options and one playback-offset timestamp_ms. After skipping Typer and Click option parameters and nanosecond units, a fresh sample of 20 durations was 19/20; the false one was a nanosecond helper, now excluded.",
+      "outcome": "Report numeric durations at ERROR and numeric or ISO string instants at WARNING, without autofix. Migration must keep published JSON: a Pydantic timedelta serializes as ISO 8601 by default."
     },
     {
       "task": "rule-audit/python/no-eager-asyncio-task-fanout",
@@ -197,6 +205,22 @@
       "state": "pending",
       "evidence": "Fifty labeled cases and three standalone tests cover import aliases, loop factories, walrus, owned sets/dicts/comprehensions, closure containers in event callbacks, done callbacks, returned/handed-off/TaskGroup tasks, shadowing, reflection, Ruff RUF006 ownership, SARJ536 precedence and suppression. One private application snapshot of 2,481 Python files produced 18 findings; every finding was inspected and one false positive (a coroutine absorbing its own failures) was fixed, leaving 17 true positives. A seeded sample of 12 unreported stored tasks were all observed. History replay matched one earlier fix that joined an owned background-task set. Private sources and identifiers are not recorded. 2026-11-15 separate severity review: see packages/standards/benchmarks/warning-severity-review-20261115.json. Recognition and autofix boundaries are preserved; native corpus findings match after severity normalization. Field-calibration completion is not claimed.",
       "outcome": "Promote to ERROR under the reviewed source policy. A bounded native provenance/control-flow check identifies blocking event-loop work, an unsettled owned lifecycle, an ineffective failure guard, an unobserved task outcome or an invalid SQL format call. Existing exclusions and precise suppressions remain available. Broader field calibration retains its existing state."
+    },
+    {
+      "task": "rule-audit/python/prefer-shared-nonempty-str",
+      "family": "python",
+      "ruleId": "prefer-shared-nonempty-str",
+      "state": "pending",
+      "evidence": "Platform python/ at dev 132ee92 has 184 str fields with min_length=1, 71 with no other constraint. A first sample of 20 was 13/20: strip validators, identifiers and phone_number, which has its own validating type. After skipping other Annotated metadata, id names and names matching a project alias, the rule reports 46 and a fresh sample of 20 was 18/20 (a repr=False token that wants SecretStr and an email field).",
+      "outcome": "Ship SARJ645 at WARNING without autofix (new rules enter at warning by release policy; 18/20 supports promotion after a warning release). The message names a shared alias found by structure, or asks for one NonEmptyStr alias."
+    },
+    {
+      "task": "rule-audit/python/prefer-url-field-type",
+      "family": "python",
+      "ruleId": "prefer-url-field-type",
+      "state": "pending",
+      "evidence": "Platform python/ at dev 132ee92 has 119 str URL-named fields; 101 are on Pydantic models. Pydantic 2.14.4 accepts a Python str for HttpUrl under strict config, adds a trailing slash to bare hosts and returns a Url object. A random sample of 20 of the 91 findings was 18/20 true (a SIP uri and an OAuth redirect_url); redirect_url is now exempt with redirect_uri and DSN names.",
+      "outcome": "Ship SARJ643 at WARNING without autofix (new rules enter at warning by release policy; the 18/20 sample supports promotion after a warning release): report str model fields named url, uri, *_url or *_uri and recommend HttpUrl, AnyWebsocketUrl, AnyUrl or a project alias, or a NewType for relative paths."
     },
     {
       "task": "rule-audit/python/require-hidden-settings-input",
@@ -1233,8 +1257,8 @@
       "family": "python",
       "ruleId": "prefer-str-enum",
       "state": "complete",
-      "evidence": "Three independent reviews ran the original 278 focused cases and scanned up to 8,249 tracked local Python files plus a normalized 443-file Pygments, packaging, and pytest corpus. The original matcher produced 18 broad-fleet findings and 14 popular-corpus findings, including false positives for open plugin and platform vocabularies, already-Literal producers, pure inequality, non-exhaustive matches, shadowed builtins, and constructor forwarding. Post-change validation ran 242 rule cases, 248 combined rule and CLI-severity cases, the 7,316-test Python suite, strict BasedPyright, and dogfood across 93 rules and 456 source files. The final matcher retained three manually confirmed local rejecting dispatches, produced zero popular-corpus findings, and cut the popular-corpus runtime by more than half after a rejection-aware lexical gate and linear dominance scan.",
-      "outcome": "Promoted SARJ006 to error and added uppercase constant membership guards as explicit closed-set evidence. Class fields still require a provenance-safe builtin str annotation plus an associated sibling choice collection; open, external, wire-bound, generated, already-Literal, and suppressed cases abstain. The remedy permits either StrEnum or a named Literal without autofix."
+      "evidence": "Three independent reviews ran the original 278 focused cases and scanned up to 8,249 tracked local Python files plus a normalized 443-file Pygments, packaging, and pytest corpus. The original matcher produced 18 broad-fleet findings and 14 popular-corpus findings, including false positives for open plugin and platform vocabularies, already-Literal producers, pure inequality, non-exhaustive matches, shadowed builtins, and constructor forwarding. Post-change validation ran 242 rule cases, 248 combined rule and CLI-severity cases, the 7,316-test Python suite, strict BasedPyright, and dogfood across 93 rules and 456 source files. The final matcher retained three manually confirmed local rejecting dispatches, produced zero popular-corpus findings, and cut the popular-corpus runtime by more than half after a rejection-aware lexical gate and linear dominance scan. Platform python/ at dev 132ee92 (lane 02, 2026-12-06): all 10 literal-only return and unguarded fixed-lookup findings were true, including two turn-bucket helpers returning first, 2-3 and 4+ that the widened token pattern now admits.",
+      "outcome": "Literal-only string returns and unguarded fixed-mapping lookups are ERROR together with rejecting dispatch and sibling choice collections; fields compared with fixed tokens remain WARNING."
     },
     {
       "task": "rule-audit/python/prefer-struct-over-namedtuple",
@@ -3113,8 +3137,8 @@
       "family": "python",
       "ruleId": "prefer-typed-settings-field",
       "state": "pending",
-      "evidence": "Fifty labeled cases:18 expected advisories and32 valid controls. Enum/NewType defaults, URL schemes, exact zero bounds, optional/constrained types, ClassVar metadata and settings provenance are covered. The frozen replay contains13 settings-field advisories requiring contract review. The unchanged calibration corpus contains 50 content-pinned files / 639,913 bytes across repository, Pydantic, pytest and private linked-source samples, replayed in fresh processes capped at 250 files. Initial paired measurements against a control with the eight affected rules disabled showed about 17% warm overhead and 2% peak-RSS overhead; prior warm measurements varied 8–26%. These are historical control measurements, not an unchanged shipped-registry comparison. The PR records refreshed complete-base-versus-candidate measurements after cohort integration. Private source, paths and identifying pins remain outside public artifacts. This finite sample does not establish whole-project recall or fleet performance. Field-boundary follow-up adds ClassVar/import-alias,Final,private-attribute,model_config and definition-unit controls. Ordinary public fields remain actionable;typing aliases are traversed with cycle guards. Final annotations are conservatively excluded.",
-      "outcome": "Ship SARJ530 at WARNING without autofix. Retain proven nominal/enum domains, appropriate Pydantic URL types and standard positive/nonnegative types. Field names alone do not prove IDs, secrets or closed choices. Preserve aliases, accepted environment inputs, optionality and SDK conversion; avoid blanket strict mode. Advice is restricted to declared data fields;class metadata and private attributes retain their existing contracts."
+      "evidence": "Platform python/ at dev 132ee92: bounded aliases (type Count = Annotated[int, Field(ge=0)] under Optional, imported and plain-assignment aliases) and provider identifier ints were the two false-positive classes from earlier samples and now abstain. Name tokens measured on 757 record int/float fields: count 20/20, size and bytes 11/11, index 17/17, attempt and retries 20/20, page 15/15, limit 20/20, total 17/17 on int, num 20/20, tokens 20/20; length failed on negative_trigger_length and samples on lag_samples, so signed and temporal tokens are excluded. A random sample of 20 error findings was 19/20 true; the false one was total_duration, now excluded with temporal tokens. 299 count-like int function parameters in 98 files were measured and not checked.",
+      "outcome": "Report count-like plain int fields in models, dataclasses, NamedTuples and TypedDicts, and Field(ge=0), Field(gt=0) or int Field(ge=1) lower bounds on model fields, at ERROR; the bound rewrite is a safe autofix when the standard type is importable without a new import. Other numeric-domain and token-default advice stays at WARNING."
     },
     {
       "task": "rule-audit/python/no-redundant-local-alias",
@@ -3805,8 +3829,8 @@
       "family": "python",
       "ruleId": "prefer-named-literal-alias",
       "state": "pending",
-      "evidence": "Executable cases cover inline multi-member Literal annotations in parameters, returns, variables and nested unions, and accept type aliases, single-member discriminator tags, runtime casts, foreign Literal names and exact suppressions. A bounded isolated corpus sample found only inspected true positives; fleet-wide precision is not established.",
-      "outcome": "Stage SARJ586 at WARNING without autofix: name each multi-member Literal domain once with a type alias and reuse it. Promotion requires a separate change after a warning release."
+      "evidence": "Platform python/ at dev 132ee92 has 60 production inline multi-member string Literal domains that repeat; the rule reported 37 because it counted repeats only inside one module. Counting production inline domains across the distribution and its declared dependencies reports 78 including tests; a random sample of 20 was 20/20 true, and a sample of the previous misses was 20/20. Alias-to-alias and alias-to-enum advice was not resampled.",
+      "outcome": "Report repeated inline Literal domains at ERROR without autofix; keep duplicate alias and enum advice at WARNING."
     },
     {
       "task": "rule-audit/python/pytest-test-size-budget",

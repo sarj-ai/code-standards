@@ -251,6 +251,7 @@ from sarj_python_lint.rules.no_defaulted_environment_setting import NoDefaultedE
 from sarj_python_lint.rules.no_dict_literal_from_dict import NoDictLiteralFromDict
 from sarj_python_lint.rules.no_discarded_tagged_outcome import NoDiscardedTaggedOutcome
 from sarj_python_lint.rules.no_duplicate_field_validator_body import NoDuplicateFieldValidatorBody
+from sarj_python_lint.rules.no_duplicate_type_alias import NoDuplicateTypeAlias
 from sarj_python_lint.rules.no_dynamic_builtins import NoDynamicBuiltins
 from sarj_python_lint.rules.no_eager_asyncio_task_fanout import NoEagerAsyncioTaskFanout
 from sarj_python_lint.rules.no_enum_literal_comparison import NoEnumLiteralComparison
@@ -321,10 +322,12 @@ from sarj_python_lint.rules.prefer_result_over_nullable_exception import PreferR
 from sarj_python_lint.rules.prefer_runtime_validation import PreferRuntimeValidation
 from sarj_python_lint.rules.prefer_secret_field_type import PreferSecretFieldType
 from sarj_python_lint.rules.prefer_semantic_temporal_types import PreferSemanticTemporalTypes
+from sarj_python_lint.rules.prefer_shared_nonempty_str import PreferSharedNonemptyStr
 from sarj_python_lint.rules.prefer_single_parametrize_contract import PreferSingleParametrizeContract
 from sarj_python_lint.rules.prefer_single_psycopg_cursor import PreferSinglePsycopgCursor
 from sarj_python_lint.rules.prefer_typed_cli import PreferTypedCli
 from sarj_python_lint.rules.prefer_typed_settings_field import PreferTypedSettingsField
+from sarj_python_lint.rules.prefer_url_field_type import PreferUrlFieldType
 from sarj_python_lint.rules.prefer_validated_uuid_comparison import PreferValidatedUuidComparison
 from sarj_python_lint.rules.preserve_json_merge_patch_nulls import PreserveJsonMergePatchNulls
 from sarj_python_lint.rules.pytest_fixture_returns_closed_resource import PytestFixtureReturnsClosedResource
@@ -352,6 +355,9 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoCollaboratorFactoryParameter.id: NoCollaboratorFactoryParameter,
         NoRaisingProtocolMethod.id: NoRaisingProtocolMethod,
         DuplicateModuleHelper.id: DuplicateModuleHelper,
+        PreferSharedNonemptyStr.id: PreferSharedNonemptyStr,
+        NoDuplicateTypeAlias.id: NoDuplicateTypeAlias,
+        PreferUrlFieldType.id: PreferUrlFieldType,
         NoFixedMessagePropertyOnModel.id: NoFixedMessagePropertyOnModel,
         StoreMethodRepeatsEntity.id: StoreMethodRepeatsEntity,
         NoDictLiteralFromDict.id: NoDictLiteralFromDict,
