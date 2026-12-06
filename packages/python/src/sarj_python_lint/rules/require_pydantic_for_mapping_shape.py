@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import ast
+from collections import defaultdict
 from dataclasses import dataclass
+from itertools import chain
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
@@ -44,6 +46,8 @@ _MAPPINGS = frozenset(
 _WRAPPERS = frozenset({"Annotated", "Final", "ClassVar", "Required", "NotRequired", "ReadOnly", "Optional"})
 _MAX_DEPTH = 32
 _MAPPING_ARITY = 2
+_MIN_VALIDATED_KEYS = 3
+_VALIDATION_METHODS = frozenset({"model_validate", "model_validate_json", "validate_python", "validate_json"})
 _FIELD_MESSAGE = "Declare this opaque mapping field in a named Pydantic model or a precise internal record."
 _HEADER_MESSAGE = "Parse these HTTP header fields through a named Pydantic model or FastAPI Header contract; preserve fallback precedence, defaults and scalar parsing behavior."
 _SDK_MESSAGE = (
@@ -71,6 +75,17 @@ _BAD_HTTP_HEADER = "from fastapi import Request\ndef attempt(request: Request) -
 _GOOD_HTTP_HEADER = "from typing import Annotated\nfrom fastapi import Header\ndef attempt(value: Annotated[int, Header(alias='x-delivery-attempt')] = 1) -> int:\n    return value\n"
 _BAD_SDK_METADATA = "from livekit.agents.llm import ChatMessage\ndef enabled(message: ChatMessage) -> bool:\n    if message.extra.get('enabled'):\n        return True\n    return False\n"
 _GOOD_SDK_METADATA = "from typing import Annotated\nfrom livekit.agents.llm import ChatMessage\nfrom pydantic import BaseModel, BeforeValidator\nclass Flags(BaseModel):\n    enabled: Annotated[bool, BeforeValidator(bool)] = False\ndef enabled(message: ChatMessage) -> bool:\n    return Flags.model_validate(message.extra).enabled\n"
+
+_CASE_DECODING = (
+    "import json\n"
+    "from pydantic import RootModel\n\n"
+    "def decode_case(value: dict[str, object]) -> dict[str, object]:\n"
+    "    data = dict(value)\n"
+    "    if 'tags' in value:\n"
+    "        data['tags'] = RootModel[frozenset[str]].model_validate_json(json.dumps(value['tags']), strict=True).root\n"
+    "    if 'task_id' in value:\n"
+    "        data['task_id'] = RootModel[str].model_validate_json(json.dumps(value['task_id']), strict=True).root\n"
+)
 
 _BAD = (
     "def verified(raw: dict[str, object]) -> bool:\n"
@@ -115,7 +130,8 @@ class RequirePydanticForMappingShape(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Checks literal-string get reads on opaque mappings and literal-string get/subscript reads used in type, shape or discriminator probes. Bounded source resolution recognizes decoded JSON, stable aliases and source-visible helper returns. Computed keys, homogeneous typed maps, TypedDicts, and unresolved receivers are excluded.",
-            "Also checks literal HTTP header fields used in scalar coercions and known SDK metadata fields used in boolean conditions. Whole-value forwarding, reflective namespaces and reads directly consumed by an existing Pydantic model are excluded.",
+            "Also checks literal HTTP header fields used in scalar coercions and known SDK metadata fields used in boolean conditions. Whole-value forwarding, reflective namespaces and individual reads directly consumed by an existing Pydantic model are excluded.",
+            "Checks separate validation of three or more distinct literal keys of one opaque mapping within a function, including reads wrapped in one import-resolved json.dumps call.",
             "Import-resolved Pydantic before/wrap decorators with literal or stable local mode aliases, metadata validators and registered Discriminator callbacks own raw normalization. Stable function aliases, functools.partial binding only keyword-only configuration and simple bound/static/class methods are recognized. Prefer declarative fields before introducing callbacks.",
             "Callback classes must be stable direct local declarations with no bases, class options, custom constructor or descriptor hooks. Import-proven typing.final and empty __slots__ preserve ownership. Other decorators, imported/inherited classes and directly mutated callback owners abstain. Nonescaping direct local helpers inherit raw ownership; escaped helpers remain checked. Generic type parameters shadow matching builtin/import annotation names.",
             "Registered Pydantic schema callbacks, recursive JsonValue walkers, copy-on-write adapters with raw inputs and outputs, and assertion-only test helpers are excluded. Generated/vendor sources and dynamic namespaces are excluded. This is a warning with no automatic rewrite because coercion, missing-field handling and error policy can differ.",
@@ -178,6 +194,33 @@ class RequirePydanticForMappingShape(Rule):
                 outcome=ExampleOutcome.NO_MATCH,
                 files=(ExampleFile.python("app/state.py", _GOOD_GET),),
                 focus_path=PurePosixPath("app/state.py"),
+                expected_count=0,
+                public=True,
+            ),
+            RuleExample(
+                example_id="per-key-decode",
+                scenario="per-key-validation",
+                title="Declare a contract for fields validated separately",
+                outcome=ExampleOutcome.MATCH,
+                files=(
+                    ExampleFile.python(
+                        "app/snapshot.py",
+                        _CASE_DECODING + "    if 'passed' in value:\n"
+                        "        data['passed'] = RootModel[bool].model_validate_json(json.dumps(value['passed']), strict=True).root\n"
+                        "    return data\n",
+                    ),
+                ),
+                focus_path=PurePosixPath("app/snapshot.py"),
+                expected_count=3,
+                public=True,
+            ),
+            RuleExample(
+                example_id="two-key-decode",
+                scenario="per-key-validation",
+                title="Two separately validated keys stay below the threshold",
+                outcome=ExampleOutcome.NO_MATCH,
+                files=(ExampleFile.python("app/snapshot.py", _CASE_DECODING + "    return data\n"),),
+                focus_path=PurePosixPath("app/snapshot.py"),
                 expected_count=0,
                 public=True,
             ),
@@ -320,6 +363,7 @@ class RequirePydanticForMappingShape(Rule):
             if facts.raw_boundary(node) or _test_assertion(node, context):
                 continue
             sources.update(_probe_sources(node, facts))
+        sources.update(_validated_reads(facts))
         fields = dict.fromkeys(sources, _FIELD_MESSAGE)
         if "get" in context.symbol_source:
             fields.update(_fixed_reads(facts))
@@ -459,6 +503,37 @@ def _fixed_reads(facts: MappingShapeFacts) -> dict[ast.expr, str]:
     findings.update((call, _HEADER_MESSAGE) for call in _header_coercions(facts))
     findings.update((call, _SDK_MESSAGE) for call in sdk_metadata_reads(facts))
     return findings
+
+
+def _validated_reads(facts: MappingShapeFacts) -> Iterator[ast.expr]:
+    groups: defaultdict[tuple[ast.FunctionDef | ast.AsyncFunctionDef, ast.AST], defaultdict[str, list[ast.expr]]] = (
+        defaultdict(lambda: defaultdict(list))
+    )
+    for call in facts.context.nodes(ast.Call):
+        if (
+            (field := _validated_field(call, facts)) is None
+            or (function := facts.callbacks.enclosing_function(call)) is None
+            or facts.raw_boundary(call)
+            or _test_assertion(call, facts.context)
+            or (site := _field_in_statement(field, facts)) is None
+        ):
+            continue
+        _, binding, key = site
+        groups[function, binding][key].append(field)
+    for reads in groups.values():
+        if len(reads) >= _MIN_VALIDATED_KEYS:
+            yield from chain.from_iterable(reads.values())
+
+
+def _validated_field(call: ast.Call, facts: MappingShapeFacts) -> ast.expr | None:
+    if not call.args or not isinstance(call.func, ast.Attribute) or call.func.attr not in _VALIDATION_METHODS:
+        return None
+    match call.args[0]:
+        case ast.Call(func=serializer, args=[inner, *_]) as outer if facts.qualified(serializer, outer) == "json.dumps":
+            field = inner
+        case field:
+            pass
+    return field if facts.field(field) is field else None
 
 
 def _consumed_by_model(call: ast.Call, facts: MappingShapeFacts) -> bool:

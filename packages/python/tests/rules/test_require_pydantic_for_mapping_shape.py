@@ -39,6 +39,22 @@ def test_documented_examples() -> None:
     verify_native_rule(RequirePydanticForMappingShape, analyze)
 
 
+def test_per_key_validation_is_grouped_by_mapping_binding() -> None:
+    findings = _check("""
+        from json import dumps as encode
+        from pydantic import RootModel
+
+        def decode(raw: dict[str, object], other: dict[str, object]):
+            return (
+                RootModel[bool].model_validate_json(encode(raw["flag"])).root,
+                RootModel[int].model_validate(raw["count"]).root,
+                RootModel[str].model_validate(raw.get("name")).root,
+                RootModel[str].model_validate(other["name"]).root,
+            )
+    """)
+    assert [finding.line for finding in findings] == [7, 8, 9]
+
+
 def test_json_schema_callback_can_inspect_generated_properties() -> None:
     assert (
         _check("""

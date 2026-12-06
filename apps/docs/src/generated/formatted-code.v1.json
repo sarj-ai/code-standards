@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "81d8159e5add6b64bf3543ee5edb609d3df259763cbfd1bcbce86b926bfe55bf",
-  "cliSha256": "49c30b05c430eff5153cd0fe36760b5467e8c4965b2f176665a660071cd44012",
+  "catalogSha256": "18449c231b1ae0a99ccda212d6cec2a35fa332a10f47b363cfd5e89ab43586cd",
+  "cliSha256": "82a4ec888a1b1dbe9b9e3549714266d01281013a64d28e74591f903b22a75abb",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -25329,6 +25329,21 @@
           "title": "Generic JSON forwarding does not invent a record contract"
         },
         {
+          "expectedCount": 3,
+          "files": [
+            {
+              "path": "app/snapshot.py",
+              "source": "import json\nfrom pydantic import RootModel\n\n\ndef decode_case(value: dict[str, object]) -> dict[str, object]:\n    data = dict(value)\n    if \"tags\" in value:\n        data[\"tags\"] = (\n            RootModel[frozenset[str]]\n            .model_validate_json(json.dumps(value[\"tags\"]), strict=True)\n            .root\n        )\n    if \"task_id\" in value:\n        data[\"task_id\"] = (\n            RootModel[str]\n            .model_validate_json(json.dumps(value[\"task_id\"]), strict=True)\n            .root\n        )\n    if \"passed\" in value:\n        data[\"passed\"] = (\n            RootModel[bool]\n            .model_validate_json(json.dumps(value[\"passed\"]), strict=True)\n            .root\n        )\n    return data\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/snapshot.py",
+          "id": "per-key-decode",
+          "outcome": "reject",
+          "scenarioId": "per-key-validation",
+          "title": "Declare a contract for fields validated separately"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -25357,6 +25372,21 @@
           "outcome": "accept",
           "scenarioId": "sdk-metadata-contract",
           "title": "Parse a metadata flag while preserving truthiness"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/snapshot.py",
+              "source": "import json\nfrom pydantic import RootModel\n\n\ndef decode_case(value: dict[str, object]) -> dict[str, object]:\n    data = dict(value)\n    if \"tags\" in value:\n        data[\"tags\"] = (\n            RootModel[frozenset[str]]\n            .model_validate_json(json.dumps(value[\"tags\"]), strict=True)\n            .root\n        )\n    if \"task_id\" in value:\n        data[\"task_id\"] = (\n            RootModel[str]\n            .model_validate_json(json.dumps(value[\"task_id\"]), strict=True)\n            .root\n        )\n    return data\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/snapshot.py",
+          "id": "two-key-decode",
+          "outcome": "accept",
+          "scenarioId": "per-key-validation",
+          "title": "Two separately validated keys stay below the threshold"
         },
         {
           "expectedCount": 0,
