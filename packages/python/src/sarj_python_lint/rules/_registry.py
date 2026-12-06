@@ -240,6 +240,7 @@ from sarj_python_lint.rules.inline_single_use_local import InlineSingleUseLocal
 from sarj_python_lint.rules.merge_converging_adjacent_guards import MergeConvergingAdjacentGuards
 from sarj_python_lint.rules.nan_hidden_by_builtin_min import NanHiddenByBuiltinMin
 from sarj_python_lint.rules.no_async_client_in_constructor import NoAsyncClientInConstructor
+from sarj_python_lint.rules.no_call_recording_double import NoCallRecordingDouble
 from sarj_python_lint.rules.no_collaborator_factory_parameter import NoCollaboratorFactoryParameter
 from sarj_python_lint.rules.no_conflicting_pydantic_alias_validation import NoConflictingPydanticAliasValidation
 from sarj_python_lint.rules.no_contradictory_type_guard import NoContradictoryTypeGuard
@@ -265,6 +266,7 @@ from sarj_python_lint.rules.no_invalid_pydantic_validator_return import NoInvali
 from sarj_python_lint.rules.no_magic_arithmetic import NoMagicArithmetic
 from sarj_python_lint.rules.no_nominal_rebrand import NoNominalRebrand
 from sarj_python_lint.rules.no_nonlocal_statement import NoNonlocalStatement
+from sarj_python_lint.rules.no_nullable_collaborator import NoNullableCollaborator
 from sarj_python_lint.rules.no_partial_type_is import NoPartialTypeIs
 from sarj_python_lint.rules.no_per_call_client import NoPerCallClient
 from sarj_python_lint.rules.no_per_call_http_client import NoPerCallHttpClient
@@ -282,6 +284,7 @@ from sarj_python_lint.rules.no_shared_mutable_default import NoSharedMutableDefa
 from sarj_python_lint.rules.no_slash_collection_root_under_prefix import NoSlashCollectionRootUnderPrefix
 from sarj_python_lint.rules.no_swallowed_exception import NoSwallowedException
 from sarj_python_lint.rules.no_sys_path_mutation import NoSysPathMutation
+from sarj_python_lint.rules.no_unimplemented_test_double import NoUnimplementedTestDouble
 from sarj_python_lint.rules.no_unknown_pydantic_validator_field import NoUnknownPydanticValidatorField
 from sarj_python_lint.rules.no_unobserved_task_exception import NoUnobservedTaskException
 from sarj_python_lint.rules.no_unscoped_async_client_factory import NoUnscopedAsyncClientFactory
@@ -326,7 +329,6 @@ from sarj_python_lint.rules.preserve_json_merge_patch_nulls import PreserveJsonM
 from sarj_python_lint.rules.pytest_fixture_returns_closed_resource import PytestFixtureReturnsClosedResource
 from sarj_python_lint.rules.pytest_test_size_budget import PytestTestSizeBudget
 from sarj_python_lint.rules.redundant_test_constructor_forwarder import RedundantTestConstructorForwarder
-from sarj_python_lint.rules.repeated_unimplemented_test_contract import RepeatedUnimplementedTestContract
 from sarj_python_lint.rules.require_exp_on_jwt_decode import RequireExpOnJwtDecode
 from sarj_python_lint.rules.require_hidden_settings_input import RequireHiddenSettingsInput
 from sarj_python_lint.rules.require_total_enum_mapping import RequireTotalEnumMapping
@@ -342,6 +344,9 @@ from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOr
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoCallRecordingDouble.id: NoCallRecordingDouble,
+        NoNullableCollaborator.id: NoNullableCollaborator,
+        NoUnimplementedTestDouble.id: NoUnimplementedTestDouble,
         NoCollaboratorFactoryParameter.id: NoCollaboratorFactoryParameter,
         NoRaisingProtocolMethod.id: NoRaisingProtocolMethod,
         NoFixedMessagePropertyOnModel.id: NoFixedMessagePropertyOnModel,
@@ -607,7 +612,6 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         RedundantTestConstructorForwarder.id: RedundantTestConstructorForwarder,
         DuplicateAdjacentExceptionHandler.id: DuplicateAdjacentExceptionHandler,
         DuplicateClosedPureHelper.id: DuplicateClosedPureHelper,
-        RepeatedUnimplementedTestContract.id: RepeatedUnimplementedTestContract,
     }
 )
 

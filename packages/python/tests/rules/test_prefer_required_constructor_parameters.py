@@ -5,7 +5,6 @@ import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
 
 from sarj_python_lint.rule_base import AutofixPolicy, Severity, is_suppressed
-from sarj_python_lint.rules._project_index import ProjectIndexSet
 from sarj_python_lint.rules.prefer_required_constructor_parameters import PreferRequiredConstructorParameters
 
 
@@ -730,38 +729,6 @@ def test_exact_suppression_and_manual_fix_policy() -> None:
     documentation = PreferRequiredConstructorParameters.documentation
     assert documentation is not None
     assert documentation.autofix is AutofixPolicy.NONE
-
-
-@pytest.mark.parametrize(
-    ("contract", "expected"),
-    [
-        ("from typing import Protocol\nclass Cache(Protocol):\n    def get(self, key: str) -> str: ...\n", 1),
-        ("import abc\nclass Cache(abc.ABC):\n    @abc.abstractmethod\n    def get(self, key: str) -> str: ...\n", 1),
-        ("from typing import Protocol\nclass Cache(Protocol):\n    size: int\n", 0),
-        ("class Cache:\n    def get(self, key: str) -> str:\n        return key\n", 0),
-        ("from pydantic import BaseModel\nclass Cache(BaseModel):\n    size: int\n", 0),
-    ],
-    ids=["protocol", "abc", "attribute-protocol", "concrete-class", "model"],
-)
-def test_nullable_interface_dependency(tmp_path: Path, contract: str, expected: int) -> None:
-    package = tmp_path / "project" / "app"
-    package.mkdir(parents=True)
-    (tmp_path / "project" / "pyproject.toml").write_text("[project]\nname = 'example'\nversion = '0.1.0'\n")
-    (package / "__init__.py").write_text("")
-    (package / "contracts.py").write_text(contract)
-    service = package / "service.py"
-    service.write_text(
-        "from app.contracts import Cache\n"
-        "class Service:\n"
-        "    def __init__(self, cache: Cache | None, label: str | None) -> None:\n"
-        "        self.cache = cache\n"
-    )
-    sources = {path: path.read_text() for path in (package / "contracts.py", service)}
-    rule = PreferRequiredConstructorParameters()
-    rule.prepare(ProjectIndexSet.build(list(sources), sources))
-    findings = rule.check(service, sources[service])
-    assert len(findings) == expected
-    assert all("`cache` is nullable" in finding.message for finding in findings)
 
 
 def test_repeated_checks_are_stable() -> None:

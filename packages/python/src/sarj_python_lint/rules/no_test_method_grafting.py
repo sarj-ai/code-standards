@@ -45,7 +45,7 @@ class NoTestMethodGrafting(ProjectRule):
             "Only non-generated test paths are analyzed; a destination method and replacement callable must have statically resolved provenance.",
             "Inference uses source declarations and conservative constructor, annotation, fixture, and helper relationships; it never imports application or SDK code at runtime.",
             "Data fields, callable-valued fields, mock configuration attributes, whole-object fake injection, and scoped patch calls are excluded.",
-            "Wrappers visibly forwarding a captured original of the same receiver and member, and matching saved-original restorations in finally, are excluded.",
+            "Wrappers visibly forwarding a captured original of the same receiver and member, and matching saved-original restorations in finally, are excluded. A mock that wraps the method it replaces, such as `store.upsert = AsyncMock(wraps=store.upsert)`, is reported: inject `Mock(spec_set=Store, wraps=store)` instead.",
             "Unknown types, ambiguous bindings, unresolved decorators or inheritance, and dynamically chosen members are left unreported; canonical typing.final class decorators are transparent.",
         ),
         examples=(
