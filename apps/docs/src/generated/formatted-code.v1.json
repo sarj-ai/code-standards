@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "564404906e47178fae6528a96bc402512228558ed69ee7a91f313aa880005dbb",
-  "cliSha256": "fa32790f91e214c91f02312895a0f0bbef8f6e8b78ebdbb0a4d60dc1bc58fb93",
+  "catalogSha256": "dc5f561c248acce02f6f6f71479deb60a50abd96b98b3b5e92b4ea7f48d09fa7",
+  "cliSha256": "e8c6d46388ad37fa49444ecd3b5b1a1a938200515d8514340f5cd178cda926cf",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -13322,6 +13322,36 @@
           "title": "PostgreSQL performs an operational existence lookup"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/document_store.py",
+              "source": "from psycopg.sql import SQL\n\n\ndef title_filter(conditions: list[SQL]) -> None:\n    conditions.append(SQL(\"d.title = %s\"))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/document_store.py",
+          "id": "postgres-exact-filter",
+          "outcome": "accept",
+          "scenarioId": "pattern-matching",
+          "title": "A PostgreSQL store filters on an exact indexed value"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/document_store.py",
+              "source": "from psycopg.sql import SQL\n\n\ndef title_filter(conditions: list[SQL]) -> None:\n    conditions.append(SQL(\"d.title ILIKE %s\"))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/document_store.py",
+          "id": "postgres-ilike-search",
+          "outcome": "reject",
+          "scenarioId": "pattern-matching",
+          "title": "A PostgreSQL store composes a substring search filter"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -26549,6 +26579,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Fixture inserts need an explicit duplicate decision"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:store-method-repeats-entity": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/invoice_line_store.py",
+              "source": "import abc\n\n\nclass InvoiceLineStore(abc.ABC):\n    @abc.abstractmethod\n    async def update(self, line_id: str, amount: int) -> None: ...\n    @abc.abstractmethod\n    async def list_for_invoice(self, invoice_id: str) -> list[str]: ...\n    @abc.abstractmethod\n    async def list_refunds_for_line(self, line_id: str) -> list[str]: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/invoice_line_store.py",
+          "id": "store-method-names-verb-and-qualifier",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Store methods name the verb and qualifier only"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/invoice_line_store.py",
+              "source": "import abc\n\n\nclass InvoiceLineStore(abc.ABC):\n    @abc.abstractmethod\n    async def update_line(self, line_id: str, amount: int) -> None: ...\n    @abc.abstractmethod\n    async def list_lines_for_invoice(self, invoice_id: str) -> list[str]: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/invoice_line_store.py",
+          "id": "store-method-repeats-entity",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Store methods repeat the store's entity"
         }
       ],
       "optionsSchemaSource": null

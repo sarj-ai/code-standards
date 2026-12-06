@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import ast
+from dataclasses import dataclass
 from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
@@ -16,10 +18,17 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._paths import is_test_path
-from sarj_python_lint.rules._transactional_sql import query_signal, transactional_queries
+from sarj_python_lint.rules._sql import sql_string_value
+from sarj_python_lint.rules._transactional_sql import (
+    pattern_match_signal,
+    query_signal,
+    transactional_queries,
+)
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from sqlglot import exp
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -124,7 +133,7 @@ class NoAnalyticalAggregationInPostgresStore(Rule):
     code: str = "SARJ020"
     documentation = RuleDocumentation(
         default_level=Severity.ERROR,
-        summary="Keep DISTINCT, GROUP BY, and SQL aggregates in analytical databases.",
+        summary="Keep DISTINCT, GROUP BY, SQL aggregates and pattern-matching searches in analytical databases.",
         rationale=(
             "Project architecture reserves deduplication, grouping, and aggregate queries for ClickHouse "
             "or another analytical database, so reporting work does not compete with transactional reads. "
@@ -146,6 +155,7 @@ class NoAnalyticalAggregationInPostgresStore(Rule):
             "Known ClickHouse, BigQuery, DuckDB, Snowflake, Trino, Athena, and Databricks drivers are analytical owners. Comments, scalar SQL values, identifiers, Python docstrings, and IS DISTINCT FROM do not trigger the policy.",
             "SQLite multi-argument MIN/MAX and MySQL ANY_VALUE retain their scalar semantics; PostgreSQL ANY_VALUE remains an aggregate.",
             "PostgreSQL pg_catalog aggregates and lowercase quoted built-ins retain native identity. Unknown schemas and distinct quoted uppercase PostgreSQL function names abstain. Executing EXPLAIN ANALYZE is analyzed; plan-only EXPLAIN and unsupported PostgreSQL EXPLAIN options abstain.",
+            "PostgreSQL LIKE, ILIKE, SIMILAR TO and regex match operators (~, ~*, and their NOT forms) are reported in recovered queries and in string arguments to import-proven psycopg.sql.SQL constructors, which is how search filters are usually composed. A prefix-anchored constant pattern is not exempt. Bitwise NOT (unary ~) and regex functions such as regexp_match are not reported.",
             "Dynamic SQL grammar, ORM expression trees, unknown wrappers, user-defined aggregates, and malformed SQL are not inferred. No automatic datastore migration is safe.",
         ),
         examples=(
@@ -200,6 +210,40 @@ class NoAnalyticalAggregationInPostgresStore(Rule):
                 public=True,
             ),
             RuleExample(
+                example_id="postgres-ilike-search",
+                scenario="pattern-matching",
+                title="A PostgreSQL store composes a substring search filter",
+                outcome=ExampleOutcome.MATCH,
+                files=(
+                    ExampleFile.python(
+                        "app/document_store.py",
+                        "from psycopg.sql import SQL\n\n"
+                        "def title_filter(conditions: list[SQL]) -> None:\n"
+                        '    conditions.append(SQL("d.title ILIKE %s"))\n',
+                    ),
+                ),
+                focus_path=PurePosixPath("app/document_store.py"),
+                expected_count=1,
+                public=True,
+            ),
+            RuleExample(
+                example_id="postgres-exact-filter",
+                scenario="pattern-matching",
+                title="A PostgreSQL store filters on an exact indexed value",
+                outcome=ExampleOutcome.NO_MATCH,
+                files=(
+                    ExampleFile.python(
+                        "app/document_store.py",
+                        "from psycopg.sql import SQL\n\n"
+                        "def title_filter(conditions: list[SQL]) -> None:\n"
+                        '    conditions.append(SQL("d.title = %s"))\n',
+                    ),
+                ),
+                focus_path=PurePosixPath("app/document_store.py"),
+                expected_count=0,
+                public=True,
+            ),
+            RuleExample(
                 example_id="operational-existence-lookup",
                 title="PostgreSQL performs an operational existence lookup",
                 outcome=ExampleOutcome.NO_MATCH,
@@ -222,25 +266,54 @@ class NoAnalyticalAggregationInPostgresStore(Rule):
         path = context.path
         if context.tree is None or is_test_path(path) or context.generated:
             return []
-        diagnostics: list[Diagnostic] = []
+        findings: dict[tuple[int, int], str] = {}
         for candidate in transactional_queries(context):
-            signal = query_signal(candidate.sql, dialect=candidate.dialect)
-            if signal is None:
-                continue
-            node = candidate.node
-            diagnostics.append(
-                Diagnostic(
-                    path=path,
-                    line=node.lineno,
-                    col=node.col_offset + 1,
-                    code=self.code,
-                    severity=Severity.ERROR,
-                    message=(
-                        f"{signal} belongs in ClickHouse or another analytical database under project policy. "
-                        "Use EXISTS or direct row lookups for operational reads. Preserve atomicity; "
-                        "a transactional invariant requires an exact, explained SARJ020 exception."
-                    ),
-                )
+            if (signal := query_signal(candidate.sql, dialect=candidate.dialect)) is not None:
+                findings[candidate.node.lineno, candidate.node.col_offset] = _aggregate_message(signal)
+            elif candidate.dialect == "postgres" and (operator := pattern_match_signal(candidate.sql)) is not None:
+                findings[candidate.node.lineno, candidate.node.col_offset] = _pattern_message(operator)
+        for fragment in _psycopg_sql_fragments(context):
+            if (operator := pattern_match_signal(fragment.value)) is not None:
+                findings.setdefault((fragment.node.lineno, fragment.node.col_offset), _pattern_message(operator))
+        return [
+            Diagnostic(path=path, line=line, col=col + 1, code=self.code, severity=Severity.ERROR, message=message)
+            for (line, col), message in sorted(findings.items())
+        ]
+
+
+@dataclass(frozen=True, slots=True)
+class _Fragment:
+    node: ast.expr
+    value: str
+
+
+def _psycopg_sql_fragments(context: PythonFileContext) -> Iterator[_Fragment]:
+    for call in context.nodes(ast.Call):
+        if not call.args or not (
+            context.imports.resolves(call.func, sources=frozenset({"psycopg.sql"}), symbol="SQL")
+            or (
+                isinstance(call.func, ast.Attribute)
+                and call.func.attr == "SQL"
+                and context.imports.resolves(call.func.value, sources=frozenset({"psycopg"}), symbol="sql")
             )
-        diagnostics.sort(key=lambda diagnostic: (diagnostic.line, diagnostic.col))
-        return diagnostics
+        ):
+            continue
+        if (value := sql_string_value(call.args[0])) is not None:
+            yield _Fragment(call.args[0], value)
+
+
+def _aggregate_message(signal: str) -> str:
+    return (
+        f"{signal} belongs in ClickHouse or another analytical database under project policy. "
+        "Use EXISTS or direct row lookups for operational reads. Preserve atomicity; "
+        "a transactional invariant requires an exact, explained SARJ020 exception."
+    )
+
+
+def _pattern_message(operator: str) -> str:
+    return (
+        f"{operator} pattern matching is a search, and PostgreSQL cannot serve a leading-wildcard pattern from a "
+        "B-tree index. Serve the search from ClickHouse behind a list-reader contract that pages PostgreSQL rows "
+        "by the matching ids, or filter on an exact indexed value. A table with no ClickHouse mirror, or a search "
+        "that must see the caller's own just-committed write, needs an exact, explained SARJ020 exception."
+    )

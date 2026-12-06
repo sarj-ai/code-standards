@@ -4135,6 +4135,14 @@
       "state": "pending",
       "evidence": "The platform Python corpus at 132ee927 yielded 10 findings (5 copied pairs). All 10 were reviewed as true positives, with 0 false positives. Across 7,132 production functions, renaming-equivalent copies in different modules are rare (15 groups); the module-level and static-method scope with at least three statements keeps the ones a shared import can replace.",
       "outcome": "Ship SARJ760 at WARNING."
+    },
+    {
+      "task": "rule-audit/python/store-method-repeats-entity",
+      "family": "python",
+      "ruleId": "store-method-repeats-entity",
+      "state": "pending",
+      "evidence": "The platform Python corpus at 132ee927 yielded 63 findings. A random sample of 20 from the unnarrowed predicate had 19 true positives; the false positive (a set_ method whose noun names a state) is excluded by skipping set_, is_ and has_ methods.",
+      "outcome": "Ship SARJ730 at WARNING, then promote to ERROR after its warning release (19/20 meets the error bar)."
     }
   ]
 }
