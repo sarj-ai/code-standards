@@ -36,7 +36,7 @@ class NoPerCallClient(Rule):
     id = "no-per-call-client"
     code = "SARJ634"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Inject a client instead of constructing and closing one inside a single method call.",
         rationale="Entering and exiting a client inside one method call rebuilds its connection pool and configuration on every call and hides its settings and lifetime from the composition root.",
         remediation="Construct the client once in the application lifespan, worker main or a context-manager factory and pass it through the constructor.",
@@ -110,7 +110,7 @@ class NoPerCallClient(Rule):
                 line=construction.lineno,
                 col=construction.col_offset + 1,
                 code=self.code,
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
                 message=f"`{ast.unparse(construction.func)}` is constructed and closed inside one method call; inject a client owned by the composition root.",
             )
         return list(findings.values())

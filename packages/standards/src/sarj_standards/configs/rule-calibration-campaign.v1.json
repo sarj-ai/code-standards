@@ -115,8 +115,8 @@
       "family": "python",
       "ruleId": "no-per-call-client",
       "state": "pending",
-      "evidence": "Platform has 24 with items that enter an imported non-stdlib class; all 24 are clients, sessions or pools and 10 are in methods. Excluding HTTPX, the rule reports 3: two in the reviewed canary runner and one deliberate per-request generated client. Matching by class name found 109 sites, 43 of them factories, and was not adopted.",
-      "outcome": "Ship SARJ634 at WARNING without autofix. Report an imported non-stdlib class constructed and entered by with inside a non-generator method; generators and module-level functions are composition roots and SARJ620 keeps HTTPX. Continue calibration before promotion."
+      "evidence": "Platform has 24 with items that enter an imported non-stdlib class; all 24 are clients, sessions or pools and 10 are in methods. Excluding HTTPX, the rule reports 3: two in the reviewed canary runner and one deliberate per-request generated client. Matching by class name found 109 sites, 43 of them factories, and was not adopted. 2026-12-06 promotion sample on platform dev 132ee927: all 3 warnings inspected as true positives (a per-request generated embedder client and the canary runner's generated client and LiveKit API).",
+      "outcome": "Promote SARJ634 to ERROR without autofix. Report an imported non-stdlib class constructed and entered by with inside a non-generator method; generators and module-level functions are composition roots and SARJ620 keeps HTTPX."
     },
     {
       "task": "rule-audit/python/no-wide-interface",
@@ -4013,8 +4013,8 @@
       "family": "python",
       "ruleId": "no-per-call-http-client",
       "state": "pending",
-      "evidence": "A platform and banking dev corpus yielded 11 warnings, all inspected as true positives: OAuth token exchange and refresh, workload-identity metadata fetches, per-request health checks and an MCP request helper. The new site in platform #14678 is caught. One known miss: a function that rebinds the same name for a second with block is skipped.",
-      "outcome": "Ship SARJ620 at WARNING without autofix. Report httpx AsyncClient or Client opened in with/async with inside an ordinary function and used only to send requests there; skip escaped clients, generator functions and tests. Continue calibration before promotion."
+      "evidence": "A platform and banking dev corpus yielded 11 warnings, all inspected as true positives: OAuth token exchange and refresh, workload-identity metadata fetches, per-request health checks and an MCP request helper. The new site in platform #14678 is caught. One known miss: a function that rebinds the same name for a second with block is skipped. 2026-12-06 promotion sample on platform dev 132ee927: all 9 warnings inspected, 8 true positives and 1 false positive, an alru_cache(maxsize=1) module function that fetches once per process. Functions decorated with functools.cache, functools.lru_cache or async_lru.alru_cache are now skipped, leaving 8 of 8 true positives.",
+      "outcome": "Promote SARJ620 to ERROR without autofix. Report httpx AsyncClient or Client opened in with/async with inside an ordinary function and used only to send requests there; skip escaped clients, generator functions, cached functions and tests."
     },
     {
       "task": "rule-audit/python/no-per-call-type-adapter",
@@ -4095,6 +4095,22 @@
       "state": "pending",
       "evidence": "The platform Python corpus at 0fca162d yielded 54 findings. All 54 were reviewed as true positives, with 0 false positives.",
       "outcome": "Ship SARJ632 at WARNING."
+    },
+    {
+      "task": "rule-audit/python/no-collaborator-factory-parameter",
+      "family": "python",
+      "ruleId": "no-collaborator-factory-parameter",
+      "state": "pending",
+      "evidence": "Platform dev 132ee927 has 67 production constructor parameters typed Callable[[], X] or type[X] or named *_factory, *_cls or *_class. Read by hand: 24 clocks, sleeps and value producers, 22 callbacks, predicates and getters, 10 factories whose product varies, 4 lazy or cycle-breaking factories, 5 called per operation and 2 called once. The rule reports 5, all true positives: four clients or STS sessions entered per operation (including model_catalog/model_probe.py client_factory) and one LiveKit room built once in __init__. The two missed findings take arguments or are not entered by with.",
+      "outcome": "Ship SARJ750 at WARNING without autofix. Report a zero-argument factory constructor parameter called once in __init__ into self, or stored on self and entered as a with item by another method; skip value products, tests and test support. Promote after a warning release."
+    },
+    {
+      "task": "rule-audit/python/no-raising-protocol-method",
+      "family": "python",
+      "ruleId": "no-raising-protocol-method",
+      "state": "pending",
+      "evidence": "Platform dev 132ee927 has 3 production Protocols and 1 test Protocol with methods whose body is raise NotImplementedError. The rule reports all 6 methods in them, all true positives; the safe fix replaces the raise with an ellipsis.",
+      "outcome": "Ship SARJ752 at WARNING with a safe autofix. Recommend an ABC with abstractmethod when every method of the Protocol raises. Promote after a warning release."
     }
   ]
 }

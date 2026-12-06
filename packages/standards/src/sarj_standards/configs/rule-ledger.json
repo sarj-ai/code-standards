@@ -60,6 +60,7 @@
       "no-before-validator-input-mutation",
       "no-blanket-suppression",
       "no-broad-keyword-capture",
+      "no-collaborator-factory-parameter",
       "no-comment-cruft",
       "no-conflicting-pydantic-alias-validation",
       "no-conftest-test-module-import",
@@ -128,6 +129,7 @@
       "no-psycopg-execution-outside-injected-owner",
       "no-pydantic-validation-opt-out",
       "no-pydantic-validator-decorator",
+      "no-raising-protocol-method",
       "no-random-uuid-in-sql",
       "no-raw-connection-in-tests",
       "no-raw-source-text-test-oracle",
@@ -816,7 +818,9 @@
       "SARJ632",
       "SARJ633",
       "SARJ634",
-      "SARJ635"
+      "SARJ635",
+      "SARJ750",
+      "SARJ752"
     ],
     "sql": [
       "SARJ101",

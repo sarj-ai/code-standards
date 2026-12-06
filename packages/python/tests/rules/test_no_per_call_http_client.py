@@ -47,6 +47,18 @@ def test_documented_examples() -> None:
             0,
         ),
         ("import httpx\nasync def run(url):\n    async with httpx.AsyncClient():\n        pass\n", 0),
+        (
+            "import httpx\nfrom async_lru import alru_cache\n@alru_cache(maxsize=1)\nasync def domains(url):\n    async with httpx.AsyncClient() as client:\n        response = await client.get(url)\n    return response.text\n",
+            0,
+        ),
+        (
+            "import functools\nimport httpx\n@functools.cache\ndef domains(url):\n    with httpx.Client() as client:\n        return client.get(url).text\n",
+            0,
+        ),
+        (
+            "import httpx\ndef cache(function):\n    return function\n@cache\ndef domains(url):\n    with httpx.Client() as client:\n        return client.get(url).text\n",
+            1,
+        ),
     ],
 )
 def test_per_call_clients(source: str, count: int) -> None:
