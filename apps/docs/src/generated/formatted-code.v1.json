@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "bf150165dcef367d934204dfae8e69ccc5e47444ab8074995513f541437c1cad",
-  "cliSha256": "97ab5630b22871df482337af063a7e2e243b167d0c9041797b8988eb99ecf4d2",
+  "catalogSha256": "132755eea518de332d881edfe7bccd1de56a2c9cd07f26d79d44652e8a9c9bdd",
+  "cliSha256": "cb060d14bfc47ecfdd8373e74ccf03b563f343516975f670cf54a2f0bf07856e",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -19280,6 +19280,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Whole response payload passed to a logger"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-wide-interface": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/contract.py",
+              "source": "from abc import ABC, abstractmethod\n\n\nclass Contract(ABC):\n    @abstractmethod\n    def operation_1(self) -> None: ...\n\n    @abstractmethod\n    def operation_2(self) -> None: ...\n\n    @abstractmethod\n    def operation_3(self) -> None: ...\n\n    @abstractmethod\n    def operation_4(self) -> None: ...\n\n    @abstractmethod\n    def operation_5(self) -> None: ...\n\n    @abstractmethod\n    def operation_6(self) -> None: ...\n\n    @abstractmethod\n    def operation_7(self) -> None: ...\n\n    @abstractmethod\n    def operation_8(self) -> None: ...\n\n    @abstractmethod\n    def operation_9(self) -> None: ...\n\n    @abstractmethod\n    def operation_10(self) -> None: ...\n\n    @abstractmethod\n    def operation_11(self) -> None: ...\n\n    @abstractmethod\n    def operation_12(self) -> None: ...\n\n    @abstractmethod\n    def operation_13(self) -> None: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/contract.py",
+          "id": "thirteen-abstract-operations",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An ABC declares thirteen operations"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/contract.py",
+              "source": "from abc import ABC, abstractmethod\n\n\nclass Contract(ABC):\n    @abstractmethod\n    def operation_1(self) -> None: ...\n\n    @abstractmethod\n    def operation_2(self) -> None: ...\n\n    @abstractmethod\n    def operation_3(self) -> None: ...\n\n    @abstractmethod\n    def operation_4(self) -> None: ...\n\n    @abstractmethod\n    def operation_5(self) -> None: ...\n\n    @abstractmethod\n    def operation_6(self) -> None: ...\n\n    @abstractmethod\n    def operation_7(self) -> None: ...\n\n    @abstractmethod\n    def operation_8(self) -> None: ...\n\n    @abstractmethod\n    def operation_9(self) -> None: ...\n\n    @abstractmethod\n    def operation_10(self) -> None: ...\n\n    @abstractmethod\n    def operation_11(self) -> None: ...\n\n    @abstractmethod\n    def operation_12(self) -> None: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/contract.py",
+          "id": "twelve-abstract-operations",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "An ABC declares twelve operations"
         }
       ],
       "optionsSchemaSource": null
