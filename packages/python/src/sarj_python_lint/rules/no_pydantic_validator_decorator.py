@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_names import dotted_parts
 
 
 if TYPE_CHECKING:
@@ -29,6 +30,11 @@ _FIELD = (
     "Field validators reject values the field type admits; use Literal, Enum, Field bounds or a named constrained type."
 )
 _INLINE = "Inline validator metadata is an anonymous hook; name the refined type once at module level and reuse it."
+_DERIVED = "This model validator checks a stored field against a value the model already holds or can compute; drop the stored copy and expose it as a plain property so the two cannot disagree (a computed_field is rejected on re-validation under extra='forbid')."
+_UNIQUE = "This validator rejects duplicates; name the unique collection once as a module-level Annotated type and reuse it, or key the items in a mapping when one attribute identifies them (a frozenset field drops duplicates silently and loses order)."
+_SELECTION = "This model validator allows an optional field only for some values of another field; declare it required on the variant model for that value and accept the discriminated union."
+_STRICT = "This before validator rebuilds an enum, UUID or similar value from a string; strict models already accept those strings from JSON, so validate wire data with model_validate_json, or convert where the raw value is read, and drop the hook."
+_SELECTORS = ast.Is | ast.IsNot | ast.Eq | ast.NotEq | ast.In | ast.NotIn
 _HOOKS: Final[dict[str, str]] = {
     "field_validator": _FIELD,
     "validator": _FIELD,
@@ -107,11 +113,97 @@ class NoPydanticValidatorDecorator(Rule):
 
 def _hooks(context: PythonFileContext) -> dict[ast.expr, str]:
     return {
-        decorator: _PRESENCE if advice is _CROSS_FIELD and _presence_only(function) else advice
+        decorator: _body_advice(function, advice)
         for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)
         for decorator in function.decorator_list
         if (advice := _advice(decorator, context))
     }
+
+
+def _body_advice(function: ast.FunctionDef | ast.AsyncFunctionDef, advice: str) -> str:
+    if any(map(_unique_check, ast.walk(function))):
+        return _UNIQUE
+    if advice is _COERCION and _strict_returns(function):
+        return _STRICT
+    if advice is not _CROSS_FIELD:
+        return advice
+    messages = {_model_test(node.test) for node in ast.walk(function) if isinstance(node, ast.If)}
+    for message in (_DERIVED, _SELECTION):
+        if message in messages:
+            return message
+    return _PRESENCE if _presence_only(function) else advice
+
+
+def _unique_check(node: ast.AST) -> bool:
+    match node:
+        case ast.Compare(
+            left=ast.Call(func=ast.Name(id="len"), args=[left], keywords=[]),
+            ops=[_],
+            comparators=[ast.Call(func=ast.Name(id="len"), args=[right], keywords=[])],
+        ):
+            return any(
+                isinstance(arg, ast.SetComp)
+                or (
+                    isinstance(arg, ast.Call) and isinstance(arg.func, ast.Name) and arg.func.id in {"set", "frozenset"}
+                )
+                for arg in (left, right)
+            )
+        case _:
+            return False
+
+
+def _strict_returns(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    if len(function.args.args) <= 1:
+        return False
+    parameter = function.args.args[1].arg
+    values = [node.value for node in ast.walk(function) if isinstance(node, ast.Return)]
+    rebuilds = False
+    while values:
+        match values.pop():
+            case ast.IfExp(body=body, orelse=otherwise):
+                values.extend((body, otherwise))
+            case ast.Name(id=name) if name == parameter:
+                pass
+            case ast.Call(func=func, args=[ast.Name(id=name)], keywords=[]) if (
+                name == parameter and (parts := dotted_parts(func)) and parts[-1][0].isupper()
+            ):
+                rebuilds = True
+            case _:
+                return False
+    return rebuilds
+
+
+def _model_test(test: ast.expr) -> str | None:
+    compares = [node for node in ast.walk(test) if isinstance(node, ast.Compare) and len(node.ops) == 1]
+    guarded = {field for node in compares if _is_none(node.comparators[0]) and (field := _self_field(node.left))}
+    for node in compares:
+        sides, op = (node.left, node.comparators[0]), node.ops[0]
+        if any(map(_is_none, sides)):
+            continue
+        left, right = (set(filter(None, map(_self_field, ast.walk(side)))) for side in sides)
+        both_fields = bool(left and right)
+        if guarded and isinstance(op, _SELECTORS) and not both_fields and (left | right) - guarded:
+            return _SELECTION
+        unequal = isinstance(op, ast.NotEq | ast.IsNot)
+        if unequal and not guarded and both_fields and any(map(_self_field, sides)) and not ast.compare(*sides):
+            return _DERIVED
+    return None
+
+
+def _is_none(node: ast.expr) -> bool:
+    match node:
+        case ast.Constant(value=None):
+            return True
+        case _:
+            return False
+
+
+def _self_field(node: ast.AST) -> str | None:
+    match node:
+        case ast.Attribute() if (parts := dotted_parts(node)) and parts[0] == "self":
+            return parts[1]
+        case _:
+            return None
 
 
 def _presence_only(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
