@@ -189,19 +189,19 @@ def _body_advice(function: ast.FunctionDef | ast.AsyncFunctionDef, advice: str) 
         return _field_advice(function) or advice
     if advice is not _CROSS_FIELD:
         return advice
+    return _cross_field_advice(function) or advice
+
+
+def _cross_field_advice(function: ast.FunctionDef | ast.AsyncFunctionDef) -> str | None:
     messages = {_model_test(node.test) for node in ast.walk(function) if isinstance(node, ast.If)}
-    for message in (_DERIVED, _SELECTION):
-        if message in messages:
-            return message
-    if any(_orders_fields(node) for test in _raise_tests(function) for node in ast.walk(test)):
+    if found := next((message for message in (_DERIVED, _SELECTION) if message in messages), None):
+        return found
+    guards = [node for test in _raise_tests(function) for node in ast.walk(test)]
+    if any(map(_orders_fields, guards)):
         return _ORDERING
     if _presence_only(function):
         return _PRESENCE
-    return (
-        _BOUND
-        if any(_bound_test(node, "self") for test in _raise_tests(function) for node in ast.walk(test))
-        else advice
-    )
+    return _BOUND if any(_bound_test(node, "self") for node in guards) else None
 
 
 def _field_advice(function: ast.FunctionDef | ast.AsyncFunctionDef) -> str | None:
