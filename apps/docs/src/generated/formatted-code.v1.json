@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "18449c231b1ae0a99ccda212d6cec2a35fa332a10f47b363cfd5e89ab43586cd",
-  "cliSha256": "82a4ec888a1b1dbe9b9e3549714266d01281013a64d28e74591f903b22a75abb",
+  "catalogSha256": "46eb170461bcee10c19887bc8345ed1fe0aebf45292cf82e370a6d3ea79577df",
+  "cliSha256": "1a1bcf1b73711cea9f9ef0ec4b2b5b1dbca0684a3b300c45368f93beb8fe69a3",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -16809,6 +16809,21 @@
           "title": "Reuse a module-level adapter"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/parse.py",
+              "source": "from pydantic import RootModel\n\n\nclass Ints(RootModel[list[int]]):\n    pass\n\n\ndef parse(raw):\n    return Ints.model_validate_json(raw).root\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/parse.py",
+          "id": "module-root-model",
+          "outcome": "accept",
+          "scenarioId": "root-model",
+          "title": "Reuse a module-level root model subclass"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -16822,6 +16837,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not build an adapter on every call"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/parse.py",
+              "source": "from pydantic import RootModel\n\n\ndef parse(raw):\n    return RootModel[list[int]].model_validate_json(raw).root\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/parse.py",
+          "id": "per-call-root-model",
+          "outcome": "reject",
+          "scenarioId": "root-model",
+          "title": "Parametrize a root model on every call"
         }
       ],
       "optionsSchemaSource": null

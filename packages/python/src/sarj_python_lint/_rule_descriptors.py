@@ -57,7 +57,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.no_per_call_type_adapter",
         class_name="NoPerCallTypeAdapter",
         code="SARJ621",
-        description="Build a pydantic TypeAdapter once instead of on every call.",
+        description="Reuse pydantic TypeAdapters and named RootModel subclasses across calls.",
         aliases=(),
         enabled_by_default=True,
     ),
