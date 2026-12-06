@@ -398,3 +398,25 @@ def test_suppresses_a_duplicate_alias(tmp_path: Path) -> None:
         )
         == []
     )
+
+
+def test_inline_domain_repeated_in_another_module_is_an_error(tmp_path: Path) -> None:
+    items = _distribution(
+        tmp_path,
+        {
+            "src/app/verification.py": (
+                "from typing import Literal\n"
+                "class Evidence:\n"
+                '    completion_status: Literal["complete", "partial"] | None = None\n'
+            ),
+            "src/app/latency.py": (
+                'from typing import Literal\ndef read(status: list[Literal["partial", "complete"]]) -> None: ...\n'
+            ),
+            "src/app/other.py": 'from typing import Literal\ndef once(kind: Literal["a", "b"]) -> None: ...\n',
+            "tests/test_latency.py": 'from typing import Literal\ndef stub(kind: Literal["a", "b"]) -> None: ...\n',
+        },
+    )
+    assert sorted((item.path.name, item.line, item.severity) for item in items) == [
+        ("latency.py", 2, Severity.ERROR),
+        ("verification.py", 3, Severity.ERROR),
+    ]

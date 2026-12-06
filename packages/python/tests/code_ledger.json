@@ -419,5 +419,8 @@
   "SARJ751": "no-nullable-collaborator",
   "SARJ754": "no-call-recording-double",
   "SARJ760": "duplicate-module-helper",
-  "SARJ730": "store-method-repeats-entity"
+  "SARJ730": "store-method-repeats-entity",
+  "SARJ643": "prefer-url-field-type",
+  "SARJ644": "no-duplicate-type-alias",
+  "SARJ645": "prefer-shared-nonempty-str"
 }

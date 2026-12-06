@@ -7,8 +7,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, Self
 
-from sarj_python_lint.rules._annotation_semantics import module_rebindings
+from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, module_rebindings
 from sarj_python_lint.rules._imports import TYPING_SOURCES, ImportIndex
+from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
@@ -24,6 +25,16 @@ class LiteralAlias(NamedTuple):
     name: str
     node: ast.Subscript
     members: frozenset[str]
+
+
+class InlineLiteral(NamedTuple):
+    location: ast.expr
+    node: ast.Subscript
+
+
+class _AnnotationPart(NamedTuple):
+    expression: ast.expr
+    quoted: ast.Constant | None = None
 
 
 class _AliasValue(NamedTuple):
@@ -49,11 +60,13 @@ class StringDomain:
 class LiteralDomainIndex:
     aliases: Mapping[frozenset[str], list[DomainDeclaration]]
     enums: Mapping[frozenset[str], list[DomainDeclaration]]
+    inline: Mapping[frozenset[str], int]
 
     @classmethod
     def build(cls, sources: Mapping[str, NominalSource]) -> Self:
         aliases: defaultdict[frozenset[str], list[DomainDeclaration]] = defaultdict(list)
         enums: defaultdict[frozenset[str], list[DomainDeclaration]] = defaultdict(list)
+        inline: defaultdict[frozenset[str], int] = defaultdict(int)
         for module, source in sources.items():
             has_literal = "Literal" in source.text
             has_enum = "Enum" in source.text and "enum" in source.text
@@ -63,10 +76,18 @@ class LiteralDomainIndex:
             if has_literal:
                 for alias in literal_aliases(tree, imports):
                     aliases[alias.members].append(DomainDeclaration(module, source.path, alias.name))
+                if not is_test_path(source.path):
+                    _count_inline(tree, imports, inline)
             if has_enum:
                 for name, members in _string_enums(tree, imports).items():
                     enums[members].append(DomainDeclaration(module, source.path, name))
-        return cls(aliases, enums)
+        return cls(aliases, enums, inline)
+
+
+def _count_inline(tree: ast.Module, imports: ImportIndex, counts: defaultdict[frozenset[str], int]) -> None:
+    for literal in inline_literals(tree, imports):
+        if (members := string_literal_members(literal.node)) is not None:
+            counts[members] += 1
 
 
 def string_literal_members(node: ast.Subscript, *, minimum: int = 2) -> frozenset[str] | None:
@@ -171,3 +192,48 @@ def _enum_members(node: ast.ClassDef, *, minimum: int = 2) -> frozenset[str] | N
             case _:
                 return None
     return frozenset(members) if len(members) >= minimum else None
+
+
+def inline_literals(tree: ast.Module, imports: ImportIndex) -> Iterator[InlineLiteral]:
+    for annotation in _annotations(tree):
+        yield from _annotation_literals(annotation, imports)
+
+
+def _annotations(tree: ast.Module) -> Iterator[ast.expr]:
+    for node in ast.walk(tree):
+        match node:
+            case ast.AnnAssign(annotation=annotation):
+                yield annotation
+            case ast.arg(annotation=ast.expr() as annotation):
+                yield annotation
+            case ast.FunctionDef(returns=ast.expr() as returns) | ast.AsyncFunctionDef(returns=ast.expr() as returns):
+                yield returns
+            case _:
+                pass
+
+
+def _annotation_literals(annotation: ast.expr, imports: ImportIndex) -> Iterator[InlineLiteral]:
+    pending = [_AnnotationPart(annotation)]
+    while pending:
+        node, quoted = pending.pop()
+        match node:
+            case ast.Constant(value=str()) if quoted is None:
+                if (parsed := AnnotationSemantics.parse(node)) is not None:
+                    pending.append(_AnnotationPart(parsed, node))
+            case ast.Subscript(value=wrapper) if imports.resolves(wrapper, sources=TYPING_SOURCES, symbol="Literal"):
+                if isinstance(node.slice, ast.Tuple) and len(node.slice.elts) > 1:
+                    yield InlineLiteral(quoted or node, node)
+            case _:
+                pending.extend(
+                    _AnnotationPart(child, quoted) for child in reversed(_annotation_children(node, imports))
+                )
+
+
+def _annotation_children(node: ast.expr, imports: ImportIndex) -> list[ast.expr]:
+    match node:
+        case ast.Subscript(value=wrapper, slice=ast.Tuple(elts=items)) if imports.resolves(
+            wrapper, sources=TYPING_SOURCES, symbol="Annotated"
+        ):
+            return items[:1]
+        case _:
+            return [child for child in ast.iter_child_nodes(node) if isinstance(child, ast.expr)]

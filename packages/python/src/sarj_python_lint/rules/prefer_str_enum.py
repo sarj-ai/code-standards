@@ -168,6 +168,7 @@ OPEN_DOMAIN_CODE_NAMES = frozenset(
 _OPEN_DOMAIN_SUFFIXES = ("_encoding", "_ext", "_protocol", "_username")
 
 _LOWER_TOKEN_RE = re.compile(r"^[a-z][a-z0-9_-]{0,30}$")
+_RETURN_TOKEN_RE = re.compile(r"^[a-z0-9][a-z0-9_+-]{0,30}$")
 
 _FILE_MODE_RE = re.compile(r"[rwxabt+]{1,3}")
 
@@ -219,7 +220,7 @@ class PreferStrEnum(ProjectRule):
         limitations=(
             "Automatic fixes reuse one existing canonical module Literal alias only when its finite string domain strictly contains a closed private nested helper's handled literal match cases and every direct caller supplies a handled-case literal. Reachable fallback exceptions retain manual ownership because their tracebacks can expose private helper frames. An unhandled alias member must keep the existing rejecting fallback reachable; exact handled-domain aliases remain manual because narrowing would introduce an unreachable-pattern type error. Only the str parameter annotation changes; defaults, comments, generics, aliases/escapes, reflection/frame access, shared bodies and runtime enum creation remain manual.",
             "Containing callables must also be ordinary synchronous nongenerators with proven inert execution; unknown callouts, properties, overloads, reachable frame-exporting exceptions, and helper references crossing additional function, class, lambda, or comprehension scopes prevent fixes.",
-            "Rejecting dispatch and sibling choice collections are errors. Literal-only string returns and unguarded parameter lookups in a fixed string-keyed mapping are warnings.",
+            "Rejecting dispatch, sibling choice collections, literal-only string returns and unguarded parameter lookups in a fixed string-keyed mapping are errors. Literal-only returns accept short lowercase tokens that may start with a digit or contain + (such as 2-3 and 4+) when at least one returned token has a letter; prose, bracketed placeholders and fixed message text are left to other rules. Fields compared with fixed tokens are warnings.",
             "A uniquely declared raw-string field compared with multiple short tokens in its module receives a warning. Conflicting annotations in the same distribution and fields already reported by rejecting dispatch or choice collections abstain.",
             "Generated code, external vocabularies, open-ended name domains, and test-only comparison clusters are excluded.",
         ),
@@ -301,6 +302,44 @@ class PreferStrEnum(ProjectRule):
                 focus_path=PurePosixPath("app/render.py"),
                 expected_count=0,
                 public=True,
+            ),
+            RuleExample(
+                example_id="literal-only-return",
+                title="A classifier returns only fixed lane tokens",
+                outcome=ExampleOutcome.MATCH,
+                files=(
+                    ExampleFile.python(
+                        "app/voice_canary.py",
+                        "def classify_canary_lane(provider: str, custom: bool) -> str:\n"
+                        '    if custom:\n        return "custom"\n'
+                        '    if provider == "fast-provider":\n        return "fast"\n'
+                        '    return "slow"\n',
+                    ),
+                ),
+                focus_path=PurePosixPath("app/voice_canary.py"),
+                expected_count=1,
+                public=True,
+                scenario="literal-return",
+            ),
+            RuleExample(
+                example_id="string-enum-return",
+                title="The classifier returns a named lane enum",
+                outcome=ExampleOutcome.NO_MATCH,
+                files=(
+                    ExampleFile.python(
+                        "app/voice_canary.py",
+                        "from enum import StrEnum\n\nclass CanaryLane(StrEnum):\n"
+                        '    SLOW = "slow"\n    FAST = "fast"\n    CUSTOM = "custom"\n\n'
+                        "def classify_canary_lane(provider: str, custom: bool) -> CanaryLane:\n"
+                        "    if custom:\n        return CanaryLane.CUSTOM\n"
+                        '    if provider == "fast-provider":\n        return CanaryLane.FAST\n'
+                        "    return CanaryLane.SLOW\n",
+                    ),
+                ),
+                focus_path=PurePosixPath("app/voice_canary.py"),
+                expected_count=0,
+                public=True,
+                scenario="literal-return",
             ),
             RuleExample(
                 example_id="raw-string-choice-field",
@@ -904,7 +943,12 @@ def _literal_return_diagnostics(context: PythonFileContext, code: str) -> list[D
         if not optional and not _is_builtin_str(parsed, imports):
             continue
         tokens = _return_tokens(function.body, optional=optional)
-        if len(tokens) < _MIN_CLUSTER_SIZE or tokens <= EXTERNAL_VOCAB or has_own_yield(function):
+        if (
+            len(tokens) < _MIN_CLUSTER_SIZE
+            or tokens <= EXTERNAL_VOCAB
+            or not any(character.isalpha() for token in tokens for character in token)
+            or has_own_yield(function)
+        ):
             continue
         diagnostics.append(
             Diagnostic(
@@ -913,7 +957,7 @@ def _literal_return_diagnostics(context: PythonFileContext, code: str) -> list[D
                 col=annotation.col_offset + 1,
                 code=code,
                 message=f"Returns only {len(tokens)} fixed tokens — annotate a named `Literal` or `StrEnum`",
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
             )
         )
     return diagnostics
@@ -929,7 +973,7 @@ def _return_tokens(body: list[ast.stmt], *, optional: bool) -> set[str]:
         if optional and (value is None or _is_none_annotation(value)):
             continue
         token = _str_const(value) if value is not None else None
-        if token is None or _LOWER_TOKEN_RE.fullmatch(token) is None:
+        if token is None or _RETURN_TOKEN_RE.fullmatch(token) is None:
             return set()
         tokens.add(token)
     return tokens
@@ -962,7 +1006,7 @@ def _dict_lookup_diagnostics(context: PythonFileContext, tree: ast.Module, code:
             col=argument.col_offset + 1,
             code=code,
             message=f"`{key}` indexes a fixed string-keyed mapping — annotate a named `Literal` or `StrEnum`",
-            severity=Severity.WARNING,
+            severity=Severity.ERROR,
         )
     return list(diagnostics.values())
 
