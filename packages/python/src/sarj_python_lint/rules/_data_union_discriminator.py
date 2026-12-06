@@ -737,14 +737,14 @@ def _configuration_model_base(
             and isinstance(member.value.value, str)
         ):
             continue
-        if not (
-            isinstance(member, ast.Assign)
-            and len(member.targets) == 1
-            and isinstance(member.targets[0], ast.Name)
-            and member.targets[0].id == "model_config"
-        ):
-            return False
-        assignments.append(member.value)
+        match member:
+            case (
+                ast.Assign(targets=[ast.Name(id="model_config")], value=value)
+                | ast.AnnAssign(target=ast.Name(id="model_config"), value=ast.expr() as value)
+            ):
+                assignments.append(value)
+            case _:
+                return False
     if len(assignments) > 1:
         return False
     if not assignments:
