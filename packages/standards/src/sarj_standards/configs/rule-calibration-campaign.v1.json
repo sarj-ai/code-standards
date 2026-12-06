@@ -4142,7 +4142,7 @@
       "ruleId": "store-method-repeats-entity",
       "state": "pending",
       "evidence": "The platform Python corpus at 132ee927 yielded 63 findings. A random sample of 20 from the unnarrowed predicate had 19 true positives; the false positive (a set_ method whose noun names a state) is excluded by skipping set_, is_ and has_ methods.",
-      "outcome": "Ship SARJ730 at WARNING, then promote to ERROR after its warning release (19/20 meets the error bar)."
+      "outcome": "Shipped SARJ730 at WARNING in 9.237.0; promoted to ERROR (19/20 meets the error bar)."
     }
   ]
 }
