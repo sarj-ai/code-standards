@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "9a9e6ca667065f7f0a358e89acd653d2f709544e7841231d89d95b0f3510c2d5",
-  "cliSha256": "e4734dfbc5126fedba14b38c2a9e48195834a14be14c087da01ae6438d1fb0bf",
+  "catalogSha256": "564404906e47178fae6528a96bc402512228558ed69ee7a91f313aa880005dbb",
+  "cliSha256": "fa32790f91e214c91f02312895a0f0bbef8f6e8b78ebdbb0a4d60dc1bc58fb93",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -12491,6 +12491,49 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:duplicate-module-helper": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/schedules.py",
+              "source": "from zoneinfo import ZoneInfo, ZoneInfoNotFoundError\n\n\ndef validate_tz(value: str) -> str:\n    try:\n        ZoneInfo(value)\n    except ZoneInfoNotFoundError:\n        raise ValueError(value) from None\n    return value\n"
+            },
+            {
+              "path": "app/windows.py",
+              "source": "from zoneinfo import ZoneInfo, ZoneInfoNotFoundError\n\n\ndef _validate_timezone(value: str) -> str:\n    try:\n        ZoneInfo(value)\n    except ZoneInfoNotFoundError:\n        raise ValueError(value) from None\n    return value\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/windows.py",
+          "id": "copied-timezone-check",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Two modules carry the same timezone check"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/schedules.py",
+              "source": "from zoneinfo import ZoneInfo, ZoneInfoNotFoundError\n\n\ndef validate_tz(value: str) -> str:\n    try:\n        ZoneInfo(value)\n    except ZoneInfoNotFoundError:\n        raise ValueError(value) from None\n    return value\n"
+            },
+            {
+              "path": "app/windows.py",
+              "source": "from app.schedules import validate_tz\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/windows.py",
+          "id": "imported-timezone-check",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "One module owns the check and the other imports it"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:duplicate-pytest-fixture-params": {
       "examples": [
         {
@@ -21198,7 +21241,7 @@
           "files": [
             {
               "path": "batches.py",
-              "source": "from itertools import batched\n\n\ndef run(files, size):\n    for batch in batched(files, size, strict=False):\n        consume(batch)\n"
+              "source": "from itertools import batched\n\n\ndef run(files: list[str], size: int):\n    for batch in batched(files, size, strict=False):\n        consume(batch)\n"
             }
           ],
           "fixedFiles": [],
@@ -21213,7 +21256,7 @@
           "files": [
             {
               "path": "batches.py",
-              "source": "def run(files, size):\n    for offset in range(0, len(files), size):\n        consume(files[offset : offset + size])\n"
+              "source": "def run(files: list[str], size: int):\n    for offset in range(0, len(files), size):\n        consume(files[offset : offset + size])\n"
             }
           ],
           "fixedFiles": [],
