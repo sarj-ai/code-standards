@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "c39f8a1de39253f55a574b4112e28bd0a5721a089a48d81b4b7cac0dac5bcb35",
-  "cliSha256": "e72c07a7362c6b494e0b24b36e0633b1b34e998040ae4ad5e4837454a3576b68",
+  "catalogSha256": "b902332e5f3d89a2df586c98c4441b04b37c6a1a41273b743544b9e28315d02a",
+  "cliSha256": "357e20a9aedbe04a7f9316ca6d3cdea92d993aa53d0e317c5e511b11d73e8c46",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -14064,6 +14064,36 @@
           "expectedCount": 0,
           "files": [
             {
+              "path": "app/targets.py",
+              "source": "from collections.abc import Mapping\nfrom dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass Endpoint:\n    url: str\n\n\nclass Targets:\n    def __init__(\n        self, default: tuple[str, Endpoint], extras: Mapping[str, Endpoint]\n    ) -> None:\n        self.default = default\n        self._by_name = {default[0]: default[1], **extras}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/targets.py",
+          "id": "constructor-keyed-targets",
+          "outcome": "accept",
+          "scenarioId": "constructor-invariants",
+          "title": "A mapping keyed by name cannot hold duplicates"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/targets.py",
+              "source": "from collections.abc import Sequence\nfrom dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass Target:\n    name: str\n\n\nclass Targets:\n    def __init__(self, default: Target, extras: Sequence[Target]) -> None:\n        targets = (default, *extras)\n        names = [target.name for target in targets]\n        if len(set(names)) != len(names):\n            msg = f\"Target names must be unique: {names}\"\n            raise ValueError(msg)\n        self.default = default\n        self._by_name = {target.name: target for target in targets}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/targets.py",
+          "id": "constructor-unique-names",
+          "outcome": "reject",
+          "scenarioId": "constructor-invariants",
+          "title": "A constructor rejects duplicate names its sequence parameter admits"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
               "path": "app/outcomes.py",
               "source": "from typing import Annotated, Literal\nfrom pydantic import BaseModel, Field\n\n\nclass Success[T](BaseModel):\n    kind: Literal[\"success\"] = \"success\"\n    value: T\n\n\nclass Error[E](BaseModel):\n    kind: Literal[\"error\"] = \"error\"\n    error: E\n\n\ntype Result[T, E] = Annotated[Success[T] | Error[E], Field(discriminator=\"kind\")]\n"
             },
@@ -14093,6 +14123,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A local marker hides a domain outcome outside the return contract"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/flags.py",
+              "source": "class UnknownFlagError(LookupError):\n    def __init__(self, key: str) -> None:\n        self.key = key\n        super().__init__(f\"feature flag {key} is not in this catalog\")\n\n\ndef entry(entries: dict[str, bool], key: str) -> bool:\n    try:\n        return entries[key]\n    except KeyError:\n        raise UnknownFlagError(key) from None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/flags.py",
+          "id": "exception-class-nobody-catches",
+          "outcome": "reject",
+          "scenarioId": "unnamed-exception-class",
+          "title": "No handler anywhere names the class"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/flags.py",
+              "source": "def entry(entries: dict[str, bool], key: str) -> bool:\n    return entries[key]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/flags.py",
+          "id": "exception-propagates",
+          "outcome": "accept",
+          "scenarioId": "unnamed-exception-class",
+          "title": "The lookup error propagates unchanged"
         },
         {
           "expectedCount": 1,
@@ -14256,6 +14316,36 @@
           "outcome": "reject",
           "scenarioId": "validated-construction",
           "title": "Typed record guards belong at construction"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/router.py",
+              "source": "from dataclasses import dataclass\nfrom enum import StrEnum\nfrom typing import assert_never\nfrom fastapi import HTTPException\n\n\nclass ProbeRejection(StrEnum):\n    NOT_FOUND = \"not_found\"\n    RATE_LIMITED = \"rate_limited\"\n\n\n@dataclass(frozen=True)\nclass Accepted:\n    model_id: str\n\n\n@dataclass(frozen=True)\nclass Rejected:\n    reason: ProbeRejection\n\n\nasync def check(model_id: str) -> Accepted | Rejected: ...\n\n\n_STATUS = {ProbeRejection.NOT_FOUND: 422, ProbeRejection.RATE_LIMITED: 502}\n\n\nasync def create(model_id: str) -> str:\n    match await check(model_id):\n        case Accepted(model_id=accepted):\n            return accepted\n        case Rejected(reason=reason):\n            raise HTTPException(status_code=_STATUS[reason], detail=reason)\n        case other:\n            assert_never(other)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/router.py",
+          "id": "probe-outcome-reason",
+          "outcome": "accept",
+          "scenarioId": "translated-first-party-outcomes",
+          "title": "The probe returns one failure variant with a closed reason the router maps"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/router.py",
+              "source": "from enum import StrEnum\nfrom fastapi import HTTPException\n\n\nclass ModelNotFoundAtProviderError(Exception):\n    pass\n\n\nclass ModelProviderRateLimitedError(Exception):\n    pass\n\n\nclass Code(StrEnum):\n    NOT_FOUND = \"not_found\"\n    RATE_LIMITED = \"rate_limited\"\n\n\nasync def check(model_id: str) -> None: ...\nasync def create(model_id: str) -> None:\n    try:\n        await check(model_id)\n    except ModelNotFoundAtProviderError as exc:\n        raise HTTPException(status_code=422, detail=Code.NOT_FOUND) from exc\n    except ModelProviderRateLimitedError as exc:\n        raise HTTPException(status_code=502, detail=Code.RATE_LIMITED) from exc\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/router.py",
+          "id": "probe-outcomes-translated",
+          "outcome": "reject",
+          "scenarioId": "translated-first-party-outcomes",
+          "title": "Each probe outcome is its own exception class translated at the router"
         },
         {
           "expectedCount": 0,
@@ -20335,6 +20425,36 @@
           "outcome": "reject",
           "scenarioId": "constant-replacement",
           "title": "A generic CLI replacement hides the original failure"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/embedding.py",
+              "source": "import numpy as np\n\n\nclass EmbedderError(Exception):\n    pass\n\n\ndef vectors(raw: list[list[float]]) -> np.ndarray:\n    try:\n        return np.asarray(raw, dtype=np.float32)\n    except ValueError as error:\n        raise EmbedderError(str(error)) from error\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/embedding.py",
+          "id": "first-party-relabel",
+          "outcome": "reject",
+          "scenarioId": "first-party-relabel",
+          "title": "A field-less first-party class only relabels the caught error"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/embedding.py",
+              "source": "import numpy as np\n\n\ndef vectors(raw: list[list[float]]) -> np.ndarray:\n    return np.asarray(raw, dtype=np.float32)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/embedding.py",
+          "id": "first-party-relabel-removed",
+          "outcome": "accept",
+          "scenarioId": "first-party-relabel",
+          "title": "The conversion error reaches the caller unchanged"
         },
         {
           "expectedCount": 1,
