@@ -216,7 +216,6 @@
       "prefer-or-pattern",
       "prefer-outcome-variants",
       "prefer-precise-object-contract",
-      "prefer-pydantic-field-bounds",
       "prefer-pydantic-json-value",
       "prefer-pydantic-model-assertion",
       "prefer-pytest-dependency-fixtures",
@@ -781,7 +780,6 @@
       "SARJ578",
       "SARJ579",
       "SARJ580",
-      "SARJ582",
       "SARJ583",
       "SARJ584",
       "SARJ585",
@@ -1404,6 +1402,13 @@
       "note": "Unreleased layout advisory withdrawn; stacked pytest axes remain supported. Remove SARJ581 selections from unpublished candidates; there is no replacement."
     },
     {
+      "id": "SARJ582",
+      "kind": "code",
+      "status": "renamed",
+      "replacement": "SARJ618",
+      "note": "SARJ618 (no-pydantic-validator-decorator) reports the same model validator at error and names the field bound to declare; replace SARJ582 suppressions and baselines with SARJ618."
+    },
+    {
       "id": "SARJ609",
       "kind": "code",
       "status": "removed",
@@ -1878,6 +1883,13 @@
       "status": "renamed",
       "replacement": "no-psycopg-execution-in-loop",
       "note": "Replace sarj-prefer-psycopg-executemany with sarj-no-psycopg-execution-in-loop before upgrading."
+    },
+    {
+      "id": "prefer-pydantic-field-bounds",
+      "kind": "python",
+      "status": "renamed",
+      "replacement": "no-pydantic-validator-decorator",
+      "note": "SARJ618 (no-pydantic-validator-decorator) reports the same model validator at error and names the field bound to declare; replace SARJ582 suppressions and baselines with SARJ618."
     },
     {
       "id": "prefer-pytest-case-table",

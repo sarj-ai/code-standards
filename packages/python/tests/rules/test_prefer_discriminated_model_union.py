@@ -173,6 +173,9 @@ def test_incomplete_constructor_evidence_abstains(extra: str) -> None:
         (_CONSTRUCTOR_MODEL + "    counts: tuple[int, ...] = (1,)\n", _CONSTRUCTORS, False),
         (_CONSTRUCTOR_MODEL, _CONSTRUCTORS + "isinstance(value, Batch)\n", True),
         (_CONSTRUCTOR_MODEL, _CONSTRUCTORS + "isinstance(value, (Batch, str))\n", True),
+        (_CONSTRUCTOR_MODEL, _CONSTRUCTORS + "match value:\n    case Batch():\n        pass\n", True),
+        (_CONSTRUCTOR_MODEL, _CONSTRUCTORS + "match value:\n    case Batch(phase='stopped'):\n        pass\n", True),
+        (_CONSTRUCTOR_MODEL, _CONSTRUCTORS + "kind = Batch\n", False),
     ],
     ids=(
         "no-calls",
@@ -187,6 +190,9 @@ def test_incomplete_constructor_evidence_abstains(extra: str) -> None:
         "nonempty-tuple-default",
         "isinstance",
         "isinstance-tuple",
+        "match-class-pattern",
+        "match-class-pattern-with-keywords",
+        "class-alias-escape",
     ),
 )
 def test_constructor_payload_evidence(model: str, calls: str, *, reports: bool) -> None:
@@ -999,3 +1005,56 @@ def test_variant_example_preserves_every_wire_state(
         assert variant.model_dump() == original.model_dump()
         assert variant.model_dump(by_alias=True) == original.model_dump(by_alias=True)
         assert variant.model_dump(exclude_unset=True) == original.model_dump(exclude_unset=True)
+
+
+_FLATTENED = """\
+from enum import StrEnum
+from typing import Annotated, Literal
+from pydantic import BaseModel, Field
+class Outcome(StrEnum):
+    WON = 'won'
+    UNDECIDED = 'undecided'
+class Verdict(BaseModel):
+    outcome: Outcome
+    reason: str | None = None
+    vetoes: list[str]
+class _Won(BaseModel):
+    outcome: Literal[Outcome.WON]
+    vetoes: list[str]
+class _Undecided(BaseModel):
+    outcome: Literal[Outcome.UNDECIDED]
+    reason: str
+    vetoes: list[str]
+type _Decision = Annotated[_Won | _Undecided, Field(discriminator='outcome')]
+def decide(decision: _Decision) -> Verdict:
+    return Verdict.model_validate(decision.model_dump(exclude_unset=True))
+"""
+
+
+def test_flat_copy_of_declared_tagged_union() -> None:
+    [finding] = _check(_FLATTENED)
+    assert finding.line == 7
+    assert "flattens the tagged union `_Decision`: `reason` is required in `_Undecided`" in finding.message
+
+
+def test_flat_copy_of_union_sharing_a_literal_tag() -> None:
+    source = (
+        _FLATTENED.replace(", Field(discriminator='outcome')", "")
+        .replace("Annotated[", "(")
+        .replace("]\ndef", ")\ndef")
+    )
+    [finding] = [finding for finding in _check(source) if "flattens" in finding.message]
+    assert "`reason` is required in `_Undecided`" in finding.message
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        _FLATTENED.replace("    reason: str\n", "    reason: str | None = None\n"),
+        _FLATTENED.replace("    vetoes: list[str]\n", "    vetoes: list[str]\n    note: str | None = None\n", 1),
+        _FLATTENED.replace("    outcome: Outcome\n", ""),
+    ],
+    ids=("nullable-in-variant", "extra-flat-field", "no-tag-field"),
+)
+def test_flat_record_without_variant_dependency_is_not_a_flattened_union(source: str) -> None:
+    assert [finding for finding in _check(source) if "flattens" in finding.message] == []

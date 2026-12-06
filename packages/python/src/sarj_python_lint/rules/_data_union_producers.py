@@ -185,7 +185,11 @@ class ProducerCorrelations:
             facts = contexts[unit.path]
             context = facts.context
             parent = context.parents.get(reference)
-            if annotation_reference(reference, context) or _isinstance_reference(reference, parent, facts):
+            if (
+                annotation_reference(reference, context)
+                or _isinstance_reference(reference, parent, facts)
+                or (isinstance(parent, ast.MatchClass) and parent.cls is reference)
+            ):
                 continue
             if (
                 not isinstance(parent, ast.Call)

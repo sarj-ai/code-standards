@@ -41,24 +41,40 @@ _NAMED_RESULT = (
     "type ReadResult = Chunk | ReadFailure | EndOfStream\ndef read() -> ReadResult: return EndOfStream()\n"
 )
 
+_JOB_STATUS = (
+    "from enum import StrEnum\n\nfrom pydantic import BaseModel, JsonValue\n\n"
+    "class TaskStatus(StrEnum):\n    PENDING = 'pending'\n    DONE = 'done'\n    FAILED = 'failed'\n\n"
+    "class JobStatus(BaseModel):\n    id: str\n    status: TaskStatus\n"
+    "    result: dict[str, JsonValue] | None = None\n    error: str | None = None\n"
+)
+_JOB_RESULT = (
+    "from typing import Annotated, Literal\n\nfrom pydantic import BaseModel, Field, JsonValue\n\n"
+    "class Success[T](BaseModel, frozen=True):\n    kind: Literal['success'] = 'success'\n    value: T\n\n"
+    "class Failure[E](BaseModel, frozen=True):\n    kind: Literal['failure'] = 'failure'\n    error: E\n\n"
+    "type Result[T, E] = Annotated[Success[T] | Failure[E], Field(discriminator='kind')]\n\n"
+    "class PendingJob(BaseModel, frozen=True):\n    kind: Literal['pending'] = 'pending'\n\n"
+    "class JobStatus(BaseModel, frozen=True):\n    id: str\n"
+    "    outcome: Annotated[PendingJob | Success[dict[str, JsonValue]] | Failure[str], Field(discriminator='kind')]\n"
+)
+
 
 @final
 class PreferOutcomeVariants(Rule):
     id = "prefer-outcome-variants"
     code = "SARJ571"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Represent distinct outcomes with named variants.",
         rationale="An optional error beside success state admits contradictory combinations. A bare scalar or None in a result union also lets a caller return an unrelated value of the same type. Named variants make each decision explicit.",
-        remediation="Use a payload class for success and a fieldless class for a distinct empty outcome. Match on their classes and the existing failure type. For serialized records, retain the established Result or shared Literal discriminator and preserve the wire contract.",
+        remediation="Return Success[T] | Failure[E]: two frozen generic variants with a Literal kind discriminator joined by one type Result[T, E] alias, the same shape prefer-result-over-nullable-exception (SARJ591) asks for. Use a fieldless class for a distinct empty outcome. A discriminated union changes the JSON schema, so migrate a published or persisted record in two steps: add the discriminator with a default tag that matches today's data, accept the old flat shape on input (a before validator or a union with the legacy model) until every reader and stored row has moved, then drop the old shape.",
         category=RuleCategory.ARCHITECTURE,
         autofix=AutofixPolicy.NONE,
         limitations=(
             "For module-level, non-generic Result or Outcome aliases returned by a function in the same module, the advisory recognizes direct PEP 604 or typing.Union members containing a bare builtin scalar or None and a locally declared Error or Failure enum. It excludes ordinary optionals, opaque failure types and test-support filenames such as double_reader.py.",
-            "A nullable error must be paired with a success Boolean, a finite success/error Literal tag, a nullable payload, or a Result/Outcome name plus other fields. Names alone never trigger this advisory.",
-            "Recognizes direct import-proven Pydantic, dataclass, TypedDict, attrs and msgspec records, bounded Optional/Union/Annotated aliases and quoted annotations. Opaque ancestry and imported aliases are not guessed.",
+            "A nullable error must be paired with a success Boolean, a non-null status, state, phase or outcome field, a finite success/error Literal tag, a nullable payload, or a Result/Outcome name plus other fields. Names alone never trigger this rule.",
+            "Recognizes direct import-proven Pydantic, dataclass, TypedDict, NamedTuple, attrs and msgspec records, undecorated subclasses of such a record declared in the same module, bounded Optional/Union/Annotated aliases and quoted annotations. Imported bases and aliases are not guessed.",
             "Separate variants, independent last-error telemetry, scalar numeric uncertainty, mandatory error context, class metadata, tests and generated files are excluded. Exact-code suppressions are respected.",
-            "Source-proven validator dependencies retain SARJ510 as their stronger owner when both rules are enabled. This warning does not change existing SARJ510 errors or automatically migrate constructors, persistence or partial progress.",
+            "Source-proven validator dependencies retain SARJ510 as their stronger owner when both rules are enabled. This rule does not change existing SARJ510 errors or automatically migrate constructors, persistence or partial progress.",
         ),
         examples=(
             RuleExample(
@@ -83,28 +99,18 @@ class PreferOutcomeVariants(Rule):
             ),
             RuleExample(
                 example_id="nullable-outcome-record",
-                title="A nullable error and success flag admit contradictory outcomes",
+                title="A job status holds a nullable result beside a nullable error",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from pydantic import BaseModel\nclass AudioResult(BaseModel):\n    passed: bool = False\n    error: str | None = None\n    value: bytes | None = None\n",
-                    ),
-                ),
+                files=(ExampleFile.python("app/models.py", _JOB_STATUS),),
                 focus_path=PurePosixPath("app/models.py"),
                 expected_count=1,
                 public=True,
             ),
             RuleExample(
                 example_id="separate-outcome-variants",
-                title="Success and error variants have non-null payloads",
+                title="Success and failure variants carry non-null payloads under one Result alias",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from typing import Literal\nfrom pydantic import BaseModel\nclass RunSuccess(BaseModel):\n    passed: Literal[True] = True\n    value: bytes\nclass RunError(BaseModel):\n    passed: Literal[False] = False\n    error: str\ntype RunResult = RunSuccess | RunError\n",
-                    ),
-                ),
+                files=(ExampleFile.python("app/models.py", _JOB_RESULT),),
                 focus_path=PurePosixPath("app/models.py"),
                 expected_count=0,
                 public=True,
@@ -150,7 +156,7 @@ def _raw_result_diagnostics(context: PythonFileContext, code: str) -> list[Diagn
                         code,
                         f"`{name}` mixes a failure enum with an unwrapped scalar or None. Give successful payloads and "
                         "distinct empty outcomes named classes, then match on each variant.",
-                        severity=Severity.WARNING,
+                        severity=Severity.ERROR,
                     )
                 )
             case _:

@@ -44,6 +44,21 @@ if TYPE_CHECKING:
 
 _MIN_GROUP = 2
 _TYPING = ("typing", "typing_extensions")
+_EXCLUSIVE_SOURCES = (
+    "from typing import Self\n\nfrom pydantic import BaseModel, model_validator\n\n"
+    "class RunInboundTestMessage(BaseModel):\n    scenario_id: str\n"
+    "    audio_filename: str | None = None\n    audio_scenario_id: str | None = None\n\n"
+    "    @model_validator(mode='after')\n    def _one_audio_source(self) -> Self:\n"
+    "        if self.audio_filename is not None and self.audio_scenario_id is not None:\n"
+    "            raise ValueError('audio_filename and audio_scenario_id are mutually exclusive')\n        return self\n"
+)
+_ONE_SOURCE = (
+    "from typing import Annotated, Literal\n\nfrom pydantic import BaseModel, Field\n\n"
+    "class AudioFile(BaseModel):\n    kind: Literal['file'] = 'file'\n    filename: str\n\n"
+    "class AudioScenario(BaseModel):\n    kind: Literal['scenario'] = 'scenario'\n    scenario_id: str\n\n"
+    "class RunInboundTestMessage(BaseModel):\n    scenario_id: str\n"
+    "    audio: Annotated[AudioFile | AudioScenario, Field(discriminator='kind')] | None = None\n"
+)
 _MAX_ALIAS_DEPTH = 32
 _MAX_ROW_BINDINGS = 8
 _MAX_SQL_FRAGMENTS = 16
@@ -115,6 +130,22 @@ class PreferOptionalComposite(Rule):
                 expected_count=0,
                 public=True,
             ),
+            RuleExample(
+                example_id="mutually-exclusive-sources",
+                title="Two audio sources are kept mutually exclusive by a validator",
+                outcome=ExampleOutcome.MATCH,
+                files=(ExampleFile.python("app/messages.py", _EXCLUSIVE_SOURCES),),
+                focus_path=PurePosixPath("app/messages.py"),
+                expected_count=1,
+            ),
+            RuleExample(
+                example_id="one-optional-source-union",
+                title="One optional field holds either audio source, so both cannot be set",
+                outcome=ExampleOutcome.NO_MATCH,
+                files=(ExampleFile.python("app/messages.py", _ONE_SOURCE),),
+                focus_path=PurePosixPath("app/messages.py"),
+                expected_count=0,
+            ),
         ),
     )
     description = documentation.summary
@@ -171,6 +202,8 @@ def _model_diagnostics(model: ast.ClassDef, context: PythonFileContext, code: st
                 anchor.col_offset + 1,
                 code,
                 f"Review {model.name}'s correlated nullable {prefix}_ fields ({names_text}) as one optional composite. "
+                "When the fields travel together, nest them in one model held by a single optional field; when at "
+                "most one may be set, hold one optional field typed as a union of one variant per source. "
                 "Preserve independent child nullability, valid partial states and wire/storage compatibility.",
                 severity=Severity.ERROR,
             )

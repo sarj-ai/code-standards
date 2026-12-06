@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "provenance": {
-    "bundleVersion": "9.230.9",
-    "consumerBaseSha": "fb2c5ced14ed4bd55583b618c60be49fc94c6a20",
-    "catalogDigest": "92b177f894465285654107614015f9a74bef03d57363a1feda194afd6c9eb22f"
+    "bundleVersion": "9.231.0",
+    "consumerBaseSha": "407506ebcd4449dcd7b9533dba5fc7711a7f5c44",
+    "catalogDigest": "1f0e3e40f24e39a02dd40227881c5a17566af9c14d3158b691b8c436a25de94d"
   },
   "diagnostics": [
     {
@@ -1782,6 +1782,104 @@
       "source": "sarj-python-lint",
       "ruleId": "inline-single-use-local",
       "path": "packages/standards/src/sarj_standards/libs/staged_git.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "10a933a4ddeb4f8e5f4d4ee2d923771f3c80c096430fdef41332b8653b041e9b",
+      "source": "sarj-python-lint",
+      "ruleId": "no-pydantic-validator-decorator",
+      "path": "packages/python/tests/rules/test_no_invalid_pydantic_validator_return.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "69908e3e9020ec4d4c5a536828a816bc422702bd52615bd57fd25cf2034a0ed2",
+      "source": "sarj-python-lint",
+      "ruleId": "no-pydantic-validator-decorator",
+      "path": "packages/python/tests/rules/test_no_invalid_pydantic_validator_return.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "f47dc6fd3c4235af3d133196c5521a0659395e584a20ecfbf7e2b7b889250b0e",
+      "source": "sarj-python-lint",
+      "ruleId": "no-pydantic-validator-decorator",
+      "path": "packages/python/tests/rules/test_prefer_discriminated_model_union.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "1e902d4b033bddef54264ed3e667bd39f09f5ce7e70f8e24bbe97a16cb3a0818",
+      "source": "sarj-python-lint",
+      "ruleId": "no-pydantic-validator-decorator",
+      "path": "packages/standards/src/sarj_standards/libs/adoption/manifest.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "3da4cb1f3d05605aa908c926ee6076c7edb4e24289cfbdb7cea369d17f395bb5",
+      "source": "sarj-python-lint",
+      "ruleId": "no-pydantic-validator-decorator",
+      "path": "packages/standards/src/sarj_standards/libs/adoption/manifest.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "9edaa37ca86435ac8c24fa175662416dda929cb0edd53e578786b6c3d46a6803",
+      "source": "sarj-python-lint",
+      "ruleId": "no-pydantic-validator-decorator",
+      "path": "packages/standards/src/sarj_standards/libs/adoption/manifest.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "4179187f942c73f174d7bd506d7880746f5986cc9548cf49dbef94890c4ed208",
+      "source": "sarj-python-lint",
+      "ruleId": "no-pydantic-validator-decorator",
+      "path": "packages/standards/src/sarj_standards/libs/catalogs/slack_automations.py",
+      "count": 23
+    },
+    {
+      "fingerprint": "bba3ef89343df56edb136f0f06ed981cd44e168b06b8bd8480d3eaf8df6f524f",
+      "source": "sarj-python-lint",
+      "ruleId": "no-pydantic-validator-decorator",
+      "path": "packages/standards/src/sarj_standards/libs/catalogs/slack_automations.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "f70d8699d4589f1d58350ef6c411974e83ac568819f0aab8bb87cf5096158809",
+      "source": "sarj-python-lint",
+      "ruleId": "no-pydantic-validator-decorator",
+      "path": "packages/standards/src/sarj_standards/libs/catalogs/slack_automations.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "4e20e3f00830162e525bcec3f3b2f40e3e61a25d75ec1dc1d8687a3a77ea9e3d",
+      "source": "sarj-python-lint",
+      "ruleId": "no-pydantic-validator-decorator",
+      "path": "packages/standards/src/sarj_standards/libs/release/reviewed_analysis.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "11824f977d643be78058b95fc885b2b26e7e24dfe94f8448521424482f910e56",
+      "source": "sarj-python-lint",
+      "ruleId": "no-pydantic-validator-decorator",
+      "path": "packages/standards/src/sarj_standards/libs/security/web.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "b6de498ccdf0bfb3c57268c5c28287a09096392b12ab21482f38a4e11073e382",
+      "source": "sarj-python-lint",
+      "ruleId": "no-pydantic-validator-decorator",
+      "path": "packages/standards/src/sarj_standards/libs/security/web.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "d70e30f00ef92fd603475b4914685b3e137bb9e4acb4922bfaba07b1e5eabf63",
+      "source": "sarj-python-lint",
+      "ruleId": "no-pydantic-validator-decorator",
+      "path": "packages/standards/src/sarj_standards/libs/security/web.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "a4873836b6093881802e227fc2d16f6ca770b5109821b6a3589b1d10ce20c421",
+      "source": "sarj-python-lint",
+      "ruleId": "no-pydantic-validator-decorator",
+      "path": "packages/standards/tests/test_copy_on_write_semantics.py",
       "count": 1
     },
     {

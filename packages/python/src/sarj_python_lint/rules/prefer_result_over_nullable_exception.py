@@ -17,6 +17,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_semantics import union_members
 from sarj_python_lint.rules._inherited_contract import inherited_contract
+from sarj_python_lint.rules._nullable_outcome import RESULT_SHAPE
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
@@ -42,12 +43,12 @@ _BAD = (
     "    return None if row else ParsingError('empty row')\n"
 )
 _GOOD = (
-    "from dataclasses import dataclass\n\n"
+    "from dataclasses import dataclass\nfrom typing import Literal\n\n"
     "class ParsingError(Exception):\n    pass\n\n"
     "@dataclass(frozen=True, slots=True)\n"
-    "class Success[T]:\n    value: T\n\n"
+    "class Success[T]:\n    value: T\n    kind: Literal['success'] = 'success'\n\n"
     "@dataclass(frozen=True, slots=True)\n"
-    "class Failure[E: BaseException]:\n    error: E\n\n"
+    "class Failure[E: BaseException]:\n    error: E\n    kind: Literal['failure'] = 'failure'\n\n"
     "type Result[T, E: BaseException] = Success[T] | Failure[E]\n\n"
     "def validate(row: dict[str, str]) -> Result[dict[str, str], ParsingError]:\n"
     "    return Success(row) if row else Failure(ParsingError('empty row'))\n"
@@ -59,7 +60,7 @@ class PreferResultOverNullableException(ProjectRule):
     id = "prefer-result-over-nullable-exception"
     code = "SARJ591"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Return a tagged Success | Failure outcome instead of a nullable exception value.",
         rationale=(
             "An `Error | None` return slot encodes success as the absence of a value. Callers must remember an "
@@ -136,11 +137,10 @@ class PreferResultOverNullableException(ProjectRule):
                     line=node.lineno,
                     col=node.col_offset + 1,
                     code=self.code,
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                     message=(
-                        f"`{node.name}` returns nullable exception `{ast.unparse(slot)}`; raise it or return a "
-                        "discriminated `Success[T] | Failure[E]` outcome and dispatch with `match` instead of "
-                        "a None check."
+                        f"`{node.name}` returns nullable exception `{ast.unparse(slot)}`; raise it or return "
+                        f"{RESULT_SHAPE}, and dispatch with `match` instead of a None check."
                     ),
                 )
             )

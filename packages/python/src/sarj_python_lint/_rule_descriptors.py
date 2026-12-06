@@ -341,15 +341,6 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
-        rule_id=RuleId("prefer-pydantic-field-bounds"),
-        module="sarj_python_lint.rules.prefer_pydantic_field_bounds",
-        class_name="PreferPydanticFieldBounds",
-        code="SARJ582",
-        description="Declare simple integer field bounds instead of an after-model validator.",
-        aliases=(),
-        enabled_by_default=True,
-    ),
-    RuleDescriptor(
         rule_id=RuleId("no-value-error-forwarder"),
         module="sarj_python_lint.rules.no_value_error_forwarder",
         class_name="NoValueErrorForwarder",
