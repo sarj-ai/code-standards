@@ -1921,8 +1921,8 @@ def _machine_adoption_gate(root: Path) -> AnalysisReport | None:
 
 @dataclass(frozen=True, slots=True)
 class _SyncFindings:
-    diagnostics: tuple["Diagnostic", ...]
-    issues: tuple["ExecutionIssue", ...]
+    diagnostics: tuple[Diagnostic, ...]
+    issues: tuple[ExecutionIssue, ...]
 
 
 def _merge_sync_findings(

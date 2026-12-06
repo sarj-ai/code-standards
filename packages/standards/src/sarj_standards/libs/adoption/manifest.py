@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from pydantic import JsonValue
-    from sarj_python_lint.feature_flag_options import FeatureFlagOptions  # ruff: ignore[runtime-import-in-type-checking-block] -- the deferred dataclass annotation keeps the Python engine off the CLI start path.
+    from sarj_python_lint.feature_flag_options import FeatureFlagOptions
 
 
 MANIFEST_NAME: Final = ".sarj-standards.toml"

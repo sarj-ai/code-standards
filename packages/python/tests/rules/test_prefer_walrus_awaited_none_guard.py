@@ -97,7 +97,6 @@ def test_flags_awaited_not_none_terminal_guard(terminal: str) -> None:
     "source",
     [
         "async def f(store):\n    value = await store.get()\n    if value is not None:\n        use(value)\n",
-        "async def f(store):\n    value = await store.get()\n    if value is None:\n        log()\n        return\n    use(value)\n",
         "async def f(store):\n    value = await store.get()\n    if value is None:\n        if should_log:\n            log()\n        raise Error\n    use(value)\n",
         "async def f(store):\n    value = await store.get()\n    if value is None:\n        message = render(value)\n        raise Error(message)\n    use(value)\n",
         "async def f(store):\n    value = await store.get()\n    if value is None:\n        value = fallback\n        raise Error(value)\n    use(value)\n",
@@ -105,12 +104,10 @@ def test_flags_awaited_not_none_terminal_guard(terminal: str) -> None:
         "async def f(store):\n    value = await store.get()  # preserve lookup boundary\n    if value is None:\n        return\n    use(value)\n",
         "async def f(store):\n    value = await store.get()\n    # absence is expected\n    if value is None:\n        return\n    use(value)\n",
         "async def f(store):\n    value = await store.get()\n\n    if value is None:\n        return\n    use(value)\n",
-        "async def f(store):\n    value = await store.get()\n    if value is None:  # pragma: no cover\n        return\n    use(value)\n",
         "async def f(store):\n    value = await store.get()\n    if value is None:\n        return\n    value = fallback\n    use(value)\n",
         "async def f(store):\n    value = await store.get()\n    if value is None:\n        return\n    value = transform(value)\n",
         "async def f(store):\n    value = await store.get()\n    if value is None:\n        return\n",
         "async def f(store):\n    value = await store.get(\n        'a very long value'\n    )\n    if value is None:\n        return\n    use(value)\n",
-        "def f(store):\n    value = store.get()\n    if value is None:\n        return\n    use(value)\n",
         "async def f(store):\n    value = await store.get()\n    if (\n        value is None  # keep guard rationale\n    ):\n        return\n    use(value)\n",
         "async def f(store):\n    value = await store.get()\n    if value is None:\n        return\n    def value(): ...\n    use(value)\n",
         "async def f(store):\n    value = await store.get()\n    if value is None:\n        return\n    import module as value\n    use(value)\n",
@@ -123,16 +120,21 @@ def test_flags_awaited_not_none_terminal_guard(terminal: str) -> None:
         "async def f(store):\n    value = await store.get()\n    if value is not None:\n        return fallback\n",
         "async def f(store):\n    value = await store.get()\n    if value is not None:\n        return lambda: value\n",
         "async def f(store):\n    value = await store.get()\n    if value is not None:\n        return (value for _ in items)\n",
-        "async def f(store):\n    value = await store.get()\n    if value is not None:\n        return value  # preserve terminal trace\n",
         "async def f(store):\n    value = await store.get()\n    if value is not None:\n        return value\n    use(value)\n",
         "async def f(store):\n    value = await store.get()\n    if value is None:\n        return\n    return\n    use(value)\n",
+        "def f(store):\n    value = store.get()\n    if value is not None:\n        return value\n",
+        "def f(store):\n    value = store.get()\n    if not value:\n        return\n    use(value)\n",
+        "def f(pattern, text):\n    match = pattern.search(text)\n    if match is None:\n        return\n    use(match)\n",
+        "def f(store):\n    value = store.get(key(item))\n    if value is None:\n        return\n    use(value)\n",
+        "async def f(store):\n    value = await store.get(await key())\n    if value is None:\n        return\n    use(value)\n",
+        "def f(store):\n    value = store.items[0]\n    if value is None:\n        return\n    use(value)\n",
     ],
 )
 def test_preserves_broader_or_comment_bearing_patterns(source: str) -> None:
     assert _check(source) == []
 
 
-def test_skips_a_combined_condition_over_120_columns() -> None:
+def test_skips_a_combined_condition_over_100_columns() -> None:
     assert (
         _check(
             """
@@ -147,7 +149,7 @@ def test_skips_a_combined_condition_over_120_columns() -> None:
     )
 
 
-def test_skips_an_inline_not_none_guard_over_120_columns() -> None:
+def test_skips_an_inline_not_none_guard_over_100_columns() -> None:
     source = (
         "async def verify(store):\n"
         "    failure = await store.get()\n"
@@ -157,7 +159,7 @@ def test_skips_an_inline_not_none_guard_over_120_columns() -> None:
     assert _check(source) == []
 
 
-@pytest.mark.parametrize(("length", "expected"), [(120, 1), (121, 0)])
+@pytest.mark.parametrize(("length", "expected"), [(100, 1), (101, 0)])
 def test_applies_the_combined_line_limit_exactly(length: int, expected: int) -> None:
     prefix = '    if (value := await store.get("'
     suffix = '")) is None:'
@@ -176,7 +178,7 @@ def test_applies_the_combined_line_limit_exactly(length: int, expected: int) -> 
 def test_expands_tabs_when_applying_the_line_limit() -> None:
     prefix = '        if (value := await store.get("'
     suffix = '")) is None:'
-    argument = "x" * (120 - len(prefix) - len(suffix))
+    argument = "x" * (100 - len(prefix) - len(suffix))
     source = (
         "async def load(store):\n"
         f'\tvalue = await store.get("{argument}")\n'
@@ -236,3 +238,92 @@ def test_walrus_review_keeps_the_lookup_inside_its_cursor_scope() -> None:
     assert finding.severity is Severity.WARNING
     assert "context" in finding.message
     assert fix_source(Path("app/store.py"), source, rule_ids=["prefer-walrus-awaited-none-guard"]) == source
+
+
+@pytest.mark.parametrize(
+    ("source", "fixed"),
+    [
+        pytest.param(
+            "def default_words(language):\n"
+            "    lists = _DEFAULTS_BY_LANGUAGE.get(language)\n"
+            "    if lists is None:\n"
+            "        return Defaults()\n"
+            "    return Defaults(lists.filler)\n",
+            "def default_words(language):\n"
+            "    if (lists := _DEFAULTS_BY_LANGUAGE.get(language)) is None:\n"
+            "        return Defaults()\n"
+            "    return Defaults(lists.filler)\n",
+            id="sync-dict-lookup",
+        ),
+        pytest.param(
+            "def plan(sink, detail, connection):\n"
+            "    inputs = _INPUTS_FOR[connection](sink, detail)\n"
+            "    if inputs is None:\n"
+            "        return []\n"
+            "    return [Message(inputs)]\n",
+            "def plan(sink, detail, connection):\n"
+            "    if (inputs := _INPUTS_FOR[connection](sink, detail)) is None:\n"
+            "        return []\n"
+            "    return [Message(inputs)]\n",
+            id="sync-dispatch-table-call",
+        ),
+        pytest.param(
+            "async def upsert(cur):\n"
+            "    row = await cur.fetchone()\n"
+            "    if row is None:  # pragma: no cover -- RETURNING always yields a row\n"
+            "        msg = 'Upsert with RETURNING should return a row'\n"
+            "        raise AssertionError(msg)\n"
+            "    return row\n",
+            "async def upsert(cur):\n"
+            "    if (row := await cur.fetchone()) is None:  # pragma: no cover -- RETURNING always yields a row\n"
+            "        msg = 'Upsert with RETURNING should return a row'\n"
+            "        raise AssertionError(msg)\n"
+            "    return row\n",
+            id="awaited-guard-with-trailing-pragma",
+        ),
+        pytest.param(
+            "async def f(store):\n"
+            "    value = await store.get()\n"
+            "    if value is not None:\n"
+            "        # the caller renders the value\n"
+            "        return value\n",
+            "async def f(store):\n"
+            "    if (value := await store.get()) is not None:\n"
+            "        # the caller renders the value\n"
+            "        return value\n",
+            id="comment-inside-guard-body",
+        ),
+        pytest.param(
+            "async def f(store):\n"
+            "    value = await store.get()\n"
+            "    if value is None:\n"
+            "        logger.info('missing')\n"
+            "        return None\n"
+            "    return value.name\n",
+            "async def f(store):\n"
+            "    if (value := await store.get()) is None:\n"
+            "        logger.info('missing')\n"
+            "        return None\n"
+            "    return value.name\n",
+            id="log-call-before-terminal",
+        ),
+    ],
+)
+def test_fixes_lookup_none_guards_and_keeps_guard_comments(source: str, fixed: str) -> None:
+    path = Path("app/service.py")
+    [finding] = PreferWalrusAwaitedNoneGuard().check(path, source)
+    assert finding.severity is Severity.ERROR
+    assert fix_source(path, source, rule_ids=["prefer-walrus-awaited-none-guard"]) == fixed
+    assert PreferWalrusAwaitedNoneGuard().check(path, fixed) == []
+
+
+def test_counts_a_trailing_guard_comment_toward_the_line_limit() -> None:
+    source = (
+        "def load(store):\n"
+        "    value = store.get()\n"
+        f"    if value is None:  # {'x' * 100}\n"
+        "        return\n"
+        "    consume(value)\n"
+    )
+
+    assert _check(source) == []

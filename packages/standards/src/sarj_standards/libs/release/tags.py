@@ -46,7 +46,7 @@ class ReleaseTargetId(StrEnum):
 class ReleaseTarget:
     manifest: Path
     format: ManifestFormat
-    publications: tuple["ReleasePublication", ...] = ()
+    publications: tuple[ReleasePublication, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

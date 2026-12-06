@@ -65,13 +65,13 @@ def save(name: str, allowed: bool) -> Result[str, Denied]:
 
 @dataclass(frozen=True)
 class _FunctionSource:
-    context: "PythonFileContext"
+    context: PythonFileContext
     function: _Function
 
 
 @dataclass(frozen=True)
 class _Reference:
-    context: "PythonFileContext"
+    context: PythonFileContext
     expression: ast.expr
     anchor: ast.AST | None = None
     parameters: frozenset[str] = frozenset()

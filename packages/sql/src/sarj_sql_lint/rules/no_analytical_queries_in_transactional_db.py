@@ -66,7 +66,7 @@ def _dialect(path: Path, source: str) -> str:
 @dataclass(frozen=True, slots=True)
 class _ParsedStatement:
     start: int
-    tree: "exp.Expr"
+    tree: exp.Expr
     sql: str
     masked: str
 

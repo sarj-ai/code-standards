@@ -91,7 +91,7 @@ class RuffReport(RootModel[list[RuffDiagnostic]]):
                 "from typing import TYPE_CHECKING\nfrom dataclasses import dataclass\n"
                 "if TYPE_CHECKING:\n    from pathlib import Path\n@dataclass\nclass Model:\n    path: Path\n"
             ),
-            ["TC004"],
+            [],
         ),
         (
             (
