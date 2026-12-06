@@ -8,6 +8,24 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-collaborator-factory-parameter"),
+        module="sarj_python_lint.rules.no_collaborator_factory_parameter",
+        class_name="NoCollaboratorFactoryParameter",
+        code="SARJ750",
+        description="Pass a constructed collaborator instead of a zero-argument factory.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("no-raising-protocol-method"),
+        module="sarj_python_lint.rules.no_raising_protocol_method",
+        class_name="NoRaisingProtocolMethod",
+        code="SARJ752",
+        description="Give Protocol methods an ellipsis body instead of raising NotImplementedError.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-fixed-message-property-on-model"),
         module="sarj_python_lint.rules.no_fixed_message_property_on_model",
         class_name="NoFixedMessagePropertyOnModel",

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "673d4e6ba183ef73df831a4c2afc79eec656171af238aefb8367595aaaa9be58",
-  "cliSha256": "679286ccd1b43e882e139e6f5f4b704bcbae194da951f7eb254c8be6ebfd2d69",
+  "catalogSha256": "4da73f1e2a3a940ccc00689617a2a1dc4df73b84933b148f468bfdc380c3edef",
+  "cliSha256": "ba9996c26436f3bf44da270d73ad3841c71099084d906c34b763a417cdbd2cf7",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -13691,6 +13691,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-collaborator-factory-parameter": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/model_probe.py",
+              "source": "from collections.abc import Callable\n\nimport httpx\n\n\nclass ModelProbe:\n    def __init__(self, *, client_factory: Callable[[], httpx.AsyncClient]) -> None:\n        self.client_factory = client_factory\n\n    async def check(self, url: str) -> int:\n        async with self.client_factory() as client:\n            return (await client.get(url)).status_code\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/model_probe.py",
+          "id": "client-factory",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A probe opens a client from a factory on every check"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/model_probe.py",
+              "source": "import httpx\n\n\nclass ModelProbe:\n    def __init__(self, *, client: httpx.AsyncClient) -> None:\n        self.client = client\n\n    async def check(self, url: str) -> int:\n        return (await self.client.get(url)).status_code\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/model_probe.py",
+          "id": "injected-client",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The probe receives the client"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-comment-cruft": {
       "examples": [
         {
@@ -17282,6 +17317,46 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A validator rejects blank text the field type accepts"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-raising-protocol-method": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/lifecycle.py",
+              "source": "from abc import ABC, abstractmethod\n\n\nclass ConnectionPool(ABC):\n    @abstractmethod\n    async def open(self) -> None: ...\n\n    @abstractmethod\n    async def close(self) -> None: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/lifecycle.py",
+          "id": "abstract-base-class",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Implementations inherit an ABC with abstract methods"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/lifecycle.py",
+              "source": "from typing import Protocol\n\n\nclass ConnectionPool(Protocol):\n    async def open(self) -> None:\n        raise NotImplementedError\n\n    def stats(self) -> dict[str, int]: ...\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/lifecycle.py",
+              "source": "from typing import Protocol\n\n\nclass ConnectionPool(Protocol):\n    async def open(self) -> None: ...\n\n    def stats(self) -> dict[str, int]: ...\n"
+            }
+          ],
+          "focusPath": "app/lifecycle.py",
+          "id": "raising-protocol-method",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A Protocol method raises NotImplementedError"
         }
       ],
       "optionsSchemaSource": null
