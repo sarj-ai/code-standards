@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "d28ed273442baa34d9135cf72c21f57bd21cc8c79745273ad238460c2ddd9e63",
-  "cliSha256": "7ff6b389142c6223715c8b92643b93d68955833caad042a1a1e43346c51ad948",
+  "catalogSha256": "c39f8a1de39253f55a574b4112e28bd0a5721a089a48d81b4b7cac0dac5bcb35",
+  "cliSha256": "e72c07a7362c6b494e0b24b36e0633b1b34e998040ae4ad5e4837454a3576b68",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -15348,6 +15348,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Service imports a public helper"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-fixed-message-property-on-model": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from typing import Literal\nfrom pydantic import BaseModel\n\n\nclass Failure(BaseModel):\n    code: Literal[\"x\", \"y\"]\n\n    @property\n    def message(self) -> str:\n        if self.code == \"x\":\n            return \"Sentence one\"\n        return \"Sentence two\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "fixed-text-on-model",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A model property returns fixed sentences"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/formatting.py",
+              "source": "from collections.abc import Mapping\nfrom typing import Literal\n\ntype Reason = Literal[\"x\", \"y\"]\n_TEXT: Mapping[Reason, str] = {\"x\": \"Sentence one\", \"y\": \"Sentence two\"}\n\n\ndef text(reason: Reason) -> str:\n    return _TEXT[reason]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/formatting.py",
+          "id": "formatter-with-typed-mapping",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A formatter looks up text by its tag"
         }
       ],
       "optionsSchemaSource": null
