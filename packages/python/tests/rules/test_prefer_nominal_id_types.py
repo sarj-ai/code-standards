@@ -6,6 +6,7 @@ import pytest
 
 from sarj_python_lint.__main__ import check_source, main
 from sarj_python_lint.rule_base import Severity
+from sarj_python_lint.rules._project_index import ProjectIndexSet
 from sarj_python_lint.rules.prefer_nominal_id_types import PreferNominalIdTypes
 from sarj_python_lint.rules.require_explicit_service_contract import RequireExplicitServiceContract
 from sarj_python_lint.rules.require_keyword_only_swap_prone_params import RequireKeywordOnlySwapProneParams
@@ -1713,3 +1714,134 @@ def test_function_annotation_namespace_precedes_value_parameters(source: str) ->
 def test_generic_carrier_alias_is_not_replaced_by_a_module_value() -> None:
     source = "from typing import Literal\nMode = Literal['read', 'write']\nRaw = str\ndef consume(value: Mode) -> None: ...\ndef caller[Raw](value: Raw) -> None:\n    consume(value)\n"
     assert _check(source) == []
+
+
+_RECORDS = {
+    "pydantic": "from pydantic import BaseModel\nclass Message(BaseModel):\n",
+    "dataclass": "from dataclasses import dataclass\n@dataclass(frozen=True)\nclass Message:\n",
+    "named-tuple": "from typing import NamedTuple\nclass Message(NamedTuple):\n",
+    "typed-dict": "from typing import TypedDict\nclass Message(TypedDict):\n",
+}
+
+
+def _indexed_check(
+    tmp_path: Path, files: dict[str, str], focus: str = "app/message.py", *, every: bool = False
+) -> list[Diagnostic]:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "app"\nversion = "0.1.0"\n')
+    sources: dict[Path, str] = {}
+    for name, source in files.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source)
+        sources[path] = source
+    rule = PreferNominalIdTypes()
+    rule.prepare(ProjectIndexSet.build(list(sources), sources))
+    findings = rule.check(tmp_path / focus, sources[tmp_path / focus])
+    return [finding for finding in findings if every or "has the project" in finding.message]
+
+
+@pytest.mark.parametrize("record", list(_RECORDS), ids=list(_RECORDS))
+def test_reports_a_str_field_named_after_a_project_new_type(tmp_path: Path, record: str) -> None:
+    findings = _indexed_check(
+        tmp_path,
+        {
+            "app/types.py": "from typing import NewType\nSipTrunkId = NewType('SipTrunkId', str)\n",
+            "app/message.py": _RECORDS[record] + "    sip_trunk_id: str | None\n",
+        },
+        every=True,
+    )
+    assert [(finding.line, finding.severity) for finding in findings] == [
+        (4 if record == "dataclass" else 3, Severity.ERROR)
+    ]
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "sip_trunk_id: SipTrunkId | None",
+        "_sip_trunk_id: str",
+        "sip_trunk_id: int",
+        "trunk_id: str",
+    ],
+)
+def test_keeps_typed_private_and_unrelated_fields(tmp_path: Path, field: str) -> None:
+    files = {
+        "app/types.py": "from typing import NewType\nSipTrunkId = NewType('SipTrunkId', str)\n",
+        "app/message.py": "from app.types import SipTrunkId\n" + _RECORDS["pydantic"] + f"    {field}\n",
+    }
+    assert _indexed_check(tmp_path, files) == []
+
+
+def test_settings_and_test_modules_keep_their_raw_fields(tmp_path: Path) -> None:
+    types = "from typing import NewType\nSipTrunkId = NewType('SipTrunkId', str)\n"
+    settings = "from pydantic_settings import BaseSettings\nclass Settings(BaseSettings):\n    sip_trunk_id: str\n"
+    test = _RECORDS["pydantic"] + "    sip_trunk_id: str\n"
+    files = {"app/types.py": types, "app/settings.py": settings, "tests/test_message.py": test}
+    assert _indexed_check(tmp_path, files, "app/settings.py") == []
+    assert _indexed_check(tmp_path, files, "tests/test_message.py") == []
+
+
+def test_reports_a_role_that_other_declarations_already_type(tmp_path: Path) -> None:
+    types = "from typing import NewType\nScenarioInsightId = NewType('ScenarioInsightId', str)\n"
+    use = "from app.types import ScenarioInsightId\nasync def link(insight_id: ScenarioInsightId) -> None: ...\n"
+    model = (
+        "from pydantic import BaseModel, ConfigDict\nclass InsightUpdate(BaseModel):\n"
+        "    model_config = ConfigDict(extra='forbid')\n    insight_id: str\n    title: str | None = None\n"
+    )
+    findings = _indexed_check(tmp_path, {"app/types.py": types, "app/link.py": use, "app/message.py": model})
+    assert [finding.line for finding in findings] == [4]
+
+
+def test_a_longer_type_name_alone_does_not_claim_a_role(tmp_path: Path) -> None:
+    types = "from typing import NewType\nScenarioInsightId = NewType('ScenarioInsightId', str)\n"
+    model = _RECORDS["pydantic"] + "    insight_id: str\n"
+    assert _indexed_check(tmp_path, {"app/types.py": types, "app/message.py": model}) == []
+
+
+@pytest.mark.parametrize(
+    "uses",
+    [
+        "def link(insight_id: ScenarioInsightId, other: OtherInsightId) -> None: ...\ndef other(insight_id: OtherInsightId) -> None: ...\n",
+        "def link(owner: ScenarioInsightId) -> None: ...\n",
+    ],
+    ids=["ambiguous-uses", "unrelated-name"],
+)
+def test_usage_evidence_must_be_unique_and_share_the_role(tmp_path: Path, uses: str) -> None:
+    types = "from typing import NewType\nScenarioInsightId = NewType('ScenarioInsightId', str)\nOtherInsightId = NewType('OtherInsightId', str)\n"
+    files = {
+        "app/types.py": types,
+        "app/link.py": "from app.types import OtherInsightId, ScenarioInsightId\n" + uses,
+        "app/message.py": _RECORDS["pydantic"] + "    insight_id: str\n    owner: str\n",
+    }
+    assert _indexed_check(tmp_path, files) == []
+
+
+def test_duplicate_project_new_types_are_ambiguous(tmp_path: Path) -> None:
+    declaration = "from typing import NewType\nSipTrunkId = NewType('SipTrunkId', str)\n"
+    files = {
+        "app/types.py": declaration,
+        "other/types.py": declaration,
+        "app/message.py": _RECORDS["pydantic"] + "    sip_trunk_id: str\n",
+    }
+    assert _indexed_check(tmp_path, files) == []
+
+
+def test_validating_alias_is_reported_without_a_fix(tmp_path: Path) -> None:
+    phone = (
+        "from typing import Annotated\nfrom pydantic import AfterValidator\n"
+        "def normalize(value: str) -> str:\n    return value\n"
+        "PhoneNumber = Annotated[str, AfterValidator(normalize)]\n"
+    )
+    model = "from pydantic import BaseModel, Field\nclass BatchTestRow(BaseModel):\n    phone_number: str = Field(min_length=1)\n"
+    findings = _indexed_check(tmp_path, {"app/phone.py": phone, "app/message.py": model})
+    assert len(findings) == 1
+    assert "changes the input" in findings[0].message
+    assert findings[0].fixes == ()
+
+
+def test_reports_a_label_once_its_nominal_type_exists(tmp_path: Path) -> None:
+    record = "from dataclasses import dataclass\n@dataclass(frozen=True)\nclass FileChunks:\n    index_version: str\n"
+    files = {"app/chunk_store.py": record}
+    assert _indexed_check(tmp_path, files, "app/chunk_store.py") == []
+    files["app/types.py"] = "from typing import NewType\nIndexVersion = NewType('IndexVersion', str)\n"
+    assert len(_indexed_check(tmp_path, files, "app/chunk_store.py")) == 1

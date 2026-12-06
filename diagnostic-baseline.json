@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "provenance": {
-    "bundleVersion": "9.239.1",
+    "bundleVersion": "9.239.2",
     "consumerBaseSha": "72250f7e16fe1c673aed45aff4c4c741b20bbe3a",
-    "catalogDigest": "a2a5baa295a1880af342e0d11848217b99acd552babeb8251aefb52aa075d650"
+    "catalogDigest": "a8096e7d4898750bd5a8e807960c2f7ed48f1585f87b1376d18d8630fe850f6f"
   },
   "diagnostics": [
     {
@@ -3406,6 +3406,34 @@
       "source": "sarj-python-lint",
       "ruleId": "prefer-next-over-search-loop",
       "path": "packages/standards/src/sarj_standards/libs/linting/textlint.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "40006db3a46b9d02d5642d5ca6984caddf0130628d6ed910f253dcf13369093c",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-nominal-id-types",
+      "path": "packages/standards/src/sarj_standards/cli/main.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "b6a4a0d41ffdb6588e426e69ec9d468c1fbdceab58a4fbf48f5ec20aff468ebe",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-nominal-id-types",
+      "path": "packages/standards/src/sarj_standards/cli/main.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "19a3caa977f3a7daa9f874605b332a75992956312658b086253d6ab09f70bc8f",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-nominal-id-types",
+      "path": "packages/standards/src/sarj_standards/libs/adoption/lifecycle.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "e9c80e1d679d7ad0d9760e00c61fbd09a2fec1ce0ae3382993765f07a22cda36",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-nominal-id-types",
+      "path": "packages/standards/src/sarj_standards/libs/linting/autofix.py",
       "count": 1
     },
     {
