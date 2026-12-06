@@ -3941,8 +3941,8 @@
       "family": "python",
       "ruleId": "prefer-itertools-batched",
       "state": "pending",
-      "evidence": "An immutable baseline of 1,371 Python files produced 3 findings, all inspected as true positives, with zero inspected false positives. Across 52 labeled files this rule yielded 9 TP, 0 FP, 0 FN and 43 TN, with zero duplicate findings. Immutable corpus evaluation took 30.931s and the 52-file labeled evaluation 2.921s. Three alternating fresh-process pairs on six representative files compared one unchanged control rule with and without both additions: first-analysis medians 0.180/0.463s, repeated-analysis medians 0.135/0.429s, and median process peaks 42.9/45.7 MiB. These selected-rule shared-host measurements do not establish whole-repository or fleet performance.",
-      "outcome": "Ship at WARNING without autofix. Prefer itertools.batched for repeated range-step/slice-width chunking; review tuple-dependent consumers. Keep other offset uses, rebinding, nested captures and unsupported shapes outside the detector. Skip declared pre-3.12 targets and omit strict=False in Python 3.12 advice."
+      "evidence": "The platform Python corpus at 132ee927 yielded 8 warnings before this change: 3 true positives on lists and 5 false positives on an array('h') return value, bytes attributes and locals, and a str whose substrings were the point. Requiring list, tuple or Sequence evidence for every binding leaves 3 findings, all inspected as true positives, with 0 false positives.",
+      "outcome": "Promote to ERROR without autofix. Report only names proven to be lists or tuples; skip attribute chains, unannotated parameters and other values because str, bytes, array and ndarray slices keep their type while batched yields tuples."
     },
     {
       "task": "rule-audit/python/prefer-direct-iteration",
@@ -4127,6 +4127,14 @@
       "state": "pending",
       "evidence": "Of 110 Recording* and 28 InMemory* platform test classes, 103 only record calls and 7 return canned data; 96 recorders double non-PostgreSQL contracts no rule reported. The rule reports 33; the first sample of 20 had 2 false positives, both partial overrides of a concrete implementation, now skipped; a fresh sample of 20 was 20 true.",
       "outcome": "Ship SARJ754 at WARNING without autofix. Report test classes whose methods only append arguments to a list built in __init__ and return a fixed value; SARJ544 keeps PostgreSQL-backed contracts. Promote after a warning release."
+    },
+    {
+      "task": "rule-audit/python/duplicate-module-helper",
+      "family": "python",
+      "ruleId": "duplicate-module-helper",
+      "state": "pending",
+      "evidence": "The platform Python corpus at 132ee927 yielded 10 findings (5 copied pairs). All 10 were reviewed as true positives, with 0 false positives. Across 7,132 production functions, renaming-equivalent copies in different modules are rare (15 groups); the module-level and static-method scope with at least three statements keeps the ones a shared import can replace.",
+      "outcome": "Ship SARJ760 at WARNING."
     }
   ]
 }

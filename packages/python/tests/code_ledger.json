@@ -417,5 +417,6 @@
   "SARJ750": "no-collaborator-factory-parameter",
   "SARJ753": "no-unimplemented-test-double",
   "SARJ751": "no-nullable-collaborator",
-  "SARJ754": "no-call-recording-double"
+  "SARJ754": "no-call-recording-double",
+  "SARJ760": "duplicate-module-helper"
 }

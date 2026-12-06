@@ -36,6 +36,7 @@
       "docstring-returns-restate-signature",
       "duplicate-adjacent-exception-handler",
       "duplicate-closed-pure-helper",
+      "duplicate-module-helper",
       "duplicate-pytest-fixture-params",
       "excessive-commentary",
       "exit-stack-requires-lifecycle-owner",
@@ -824,7 +825,9 @@
       "SARJ751",
       "SARJ752",
       "SARJ753",
-      "SARJ754"
+      "SARJ754",
+      "SARJ752",
+      "SARJ760"
     ],
     "sql": [
       "SARJ101",

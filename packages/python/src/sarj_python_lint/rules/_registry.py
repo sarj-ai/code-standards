@@ -232,6 +232,7 @@ from sarj_python_lint.rules.cancel_owned_task_without_join import CancelOwnedTas
 from sarj_python_lint.rules.delete_route_returns_no_content import DeleteRouteReturnsNoContent
 from sarj_python_lint.rules.duplicate_adjacent_exception_handler import DuplicateAdjacentExceptionHandler
 from sarj_python_lint.rules.duplicate_closed_pure_helper import DuplicateClosedPureHelper
+from sarj_python_lint.rules.duplicate_module_helper import DuplicateModuleHelper
 from sarj_python_lint.rules.duplicate_pytest_fixture_params import DuplicatePytestFixtureParams
 from sarj_python_lint.rules.exit_stack_requires_lifecycle_owner import ExitStackRequiresLifecycleOwner
 from sarj_python_lint.rules.failed_probe_zero_threshold import FailedProbeZeroThreshold
@@ -349,6 +350,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoUnimplementedTestDouble.id: NoUnimplementedTestDouble,
         NoCollaboratorFactoryParameter.id: NoCollaboratorFactoryParameter,
         NoRaisingProtocolMethod.id: NoRaisingProtocolMethod,
+        DuplicateModuleHelper.id: DuplicateModuleHelper,
         NoFixedMessagePropertyOnModel.id: NoFixedMessagePropertyOnModel,
         NoDictLiteralFromDict.id: NoDictLiteralFromDict,
         NoPerCallClient.id: NoPerCallClient,

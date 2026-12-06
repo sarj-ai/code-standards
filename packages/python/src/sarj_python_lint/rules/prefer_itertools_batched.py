@@ -34,7 +34,7 @@ class PreferItertoolsBatched(Rule):
     id = "prefer-itertools-batched"
     code = "SARJ605"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Iterate fixed-size chunks with itertools.batched instead of restating the batch size in a slice.",
         rationale=(
             "A range step and a slice width express the same batch size twice and can drift independently. "
@@ -47,9 +47,9 @@ class PreferItertoolsBatched(Rule):
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Only synchronous range(0, len(sequence), step) loops, optionally wrapped in enumerate, and single-generator comprehensions without filters are checked. The sequence must be a name or dotted attribute chain.",
+            "Only synchronous range(0, len(sequence), step) loops, optionally wrapped in enumerate, and single-generator comprehensions without filters are checked. The sequence must be a local name.",
             "Every offset read must belong to a matching slice bound. Rebindings, index-capturing nested scopes, shadowed builtins, stub files, generated sources and declared targets below Python 3.12 are excluded. While loops are not reported.",
-            "A name bound in the loop's scope with a str, bytes, bytearray, memoryview, ndarray or array annotation, or from a string or bytes literal, a str/bytes/bytearray/memoryview/array constructor, a NumPy array constructor or an encode/tobytes/read_bytes/read_text/readframes call, is skipped because batched would yield tuples of characters, integers or elements instead of slices. Other operand types are not inferred: batched yields tuples, so callers must review slice-type-dependent operations; there is no automatic fix. Python 3.12 advice omits the strict keyword introduced in Python 3.13.",
+            "Every binding of the name in the loop's scope must prove a list or tuple: a list, tuple, Sequence or MutableSequence annotation (optionally `| None`), a list or tuple display, a list comprehension, or a list, tuple or sorted call. Attribute chains, unannotated parameters and other values are skipped because str, bytes, array and ndarray slices keep their type while batched yields tuples of elements. Python 3.12 advice omits the strict keyword introduced in Python 3.13.",
         ),
         examples=(
             RuleExample(
@@ -59,7 +59,7 @@ class PreferItertoolsBatched(Rule):
                 files=(
                     ExampleFile.python(
                         "batches.py",
-                        "def run(files, size):\n    for offset in range(0, len(files), size):\n        consume(files[offset : offset + size])\n",
+                        "def run(files: list[str], size: int):\n    for offset in range(0, len(files), size):\n        consume(files[offset : offset + size])\n",
                     ),
                 ),
                 focus_path=PurePosixPath("batches.py"),
@@ -73,7 +73,7 @@ class PreferItertoolsBatched(Rule):
                 files=(
                     ExampleFile.python(
                         "batches.py",
-                        "from itertools import batched\ndef run(files, size):\n    for batch in batched(files, size, strict=False):\n        consume(batch)\n",
+                        "from itertools import batched\ndef run(files: list[str], size: int):\n    for batch in batched(files, size, strict=False):\n        consume(batch)\n",
                     ),
                 ),
                 focus_path=PurePosixPath("batches.py"),
@@ -104,11 +104,10 @@ class PreferItertoolsBatched(Rule):
             width = _slice_width(sequence, index, body)
             if (
                 width is None
-                or _sliced_as_text_or_buffer(context, loop, sequence)
+                or not _sliced_as_list(context, loop, sequence)
                 or context.suppressions.is_suppressed(loop.lineno, self.code)
+                or target.has_declared_support_before(context.path, (3, 12))
             ):
-                continue
-            if target.has_declared_support_before(context.path, (3, 12)):
                 continue
             strict = "" if target.has_declared_support_before(context.path, (3, 13)) else ", strict=False"
             subject = ast.unparse(sequence)
@@ -123,66 +122,55 @@ class PreferItertoolsBatched(Rule):
                     line=loop.lineno,
                     col=loop.col_offset + 1,
                     code=self.code,
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                     message=f"Manual chunking of `{subject}` states the batch size twice{drift}; iterate `itertools.batched({subject}, {ast.unparse(step)}{strict})`.",
                 )
             )
         return sorted(findings, key=lambda item: (item.line, item.col))
 
 
-_SLICE_PRESERVING_TYPES = frozenset({"str", "bytes", "bytearray", "memoryview", "ndarray", "NDArray", "array"})
+_LIST_LIKE_TYPES = frozenset({"list", "tuple", "Sequence", "MutableSequence"})
+_LIST_CONSTRUCTORS = frozenset({"list", "tuple", "sorted"})
 
 
-def _sliced_as_text_or_buffer(context: PythonFileContext, loop: ast.AST, sequence: ast.expr) -> bool:
+def _sliced_as_list(context: PythonFileContext, loop: ast.AST, sequence: ast.expr) -> bool:
     if not isinstance(sequence, ast.Name):
         return False
     inventory = context.binding_inventory
-    for node in inventory.bindings.get(inventory.scope(loop), {}).get(sequence.id, ()):
-        match node, inventory.parents.get(node):
-            case ast.arg(annotation=ast.expr() as annotation), _ if _slice_preserving_annotation(annotation):
-                return True
-            case ast.Name(), ast.AnnAssign(target=target, annotation=annotation, value=value) if target is node and (
-                _slice_preserving_annotation(annotation) or (value is not None and _text_or_bytes_value(value))
-            ):
-                return True
-            case ast.Name(), ast.Assign(targets=targets, value=value) if node in targets and _text_or_bytes_value(
-                value
-            ):
-                return True
-            case _:
-                pass
-    return False
+    bindings = inventory.bindings.get(inventory.scope(loop), {}).get(sequence.id, ())
+    return bool(bindings) and all(_list_binding(node, inventory.parents.get(node)) for node in bindings)
 
 
-def _slice_preserving_annotation(annotation: ast.expr) -> bool:
-    match annotation:
-        case ast.Name(id=name) | ast.Attribute(attr=name):
-            return name in _SLICE_PRESERVING_TYPES
-        case ast.Subscript(value=value):
-            return _slice_preserving_annotation(value)
-        case ast.BinOp(op=ast.BitOr(), left=left, right=right):
-            return _slice_preserving_annotation(left) or _slice_preserving_annotation(right)
+def _list_binding(node: ast.AST, parent: ast.AST | None) -> bool:
+    match node, parent:
+        case ast.arg(annotation=ast.expr() as annotation), _:
+            return _list_annotation(annotation)
+        case ast.Name(), ast.AnnAssign(target=target, annotation=annotation) if target is node:
+            return _list_annotation(annotation)
+        case ast.Name(), ast.Assign(targets=[target], value=value) if target is node:
+            return _list_value(value)
         case _:
             return False
 
 
-_TEXT_OR_BYTES_METHODS = frozenset({"encode", "tobytes", "read_bytes", "read_text", "readframes"})
-_BUFFER_CONSTRUCTORS = frozenset({"str", "bytes", "bytearray", "memoryview", "array"})
-_NUMPY_CONSTRUCTORS = frozenset({"array", "asarray", "frombuffer", "zeros", "ones", "empty"})
+def _list_annotation(annotation: ast.expr) -> bool:
+    match annotation:
+        case ast.Name(id=name) | ast.Attribute(attr=name):
+            return name in _LIST_LIKE_TYPES
+        case ast.Subscript(value=value):
+            return _list_annotation(value)
+        case ast.BinOp(op=ast.BitOr(), left=left, right=ast.Constant(value=None)):
+            return _list_annotation(left)
+        case _:
+            return False
 
 
-def _text_or_bytes_value(value: ast.expr) -> bool:
+def _list_value(value: ast.expr) -> bool:
     match value:
-        case ast.Constant(value=str() | bytes()) | ast.JoinedStr():
+        case ast.List() | ast.Tuple() | ast.ListComp():
             return True
-        case ast.BinOp(op=ast.Add() | ast.Mult(), left=left, right=right):
-            return _text_or_bytes_value(left) or _text_or_bytes_value(right)
         case ast.Call(func=ast.Name(id=name)):
-            return name in _BUFFER_CONSTRUCTORS
-        case ast.Call(func=ast.Attribute(value=ast.Name(id="np" | "numpy"), attr=name)):
-            return name in _NUMPY_CONSTRUCTORS
-        case ast.Call(func=ast.Attribute(attr=name)):
-            return name in _TEXT_OR_BYTES_METHODS
+            return name in _LIST_CONSTRUCTORS
         case _:
             return False
 
