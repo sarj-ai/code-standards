@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "provenance": {
-    "bundleVersion": "9.231.0",
-    "consumerBaseSha": "9e62b52629fae8641407b8b3266c9fbf691dd540",
-    "catalogDigest": "1f0e3e40f24e39a02dd40227881c5a17566af9c14d3158b691b8c436a25de94d"
+    "bundleVersion": "9.234.0",
+    "consumerBaseSha": "a2df4606eaf7a7199b8d9f3119cea78239a4ce34",
+    "catalogDigest": "10cd99cd22e7407037e47e0eb2f60cf5568a8988b94c2748459a5cd8a053d469"
   },
   "diagnostics": [
     {
@@ -1785,6 +1785,153 @@
       "count": 1
     },
     {
+      "fingerprint": "3735ef0c39bf2c3f2ec7512eeb59c778b7b36d2b0ee6a17758fa369dfd16e8e9",
+      "source": "sarj-python-lint",
+      "ruleId": "no-custom-control-flow-exception",
+      "path": "packages/contracts/src/sarj_rule_contracts/contracts.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "6268eb4909d47b7c5c4873f9840c0f41254adcdc7bd0d112c9ba9ad02741b017",
+      "source": "sarj-python-lint",
+      "ruleId": "no-custom-control-flow-exception",
+      "path": "packages/contracts/src/sarj_rule_contracts/contracts.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "808897c10a9043eff55bfbed374d2401c295e89180116cb41ab4528d41376c77",
+      "source": "sarj-python-lint",
+      "ruleId": "no-custom-control-flow-exception",
+      "path": "packages/contracts/src/sarj_rule_contracts/contracts.py",
+      "count": 3
+    },
+    {
+      "fingerprint": "8a2c57c59077e26aea57d53ff456e0cee5401c119bd0f9617f298696713ba1c7",
+      "source": "sarj-python-lint",
+      "ruleId": "no-custom-control-flow-exception",
+      "path": "packages/contracts/src/sarj_rule_contracts/contracts.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "8abdf7ddd19d80226492a10c82483a3b557092e96290cc7159060255dab95552",
+      "source": "sarj-python-lint",
+      "ruleId": "no-custom-control-flow-exception",
+      "path": "packages/contracts/src/sarj_rule_contracts/contracts.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "b6d13b32e99753b5ecf2b817c661eae3042d35be438196a93c19294d55a3acda",
+      "source": "sarj-python-lint",
+      "ruleId": "no-custom-control-flow-exception",
+      "path": "packages/contracts/src/sarj_rule_contracts/contracts.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "b8ae223dd6091f922a36421b936458c050eac043518f1ac6bdccaabf5dfd8e89",
+      "source": "sarj-python-lint",
+      "ruleId": "no-custom-control-flow-exception",
+      "path": "packages/contracts/src/sarj_rule_contracts/contracts.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "c0578e050d8854f6cfccdbc68b080c4db439e93a8b7d2058d5f05733759e2ca6",
+      "source": "sarj-python-lint",
+      "ruleId": "no-custom-control-flow-exception",
+      "path": "packages/contracts/src/sarj_rule_contracts/contracts.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "e5cc7e705c14ce85cf674ca0e326621fd8c52b7777ddd6ebf6ed89dc1d09a704",
+      "source": "sarj-python-lint",
+      "ruleId": "no-custom-control-flow-exception",
+      "path": "packages/contracts/src/sarj_rule_contracts/contracts.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "f076da8fa9f032c128c9ab3ad80e7cf5213032b8c071cc8004cc2e9331f0972e",
+      "source": "sarj-python-lint",
+      "ruleId": "no-custom-control-flow-exception",
+      "path": "packages/contracts/src/sarj_rule_contracts/contracts.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "f1a0207677bb1d5ff3cbd9a0335b52c8e5e5402d07cafc172766e9fcb0b1dd73",
+      "source": "sarj-python-lint",
+      "ruleId": "no-custom-control-flow-exception",
+      "path": "packages/contracts/src/sarj_rule_contracts/contracts.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "2cd464d4e218ea2fb9f3a069da1f77bb1139a29003edd692f323b4e30d54c8f3",
+      "source": "sarj-python-lint",
+      "ruleId": "no-custom-control-flow-exception",
+      "path": "packages/python/src/sarj_python_lint/application_logging.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "82d7559ae4562e160f26893239887c0f1aa584676226f1593796b69690090880",
+      "source": "sarj-python-lint",
+      "ruleId": "no-custom-control-flow-exception",
+      "path": "packages/standards/src/sarj_standards/libs/adoption/service.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "f1a36afcc923feb38409c1e74379eed6a68d0e45ecd16885cb4db9911794b005",
+      "source": "sarj-python-lint",
+      "ruleId": "no-custom-control-flow-exception",
+      "path": "packages/standards/src/sarj_standards/libs/adoption/service.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "cb377eb6757f395a00ab188d1b63c5dad12b3976f57a1d0988a7364fbd172116",
+      "source": "sarj-python-lint",
+      "ruleId": "no-custom-control-flow-exception",
+      "path": "packages/standards/src/sarj_standards/libs/corpus/manifest.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "d1c2db14c400c21d954a8cba2a15cc4a5e9d66cf1700e72532905f997cfd0dad",
+      "source": "sarj-python-lint",
+      "ruleId": "no-custom-control-flow-exception",
+      "path": "packages/standards/src/sarj_standards/libs/corpus/manifest.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "f4364c050f879d32711cc0d8ce6494f9a72c6270ba59c41c138bc1e0ac5150a0",
+      "source": "sarj-python-lint",
+      "ruleId": "no-custom-control-flow-exception",
+      "path": "packages/standards/src/sarj_standards/libs/corpus/manifest.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "48462919f41b05c6bdd61ee16c8001e605a7c91fdccbde6e5425e5a9349b161e",
+      "source": "sarj-python-lint",
+      "ruleId": "no-custom-control-flow-exception",
+      "path": "packages/standards/src/sarj_standards/libs/release/release_age.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "7529464b3c140aa2910319fd934b95a7439da35e64d05cf9ea63fa5b78072a53",
+      "source": "sarj-python-lint",
+      "ruleId": "no-custom-control-flow-exception",
+      "path": "packages/standards/src/sarj_standards/libs/rules/capabilities.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "69879c2c3fcee24ce548e9200f1ff1648fbdacd1bcd9253bd5549880f212040d",
+      "source": "sarj-python-lint",
+      "ruleId": "no-custom-control-flow-exception",
+      "path": "packages/standards/src/sarj_standards/libs/rules/catalog.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "9625d2d09eb542ba30fa43875bcda2bf4f461a279771c135fca4c287005f6a57",
+      "source": "sarj-python-lint",
+      "ruleId": "no-custom-control-flow-exception",
+      "path": "packages/standards/src/sarj_standards/libs/rules/catalog.py",
+      "count": 1
+    },
+    {
       "fingerprint": "10a933a4ddeb4f8e5f4d4ee2d923771f3c80c096430fdef41332b8653b041e9b",
       "source": "sarj-python-lint",
       "ruleId": "no-pydantic-validator-decorator",
@@ -1888,6 +2035,41 @@
       "ruleId": "no-value-error-forwarder",
       "path": "packages/standards/src/sarj_standards/libs/linting/native_byte_process.py",
       "count": 1
+    },
+    {
+      "fingerprint": "a950d8ccf56a70b966a22a60d9326f130a40d5ea30e4bdd579ec8f910a57b923",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-exception-propagation",
+      "path": "packages/standards/src/sarj_standards/libs/linting/devops_programs.py",
+      "count": 6
+    },
+    {
+      "fingerprint": "aeb74ca701c67dfa7c9fb1f59d5e883a2d5fa6293e41afc37e5b7b7f9c2b0308",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-exception-propagation",
+      "path": "packages/standards/src/sarj_standards/libs/linting/devops_tools.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "79d698a57a98f092b2cd70bc969354a991648e2e5221679de6c5b4c745c72bd2",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-exception-propagation",
+      "path": "packages/standards/src/sarj_standards/libs/linting/shell_ast.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "5466c5dc74d412192cb83336116b188bbcd70b275f3c6dd716c45f326bcf677f",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-exception-propagation",
+      "path": "packages/standards/src/sarj_standards/libs/linting/toml_literals.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "91a2a08704cecc1dbdaee85826bd65d773cb9eb9051dd58646a04090b039316f",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-exception-propagation",
+      "path": "packages/standards/src/sarj_standards/libs/release/rollout.py",
+      "count": 8
     },
     {
       "fingerprint": "518bf268475d8bcbfd2c4f0afb4205826bc978edc2dbd6f9ebe3a83a7c35573f",
