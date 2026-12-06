@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "b902332e5f3d89a2df586c98c4441b04b37c6a1a41273b743544b9e28315d02a",
-  "cliSha256": "357e20a9aedbe04a7f9316ca6d3cdea92d993aa53d0e317c5e511b11d73e8c46",
+  "catalogSha256": "673d4e6ba183ef73df831a4c2afc79eec656171af238aefb8367595aaaa9be58",
+  "cliSha256": "679286ccd1b43e882e139e6f5f4b704bcbae194da951f7eb254c8be6ebfd2d69",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -17258,7 +17258,7 @@
           "files": [
             {
               "path": "app/models.py",
-              "source": "from typing import Literal\n\nfrom pydantic import BaseModel\n\n\nclass Order(BaseModel):\n    status: Literal[\"open\", \"closed\"]\n"
+              "source": "from typing import Annotated\n\nfrom pydantic import BaseModel, Field, StringConstraints\n\nNonEmptyStr = Annotated[str, StringConstraints(pattern=r\"\\S\")]\n\n\nclass PostTurnMapping(BaseModel):\n    response: Annotated[NonEmptyStr, Field(max_length=500)]\n"
             }
           ],
           "fixedFiles": [],
@@ -17266,14 +17266,14 @@
           "id": "precise-type",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "The field type admits only valid values"
+          "title": "A shared non-blank alias states the invariant in the type"
         },
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "app/models.py",
-              "source": "from pydantic import BaseModel, field_validator\n\n\nclass Order(BaseModel):\n    status: str\n\n    @field_validator(\"status\")\n    @classmethod\n    def known(cls, status: str) -> str:\n        if status not in {\"open\", \"closed\"}:\n            raise ValueError(status)\n        return status\n"
+              "source": "from typing import Annotated\n\nfrom pydantic import BaseModel, Field, field_validator\n\n\nclass PostTurnMapping(BaseModel):\n    response: Annotated[str, Field(min_length=1, max_length=500)]\n\n    @field_validator(\"response\")\n    @classmethod\n    def validate_response(cls, response: str) -> str:\n        if not response.strip():\n            raise ValueError(\"A response is required\")\n        return response\n"
             }
           ],
           "fixedFiles": [],
@@ -17281,7 +17281,7 @@
           "id": "validator-hook",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "A validator rejects values the field type accepts"
+          "title": "A validator rejects blank text the field type accepts"
         }
       ],
       "optionsSchemaSource": null
@@ -22204,7 +22204,7 @@
           "files": [
             {
               "path": "app/models.py",
-              "source": "from pydantic import BaseModel\n\n\nclass AudioResult(BaseModel):\n    passed: bool = False\n    error: str | None = None\n    value: bytes | None = None\n"
+              "source": "from enum import StrEnum\n\nfrom pydantic import BaseModel, JsonValue\n\n\nclass TaskStatus(StrEnum):\n    PENDING = \"pending\"\n    DONE = \"done\"\n    FAILED = \"failed\"\n\n\nclass JobStatus(BaseModel):\n    id: str\n    status: TaskStatus\n    result: dict[str, JsonValue] | None = None\n    error: str | None = None\n"
             }
           ],
           "fixedFiles": [],
@@ -22212,7 +22212,7 @@
           "id": "nullable-outcome-record",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "A nullable error and success flag admit contradictory outcomes"
+          "title": "A job status holds a nullable result beside a nullable error"
         },
         {
           "expectedCount": 1,
@@ -22234,7 +22234,7 @@
           "files": [
             {
               "path": "app/models.py",
-              "source": "from typing import Literal\nfrom pydantic import BaseModel\n\n\nclass RunSuccess(BaseModel):\n    passed: Literal[True] = True\n    value: bytes\n\n\nclass RunError(BaseModel):\n    passed: Literal[False] = False\n    error: str\n\n\ntype RunResult = RunSuccess | RunError\n"
+              "source": "from typing import Annotated, Literal\n\nfrom pydantic import BaseModel, Field, JsonValue\n\n\nclass Success[T](BaseModel, frozen=True):\n    kind: Literal[\"success\"] = \"success\"\n    value: T\n\n\nclass Failure[E](BaseModel, frozen=True):\n    kind: Literal[\"failure\"] = \"failure\"\n    error: E\n\n\ntype Result[T, E] = Annotated[Success[T] | Failure[E], Field(discriminator=\"kind\")]\n\n\nclass PendingJob(BaseModel, frozen=True):\n    kind: Literal[\"pending\"] = \"pending\"\n\n\nclass JobStatus(BaseModel, frozen=True):\n    id: str\n    outcome: Annotated[\n        PendingJob | Success[dict[str, JsonValue]] | Failure[str],\n        Field(discriminator=\"kind\"),\n    ]\n"
             }
           ],
           "fixedFiles": [],
@@ -22242,7 +22242,7 @@
           "id": "separate-outcome-variants",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "Success and error variants have non-null payloads"
+          "title": "Success and failure variants carry non-null payloads under one Result alias"
         }
       ],
       "optionsSchemaSource": null
@@ -22313,41 +22313,6 @@
           "outcome": "reject",
           "scenarioId": "private-literal-truthiness",
           "title": "Existing source proof permits a narrow convergent fix"
-        }
-      ],
-      "optionsSchemaSource": null
-    },
-    "python:prefer-pydantic-field-bounds": {
-      "examples": [
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/model.py",
-              "source": "from pydantic import BaseModel, Field\n\n\nclass Count(BaseModel):\n    value: int = Field(ge=1)\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/model.py",
-          "id": "declared-field-bound",
-          "outcome": "accept",
-          "scenarioId": "primary",
-          "title": "The field schema declares its range"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app/model.py",
-              "source": "from pydantic import BaseModel, model_validator\n\n\nclass Count(BaseModel):\n    value: int\n\n    @model_validator(mode=\"after\")\n    def positive(self):\n        if self.value < 1:\n            raise ValueError(\"must be positive\")\n        return self\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/model.py",
-          "id": "model-wide-integer-bound",
-          "outcome": "reject",
-          "scenarioId": "primary",
-          "title": "A field range is hidden in a model-wide guard"
         }
       ],
       "optionsSchemaSource": null
@@ -23022,7 +22987,7 @@
           "files": [
             {
               "path": "app/rows.py",
-              "source": "from dataclasses import dataclass\n\n\nclass ParsingError(Exception):\n    pass\n\n\n@dataclass(frozen=True, slots=True)\nclass Success[T]:\n    value: T\n\n\n@dataclass(frozen=True, slots=True)\nclass Failure[E: BaseException]:\n    error: E\n\n\ntype Result[T, E: BaseException] = Success[T] | Failure[E]\n\n\ndef validate(row: dict[str, str]) -> Result[dict[str, str], ParsingError]:\n    return Success(row) if row else Failure(ParsingError(\"empty row\"))\n"
+              "source": "from dataclasses import dataclass\nfrom typing import Literal\n\n\nclass ParsingError(Exception):\n    pass\n\n\n@dataclass(frozen=True, slots=True)\nclass Success[T]:\n    value: T\n    kind: Literal[\"success\"] = \"success\"\n\n\n@dataclass(frozen=True, slots=True)\nclass Failure[E: BaseException]:\n    error: E\n    kind: Literal[\"failure\"] = \"failure\"\n\n\ntype Result[T, E: BaseException] = Success[T] | Failure[E]\n\n\ndef validate(row: dict[str, str]) -> Result[dict[str, str], ParsingError]:\n    return Success(row) if row else Failure(ParsingError(\"empty row\"))\n"
             }
           ],
           "fixedFiles": [],

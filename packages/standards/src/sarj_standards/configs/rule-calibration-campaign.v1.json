@@ -3777,14 +3777,6 @@
       "outcome": "SARJ580: Introduce WARNING without autofix. Review locally called plain synchronous helpers that only raise builtin ValueError with an unchanged parameter or literal; preserve methods, decorators, callbacks, generic helpers and computed messages. No consumer activation or severity promotion is included."
     },
     {
-      "task": "rule-audit/python/prefer-pydantic-field-bounds",
-      "family": "python",
-      "ruleId": "prefer-pydantic-field-bounds",
-      "state": "pending",
-      "evidence": "Focused executable boundaries, native positive/negative/malformed cases and same-input baseline/candidate measurements are retained. Only a plain integer field and one pure literal range guard qualify; cross-field validation, floats, transforms, custom errors, hooks and existing metadata remain allowed. Natural calibration produced no new hits and does not establish broad precision or recall.",
-      "outcome": "SARJ582: WARNING without autofix. Prefer declarative field bounds after reviewing default validation, error timing, location and ordering. No model-validator ban, severity promotion or consumer activation is included."
-    },
-    {
       "task": "rule-audit/typescript/prefer-zod-field-bounds",
       "family": "typescript",
       "ruleId": "prefer-zod-field-bounds",
