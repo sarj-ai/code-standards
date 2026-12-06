@@ -408,5 +408,6 @@
   "SARJ621": "no-per-call-type-adapter",
   "SARJ624": "no-eager-asyncio-task-fanout",
   "SARJ625": "stable-retry-idempotency-key",
-  "SARJ631": "preserve-json-merge-patch-nulls"
+  "SARJ631": "preserve-json-merge-patch-nulls",
+  "SARJ633": "no-dict-literal-from-dict"
 }

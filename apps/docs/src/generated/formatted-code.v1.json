@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "347d1cc7ceadb40b82163611bd219253575f509c97d78da8658626837a34f443",
-  "cliSha256": "c672ea4a243802022f66091c1b26d466e62972c0f567123792abbc19c1095dbd",
+  "catalogSha256": "866fc836ee4654b305f839f011cb60399283e8e364f8f62a6033c83ae3178b17",
+  "cliSha256": "e297bf8d1f7b72ccf66f8d2f2f77bdf06aefb90ae6c5d87bc1cf08af2d733bba",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -14520,6 +14520,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Construct the desired mapping directly"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-dict-literal-from-dict": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "case.py",
+              "source": "Body.from_dict({\"name\": name, \"settings\": {\"type\": \"disable\"}})\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "case.py",
+          "id": "dict-literal-through-from-dict",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A dict literal hides the constructor fields from the type checker"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "case.py",
+              "source": "Body(name=name, settings=Settings(type=SettingsType.DISABLE))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "case.py",
+          "id": "typed-constructor",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The typed constructor exposes field names and value types"
         }
       ],
       "optionsSchemaSource": null
