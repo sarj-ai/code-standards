@@ -253,6 +253,7 @@ from sarj_python_lint.rules.no_eager_asyncio_task_fanout import NoEagerAsyncioTa
 from sarj_python_lint.rules.no_enum_literal_comparison import NoEnumLiteralComparison
 from sarj_python_lint.rules.no_exception_text_in_500_detail import NoExceptionTextIn500Detail
 from sarj_python_lint.rules.no_failure_conflated_with_absence import NoFailureConflatedWithAbsence
+from sarj_python_lint.rules.no_fixed_message_property_on_model import NoFixedMessagePropertyOnModel
 from sarj_python_lint.rules.no_folded_bad_request_not_found import NoFoldedBadRequestNotFound
 from sarj_python_lint.rules.no_gather_first_exception_reraise import NoGatherFirstExceptionReraise
 from sarj_python_lint.rules.no_http_exception_in_services import NoHttpExceptionInServices
@@ -340,6 +341,7 @@ from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOr
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoFixedMessagePropertyOnModel.id: NoFixedMessagePropertyOnModel,
         NoDictLiteralFromDict.id: NoDictLiteralFromDict,
         NoPerCallClient.id: NoPerCallClient,
         NoWideInterface.id: NoWideInterface,

@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-fixed-message-property-on-model"),
+        module="sarj_python_lint.rules.no_fixed_message_property_on_model",
+        class_name="NoFixedMessagePropertyOnModel",
+        code="SARJ632",
+        description="Keep fixed display text out of model properties.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-dict-literal-from-dict"),
         module="sarj_python_lint.rules.no_dict_literal_from_dict",
         class_name="NoDictLiteralFromDict",

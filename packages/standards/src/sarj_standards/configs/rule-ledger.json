@@ -88,6 +88,7 @@
       "no-fastapi-on-event",
       "no-file-level-escape-hatch-suppression",
       "no-first-party-private-import",
+      "no-fixed-message-property-on-model",
       "no-fixed-sleep-before-assert",
       "no-fixed-sleep-in-loop",
       "no-folded-bad-request-not-found",
@@ -814,6 +815,7 @@
       "SARJ624",
       "SARJ625",
       "SARJ631",
+      "SARJ632",
       "SARJ633",
       "SARJ634",
       "SARJ635"

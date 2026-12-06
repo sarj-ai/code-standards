@@ -4095,6 +4095,14 @@
       "state": "pending",
       "evidence": "The platform Python corpus yielded 7 findings. All 7 were reviewed as true positives, with 0 false positives.",
       "outcome": "Ship SARJ633 at WARNING."
+    },
+    {
+      "task": "rule-audit/python/no-fixed-message-property-on-model",
+      "family": "python",
+      "ruleId": "no-fixed-message-property-on-model",
+      "state": "pending",
+      "evidence": "The platform Python corpus at 0fca162d yielded 54 findings. All 54 were reviewed as true positives, with 0 false positives.",
+      "outcome": "Ship SARJ632 at WARNING."
     }
   ]
 }
