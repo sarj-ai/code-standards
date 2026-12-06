@@ -340,6 +340,7 @@ from sarj_python_lint.rules.store_field_update_reuses_upsert import StoreFieldUp
 from sarj_python_lint.rules.store_insert_requires_explicit_conflict_policy import (
     StoreInsertRequiresExplicitConflictPolicy,
 )
+from sarj_python_lint.rules.store_method_repeats_entity import StoreMethodRepeatsEntity
 from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOracle
 
 
@@ -352,6 +353,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoRaisingProtocolMethod.id: NoRaisingProtocolMethod,
         DuplicateModuleHelper.id: DuplicateModuleHelper,
         NoFixedMessagePropertyOnModel.id: NoFixedMessagePropertyOnModel,
+        StoreMethodRepeatsEntity.id: StoreMethodRepeatsEntity,
         NoDictLiteralFromDict.id: NoDictLiteralFromDict,
         NoPerCallClient.id: NoPerCallClient,
         NoWideInterface.id: NoWideInterface,

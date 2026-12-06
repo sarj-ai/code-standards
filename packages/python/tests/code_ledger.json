@@ -418,5 +418,6 @@
   "SARJ753": "no-unimplemented-test-double",
   "SARJ751": "no-nullable-collaborator",
   "SARJ754": "no-call-recording-double",
-  "SARJ760": "duplicate-module-helper"
+  "SARJ760": "duplicate-module-helper",
+  "SARJ730": "store-method-repeats-entity"
 }
