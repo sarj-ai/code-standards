@@ -67,26 +67,57 @@ def test_labeled_cases(case: EvaluationCase) -> None:
 
 
 @pytest.mark.parametrize(
-    ("decorator", "advice"),
+    ("decorator", "statement", "advice"),
     [
-        ("field_validator('a')", "Field validators"),
-        ("field_validator('a', mode='before')", "Before and plain validators"),
-        ("model_validator(mode='after')", "Model validators"),
-        ("model_validator(mode='before')", "Before and plain validators"),
+        ("field_validator('a')", "return a", "Field validators"),
+        ("field_validator('a', mode='before')", "return a", "Before and plain validators"),
+        ("model_validator(mode='after')", "return a", "Model validators"),
+        ("model_validator(mode='before')", "return a", "Before and plain validators"),
+        pytest.param(
+            "field_validator('a', mode='after')",
+            "if len(a) != len(set(a)): raise ValueError",
+            "This validator rejects duplicates",
+            id="unique",
+        ),
+        pytest.param(
+            "field_validator('a', mode='before')",
+            "return Kind(a) if isinstance(a, str) else a",
+            "This before validator rebuilds",
+            id="strict",
+        ),
+        pytest.param(
+            "field_validator('a', mode='before')",
+            "return parse(a)",
+            "Before and plain validators",
+            id="strict-near-miss",
+        ),
     ],
 )
-def test_advice_matches_hook_kind(decorator: str, advice: str) -> None:
-    source = _FIELD.replace("field_validator('a')", decorator).replace(
-        "import BaseModel, field_validator", "import BaseModel, field_validator, model_validator"
+def test_advice_matches_hook_kind(decorator: str, statement: str, advice: str) -> None:
+    source = (
+        _FIELD.replace("field_validator('a')", decorator)
+        .replace("import BaseModel, field_validator", "import BaseModel, field_validator, model_validator")
+        .replace("return a", statement)
     )
     [finding] = NoPydanticValidatorDecorator().check(Path("app/models.py"), source)
     assert finding.message.startswith(advice)
 
 
 @pytest.mark.parametrize(
-    ("test", "advice"), [("self.a is None", "This model validator only"), ("self.a < 0", "Model validators")]
+    ("test", "advice"),
+    [
+        ("self.a is None", "This model validator only"),
+        ("self.a < 0", "Model validators"),
+        pytest.param("self.a != sum(self.b)", "This model validator checks a stored field", id="derived"),
+        pytest.param("self.c is not None and self.a != self.c.a", "Model validators", id="derived-guarded"),
+        pytest.param(
+            "self.a is not None and self.b is not Kind.X",
+            "This model validator allows an optional field",
+            id="selection",
+        ),
+    ],
 )
-def test_presence_checks_get_their_own_advice(test: str, advice: str) -> None:
+def test_model_advice_matches_check(test: str, advice: str) -> None:
     source = (
         _FIELD.replace("field_validator('a')", "model_validator(mode='after')")
         .replace("field_validator", "model_validator")
