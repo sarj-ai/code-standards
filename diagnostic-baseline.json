@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "provenance": {
-    "bundleVersion": "9.246.0",
+    "bundleVersion": "9.246.1",
     "consumerBaseSha": "e9ba43f2c928417e14f4ee1af828a38b788e8839",
-    "catalogDigest": "90d092559d9bbeb08159e7ea3299e5c486f5ca8af34e1c234f39464d7e32693a"
+    "catalogDigest": "2a0d65550e68008612b5b52f7319a1286e22a0e68052f2ae46a7e20b2161ae12"
   },
   "diagnostics": [
     {
@@ -3917,7 +3917,7 @@
       "source": "sarj-python-lint",
       "ruleId": "prefer-typed-settings-field",
       "path": "packages/standards/src/sarj_standards/cli/main.py",
-      "count": 1
+      "count": 2
     },
     {
       "fingerprint": "f0920a955af7438d2838d9ec9260da59bc9a63b3acfbf9330910f249bf36002a",
@@ -4127,7 +4127,7 @@
       "source": "sarj-python-lint",
       "ruleId": "prefer-typed-settings-field",
       "path": "packages/standards/src/sarj_standards/libs/release/status.py",
-      "count": 1
+      "count": 3
     },
     {
       "fingerprint": "d124cc92ae86c45c07217894a85bbda4bfb79e59be9835eafb101b6aaa0423df",
@@ -4187,13 +4187,6 @@
     },
     {
       "fingerprint": "4185e5a5c5413aed34767203975f92204b9d4809cae88e19a913978d98520ece",
-      "source": "sarj-python-lint",
-      "ruleId": "prefer-typed-settings-field",
-      "path": "packages/standards/src/sarj_standards/libs/security/web.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "daa101c33fc65118a56bf26be5331921fd0587acf767f24e6b198e8bd12f83f6",
       "source": "sarj-python-lint",
       "ruleId": "prefer-typed-settings-field",
       "path": "packages/standards/src/sarj_standards/libs/security/web.py",
