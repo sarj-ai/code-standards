@@ -342,3 +342,10 @@ class TerraformSession:
 
     def has_overrides(self, path: Path) -> bool:
         return path.parent in self._overridden_modules
+
+    def modules(self) -> dict[Path, tuple[_hcl.Block, ...]]:
+        return {
+            directory: tuple(blocks)
+            for directory, blocks in self._modules.items()
+            if directory not in self._overridden_modules
+        }

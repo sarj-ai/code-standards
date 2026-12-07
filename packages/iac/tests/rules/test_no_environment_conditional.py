@@ -980,7 +980,7 @@ def test_non_candidate_attributes_preserve_malformed_document_abstention(value: 
             'contains(["dev"], "%{ if var.enabled }${var.environment}%{ endif }")', 0, id="template-directive-opaque"
         ),
         pytest.param(
-            'contains(["dev"], "${var.environment == "prod" ? "dev" : "qa"}")', 0, id="template-branch-opaque"
+            'contains(["dev"], "${var.environment == "prod" ? "dev" : "qa"}")', 1, id="nested-template-branch"
         ),
         pytest.param('contains(["dev"], "${local.selected_key}")', 0, id="unresolved-alias-opaque"),
         pytest.param('contains(["dev"], "${var.developmental}")', 0, id="identity-substring-near-miss"),
@@ -1019,8 +1019,15 @@ def test_template_branch_operands_preserve_generated_header_exclusion() -> None:
         'resource "test" "r" {{\n  lifecycle {{\n    precondition {{\n      {condition}\n    }}\n  }}\n}}',
         'resource "test" "r" {{\n  lifecycle {{\n    postcondition {{\n      {condition}\n    }}\n  }}\n}}',
         'check "identity" {{\n  assert {{\n    {condition}\n  }}\n}}',
+        'output "identity" {{\n  value = true\n  precondition {{\n    {condition}\n  }}\n}}',
     ],
-    ids=["variable-validation", "lifecycle-precondition", "lifecycle-postcondition", "check-assertion"],
+    ids=[
+        "variable-validation",
+        "lifecycle-precondition",
+        "lifecycle-postcondition",
+        "check-assertion",
+        "output-precondition",
+    ],
 )
 @pytest.mark.parametrize("identity", ['"${var.environment}"', "var.cloud_build_branch", "var.stack"])
 def test_template_branch_operands_preserve_safety_assertion_exemptions(wrapper: str, identity: str) -> None:
@@ -1182,3 +1189,172 @@ def test_catalog_advisory_preserves_attribute_suppression_and_reports_once() -> 
 
     assert finding.severity is DefaultLevel.WARNING
     assert is_suppressed(source.splitlines(), finding.line, finding.code)
+
+
+@pytest.mark.parametrize(
+    ("expression", "expected"),
+    [
+        ("var.enabled ? (local.current == local.primary ? 2 : 1) : 0", True),
+        ("contains(local.primary_projects, local.current) ? 1 : 0", True),
+        ('startswith(local.current, "fixture-") ? 1 : 0', True),
+        ('can(regex("^fixture-primary$", local.current)) ? 1 : 0', True),
+        ('"${local.current == local.primary ? "enabled" : "disabled"}"', True),
+        ('"%{ if local.current == local.primary }enabled%{ endif }"', True),
+        ('contains(["fixture-primary"], var.product) ? 1 : 0', False),
+        ("local.current == var.expected_project ? 1 : 0", False),
+        ("local.current == null ? 1 : 0", False),
+        ('"${local.current}-cache"', False),
+        ('"$${local.current == fixture-primary}"', False),
+        ('can(regex("^[a-z][a-z0-9-]+$", local.current)) ? 1 : 0', False),
+        ("try(var.cache.replicas, null) == null ? 1 : var.cache.replicas", False),
+        ("try(data.google_client_config.current.project, null) == null ? 0 : 1", False),
+    ],
+)
+def test_bound_project_aliases_and_predicates(expression: str, *, expected: bool) -> None:
+    source = f"""
+provider "google" {{ project = var.scope }}
+data "google_client_config" "current" {{}}
+locals {{
+  current = trimspace(var.scope)
+  primary = "fixture-primary"
+  primary_projects = ["fixture-primary", "fixture-secondary"]
+  selected = {expression}
+}}
+"""
+    assert bool(_check(source)) is expected
+
+
+@pytest.mark.parametrize(
+    ("collection", "expected"),
+    [
+        ("lookup(local.settings, var.scope, null)[*]", True),
+        ("local.settings[var.scope][*]", True),
+        ("contains(keys(local.settings), var.scope) ? [1] : []", True),
+        ("lookup(var.settings, var.scope, null)[*]", False),
+        ("lookup(local.product_settings, var.product, null)[*]", False),
+        ('lookup(local.settings, var.scope, "same") == null ? [] : [1]', True),
+        ('lookup(local.uniform, var.scope, "same") == null ? [] : [1]', False),
+    ],
+)
+def test_fixed_identity_keys_control_dynamic_block_presence(collection: str, *, expected: bool) -> None:
+    source = f"""
+provider "google" {{ project = var.scope }}
+locals {{
+  settings = {{ "fixture-primary" = "asymmetric", "fixture-secondary" = "alternative" }}
+  uniform = {{ "fixture-primary" = ("same"), "fixture-secondary" = "same" }}
+  product_settings = {{ "fixture-primary" = "asymmetric" }}
+}}
+resource "google_storage_bucket" "cache" {{
+  dynamic "logging" {{
+    for_each = {collection}
+    content {{
+      log_bucket = var.log_bucket
+    }}
+  }}
+}}
+"""
+    assert bool(_check(source)) is expected
+
+
+def test_catalog_selector_reaches_resource_presence_through_local_alias() -> None:
+    source = """
+provider "google" { project = var.scope }
+locals {
+  fixed_project = jsondecode(file("${path.module}/deployments.json")).prod.project
+  create_cache = var.scope == local.fixed_project ? 1 : 0
+  configured_cache = var.scope == jsondecode(file("${path.module}/deployments.json"))[var.env].project ? 1 : 0
+}
+resource "google_storage_bucket" "cache" {
+  count = local.create_cache + local.configured_cache
+}
+"""
+    (finding,) = _check(source)
+    assert finding.line == 5
+    assert finding.severity is DefaultLevel.ERROR
+
+
+def test_regional_comprehension_key_has_cloud_scope_evidence() -> None:
+    source = """
+resource "google_compute_subnetwork" "cells" {
+  for_each = local.cells
+  region = each.key
+}
+locals {
+  endpoints = { for key, cell in local.cells : key => key == "europe-west4" ? var.extra_endpoint : cell.endpoint }
+  business = { for key, cell in var.catalog : key => key == "europe-west4" ? cell.promoted : cell.standard }
+  nested = { for key, cell in local.cells : key => [for key, plan in cell.plans : plan if key == "europe-west4"] }
+}
+"""
+    (finding,) = _check(source)
+    assert finding.line == 7
+
+
+def test_data_account_scope_can_drive_a_boolean_and_allow_a_runtime_assertion() -> None:
+    source = """
+data "aws_caller_identity" "current" {}
+resource "aws_s3_bucket" "cache" {
+  count = data.aws_caller_identity.current.account_id == "111111111111" ? 1 : 0
+  lifecycle {
+    precondition {
+      condition = data.aws_caller_identity.current.account_id == "111111111111"
+      error_message = "Wrong account."
+    }
+  }
+}
+"""
+    (finding,) = _check(source)
+    assert finding.line == 4
+
+
+def test_terraform_json_preserves_aliases_in_a_template_condition() -> None:
+    source = r"""
+{
+  "provider": {"google": {"project": "${var.scope}"}},
+  "locals": {
+    "selected_scope": "${var.scope}",
+    "render": "%{ if local.selected_scope == \"fixture-primary\" }enabled%{ endif }"
+  }
+}
+"""
+    (finding,) = _check(source, name="main.tf.json")
+    assert finding.line == 6
+
+
+def test_identity_follows_known_local_module_argument_in_both_directions(tmp_path: Path) -> None:
+    child = tmp_path / "child"
+    child.mkdir()
+    root = tmp_path / "main.tf"
+    root.write_text(
+        'provider "google" { project = var.scope }\n'
+        'module "child" {\n  source = "./child"\n  forwarded = var.scope\n  project = var.indirect\n}\n'
+        'locals { selected = var.indirect == "fixture-primary" }\n',
+        encoding="utf-8",
+    )
+    child_file = child / "main.tf"
+    child_file.write_text(
+        'variable "forwarded" { type = string }\n'
+        'variable "project" { type = string }\n'
+        'data "google_project" "current" { project_id = var.project }\n'
+        'locals { selected = var.forwarded == "fixture-primary" }\n',
+        encoding="utf-8",
+    )
+
+    assert not analyze(["no-environment-conditional"], [root])
+    assert {finding.path for finding in analyze(["no-environment-conditional"], [tmp_path])} == {root, child_file}
+
+
+def test_identity_does_not_flow_from_one_caller_into_a_shared_business_input(tmp_path: Path) -> None:
+    child = tmp_path / "child"
+    child.mkdir()
+    (child / "main.tf").write_text(
+        'variable "name" { type = string }\nlocals { selected = var.name == "fixture-primary" }\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "main.tf").write_text(
+        'provider "google" { project = var.scope }\n'
+        'module "data" {\n  source = "./child"\n  name = var.scope\n}\n'
+        'module "business" {\n  source = "./child"\n  name = var.product\n}\n',
+        encoding="utf-8",
+    )
+
+    assert not analyze(["no-environment-conditional"], [tmp_path])
