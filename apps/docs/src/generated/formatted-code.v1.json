@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "45600315256495ff2e3e5e38218fcba14a71e4f3073abba466ed7529fa24af5f",
-  "cliSha256": "91827dcee392ed6b45d3acb3dacf33ee55f444fdac46919f88c69b97a3d6f6e2",
+  "catalogSha256": "1e1d17c011c99890cc84298219ec24abf3000669458fbdd6ba8a3cdce6c6c072",
+  "cliSha256": "503e446bf0f7b0893459caf8c93b664638db712b6baf9d57e1667a2ead455ddc",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -27440,101 +27440,6 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A store query orders only by a timestamp"
-        }
-      ],
-      "optionsSchemaSource": null
-    },
-    "python:typed-error-reasons": {
-      "examples": [
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/errors.py",
-              "source": "class MissingFilesError(Exception):\n    def __init__(self, paths: list[str]) -> None:\n        self.paths = paths\n        super().__init__(\"Files are missing\")\n\n\ndef render_error(error: MissingFilesError) -> str:\n    return \", \".join(error.paths)\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/errors.py",
-          "id": "dynamic-context-kept-typed",
-          "outcome": "accept",
-          "scenarioId": "dynamic-context",
-          "title": "Keep arbitrary paths as typed context without an enum"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app/errors.py",
-              "source": "class MissingFilesError(Exception):\n    def __init__(self, paths: list[str]) -> None:\n        super().__init__(\", \".join(paths))\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/errors.py",
-          "id": "dynamic-context-review",
-          "outcome": "reject",
-          "scenarioId": "dynamic-context",
-          "title": "Review a contextual list without converting paths to enum values"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app/errors.py",
-              "source": "class DomainError(Exception): ...\n\n\nclass IncompleteError(DomainError):\n    def __init__(self, reasons: list[str]) -> None:\n        self.reasons = reasons\n        super().__init__(f\"Incomplete: {'; '.join(reasons)}\")\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/errors.py",
-          "id": "rendered-reason-list",
-          "outcome": "reject",
-          "scenarioId": "primary",
-          "title": "An exception renders raw reason strings"
-        },
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/service.py",
-              "source": "class BatchError(Exception):\n    def __init__(self, reason: str) -> None:\n        super().__init__(reason)\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/service.py",
-          "id": "spaced-contextual-string",
-          "outcome": "accept",
-          "scenarioId": "native-token-spacing",
-          "title": "Separate contextual strings remain outside the sole list parameter contract"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app/service.py",
-              "source": "class BatchError(Exception):\n    def __init__(self, reasons: list[str]) -> None:\n        super().__init__(\"; \".join(reasons))\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/service.py",
-          "id": "spaced-string-reason-join",
-          "outcome": "reject",
-          "scenarioId": "native-token-spacing",
-          "title": "Native token spacing preserves the string reason list"
-        },
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/errors.py",
-              "source": "from dataclasses import dataclass\nfrom enum import StrEnum\n\n\nclass ReasonCode(StrEnum):\n    MISSING_URL = \"missing_url\"\n\n\n@dataclass(frozen=True)\nclass Reason:\n    code: ReasonCode\n    field: str | None = None\n\n\nclass DomainError(Exception): ...\n\n\nclass IncompleteError(DomainError):\n    def __init__(self, reasons: list[Reason]) -> None:\n        self.reasons = reasons\n        super().__init__(\"Integration is incomplete\")\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/errors.py",
-          "id": "typed-reason-list",
-          "outcome": "accept",
-          "scenarioId": "primary",
-          "title": "An exception carries nominal reason records"
         }
       ],
       "optionsSchemaSource": null

@@ -547,7 +547,7 @@ _CASES = (
     ),
     (
         "unrelated-suppression",
-        _BASE.replace("self.address is None:", "self.address is None:  # sarj-noqa: SARJ435 -- independent advisory"),
+        _BASE.replace("self.address is None:", "self.address is None:  # sarj-noqa: SARJ542 -- independent advisory"),
         True,
     ),
 )
@@ -905,7 +905,6 @@ def test_nearby_type_rules_keep_one_deterministic_model_review() -> None:
         "prefer-str-enum",
         "prefer-nominal-id-types",
         "prefer-match-assert-never",
-        "typed-error-reasons",
     )
     for order in (selectors, tuple(reversed(selectors))):
         rules = [REGISTRY[name]() for name in order]

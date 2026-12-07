@@ -217,7 +217,6 @@ from sarj_python_lint.rules.store_insert_requires_on_conflict import (
 from sarj_python_lint.rules.subprocess_kill_without_reap import SubprocessKillWithoutReap
 from sarj_python_lint.rules.timestamp_order_requires_tiebreaker import TimestampOrderRequiresTiebreaker
 from sarj_python_lint.rules.trailing_value_narration import TrailingValueNarration
-from sarj_python_lint.rules.typed_error_reasons import TypedErrorReasons
 from sarj_python_lint.rules.uncontrolled_randomness_in_test import UncontrolledRandomnessInTest
 from sarj_python_lint.rules.unused_mock_setup import UnusedMockSetup
 from sarj_python_lint.rules.unused_test_factory_option import UnusedTestFactoryOption
@@ -636,7 +635,6 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         SharedMutablePydanticFactory.id: SharedMutablePydanticFactory,
         PreferRegexFullmatch.id: PreferRegexFullmatch,
         PreferMonotonicForElapsedTime.id: PreferMonotonicForElapsedTime,
-        TypedErrorReasons.id: TypedErrorReasons,
         RedundantTestConstructorForwarder.id: RedundantTestConstructorForwarder,
         DuplicateAdjacentExceptionHandler.id: DuplicateAdjacentExceptionHandler,
         DuplicateClosedPureHelper.id: DuplicateClosedPureHelper,

@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "provenance": {
-    "bundleVersion": "9.256.0",
-    "consumerBaseSha": "06af23db19f2247e844784ba184d38e9247a8dde",
-    "catalogDigest": "b915ca9199652c925c45d7dc7c69b453cce92a3b5a7690d71f462e2921a11715"
+    "bundleVersion": "9.257.0",
+    "consumerBaseSha": "9dfb1edd3dd4187d9af33d765fe1d8cec978c7fd",
+    "catalogDigest": "ac97e97441aa5e1ee42811383ace71d28e8fbaf7f4d5246c521317769558bc41"
   },
   "diagnostics": [
     {
@@ -1922,7 +1922,7 @@
       "source": "sarj-python-lint",
       "ruleId": "no-custom-control-flow-exception",
       "path": "packages/standards/src/sarj_standards/libs/rules/catalog.py",
-      "count": 1
+      "count": 2
     },
     {
       "fingerprint": "9625d2d09eb542ba30fa43875bcda2bf4f461a279771c135fca4c287005f6a57",

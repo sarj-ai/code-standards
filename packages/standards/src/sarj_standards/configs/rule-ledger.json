@@ -304,7 +304,6 @@
       "subprocess-kill-without-reap",
       "test-without-explicit-oracle",
       "timestamp-order-requires-tiebreaker",
-      "typed-error-reasons",
       "unused-test-factory-option"
     ],
     "sql": [
@@ -660,7 +659,6 @@
       "SARJ431",
       "SARJ432",
       "SARJ434",
-      "SARJ435",
       "SARJ436",
       "SARJ437",
       "SARJ438",
@@ -1398,6 +1396,13 @@
       "note": "Delete SARJ433 suppressions and baseline keys; Ruff TID251 (banned-api) owns typing.cast enforcement."
     },
     {
+      "id": "SARJ435",
+      "kind": "code",
+      "status": "removed",
+      "replacement": null,
+      "note": "Remove this selector or suppression. Format exception reasons at the consumer; SARJ542 reviews exception classes used as outcome identities."
+    },
+    {
       "id": "SARJ449",
       "kind": "code",
       "status": "removed",
@@ -2124,6 +2129,13 @@
       "status": "removed",
       "replacement": null,
       "note": "Remove this hook from pre-commit. Constructor calls can normalize values, invoke descriptors, or return another type, so neither a keyword echo nor a same-spelling isinstance assertion is provably trivial. SARJ057 and Ruff retain ownership of statically provable tautologies."
+    },
+    {
+      "id": "typed-error-reasons",
+      "kind": "python",
+      "status": "removed",
+      "replacement": null,
+      "note": "Remove this selector or suppression. Format exception reasons at the consumer; SARJ542 reviews exception classes used as outcome identities."
     },
     {
       "id": "uncontrolled-randomness-in-test",
