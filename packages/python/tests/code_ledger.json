@@ -455,5 +455,11 @@
   "SARJ693": "require-schema-hidden-excluded-field",
   "SARJ694": "no-blob-bytes-response",
   "SARJ785": "no-empty-string-absence-default",
-  "SARJ786": "no-repeated-isinstance-unwrap"
+  "SARJ786": "no-repeated-isinstance-unwrap",
+  "SARJ680": "no-type-checking-only-model-annotation",
+  "SARJ681": "no-empty-string-default",
+  "SARJ682": "no-optional-status-enum-field",
+  "SARJ683": "require-none-default-in-override-settings",
+  "SARJ684": "require-explicit-frozen-settings-model",
+  "SARJ685": "no-json-schema-example-values"
 }

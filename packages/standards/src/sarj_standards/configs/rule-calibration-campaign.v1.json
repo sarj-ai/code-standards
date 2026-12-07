@@ -4356,6 +4356,54 @@
       "outcome": "Stage SARJ631 as a warning with a manual repair for direct JSON Merge Patch updates on plain local Pydantic models. Keep broader calibration pending."
     },
     {
+      "task": "rule-audit/python/no-type-checking-only-model-annotation",
+      "family": "python",
+      "ruleId": "no-type-checking-only-model-annotation",
+      "state": "pending",
+      "evidence": "Pydantic builds field annotations when a model is created and FastAPI when a route is registered, so a name imported only under TYPE_CHECKING is undefined there. An isolated scan of 22,427 files from 311 pinned third-party distributions and 3,076 files from a consumer repository found no hit and no crash. A first version also counted explicit quoted forward references and flagged two third-party copies of one deliberately deferred import, so quoted names now count only with deferred annotations.",
+      "outcome": "Ship SARJ680 at WARNING without autofix as a preventive check. Same-file Pydantic models and settings, Pydantic dataclasses and FastAPI routes; a file that rebuilds its models abstains. Continue calibration across consumers before promotion."
+    },
+    {
+      "task": "rule-audit/python/no-empty-string-default",
+      "family": "python",
+      "ruleId": "no-empty-string-default",
+      "state": "pending",
+      "evidence": "An empty string default makes unset and empty the same value, so callers test == '' or `x or DEFAULT`. An isolated scan of 22,427 files from 311 pinned third-party distributions and 3,076 files from a consumer repository: the consumer reported 29 warnings, about 2 judged false positives; the third-party scan reported 37, about 6 judged false positives (a root path or empty host that is a valid value). A first version that also reported function parameters and free-text fields had far more false positives and was narrowed to identifier and configuration names on model fields. No crash was observed.",
+      "outcome": "Ship SARJ681 at WARNING without autofix. Pydantic and dataclass str fields with an identifier or configuration name only; parameters are not inspected. Continue calibration before promotion."
+    },
+    {
+      "task": "rule-audit/python/no-optional-status-enum-field",
+      "family": "python",
+      "ruleId": "no-optional-status-enum-field",
+      "state": "pending",
+      "evidence": "A status or state field typed as an optional enum adds a hidden extra state next to the closed set. An isolated scan of 22,427 files from 311 pinned third-party distributions and 3,076 files from a consumer repository: the consumer reported 15 warnings, 1 judged false positive; the third-party scan reported 2, 1 judged false positive (None documented as omitted by an older backend). Update, filter, query and evidence-style models are skipped because None there means unchanged, any or not observed. No crash was observed.",
+      "outcome": "Ship SARJ682 at WARNING without autofix for fields named exactly status or state whose type is a same-file enum or an imported name ending in Status or State. Continue calibration before promotion."
+    },
+    {
+      "task": "rule-audit/python/require-none-default-in-override-settings",
+      "family": "python",
+      "ruleId": "require-none-default-in-override-settings",
+      "state": "pending",
+      "evidence": "An override layer states what a user changed, so a concrete default overwrites the level below every time the override is saved without the field. An isolated scan of 22,427 files from 311 pinned third-party distributions and 3,076 files from a consumer repository found no hit and no crash, so the check is preventive.",
+      "outcome": "Ship SARJ683 at WARNING without autofix as a preventive check for same-file Pydantic models named Override or Overrides. Required fields are not reported. Continue calibration before promotion."
+    },
+    {
+      "task": "rule-audit/python/require-explicit-frozen-settings-model",
+      "family": "python",
+      "ruleId": "require-explicit-frozen-settings-model",
+      "state": "pending",
+      "evidence": "Configuration read at startup and shared should state whether it may change. An isolated scan of 22,427 files from 311 pinned third-party distributions and 3,076 files from a consumer repository: the consumer reported 95 warnings and the third-party scan 10; reading the production assignments of the same field names, about 6 consumer classes and 1 third-party class are mutated outside the class and are judged false positives. A first version also reported shared base classes and was narrowed to skip them. No crash was observed.",
+      "outcome": "Ship SARJ684 at WARNING without autofix for same-file Pydantic Config and Settings classes with no frozen entry; classes that assign to self or enable validate_assignment are skipped. Continue calibration before promotion."
+    },
+    {
+      "task": "rule-audit/python/no-json-schema-example-values",
+      "family": "python",
+      "ruleId": "no-json-schema-example-values",
+      "state": "pending",
+      "evidence": "Values placed in json_schema_extra reach the schema without validation and go stale when the field changes. An isolated scan of 22,427 files from 311 pinned third-party distributions and 3,076 files from a consumer repository: the consumer reported 1 warning (a true positive) and the third-party scan none. No crash was observed.",
+      "outcome": "Ship SARJ685 at WARNING without autofix for example and examples keys in json_schema_extra of Field, ConfigDict and model configuration. Functions that synthesize example values by annotation dispatch are not detected. Continue calibration before promotion."
+    },
+    {
       "task": "rule-audit/python/no-method-contradicting-route",
       "family": "python",
       "ruleId": "no-method-contradicting-route",
