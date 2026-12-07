@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "provenance": {
-    "bundleVersion": "9.282.0",
+    "bundleVersion": "9.283.0",
     "consumerBaseSha": "245c49b80106a00586a4fb690546ad66dd0833b5",
-    "catalogDigest": "f8c21c6d3dca6b3dc98ad50b217bc94d659c93d306ff4b90184f543288769ba6"
+    "catalogDigest": "860d52f0be187b5ac1adb02777f06f8c9ea91cd816040b0717153abd885a1347"
   },
   "diagnostics": [
     {
@@ -3197,13 +3197,6 @@
       "ruleId": "no-value-error-forwarder",
       "path": "packages/standards/src/sarj_standards/libs/linting/native_byte_process.py",
       "count": 1
-    },
-    {
-      "fingerprint": "91a2a08704cecc1dbdaee85826bd65d773cb9eb9051dd58646a04090b039316f",
-      "source": "sarj-python-lint",
-      "ruleId": "prefer-exception-propagation",
-      "path": "packages/standards/src/sarj_standards/libs/release/rollout.py",
-      "count": 8
     },
     {
       "fingerprint": "518bf268475d8bcbfd2c4f0afb4205826bc978edc2dbd6f9ebe3a83a7c35573f",

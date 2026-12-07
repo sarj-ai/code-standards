@@ -66,6 +66,7 @@ from sarj_standards.libs.linting import directive_formatter, native_byte_bridge,
 from sarj_standards.libs.release import metadata_verification, retirement
 from sarj_standards.libs.release.verification_process import BaseWatch
 from sarj_standards.libs.repository import ledger as rule_ledger, rule_catalog_artifact
+from sarj_standards.libs.result import Failure, Result, Success
 from sarj_standards.libs.rules import oxlint_ids
 from sarj_standards.libs.typed_containers import is_object_mapping
 from sarj_standards.libs.yaml_boundary import compose_yaml, mapping_items, parse_yaml, scalar_value, sequence_items
@@ -106,6 +107,7 @@ BOT_COMMIT_PREFIX = "chore(standards): adopt "
 MANIFEST = ".sarj-standards.toml"
 LS_REMOTE_FIELDS = 2
 COMMIT_WITH_PARENT_FIELDS = 2
+_TREE_RECORD_FIELDS = 3
 CLOSED_ROLLOUT_UNAVAILABLE = "closed managed rollout history is unavailable or incomplete; refusing automatic retry"
 PORCELAIN_RECORD_MINIMUM = 4
 MANAGED_TRAILER = "Standards-Rollout: managed/v1"
@@ -267,6 +269,14 @@ class RolloutError(RuntimeError):
 
 class ConsumerBaseMovedError(RolloutError):
     pass
+
+
+def _require_success[T](result: Result[T, str]) -> T:
+    match result:
+        case Success(value):
+            return value
+        case Failure(error):
+            raise RolloutError(error)
 
 
 def is_object(value: object) -> TypeGuard[dict[str, object]]:
@@ -750,15 +760,13 @@ def stdout(result: subprocess.CompletedProcess[str]) -> str:
     return (result.stdout or "").strip()
 
 
-def json_result(result: subprocess.CompletedProcess[str]) -> JsonValue:
+def json_result(result: subprocess.CompletedProcess[str]) -> Result[JsonValue, str]:
     rendered = stdout(result)
     try:
         parsed = parse_unique_json(rendered or "null")
-    except ValueError as exc:
-        msg = "command returned invalid or ambiguous JSON"
-        raise RolloutError(msg) from exc
-    else:
-        return parsed
+    except ValueError:
+        return Failure("command returned invalid or ambiguous JSON")
+    return Success(parsed)
 
 
 def verify_release(
@@ -863,7 +871,7 @@ def base_manifest(
         failure_detail = failure_detail or f"gh api exited with status {failure_status}"
         msg = f"{consumer.name}: could not read {consumer.branch} {MANIFEST}: {failure_detail}"
         raise RolloutError(msg)
-    payload = json_result(manifest_result)
+    payload = _require_success(json_result(manifest_result))
     if not is_object(payload):
         return None
     content = payload.get("content")
@@ -893,7 +901,7 @@ def pull_request(consumer: Consumer, version: str, runner: CommandRunner) -> dic
             "2",
         )
     )
-    payload = json_result(result)
+    payload = _require_success(json_result(result))
     if not isinstance(payload, list):
         msg = f"{consumer.name}: managed rollout PR lookup did not return an array"
         raise RolloutError(msg)
@@ -1019,27 +1027,24 @@ def _closed_pull_ref(reference: JsonValue) -> str | None:
     return name if isinstance(name, str) and name else None
 
 
-def live_consumer_base_sha(consumer: Consumer, runner: CommandRunner) -> str:
+def live_consumer_base_sha(consumer: Consumer, runner: CommandRunner) -> Result[str, str]:
     ref = quote(f"heads/{consumer.branch}", safe="")
     result = runner.run(
         ("gh", "api", f"repos/{consumer.repository}/git/ref/{ref}"),
         check=False,
     )
     if result.returncode != 0:
-        msg = "managed rollout current consumer base ref could not be read"
-        raise RolloutError(msg)
-    try:
-        payload = json_result(result)
-    except RolloutError as exc:
-        msg = "managed rollout current consumer base ref is malformed"
-        raise RolloutError(msg) from exc
-    target = payload.get("object") if is_object(payload) else None
+        return Failure("managed rollout current consumer base ref could not be read")
+    match json_result(result):
+        case Failure():
+            return Failure("managed rollout current consumer base ref is malformed")
+        case Success(payload):
+            target = payload.get("object") if is_object(payload) else None
     target_type = target.get("type") if is_object(target) else None
     sha = target.get("sha") if is_object(target) else None
     if target_type != "commit" or not isinstance(sha, str) or re.fullmatch(r"[0-9a-f]{40}", sha) is None:
-        msg = "managed rollout current consumer base ref has no valid commit SHA"
-        raise RolloutError(msg)
-    return sha
+        return Failure("managed rollout current consumer base ref has no valid commit SHA")
+    return Success(sha)
 
 
 def open_pull_commit_provenance(
@@ -1062,13 +1067,14 @@ def open_pull_commit_provenance(
             consumer,
             RolloutBlocked("managed rollout commit provenance could not be read", url=known_pull_request_url(url)),
         )
-    try:
-        payload = json_result(commit)
-    except RolloutError:
-        return Outcome(
-            consumer, RolloutBlocked("managed rollout commit provenance is malformed", url=known_pull_request_url(url))
-        )
-    parents_value = payload.get("parents") if is_object(payload) else None
+    match json_result(commit):
+        case Failure():
+            return Outcome(
+                consumer,
+                RolloutBlocked("managed rollout commit provenance is malformed", url=known_pull_request_url(url)),
+            )
+        case Success(payload):
+            parents_value = payload.get("parents") if is_object(payload) else None
     parents = parents_value if is_array(parents_value) else []
     parent_shas = tuple(sha for item in parents if is_object(item) and isinstance((sha := item.get("sha")), str))
     if len(parents) != 1 or len(parent_shas) != 1 or re.fullmatch(r"[0-9a-f]{40}", parent_shas[0]) is None:
@@ -1087,20 +1093,24 @@ def open_pull_commit_provenance(
             consumer,
             RolloutBlocked("managed rollout commit tree provenance does not match", url=known_pull_request_url(url)),
         )
-    try:
-        base_sha = live_consumer_base_sha(consumer, runner)
-    except RolloutError as exc:
-        return Outcome(consumer, RolloutBlocked(str(exc), url=known_pull_request_url(url)))
-    if parent_shas[0] != base_sha:
-        return Outcome(
-            consumer,
-            RolloutMissing(
-                f"managed rollout commit parent {parent_shas[0]} no longer matches current consumer base {base_sha}; "
-                "reconcile will refresh this managed PR",
-                url=known_pull_request_url(url),
-            ),
-        )
-    return None
+    return _live_base_provenance(consumer, runner, parent_sha=parent_shas[0], url=url)
+
+
+def _live_base_provenance(consumer: Consumer, runner: CommandRunner, *, parent_sha: str, url: str) -> Outcome | None:
+    match live_consumer_base_sha(consumer, runner):
+        case Failure(error):
+            return Outcome(consumer, RolloutBlocked(error, url=known_pull_request_url(url)))
+        case Success(base_sha) if parent_sha != base_sha:
+            return Outcome(
+                consumer,
+                RolloutMissing(
+                    f"managed rollout commit parent {parent_sha} no longer matches current consumer base {base_sha}; "
+                    "reconcile will refresh this managed PR",
+                    url=known_pull_request_url(url),
+                ),
+            )
+        case Success():
+            return None
 
 
 def failed_verification_outcome(consumer: Consumer, pull: Mapping[str, object], runner: CommandRunner) -> Outcome:
@@ -1324,15 +1334,14 @@ def validate_rollout_native_pins(
     runner: CommandRunner,
     *,
     revision: str = "",
-) -> frozenset[str]:
+) -> Result[frozenset[str], str]:
     try:
         permitted = retirement.validate_native_pins(repo, expected)
     except ValueError as exc:
-        raise RolloutError(str(exc)) from exc
+        return Failure(str(exc))
     if revision and _tracked_native_bootstrap_blobs(repo, revision, tuple(expected), runner) != expected:
-        msg = "committed native bootstrap pin rewrite differs from the immutable-base expectation"
-        raise RolloutError(msg)
-    return permitted
+        return Failure("committed native bootstrap pin rewrite differs from the immutable-base expectation")
+    return Success(permitted)
 
 
 def prepare_unused_oxlint_directives(
@@ -1571,21 +1580,19 @@ def validate_rollout_directives(
     runner: CommandRunner,
     *,
     revision: str = "",
-) -> frozenset[str]:
+) -> Result[frozenset[str], str]:
     try:
         permitted = oxlint_directives.validate(repo, expected)
-    except (OSError, TypeError, ValueError) as exc:
-        msg = "source differs from its immutable native Oxlint directive postimage"
-        raise RolloutError(msg) from exc
-    if not revision or not permitted:
-        return permitted
-    _validate_directive_tree(
-        repo,
-        {relative: (proof.after, proof.mode) for relative, proof in expected.items()},
-        runner,
-        revision=revision,
-    )
-    return permitted
+    except OSError, TypeError, ValueError:
+        return Failure("source differs from its immutable native Oxlint directive postimage")
+    if revision and permitted:
+        _validate_directive_tree(
+            repo,
+            {relative: (proof.after, proof.mode) for relative, proof in expected.items()},
+            runner,
+            revision=revision,
+        )
+    return Success(permitted)
 
 
 def _validate_directive_tree(
@@ -1618,12 +1625,12 @@ def _validate_directive_tree(
     for entry in (tree.stdout or "").split("\0"):
         if not entry:
             continue
-        try:
-            metadata, relative = entry.split("\t", maxsplit=1)
-            mode, kind, object_id = metadata.split()
-        except ValueError as exc:
+        metadata, separator, relative = entry.partition("\t")
+        fields = metadata.split()
+        if not separator or len(fields) != _TREE_RECORD_FIELDS:
             msg = "committed directive tree record is malformed"
-            raise RolloutError(msg) from exc
+            raise RolloutError(msg)
+        mode, kind, object_id = fields
         if relative not in expected or relative in observed:
             msg = "committed directive tree contains an unexpected or duplicate path"
             raise RolloutError(msg)
@@ -1737,8 +1744,8 @@ def amend_safe_changes(
     native_pin_rewrites: Mapping[str, retirement.NativePinRewrite] | None = None,
     directive_rewrites: Mapping[str, oxlint_directives.SourcePostimage] = _NO_DIRECTIVE_REWRITES,
 ) -> bool:
-    native_paths = validate_rollout_native_pins(repo, native_pin_rewrites or {}, runner)
-    directive_paths = validate_rollout_directives(repo, directive_rewrites, runner)
+    native_paths = _require_success(validate_rollout_native_pins(repo, native_pin_rewrites or {}, runner))
+    directive_paths = _require_success(validate_rollout_directives(repo, directive_rewrites, runner))
     paths = changed_paths(repo, runner)
     if not paths:
         return False
@@ -1756,7 +1763,7 @@ def amend_safe_changes(
         ("git", "-c", "core.hooksPath=/dev/null", "commit", "--amend", "-m", message),
         cwd=repo,
     )
-    validate_rollout_directives(repo, directive_rewrites, runner, revision="HEAD")
+    _require_success(validate_rollout_directives(repo, directive_rewrites, runner, revision="HEAD"))
     return True
 
 
@@ -1816,7 +1823,7 @@ def assert_consumer_base_unchanged(
 
 
 def assert_consumer_base_current(consumer: Consumer, expected_sha: str, runner: CommandRunner) -> None:
-    current_sha = live_consumer_base_sha(consumer, runner)
+    current_sha = _require_success(live_consumer_base_sha(consumer, runner))
     if current_sha != expected_sha:
         msg = (
             f"{consumer.name}: consumer base moved from {expected_sha} to {current_sha} before verification; "
@@ -2442,7 +2449,7 @@ def _apply_one(  # ruff: ignore[too-many-locals] - one transaction binds verific
             msg = f"{consumer.name}: cloned base did not resolve to a full commit SHA"
             raise RolloutError(msg)
         preserved = snapshot_consumer_baselines(repo, consumer, preserve_baselines=preserve_baselines)
-        required_body_sections = rollout_body_sections(repo)
+        required_body_sections = _require_success(rollout_body_sections(repo))
         preparation = prepare_branch(repo, version, base_sha, runner)
         branch = preparation.branch
         previous_react_doctor_policy = react_doctor_policy_snapshot(repo)
@@ -2469,10 +2476,7 @@ def _apply_one(  # ruff: ignore[too-many-locals] - one transaction binds verific
         )
         pin_workflow_paths = allowed_rollout_workflows(repo)
         allowed_paths = managed_rollout_paths(repo, pin_workflow_paths)
-        try:
-            retired_rewrites = retirement.expected_rewrites(repo, allowed_paths, target_version=version)
-        except ValueError as exc:
-            raise RolloutError(str(exc)) from exc
+        retired_rewrites = _require_success(_expected_retirement_rewrites(repo, allowed_paths, version))
         migration = expected_typescript_migration(repo, allowed_paths, target_version=version)
         deletions = MANAGED_DELETIONS | migration.deletions
         retired_fingerprints = repository_baseline.retired_fingerprints(repo, migration.deletions)
@@ -2570,11 +2574,11 @@ def _apply_one(  # ruff: ignore[too-many-locals] - one transaction binds verific
             consumer_baselines.update(repository_baselines)
         worktree_paths = changed_paths(repo, runner, deletions=deletions)
         allowed_workflow_paths = pin_workflow_paths | canonical_commit_policy_workflow_paths(repo, worktree_paths)
-        retired_paths = _validate_rollout_retirements(repo, retired_rewrites)
-        directive_paths = validate_rollout_directives(repo, directive_rewrites, runner)
+        retired_paths = _require_success(_validate_rollout_retirements(repo, retired_rewrites))
+        directive_paths = _require_success(validate_rollout_directives(repo, directive_rewrites, runner))
         migration_paths = validate_typescript_migration(repo, migration_postimages, directive_rewrites, deletions)
         native_pin_rewrites = native_bootstrap_rewrites(repo, base_sha, worktree_paths, runner, version=version)
-        native_paths = validate_rollout_native_pins(repo, native_pin_rewrites, runner)
+        native_paths = _require_success(validate_rollout_native_pins(repo, native_pin_rewrites, runner))
         retired_baselines = frozenset(
             path for path in retired_paths if not preserve_baselines and "baseline" in path.lower()
         )
@@ -2589,7 +2593,7 @@ def _apply_one(  # ruff: ignore[too-many-locals] - one transaction binds verific
         runner.run(("git", "add", "--", *worktree_paths), cwd=repo)
         message = managed_commit_message(version, staged_tree_sha(repo, runner))
         runner.run(("git", "-c", "core.hooksPath=/dev/null", "commit", "-m", message), cwd=repo)
-        validate_rollout_directives(repo, directive_rewrites, runner, revision="HEAD")
+        _require_success(validate_rollout_directives(repo, directive_rewrites, runner, revision="HEAD"))
         if bootstrap is not None:
             failures.append("consumer bootstrap failed:\n" + verification_detail(bootstrap))
         else:
@@ -2618,9 +2622,11 @@ def _apply_one(  # ruff: ignore[too-many-locals] - one transaction binds verific
         verification_failure = "\n\n".join(failures)[-_FAILURE_PREVIEW_CHARS:]
         branch_paths = committed_paths(repo, consumer.branch, runner, deletions=deletions)
         allowed_workflow_paths = pin_workflow_paths | canonical_commit_policy_workflow_paths(repo, branch_paths)
-        _validate_rollout_retirements(repo, retired_rewrites)
-        validate_rollout_native_pins(repo, native_pin_rewrites, runner, revision="HEAD")
-        directive_paths = validate_rollout_directives(repo, directive_rewrites, runner, revision="HEAD")
+        _require_success(_validate_rollout_retirements(repo, retired_rewrites))
+        _require_success(validate_rollout_native_pins(repo, native_pin_rewrites, runner, revision="HEAD"))
+        directive_paths = _require_success(
+            validate_rollout_directives(repo, directive_rewrites, runner, revision="HEAD")
+        )
         validate_typescript_migration(repo, migration_postimages, directive_rewrites)
         reject_unsafe_diff(
             branch_paths,
@@ -3532,18 +3538,17 @@ def _publish_rollout_pull(
     return Outcome(consumer, PullRequestOpen(pull_request_url(url)))
 
 
-def rollout_body_sections(repo: Path) -> tuple[str, ...]:
+def rollout_body_sections(repo: Path) -> Result[tuple[str, ...], str]:
     path = repo / ".repo-standards/repository.toml"
     if not path.is_file():
-        return ()
+        return Success(())
     try:
         pull_request = load_repository_manifest(path).pull_request
-    except (OSError, ValueError) as exc:
-        msg = "could not read the consumer's pull-request body policy"
-        raise RolloutError(msg) from exc
+    except OSError, ValueError:
+        return Failure("could not read the consumer's pull-request body policy")
     if pull_request is None or pull_request.review_policy is None:
-        return ()
-    return pull_request.review_policy.required_body_sections
+        return Success(())
+    return Success(pull_request.review_policy.required_body_sections)
 
 
 def rollout_pull_body(
@@ -3895,9 +3900,14 @@ def _movement_detail(consumer: Consumer, base_sha: str, watched: BaseWatch, phas
 
 def _read_watched_consumer_base(consumer: Consumer, runner: CommandRunner) -> str | None:
     try:
-        return live_consumer_base_sha(consumer, runner)
-    except OSError, RolloutError:
-        return None
+        base = live_consumer_base_sha(consumer, runner)
+    except (OSError, RolloutError) as exc:
+        base = Failure(str(exc))
+    match base:
+        case Success(sha):
+            return sha
+        case Failure():
+            return None
 
 
 def run_consumer_verification(
@@ -3988,11 +3998,20 @@ def _update_consumer_baselines(
     return consumer_baselines
 
 
-def _validate_rollout_retirements(repo: Path, retired_rewrites: Mapping[str, bytes]) -> frozenset[str]:
+def _expected_retirement_rewrites(
+    repo: Path, allowed_paths: frozenset[str], version: str
+) -> Result[dict[str, bytes], str]:
     try:
-        return retirement.validate_rewrites(repo, retired_rewrites)
+        return Success(retirement.expected_rewrites(repo, allowed_paths, target_version=version))
     except ValueError as exc:
-        raise RolloutError(str(exc)) from exc
+        return Failure(str(exc))
+
+
+def _validate_rollout_retirements(repo: Path, retired_rewrites: Mapping[str, bytes]) -> Result[frozenset[str], str]:
+    try:
+        return Success(retirement.validate_rewrites(repo, retired_rewrites))
+    except ValueError as exc:
+        return Failure(str(exc))
 
 
 def allowed_rollout_workflows(repo: Path) -> frozenset[str]:
@@ -4026,12 +4045,12 @@ def attest_commit_policy_workflow(
 ) -> TargetCommitPolicyWorkflow | None:
     if before is None or commit_policy_workflow_bytes(repo) != before:
         return None
-    try:
-        report = json_result(doctor)
-    except RolloutError:
-        return None
-    if not is_object(report) or report.get("root") != str(repo.resolve()):
-        return None
+    match json_result(doctor):
+        case Failure():
+            return None
+        case Success(report):
+            if not is_object(report) or report.get("root") != str(repo.resolve()):
+                return None
     schema = report.get("schema")
     findings = report.get("findings")
     if not isinstance(schema, int) or isinstance(schema, bool) or schema != 1 or not is_array(findings):
