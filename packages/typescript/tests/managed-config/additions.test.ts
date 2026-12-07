@@ -8,6 +8,7 @@ const PEERS = (JSON.parse(readFileSync(new URL("typescript.peers.json", CONFIGS_
 const NEXT_APP_PAGE = "src/app/page.tsx";
 
 function sampleContexts(id: string, files: string | undefined): { on: readonly string[]; off: readonly string[] } {
+  if (id.startsWith("playwright/")) return { on: [CONTEXTS["test-playwright-ts"]], off: [CONTEXTS["source-ts"], CONTEXTS["test-ts"], CONTEXTS["test-bun-ts"]] };
   if (id.startsWith("vitest/")) return { on: [CONTEXTS["test-ts"]], off: [CONTEXTS["source-ts"], CONTEXTS["test-bun-ts"], CONTEXTS["test-playwright-ts"]] };
   if (files === "non-test") return { on: [CONTEXTS["source-ts"]], off: [CONTEXTS["test-ts"]] };
   if (files === "Next.js app sources only") return { on: [NEXT_APP_PAGE], off: [CONTEXTS["source-ts"]] };

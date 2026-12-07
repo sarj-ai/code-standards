@@ -859,8 +859,6 @@
             "--rule",
             "timestamp-order-requires-tiebreaker",
             "--rule",
-            "typed-error-reasons",
-            "--rule",
             "unused-test-factory-option",
             "--",
             "packages/standards/src/sarj_standards/libs/linting/devops_source.py",

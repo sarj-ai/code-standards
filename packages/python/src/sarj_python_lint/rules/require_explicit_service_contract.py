@@ -17,12 +17,12 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_names import self_field_root
 from sarj_python_lint.rules._imports import ABC_SOURCES, TYPING_SOURCES, ImportIndex
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._service_http_callbacks import http_callback_dispatch
 from sarj_python_lint.rules.require_port_for_service import (
     annotation_tail,
-    called_self_field,
     class_methods,
     is_data_type,
     self_stored_parameters,
@@ -568,7 +568,7 @@ class _CollaboratorCalls(ast.NodeVisitor):
         callback = _executor_callback(node, self.imports, self.context)
         if (
             (not self.boundary_only and self._calls_retained(node.func))
-            or (callback is not None and called_self_field(callback) in self.fields)
+            or (callback is not None and self_field_root(callback) in self.fields)
             or _http_boundary_call(node, self.context)
         ):
             self.found = True
@@ -581,7 +581,7 @@ class _CollaboratorCalls(ast.NodeVisitor):
         self.generic_visit(node)
 
     def _calls_retained(self, function: ast.expr) -> bool:
-        field = called_self_field(function)
+        field = self_field_root(function)
         if field not in self.fields:
             return False
         if isinstance(function, ast.Attribute) and isinstance(function.value, ast.Name):

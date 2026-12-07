@@ -9,7 +9,7 @@ from sarj_python_lint.rule_base import (
     Diagnostic,
     ExampleFile,
     ExampleOutcome,
-    Rule,
+    ProjectRule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
@@ -59,7 +59,7 @@ _JOB_RESULT = (
 
 
 @final
-class PreferOutcomeVariants(Rule):
+class PreferOutcomeVariants(ProjectRule):
     id = "prefer-outcome-variants"
     code = "SARJ571"
     documentation = RuleDocumentation(
@@ -72,7 +72,8 @@ class PreferOutcomeVariants(Rule):
         limitations=(
             "For module-level, non-generic Result or Outcome aliases returned by a function in the same module, the advisory recognizes direct PEP 604 or typing.Union members containing a bare builtin scalar or None and a locally declared Error or Failure enum. It excludes ordinary optionals, opaque failure types and test-support filenames such as double_reader.py.",
             "A nullable error must be paired with a success Boolean, a non-null status, state, phase or outcome field, a finite success/error Literal tag, a nullable payload, or a Result/Outcome name plus other fields. Names alone never trigger this rule.",
-            "Recognizes direct import-proven Pydantic, dataclass, TypedDict, NamedTuple, attrs and msgspec records, undecorated subclasses of such a record declared in the same module, bounded Optional/Union/Annotated aliases and quoted annotations. Imported bases and aliases are not guessed.",
+            "Recognizes direct import-proven Pydantic, dataclass, TypedDict, NamedTuple, attrs and msgspec records, undecorated subclasses of such a record declared in the same module or imported from a project module the index resolves, bounded Optional/Union/Annotated aliases and quoted annotations. Unresolved imported bases and aliases are not guessed.",
+            "Legacy readers are skipped: a record whose Literal tag default is written by a dict literal inside a mode='before' or mode='wrap' validator of the same module, and a record with a method returning another unreported same-module record built from its error field.",
             "Separate variants, independent last-error telemetry, scalar numeric uncertainty, mandatory error context, class metadata, tests and generated files are excluded. Exact-code suppressions are respected.",
             "Source-proven validator dependencies retain SARJ510 as their stronger owner when both rules are enabled. This rule does not change existing SARJ510 errors or automatically migrate constructors, persistence or partial progress.",
         ),
@@ -105,6 +106,24 @@ class PreferOutcomeVariants(Rule):
                 focus_path=PurePosixPath("app/models.py"),
                 expected_count=1,
                 public=True,
+            ),
+            RuleExample(
+                example_id="imported-record-base",
+                title="A subclass of a record imported from another project module pairs a status with a nullable failure",
+                outcome=ExampleOutcome.MATCH,
+                files=(
+                    ExampleFile.python("app/__init__.py", "__all__: list[str] = []\n"),
+                    ExampleFile.python(
+                        "app/voices.py",
+                        "from pydantic import BaseModel\n\n\nclass Voice(BaseModel):\n    voice_id: str\n",
+                    ),
+                    ExampleFile.python(
+                        "app/listing.py",
+                        "from app.voices import Voice\n\n\nclass VoiceListItem(Voice):\n    status: str\n    failure_reason: str | None\n",
+                    ),
+                ),
+                focus_path=PurePosixPath("app/listing.py"),
+                expected_count=1,
             ),
             RuleExample(
                 example_id="separate-outcome-variants",

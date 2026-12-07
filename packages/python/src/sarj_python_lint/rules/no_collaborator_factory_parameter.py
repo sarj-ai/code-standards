@@ -65,10 +65,10 @@ class NoCollaboratorFactoryParameter(Rule):
     id = "no-collaborator-factory-parameter"
     code = "SARJ750"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
-        summary="Pass a constructed collaborator instead of a zero-argument factory.",
+        default_level=Severity.ERROR,
+        summary="Pass a constructed collaborator instead of a factory whose inputs the caller already holds.",
         rationale=(
-            "A zero-argument factory cannot vary its product, so a constructor that takes one either builds the "
+            "A factory called without inputs of its own cannot vary its product, so a constructor that takes one either builds the "
             "collaborator once, which the caller could have done, or builds a fresh short-lived resource on every "
             "operation, which rebuilds connection pools and hides the resource's lifetime from the composition root."
         ),
@@ -80,10 +80,11 @@ class NoCollaboratorFactoryParameter(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
-                "Checks __init__ parameters annotated Callable[[], X] from typing or collections.abc, or type[X], in "
-                "production code. A parameter is reported when __init__ calls it exactly once with no arguments and "
-                "assigns the product to self, or when __init__ stores it on self and another method of the class enters "
-                "`self.<attribute>()` as a with or async with item."
+                "Checks __init__ parameters annotated Callable[..., X] from typing or collections.abc, or type[X], in "
+                "production code. A parameter is reported when __init__ calls it exactly once and assigns the product "
+                "to self, passing no arguments or only constants and other parameters of the same __init__, so the "
+                "caller already holds every input; or when __init__ stores it on self and another method of the class "
+                "enters `self.<attribute>()` as a with or async with item."
             ),
             (
                 "Injected clocks, sleeps and value producers are functions, not collaborator factories: products named "
@@ -91,8 +92,9 @@ class NoCollaboratorFactoryParameter(Rule):
                 "Coroutine products, are skipped."
             ),
             (
-                "Factories that take arguments, are called lazily outside a with item, or are passed on to other calls "
-                "are real factories or cycle breakers and are not reported. Tests and test support are skipped."
+                "Factories called with self or with values computed in __init__, called lazily outside a with item, "
+                "or passed on to other calls are real factories or cycle breakers and are not reported. Tests and test "
+                "support are skipped."
             ),
         ),
         examples=(
@@ -133,8 +135,8 @@ class NoCollaboratorFactoryParameter(Rule):
                 line=parameter.lineno,
                 col=parameter.col_offset + 1,
                 code=self.code,
-                severity=Severity.WARNING,
-                message=f"`{parameter.arg}` is a zero-argument factory {use}; pass the constructed collaborator instead.",
+                severity=Severity.ERROR,
+                message=f"`{parameter.arg}` is a {use}; pass the constructed collaborator instead.",
             )
             for node in context.nodes(ast.ClassDef)
             for parameter, use in _factory_parameters(node, context.module_imports)
@@ -157,7 +159,7 @@ def _factory_parameters(node: ast.ClassDef, imports: ImportIndex) -> list[tuple[
 
 def _is_factory(annotation: ast.expr, imports: ImportIndex) -> bool:
     match annotation:
-        case ast.Subscript(value=value, slice=ast.Tuple(elts=[ast.List(elts=[]), product])) if imports.resolves(
+        case ast.Subscript(value=value, slice=ast.Tuple(elts=[ast.List(), product])) if imports.resolves(
             value, sources=_CALLABLE_SOURCES, symbol="Callable"
         ):
             return _collaborator(product)
@@ -190,23 +192,41 @@ def _use(cls: ast.ClassDef, init: ast.FunctionDef, receiver: str, name: str) -> 
     parents = {child: parent for parent in ast.walk(init) for child in ast.iter_child_nodes(parent)}
     parent = parents.get(reads[0])
     match parent:
-        case ast.Call(func=func, args=[], keywords=[]) if func is reads[0]:
-            match parents.get(parent):
-                case (
-                    ast.Assign(targets=[ast.Attribute(value=ast.Name(id=owner))])
-                    | ast.AnnAssign(target=ast.Attribute(value=ast.Name(id=owner)))
-                ) if owner == receiver:
-                    return "called once in __init__"
-                case _:
-                    return None
+        case ast.Call(func=func) if func is reads[0]:
+            return _called_once(init, receiver, parent, parents.get(parent))
         case (
             ast.Assign(targets=[ast.Attribute(value=ast.Name(id=owner), attr=attribute)])
             | ast.AnnAssign(target=ast.Attribute(value=ast.Name(id=owner), attr=attribute))
         ) if owner == receiver:
             method = _entering_method(cls, init, attribute)
-            return None if method is None else f"called for each `{method}` call"
+            return None if method is None else f"zero-argument factory called for each `{method}` call"
         case _:
             return None
+
+
+def _called_once(init: ast.FunctionDef, receiver: str, call: ast.Call, statement: ast.AST | None) -> str | None:
+    match statement:
+        case (
+            ast.Assign(targets=[ast.Attribute(value=ast.Name(id=owner))])
+            | ast.AnnAssign(target=ast.Attribute(value=ast.Name(id=owner)))
+        ) if owner == receiver:
+            values = [*call.args, *(keyword.value for keyword in call.keywords)]
+            if not values:
+                return "zero-argument factory called once in __init__"
+            if _held(init, receiver, values):
+                return "factory called once in __init__ only on constants and its caller's own arguments"
+            return None
+        case _:
+            return None
+
+
+def _held(init: ast.FunctionDef, receiver: str, values: list[ast.expr]) -> bool:
+    arguments = init.args
+    parameters = {argument.arg for argument in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs)}
+    return all(
+        isinstance(value, ast.Constant) or (isinstance(value, ast.Name) and value.id in parameters - {receiver})
+        for value in values
+    )
 
 
 def _entering_method(cls: ast.ClassDef, init: ast.FunctionDef, attribute: str) -> str | None:

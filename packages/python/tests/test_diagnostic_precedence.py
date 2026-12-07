@@ -431,3 +431,19 @@ def test_native_phase_comment_precedence_preserves_standalone_comment_policy(
     suppressed = capsys.readouterr().out
     assert suppressed.count("SARJ089") == 1
     assert "SARJ551" not in suppressed
+
+
+def test_money_advice_replaces_the_float_bound_error(tmp_path: Path) -> None:
+    source = tmp_path / "payment.py"
+    source.write_text(
+        "from pydantic import BaseModel, Field\n"
+        "class Payment(BaseModel):\n"
+        "    amount: float = Field(gt=0)\n"
+        "    seconds: float = Field(gt=0)\n",
+        encoding="utf-8",
+    )
+    diagnostics = analyze(["prefer-decimal-money", "prefer-typed-settings-field"], [source])
+    assert [(item.line, item.code, item.severity) for item in diagnostics] == [
+        (3, "SARJ611", Severity.WARNING),
+        (4, "SARJ530", Severity.ERROR),
+    ]

@@ -18,6 +18,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_index import statement_blocks, walk as walk_ast
+from sarj_python_lint.rules._comments import owned_statement_lists as _statement_lists
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
 from sarj_python_lint.rules._finite_literal_dispatch import finite_literal_dispatches
 from sarj_python_lint.rules._runtime_names import RuntimeNames
@@ -676,27 +677,6 @@ def _terminal_sibling_dispatches(tree: ast.Module, *, node_index: NodeIndex | No
         for field in _statement_lists(node):
             _collect_terminal_siblings(field, candidates)
     return candidates
-
-
-def _statement_lists(node: ast.AST) -> tuple[list[ast.stmt], ...]:
-    match node:
-        case (
-            ast.Module()
-            | ast.FunctionDef()
-            | ast.AsyncFunctionDef()
-            | ast.ClassDef()
-            | ast.With()
-            | ast.AsyncWith()
-            | ast.ExceptHandler()
-            | ast.match_case()
-        ):
-            return (node.body,)
-        case ast.If() | ast.For() | ast.AsyncFor() | ast.While():
-            return node.body, node.orelse
-        case ast.Try() | ast.TryStar():
-            return node.body, node.orelse, node.finalbody
-        case _:
-            return ()
 
 
 def _expanded_dispatch_subject(branches: list[ast.If], constants: dict[str, _Literal]) -> str | None:

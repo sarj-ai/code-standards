@@ -141,9 +141,9 @@ def _module_non_import_bindings(tree: ast.Module) -> set[str]:
                 names.add(statement.name)
             case ast.Assign(targets=targets):
                 for target in targets:
-                    names.update(_target_names(target))
+                    names.update(target_names(target))
             case ast.AnnAssign(target=target) | ast.AugAssign(target=target):
-                names.update(_target_names(target))
+                names.update(target_names(target))
             case ast.TypeAlias(name=ast.Name(id=name)):
                 names.add(name)
             case ast.Import() | ast.ImportFrom():
@@ -153,12 +153,12 @@ def _module_non_import_bindings(tree: ast.Module) -> set[str]:
     return names
 
 
-def _target_names(node: ast.expr) -> set[str]:
+def target_names(node: ast.expr) -> set[str]:
     match node:
         case ast.Name():
             return {node.id}
         case ast.Tuple() | ast.List():
-            return {name for element in node.elts for name in _target_names(element)}
+            return {name for element in node.elts for name in target_names(element)}
         case _:
             pass
     return set()

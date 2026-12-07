@@ -18,6 +18,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_names import enclosing_scope
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
@@ -287,10 +288,7 @@ def _arithmetic(op: ast.operator, lhs: float, rhs: float) -> float | None:
 
 
 def _owner(context: PythonFileContext, node: ast.AST) -> ast.AST | None:
-    current = context.parents.get(node)
-    while current is not None and not isinstance(current, _SCOPES):
-        current = context.parents.get(current)
-    return current
+    return enclosing_scope(context.parents, node, _SCOPES)
 
 
 def _in_function_loop_body(context: PythonFileContext, node: ast.AST) -> bool:

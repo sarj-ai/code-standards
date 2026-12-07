@@ -47,8 +47,10 @@ _WRAPPERS = frozenset({"Annotated", "Final", "ClassVar", "Required", "NotRequire
 _MAX_DEPTH = 32
 _MAPPING_ARITY = 2
 _MIN_VALIDATED_KEYS = 3
+_MIN_DECODED_FIELDS = 2
 _VALIDATION_METHODS = frozenset({"model_validate", "model_validate_json", "validate_python", "validate_json"})
 _FIELD_MESSAGE = "Declare this opaque mapping field in a named Pydantic model or a precise internal record."
+_DECODED_RECORD_MESSAGE = "Parse this decoded record once with a named Pydantic model before reading its fields."
 _HEADER_MESSAGE = "Parse these HTTP header fields through a named Pydantic model or FastAPI Header contract; preserve fallback precedence, defaults and scalar parsing behavior."
 _SDK_MESSAGE = (
     "Parse this SDK metadata flag through a named Pydantic model or precise record; preserve truthiness and defaults."
@@ -65,6 +67,7 @@ _UNTYPED = frozenset(
     }
 )
 _JSON_PARSERS = frozenset({"json.load", "json.loads"})
+_OIDC_VERIFIER = "google.oauth2.id_token.verify_oauth2_token"
 _REFLECTIVE_MAPPINGS = frozenset({"runpy.run_module", "runpy.run_path"})
 _HTTP_REQUESTS = frozenset({"fastapi.Request", "starlette.requests.Request", "starlette.requests.HTTPConnection"})
 _HEADER_COERCIONS = frozenset({"int", "float", "bool"})
@@ -75,6 +78,42 @@ _BAD_HTTP_HEADER = "from fastapi import Request\ndef attempt(request: Request) -
 _GOOD_HTTP_HEADER = "from typing import Annotated\nfrom fastapi import Header\ndef attempt(value: Annotated[int, Header(alias='x-delivery-attempt')] = 1) -> int:\n    return value\n"
 _BAD_SDK_METADATA = "from livekit.agents.llm import ChatMessage\ndef enabled(message: ChatMessage) -> bool:\n    if message.extra.get('enabled'):\n        return True\n    return False\n"
 _GOOD_SDK_METADATA = "from typing import Annotated\nfrom livekit.agents.llm import ChatMessage\nfrom pydantic import BaseModel, BeforeValidator\nclass Flags(BaseModel):\n    enabled: Annotated[bool, BeforeValidator(bool)] = False\ndef enabled(message: ChatMessage) -> bool:\n    return Flags.model_validate(message.extra).enabled\n"
+
+_OIDC_IMPORTS = """from google.auth.exceptions import GoogleAuthError
+from google.auth.transport.requests import Request
+from google.oauth2 import id_token
+"""
+_OIDC_VERIFY = """
+def verified_email(token: str, transport: Request, audience: str | None) -> str | GoogleAuthError | None:
+    try:
+        claims: dict[str, object] = id_token.verify_oauth2_token(token, transport, audience)
+    except GoogleAuthError as error:
+        return error
+    except ValueError:
+        return None
+"""
+_BAD_OIDC_CLAIMS = _OIDC_IMPORTS + _OIDC_VERIFY + """    if not claims.get("email_verified"):
+        return None
+    email = claims.get("email")
+    return email if isinstance(email, str) else None
+"""
+_GOOD_OIDC_CLAIMS = (
+    "from typing import Annotated\n"
+    + _OIDC_IMPORTS
+    + """from pydantic import BaseModel, BeforeValidator, StrictStr, ValidationError
+
+class VerifiedEmailClaims(BaseModel):
+    email_verified: Annotated[bool, BeforeValidator(bool)] = False
+    email: StrictStr | None = None
+"""
+    + _OIDC_VERIFY
+    + """    try:
+        parsed = VerifiedEmailClaims.model_validate(claims)
+    except ValidationError:
+        return None
+    return parsed.email if parsed.email_verified else None
+"""
+)
 
 _CASE_DECODING = (
     "import json\n"
@@ -114,7 +153,7 @@ class RequirePydanticForMappingShape(Rule):
     id = "require-pydantic-for-mapping-shape"
     code = "SARJ521"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Declare named contracts for fixed fields read from opaque mappings.",
         rationale=(
             "Fixed-key reads and runtime type, shape, or discriminator checks spread a record contract "
@@ -123,20 +162,46 @@ class RequirePydanticForMappingShape(Rule):
         remediation=(
             "Parse the raw object with a named Pydantic BaseModel or RootModel before using typed attributes. "
             "Prefer strict fields, Field bounds, aliases/AliasPath and discriminated unions to handwritten probes. "
-            "For an already trusted internal record, declare a precise named record such as TypedDict instead of "
+            "For an already trusted internal record, declare a precise named record such as a frozen dataclass instead of "
             "parsing it again. Preserve rejection, defaults and fail-closed behavior explicitly; bool is an int subclass."
         ),
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
+            (
+                "Reports an error for two or more distinct literal get keys on one stable local mapping assigned "
+                "directly from import-resolved json.load/json.loads with default options or Google OAuth2 ID token "
+                "verification. Every use of the mapping must be a literal get in the same function. "
+                "Other findings are warnings."
+            ),
             "Checks literal-string get reads on opaque mappings and literal-string get/subscript reads used in type, shape or discriminator probes. Bounded source resolution recognizes decoded JSON, stable aliases and source-visible helper returns. Computed keys, homogeneous typed maps, TypedDicts, and unresolved receivers are excluded.",
             "Also checks literal HTTP header fields used in scalar coercions and known SDK metadata fields used in boolean conditions. Whole-value forwarding, reflective namespaces and individual reads directly consumed by an existing Pydantic model are excluded.",
             "Checks separate validation of three or more distinct literal keys of one opaque mapping within a function, including reads wrapped in one import-resolved json.dumps call.",
             "Import-resolved Pydantic before/wrap decorators with literal or stable local mode aliases, metadata validators and registered Discriminator callbacks own raw normalization. Stable function aliases, functools.partial binding only keyword-only configuration and simple bound/static/class methods are recognized. Prefer declarative fields before introducing callbacks.",
             "Callback classes must be stable direct local declarations with no bases, class options, custom constructor or descriptor hooks. Import-proven typing.final and empty __slots__ preserve ownership. Other decorators, imported/inherited classes and directly mutated callback owners abstain. Nonescaping direct local helpers inherit raw ownership; escaped helpers remain checked. Generic type parameters shadow matching builtin/import annotation names.",
-            "Registered Pydantic schema callbacks, recursive JsonValue walkers, copy-on-write adapters with raw inputs and outputs, and assertion-only test helpers are excluded. Generated/vendor sources and dynamic namespaces are excluded. This is a warning with no automatic rewrite because coercion, missing-field handling and error policy can differ.",
+            "Registered Pydantic schema callbacks, recursive JsonValue walkers, copy-on-write adapters with raw inputs and outputs, and assertion-only test helpers are excluded. Generated/vendor sources and dynamic namespaces are excluded. Coercion, missing-field handling and error policy can differ, so there is no automatic rewrite.",
         ),
         examples=(
+            RuleExample(
+                example_id="oidc-claims-mapping",
+                scenario="oidc-claims",
+                title="A verified token still has an opaque claims mapping",
+                outcome=ExampleOutcome.MATCH,
+                files=(ExampleFile.python("app/scheduler_oidc.py", _BAD_OIDC_CLAIMS),),
+                focus_path=PurePosixPath("app/scheduler_oidc.py"),
+                expected_count=2,
+                public=True,
+            ),
+            RuleExample(
+                example_id="oidc-claims-model",
+                scenario="oidc-claims",
+                title="Parse the verified claims as a named email record",
+                outcome=ExampleOutcome.NO_MATCH,
+                files=(ExampleFile.python("app/scheduler_oidc.py", _GOOD_OIDC_CLAIMS),),
+                focus_path=PurePosixPath("app/scheduler_oidc.py"),
+                expected_count=0,
+                public=True,
+            ),
             RuleExample(
                 example_id="sdk-metadata-condition",
                 scenario="sdk-metadata-contract",
@@ -374,6 +439,7 @@ def _field_diagnostics(fields: dict[ast.expr, str], facts: MappingShapeFacts, co
     context = facts.context
     positions: dict[tuple[int, int], Diagnostic] = {}
     seen_fields: set[tuple[ast.stmt, ast.AST, str]] = set()
+    decoded_records: dict[ast.Name, bool] = {}
     for field, message in sorted(fields.items(), key=lambda item: (item[0].lineno, item[0].col_offset)):
         if context.suppressions.is_suppressed(field.lineno, code) or _assertion_helper(field, facts):
             continue
@@ -384,8 +450,66 @@ def _field_diagnostics(fields: dict[ast.expr, str], facts: MappingShapeFacts, co
                 continue
             seen_fields.add(key)
         position = (field.lineno, field.col_offset + 1)
-        positions[position] = Diagnostic(context.path, *position, code, message, severity=Severity.WARNING)
+        if message == _FIELD_MESSAGE and _decoded_record_read(field, facts, decoded_records):
+            positions[position] = Diagnostic(
+                context.path, *position, code, _DECODED_RECORD_MESSAGE, severity=Severity.ERROR
+            )
+        else:
+            positions[position] = Diagnostic(context.path, *position, code, message, severity=Severity.WARNING)
     return list(positions.values())
+
+
+def _decoded_record_read(field: ast.expr, facts: MappingShapeFacts, decoded_records: dict[ast.Name, bool]) -> bool:
+    receiver = _get_receiver(field)
+    if not isinstance(receiver, ast.Name) or not isinstance(binding := facts.binding(receiver.id, receiver), ast.Name):
+        return False
+    if binding not in decoded_records:
+        decoded_records[binding] = _decoded_record(binding, facts)
+    return decoded_records[binding]
+
+
+def _decoded_record(binding: ast.Name, facts: MappingShapeFacts) -> bool:
+    provenance = facts.context.static_resource_provenance
+    scope = provenance.scope(binding)
+    if not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef) or binding.id in provenance.external_bindings:
+        return False
+    if not _decoded_assignment(binding, facts):
+        return False
+    keys: set[str] = set()
+    for read in provenance.binding_reads(binding.id, binding):
+        if provenance.scope(read) is not scope or read.lineno <= binding.lineno:
+            return False
+        attribute = facts.context.parents.get(read)
+        if not isinstance(attribute, ast.Attribute):
+            return False
+        site = facts.context.parents.get(attribute)
+        match site:
+            case ast.Call(args=[ast.Constant(value=str() as key), *_]) if _get_receiver(site) is read:
+                keys.add(key)
+            case _:
+                return False
+    return len(keys) >= _MIN_DECODED_FIELDS
+
+
+def _decoded_assignment(binding: ast.Name, facts: MappingShapeFacts) -> bool:
+    context = facts.context
+    match context.parents.get(binding):
+        case (
+            ast.Assign(targets=[target], value=ast.Call() as call)
+            | ast.AnnAssign(target=target, value=ast.Call() as call)
+        ) if target is binding:
+            decoder = context.static_resource_provenance.runtime_import_name(call.func)
+        case _:
+            return False
+    if decoder in _JSON_PARSERS:
+        if call.keywords or len(call.args) != 1 or isinstance(call.args[0], ast.Starred):
+            return False
+        namespace = "json"
+    elif decoder == _OIDC_VERIFIER:
+        namespace = "google"
+    else:
+        return False
+    return unshadowed_import_namespace(context.path, namespace, facts=context.session.first_party)
 
 
 def _assertion_helper(field: ast.expr, facts: MappingShapeFacts) -> bool:

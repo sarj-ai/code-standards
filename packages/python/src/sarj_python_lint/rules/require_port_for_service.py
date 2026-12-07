@@ -20,6 +20,7 @@ from sarj_python_lint.rule_base import (
     is_suppressed,
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_names import self_field_root
 from sarj_python_lint.rules._imports import ABC_SOURCES, TYPING_SOURCES
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
@@ -1132,7 +1133,7 @@ def _node_invokes_field(node: ast.AST, fields: frozenset[str]) -> bool:
         ),
     ):
         return False
-    if isinstance(node, ast.Call) and called_self_field(node.func) in fields:
+    if isinstance(node, ast.Call) and self_field_root(node.func) in fields:
         return True
     if isinstance(node, ast.Compare) and len(node.ops) > 1:
         return False
@@ -1163,15 +1164,6 @@ def _static_truth(node: ast.AST) -> bool | None:
             return _boolean_static_truth(operator, values)
         case _:
             return None
-
-
-def called_self_field(func: ast.expr) -> str | None:
-    current = func
-    while isinstance(current, ast.Attribute):
-        if isinstance(current.value, ast.Name) and current.value.id == "self":
-            return current.attr
-        current = current.value
-    return None
 
 
 def _class_is_suppressed(node: ast.ClassDef, source_lines: list[str], code: str) -> bool:

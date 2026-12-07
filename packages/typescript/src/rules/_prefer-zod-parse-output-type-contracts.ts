@@ -75,14 +75,17 @@ export interface TsNode extends TsrsNode {
   getSourceFile(): TsNode & { readonly fileName: string; readonly text: string; readonly isDeclarationFile: boolean };
 }
 
-export interface TsChecker {
+interface TsTypeQueries {
   getTypeAtLocation(node: TsNode): TsType;
-  getSymbolAtLocation(node: TsNode): TsSymbol | undefined;
   getTypeFromTypeNode(node: TsNode): TsType;
   getContextualType(node: TsNode): TsType | undefined;
   getAwaitedType(type: TsType): TsType | undefined;
   getNonNullableType(type: TsType): TsType;
   getReturnTypeOfSignature(signature: TsSignature): TsType;
+}
+
+export interface TsChecker extends TsTypeQueries {
+  getSymbolAtLocation(node: TsNode): TsSymbol | undefined;
   getTypeOfSymbolAtLocation(symbol: TsSymbol, location: TsNode): TsType;
   getNonMissingTypeOfSymbol(symbol: TsSymbol): TsType;
   getPropertyOfType(type: TsType, name: string): TsSymbol | undefined;

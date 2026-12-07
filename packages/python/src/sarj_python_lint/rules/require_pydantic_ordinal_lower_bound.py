@@ -22,6 +22,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_names import root_name as _root_name
 from sarj_python_lint.rules._inert_model_annotation import inert_direct_model_body
+from sarj_python_lint.rules._numeric_proof import numeric_value as _numeric_value
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
@@ -487,16 +488,6 @@ def _subscript_arguments(node: ast.Subscript) -> tuple[ast.expr, ...]:
 
 def _is_none_annotation(node: ast.expr) -> bool:
     return (isinstance(node, ast.Constant) and node.value is None) or (isinstance(node, ast.Name) and node.id == "None")
-
-
-def _numeric_value(value: object) -> float | None:
-    match value:
-        case bool():
-            return None
-        case int() | float():
-            return float(value)
-        case _:
-            return None
 
 
 def _ordinal_class_findings(
