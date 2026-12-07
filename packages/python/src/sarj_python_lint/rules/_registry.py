@@ -38,12 +38,14 @@ from sarj_python_lint.rules.no_async_function_cache import NoAsyncFunctionCache
 from sarj_python_lint.rules.no_before_validator_input_mutation import NoBeforeValidatorInputMutation
 from sarj_python_lint.rules.no_blanket_suppression import NoBlanketSuppression
 from sarj_python_lint.rules.no_broad_keyword_capture import NoBroadKeywordCapture
+from sarj_python_lint.rules.no_chained_logger_bind import NoChainedLoggerBind
 from sarj_python_lint.rules.no_comment_cruft import NoCommentCruft
 from sarj_python_lint.rules.no_conftest_test_module_import import NoConftestTestModuleImport
 from sarj_python_lint.rules.no_copied_inherited_docstring import NoCopiedInheritedDocstring
 from sarj_python_lint.rules.no_cors_wildcard_with_credentials import (
     NoCorsWildcardWithCredentials,
 )
+from sarj_python_lint.rules.no_credential_delete_on_any_error_status import NoCredentialDeleteOnAnyErrorStatus
 from sarj_python_lint.rules.no_database_programmability import NoDatabaseProgrammability
 from sarj_python_lint.rules.no_delete_statement import NoDeleteStatement
 from sarj_python_lint.rules.no_discarded_validation_result import NoDiscardedValidationResult
@@ -103,6 +105,7 @@ from sarj_python_lint.rules.no_task_spawn_in_constructor import NoTaskSpawnInCon
 from sarj_python_lint.rules.no_tautological_expect import NoTautologicalExpect
 from sarj_python_lint.rules.no_test_comments import NoTestComments
 from sarj_python_lint.rules.no_test_method_grafting import NoTestMethodGrafting
+from sarj_python_lint.rules.no_transport_error_text_in_log import NoTransportErrorTextInLog
 from sarj_python_lint.rules.no_typed_doc_sections import NoTypedDocSections
 from sarj_python_lint.rules.no_uninspected_speech_handle_await import NoUninspectedSpeechHandleAwait
 from sarj_python_lint.rules.no_unique_violation_message_match import (
@@ -371,6 +374,9 @@ from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOr
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoTransportErrorTextInLog.id: NoTransportErrorTextInLog,
+        NoCredentialDeleteOnAnyErrorStatus.id: NoCredentialDeleteOnAnyErrorStatus,
+        NoChainedLoggerBind.id: NoChainedLoggerBind,
         RequireRequestModelLengthBounds.id: RequireRequestModelLengthBounds,
         NoRawRedirectTargetCheck.id: NoRawRedirectTargetCheck,
         RequireOauthCallbackErrorParams.id: RequireOauthCallbackErrorParams,
