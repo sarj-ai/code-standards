@@ -119,8 +119,8 @@ import noStringConcatInLoop from "./rules/no-string-concat-in-loop.js";
 import noSwapPronePositionalParameters from "./rules/no-swap-prone-positional-parameters.js";
 import noTautologicalExpect from "./rules/no-tautological-expect.js";
 import noTestComments from "./rules/no-test-comments.js";
-import noTimeDerivedListKey from "./rules/no-time-derived-list-key.js";
 import noTestMethodGrafting from "./rules/no-test-method-grafting.js";
+import noTimeDerivedListKey from "./rules/no-time-derived-list-key.js";
 import noTrailingValueNarration from "./rules/no-trailing-value-narration.js";
 import noTypedDocSections from "./rules/no-typed-doc-sections.js";
 import noUnionInComment from "./rules/no-union-in-comment.js";
@@ -342,8 +342,8 @@ const RULES = {
   "no-swap-prone-positional-parameters": noSwapPronePositionalParameters,
   "no-tautological-expect": noTautologicalExpect,
   "no-test-comments": noTestComments,
-  "no-time-derived-list-key": noTimeDerivedListKey,
   "no-test-method-grafting": noTestMethodGrafting,
+  "no-time-derived-list-key": noTimeDerivedListKey,
   "no-trailing-value-narration": noTrailingValueNarration,
   "no-typed-doc-sections": noTypedDocSections,
   "no-union-in-comment": noUnionInComment,
