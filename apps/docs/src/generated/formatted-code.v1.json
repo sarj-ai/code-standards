@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "e78fc9cba5ff700e07928c7deccc76e2944cfb46f04b3a57cd8aecf89c1adc6c",
-  "cliSha256": "35a4ffad3bdf0baae601562d57540e6e265090d468565b512912dab273f4e60a",
+  "catalogSha256": "db7e532d9213fffef9ff55ce11d9eccf7aa0db085d74ba56435f0e715436b3dc",
+  "cliSha256": "5b90cde88d1083cbde72b431e4a2f59a13e547c4f4f9def8cf86ae1360db6709",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -15577,6 +15577,57 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-field-by-field-model-copy": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/entry.py",
+              "source": "from dataclasses import dataclass\n\nfrom app.report import CanaryReportEntry\n\n\n@dataclass\nclass Entry:\n    canary: str\n    selection: str\n    description: str\n    intent: str\n    view: str\n    error: str\n\n    def snapshot(self) -> CanaryReportEntry:\n        return CanaryReportEntry.model_validate(self, from_attributes=True)\n"
+            },
+            {
+              "path": "app/report.py",
+              "source": "from pydantic import BaseModel\n\n\nclass CanaryReportEntry(BaseModel):\n    canary: str\n    selection: str\n    description: str\n    intent: str\n    view: str\n    error: str\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/entry.py",
+          "id": "from-attributes",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The snapshot validates the entry's attributes"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/entry.py",
+              "source": "from dataclasses import dataclass\n\nfrom app.report import CanaryReportEntry\n\n\n@dataclass\nclass Entry:\n    canary: str\n    selection: str\n    description: str\n    intent: str\n    view: str\n    error: str\n\n    def snapshot(self) -> CanaryReportEntry:\n        return CanaryReportEntry(\n            canary=self.canary,\n            selection=self.selection,\n            description=self.description,\n            intent=self.intent,\n            view=self.view,\n            error=self.error,\n        )\n"
+            },
+            {
+              "path": "app/report.py",
+              "source": "from pydantic import BaseModel\n\n\nclass CanaryReportEntry(BaseModel):\n    canary: str\n    selection: str\n    description: str\n    intent: str\n    view: str\n    error: str\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/entry.py",
+          "id": "snapshot-copies-every-field",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A snapshot copies every field of a twin model"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-file-level-escape-hatch-suppression": {
       "examples": [
         {
@@ -16589,6 +16640,45 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-literal-flag-argument": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/save.py",
+              "source": "from app.store import PromptChangeCheck\n\n\nasync def save(check: PromptChangeCheck, scenario_id: str) -> bool:\n    return await check.lock_and_check(scenario_id, reject_new_duplicates=True)\n"
+            },
+            {
+              "path": "app/store.py",
+              "source": "class PromptChangeCheck:\n    async def lock_and_check(\n        self, scenario_id: str, *, reject_new_duplicates: bool = False\n    ) -> bool:\n        try:\n            return await self._changed(scenario_id)\n        except DuplicateLanguageError:\n            if reject_new_duplicates:\n                raise\n            return True\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/store.py",
+          "id": "literal-flag-callers",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Every caller passes the flag as a literal"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/store.py",
+              "source": "class PromptChangeCheck:\n    async def lock_and_check(self, scenario_id: str) -> bool:\n        try:\n            return await self._changed(scenario_id)\n        except DuplicateLanguageError:\n            return True\n\n    async def lock_and_check_strict(self, scenario_id: str) -> bool:\n        return await self._changed(scenario_id)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/store.py",
+          "id": "split-operations",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Each behaviour has its own name"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-loguru-exc-info": {
       "examples": [
         {
@@ -16729,6 +16819,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-model-dump-revalidate": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/batch_router.py",
+              "source": "from app.models import ActiveBatchSettings, Batch\n\n\ndef updated_settings(batch: Batch, max_concurrency: int) -> ActiveBatchSettings:\n    return batch.settings.model_copy(update={\"max_concurrency\": max_concurrency})\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/batch_router.py",
+          "id": "model-copy-update",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The model is copied with an update"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/batch_router.py",
+              "source": "from app.models import ActiveBatchSettings, Batch\n\n\ndef updated_settings(batch: Batch, updates: dict[str, object]) -> ActiveBatchSettings:\n    return ActiveBatchSettings.model_validate(\n        {\n            **batch.settings.model_dump(),\n            **updates,\n        }\n    )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/batch_router.py",
+          "id": "patch-merged-through-dict",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Settings are merged through model_dump() and validated again"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-mutating-container-transform": {
       "examples": [
         {
@@ -16865,6 +16990,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Introduce a user key from its raw carrier"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-none-passthrough-parameter": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/scenario_router.py",
+              "source": "from app.models import CustomScenarioConfig, UpsertCustomScenarioConfig\n\n\ndef keep_stored_use_cases(\n    config: UpsertCustomScenarioConfig, stored: CustomScenarioConfig\n) -> None:\n    config.knowledge_base_use_cases = {\n        kb_id: case\n        for kb_id, case in stored.knowledge_base_use_cases.items()\n        if kb_id in config.knowledge_base_ids\n    }\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/scenario_router.py",
+          "id": "required-parameter",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The helper requires the config and the caller branches"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/scenario_router.py",
+              "source": "from app.models import CustomScenarioConfig, UpsertCustomScenarioConfig\n\n\ndef keep_stored_use_cases(\n    config: UpsertCustomScenarioConfig | None, stored: CustomScenarioConfig\n) -> None:\n    if config is None:\n        return\n    config.knowledge_base_use_cases = {\n        kb_id: case\n        for kb_id, case in stored.knowledge_base_use_cases.items()\n        if kb_id in config.knowledge_base_ids\n    }\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/scenario_router.py",
+          "id": "returns-on-none",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A helper returns at once when its optional config is None"
         }
       ],
       "optionsSchemaSource": null

@@ -423,5 +423,9 @@
   "SARJ643": "prefer-url-field-type",
   "SARJ644": "no-duplicate-type-alias",
   "SARJ645": "prefer-shared-nonempty-str",
-  "SARJ731": "escape-like-pattern-input"
+  "SARJ731": "escape-like-pattern-input",
+  "SARJ770": "no-literal-flag-argument",
+  "SARJ771": "no-model-dump-revalidate",
+  "SARJ772": "no-field-by-field-model-copy",
+  "SARJ773": "no-none-passthrough-parameter"
 }

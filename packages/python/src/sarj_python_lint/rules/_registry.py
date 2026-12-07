@@ -258,6 +258,7 @@ from sarj_python_lint.rules.no_eager_asyncio_task_fanout import NoEagerAsyncioTa
 from sarj_python_lint.rules.no_enum_literal_comparison import NoEnumLiteralComparison
 from sarj_python_lint.rules.no_exception_text_in_500_detail import NoExceptionTextIn500Detail
 from sarj_python_lint.rules.no_failure_conflated_with_absence import NoFailureConflatedWithAbsence
+from sarj_python_lint.rules.no_field_by_field_model_copy import NoFieldByFieldModelCopy
 from sarj_python_lint.rules.no_fixed_message_property_on_model import NoFixedMessagePropertyOnModel
 from sarj_python_lint.rules.no_folded_bad_request_not_found import NoFoldedBadRequestNotFound
 from sarj_python_lint.rules.no_gather_first_exception_reraise import NoGatherFirstExceptionReraise
@@ -266,8 +267,11 @@ from sarj_python_lint.rules.no_impossible_pydantic_field_bounds import NoImpossi
 from sarj_python_lint.rules.no_injected_dependency_close import NoInjectedDependencyClose
 from sarj_python_lint.rules.no_invalid_pydantic_bypass import NoInvalidPydanticBypass
 from sarj_python_lint.rules.no_invalid_pydantic_validator_return import NoInvalidPydanticValidatorReturn
+from sarj_python_lint.rules.no_literal_flag_argument import NoLiteralFlagArgument
 from sarj_python_lint.rules.no_magic_arithmetic import NoMagicArithmetic
+from sarj_python_lint.rules.no_model_dump_revalidate import NoModelDumpRevalidate
 from sarj_python_lint.rules.no_nominal_rebrand import NoNominalRebrand
+from sarj_python_lint.rules.no_none_passthrough_parameter import NoNonePassthroughParameter
 from sarj_python_lint.rules.no_nonlocal_statement import NoNonlocalStatement
 from sarj_python_lint.rules.no_nullable_collaborator import NoNullableCollaborator
 from sarj_python_lint.rules.no_partial_type_is import NoPartialTypeIs
@@ -350,6 +354,10 @@ from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOr
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoNonePassthroughParameter.id: NoNonePassthroughParameter,
+        NoFieldByFieldModelCopy.id: NoFieldByFieldModelCopy,
+        NoLiteralFlagArgument.id: NoLiteralFlagArgument,
+        NoModelDumpRevalidate.id: NoModelDumpRevalidate,
         NoCallRecordingDouble.id: NoCallRecordingDouble,
         NoNullableCollaborator.id: NoNullableCollaborator,
         NoUnimplementedTestDouble.id: NoUnimplementedTestDouble,
