@@ -91,6 +91,7 @@
       "no-dynamic-builtins",
       "no-eager-asyncio-task-fanout",
       "no-empty-before-validator-return",
+      "no-empty-string-absence-default",
       "no-empty-string-default",
       "no-enum-literal-comparison",
       "no-enum-value-bridge",
@@ -164,6 +165,7 @@
       "no-redundant-local-alias",
       "no-redundant-module-alias-exports",
       "no-redundant-sql-alias",
+      "no-repeated-isinstance-unwrap",
       "no-repeated-structured-string-literal",
       "no-repeated-test-body",
       "no-repeated-unseeded-stdlib-random-in-test",
@@ -937,7 +939,9 @@
       "SARJ781",
       "SARJ782",
       "SARJ783",
-      "SARJ784"
+      "SARJ784",
+      "SARJ785",
+      "SARJ786"
     ],
     "sql": [
       "SARJ101",

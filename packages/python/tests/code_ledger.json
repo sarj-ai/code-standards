@@ -454,6 +454,8 @@
   "SARJ692": "http-exception-detail-is-code",
   "SARJ693": "require-schema-hidden-excluded-field",
   "SARJ694": "no-blob-bytes-response",
+  "SARJ785": "no-empty-string-absence-default",
+  "SARJ786": "no-repeated-isinstance-unwrap",
   "SARJ680": "no-type-checking-only-model-annotation",
   "SARJ681": "no-empty-string-default",
   "SARJ682": "no-optional-status-enum-field",
