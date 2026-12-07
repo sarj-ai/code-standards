@@ -8,6 +8,33 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("require-request-model-length-bounds"),
+        module="sarj_python_lint.rules.require_request_model_length_bounds",
+        class_name="RequireRequestModelLengthBounds",
+        code="SARJ642",
+        description="String and list fields of FastAPI request models declare min_length and max_length.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("no-raw-redirect-target-check"),
+        module="sarj_python_lint.rules.no_raw_redirect_target_check",
+        class_name="NoRawRedirectTargetCheck",
+        code="SARJ641",
+        description="Do not validate a redirect target with a raw `startswith('/')` or `netloc` comparison.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("require-oauth-callback-error-params"),
+        module="sarj_python_lint.rules.require_oauth_callback_error_params",
+        class_name="RequireOauthCallbackErrorParams",
+        code="SARJ640",
+        description="FastAPI authorization callbacks take `code` as optional and declare `error`.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-validation-error-text-in-log"),
         module="sarj_python_lint.rules.no_validation_error_text_in_log",
         class_name="NoValidationErrorTextInLog",

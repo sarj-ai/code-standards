@@ -4332,6 +4332,30 @@
       "outcome": "Stage SARJ631 as a warning with a manual repair for direct JSON Merge Patch updates on plain local Pydantic models. Keep broader calibration pending."
     },
     {
+      "task": "rule-audit/python/require-oauth-callback-error-params",
+      "family": "python",
+      "ruleId": "require-oauth-callback-error-params",
+      "state": "pending",
+      "evidence": "RFC 6749 section 4.1.2 returns error, error_description and state instead of code when authorization is denied, and a FastAPI route that requires code answers that redirect with a 422. An isolated scan of 22,427 files from 296 pinned third-party distributions and 3,076 files from a consumer repository found no hit and no crash.",
+      "outcome": "Ship SARJ640 at WARNING without autofix as a preventive check. Callbacks are GET routes whose path or function name names a callback, OAuth, OIDC, authorization, SSO or consent flow and that take code and state request parameters (by name or Query alias); a missing error_description alone is not reported. Continue calibration across consumers before promotion."
+    },
+    {
+      "task": "rule-audit/python/no-raw-redirect-target-check",
+      "family": "python",
+      "ruleId": "no-raw-redirect-target-check",
+      "state": "pending",
+      "evidence": "Browsers follow //host, /\\host and https:///host to another origin, and a startswith('/') or parsed netloc comparison accepts them. An isolated scan of 22,427 files from 296 pinned third-party distributions and 3,076 files from a consumer repository found no hit and no crash. After widening the check to netloc truthiness tests, conditional and str() targets and Location header dicts, a consumer corpus rescan found 0 hits, 0 false positives. A check inside a validation helper with no redirect in the same function is not reported.",
+      "outcome": "Ship SARJ641 at WARNING without autofix as a preventive check for a raw check and a redirect sink in one function. Helper-level parsing correctness needs browser-parsing knowledge and stays with review. Continue calibration before promotion."
+    },
+    {
+      "task": "rule-audit/python/require-request-model-length-bounds",
+      "family": "python",
+      "ruleId": "require-request-model-length-bounds",
+      "state": "pending",
+      "evidence": "A request-model str or list field without min_length accepts empty values and without max_length accepts any size. An isolated scan of 22,427 files from 296 pinned third-party distributions found no hit (no FastAPI request models). A consumer corpus: 74 hits, 1 false positive (a frozenset of enum members, bounded by the enum), after skipping private attributes and reading inherited, dict, annotated and class-keyword model_config and bounded literal patterns. No crash was observed.",
+      "outcome": "Ship SARJ642 at WARNING without autofix. Same-file request models and their same-file nested and base models only; an empty default requires only max_length. Continue calibration before promotion."
+    },
+    {
       "task": "rule-audit/python/no-nested-pool-acquisition",
       "family": "python",
       "ruleId": "no-nested-pool-acquisition",

@@ -439,5 +439,8 @@
   "SARJ761": "prefer-zoneinfo-type",
   "SARJ762": "no-model-dump-json-default",
   "SARJ650": "no-task-spawn-in-constructor",
-  "SARJ651": "no-uninspected-speech-handle-await"
+  "SARJ651": "no-uninspected-speech-handle-await",
+  "SARJ640": "require-oauth-callback-error-params",
+  "SARJ641": "no-raw-redirect-target-check",
+  "SARJ642": "require-request-model-length-bounds"
 }

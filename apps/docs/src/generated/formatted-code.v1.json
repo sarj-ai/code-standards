@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "ae7a00551c46e6f25760730940094bc42c988574f37886367eca45e6be546eb5",
-  "cliSha256": "dc84eb11a895daf37ba20bcdf8f934e242ea02826b00658a0ff21fd253a01779",
+  "catalogSha256": "6538d14fc2171fd5218cabe62490c968b8ec150cef8d98d8616508a60c2d5491",
+  "cliSha256": "eb046ca6e81fa980c7a30edd6977c92df69336fb4c0c1de4dafa941fe51ecaab",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -19440,6 +19440,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-raw-redirect-target-check": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/login.py",
+              "source": "from starlette.responses import RedirectResponse\n\n\ndef finish(next_url: str):\n    if not next_url.startswith(\"/\"):\n        next_url = \"/\"\n    return RedirectResponse(next_url)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/login.py",
+          "id": "leading-slash-check",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A leading-slash check lets a scheme-relative target through"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/login.py",
+              "source": "from starlette.responses import RedirectResponse\nfrom app.redirects import safe_redirect_target\n\n\ndef finish(next_url: str):\n    return RedirectResponse(safe_redirect_target(next_url, fallback=\"/\"))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/login.py",
+          "id": "shared-helper",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The redirect target goes through a shared helper"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-raw-source-text-test-oracle": {
       "examples": [
         {
@@ -27694,6 +27729,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:require-oauth-callback-error-params": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/oauth.py",
+              "source": "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n\n@router.get(\"/oauth/callback\")\nasync def callback(\n    state: str,\n    code: str | None = None,\n    error: str | None = None,\n    error_description: str | None = None,\n) -> None: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/oauth.py",
+          "id": "optional-code-with-error",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The callback accepts both the success and the error response"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/oauth.py",
+              "source": "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n\n@router.get(\"/oauth/callback\")\nasync def callback(code: str, state: str) -> None: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/oauth.py",
+          "id": "required-code",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A callback that requires `code` rejects a denied authorization"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:require-port-for-service": {
       "examples": [
         {
@@ -28335,6 +28405,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "An unqualified ordinal origin lacks a lower bound"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:require-request-model-length-bounds": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/reports.py",
+              "source": "from fastapi import APIRouter\nfrom pydantic import BaseModel, Field\n\nrouter = APIRouter()\n\n\nclass RenameReport(BaseModel):\n    name: str = Field(min_length=1, max_length=200)\n\n\n@router.post(\"/reports/{report_id}/name\")\ndef rename(report_id: str, body: RenameReport) -> None: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/reports.py",
+          "id": "bounded-request-string",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The request string declares both bounds"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/reports.py",
+              "source": "from fastapi import APIRouter\nfrom pydantic import BaseModel\n\nrouter = APIRouter()\n\n\nclass RenameReport(BaseModel):\n    name: str\n\n\n@router.post(\"/reports/{report_id}/name\")\ndef rename(report_id: str, body: RenameReport) -> None: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/reports.py",
+          "id": "unbounded-request-string",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A request string accepts empty and oversized values"
         }
       ],
       "optionsSchemaSource": null
