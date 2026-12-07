@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "4fc5766f974f9901a4e9eb4e5921182024fdda61ea6d0102a5afa52ec60a48c7",
-  "cliSha256": "7c084dd469c677ba1e15f15dfc6c3c87dbc199a2a5c8b2933892337e12388275",
+  "catalogSha256": "301b60f14b385fe7e465fed00d7c8f5c43440de9063ed1180d20b06e07b89979",
+  "cliSha256": "d17575faf509b2aab31061b7055de7f415784db8cdab82f5f71e9a85a0f555a6",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -7569,6 +7569,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-swap-prone-positional-parameters": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "cleanup.ts",
+              "source": "function purgeExpired(cutoffs: { terminalBefore: string; mappingBefore: string }) {\n  return cutoffs;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "cleanup.ts",
+          "id": "named-cutoffs",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Put each cutoff under its own option name"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "cleanup.ts",
+              "source": "function purgeExpired(terminalBefore: string, mappingBefore: string) {\n  return { terminalBefore, mappingBefore };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "cleanup.ts",
+          "id": "positional-cutoffs",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Two positional cutoff strings can be swapped"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-tautological-expect": {
       "examples": [
         {
@@ -10175,6 +10210,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-required-prerequisite": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "read.ts",
+              "source": "interface Store {\n  get(): string;\n}\nfunction read(store?: Store) {\n  if (!store) throw new TypeError(\"Store required\");\n  return store.get();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "read.ts",
+          "id": "check-required-client",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Execution begins with a missing collaborator error"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "read.ts",
+              "source": "interface Store {\n  get(): string;\n}\nfunction read(store: Store) {\n  return store.get();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "read.ts",
+          "id": "required-client-type",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Require the collaborator in the operation signature"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-schema-for-api-payload": {
       "examples": [
         {
@@ -11232,6 +11302,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Declare the numeric domain"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/options.ts",
+              "source": "import { z } from \"zod\";\nconst OptionsSchema = z.object({\n  rowCount: z.int().nonnegative(),\n  threshold: z.coerce.number().min(0).max(1).optional(),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/options.ts",
+          "id": "count-and-coercion-after",
+          "outcome": "accept",
+          "scenarioId": "count-and-coercion",
+          "title": "Choose a domain for each numeric input"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "src/options.ts",
+              "source": "import { z } from \"zod\";\nconst OptionsSchema = z.object({\n  rowCount: z.number(),\n  threshold: z.coerce.number().optional(),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/options.ts",
+          "id": "count-and-coercion-before",
+          "outcome": "reject",
+          "scenarioId": "count-and-coercion",
+          "title": "A count and a coerced value lack numeric constraints"
         },
         {
           "expectedCount": 1,

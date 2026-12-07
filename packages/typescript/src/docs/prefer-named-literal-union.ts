@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_NAMED_LITERAL_UNION_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Name repeated inline string literal unions in a module.",
   rationale: "Repeated literal unions can drift when a domain gains or loses a value.",
   remediation: "Declare the domain in one type alias and reference that alias at each use.",

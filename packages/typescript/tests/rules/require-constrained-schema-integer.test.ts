@@ -12,6 +12,11 @@ TESTER.run("require-constrained-schema-integer", rule, {
   valid: [
     CONSTRAINED_FIELDS_EXAMPLE,
     { name: "unrelated numeric domain", code: "import { z } from 'zod'; const S = z.object({ temperature: z.number() });" },
+    { name: "signed count change", code: "import { z } from 'zod'; const S = z.object({ deltaCount: z.number(), change_count: z.number() });" },
+    { name: "Zod 4 numeric domain", code: "import { z } from 'zod/v4'; const S = z.strictObject({ rowCount: z.int(), threshold: z.coerce.number().min(0).max(1) });" },
+    { name: "Zod 3 constrained nullable count", code: "import { z } from 'zod/v3'; const S = z.object({ row_count: z.number().int().nonnegative().nullable() });" },
+    { name: "upper bound preserves signed domain", code: "import { z } from 'zod'; const S = z.object({ maxRetries: z.number().max(5) });" },
+    { name: "unimported field constructor", code: "import { object } from 'zod'; const S = object({ pageSize: custom.number() });" },
     { name: "named domain", code: "import { z } from 'zod'; const S = z.object({ limit: LimitSchema });" },
     { name: "different validation provider", code: "import { z } from './schema.js'; const S = z.object({ limit: z.number() });" },
     { name: "shadowed provider", code: "import { z } from 'zod'; function f(z) { return z.object({ limit: z.number() }); }" },
@@ -23,6 +28,9 @@ TESTER.run("require-constrained-schema-integer", rule, {
   ],
   invalid: [
     { code: UNCONSTRAINED_LIMIT_EXAMPLE, errors: [{ messageId: "constrainInteger" }] },
+    { name: "wrapped count and page size", code: "import z from 'zod'; const S = z.object({ rowCount: z.number().optional(), page_size: z.number().default(20) });", errors: [{ messageId: "numericDomain" }, { messageId: "numericDomain" }] },
+    { name: "coerced measurement has no domain", code: "import { z } from 'zod/v3'; const S = z.object({ threshold: z.coerce.number().nullish() });", errors: [{ messageId: "numericDomain" }] },
+    { name: "separately imported coercion factory", code: "import { object, coerce as convert } from 'zod'; const S = object({ threshold: convert.number().prefault(0) });", errors: [{ messageId: "numericDomain" }] },
     ...[
       ["unbounded integer", "import { z } from 'zod'; const S = z.object({ version: z.int() });"],
       ["fractional positive", "import { z } from 'zod'; const S = z.object({ limit: z.number().positive() });"],

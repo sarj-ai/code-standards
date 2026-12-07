@@ -99,6 +99,7 @@ import { NO_SILENT_PROMISE_CATCH_DOCUMENTATION } from "./no-silent-promise-catch
 import { NO_SLEEP_IN_TEST_BODY_DOCUMENTATION } from "./no-sleep-in-test-body.js";
 import { NO_STORAGE_IN_STATELESS_MODULES_DOCUMENTATION } from "./no-storage-in-stateless-modules.js";
 import { NO_STRING_CONCAT_IN_LOOP_DOCUMENTATION } from "./no-string-concat-in-loop.js";
+import { NO_SWAP_PRONE_POSITIONAL_PARAMETERS_DOCUMENTATION } from "./no-swap-prone-positional-parameters.js";
 import { NO_TAUTOLOGICAL_EXPECT_DOCUMENTATION } from "./no-tautological-expect.js";
 import { NO_TEST_COMMENTS_DOCUMENTATION } from "./no-test-comments.js";
 import { NO_TRAILING_VALUE_NARRATION_DOCUMENTATION } from "./no-trailing-value-narration.js";
@@ -143,6 +144,7 @@ import { PREFER_NOMINAL_ID_MEMBERS_DOCUMENTATION } from "./prefer-nominal-id-mem
 import { PREFER_NOMINAL_ID_TYPES_DOCUMENTATION } from "./prefer-nominal-id-types.js";
 import { PREFER_NON_NULLABLE_COLLECTION_DOCUMENTATION } from "./prefer-non-nullable-collection.js";
 import { PREFER_NULLISH_FILTER_PREDICATE_DOCUMENTATION } from "./prefer-nullish-filter-predicate.js";
+import { PREFER_REQUIRED_PREREQUISITE_DOCUMENTATION } from "./prefer-required-prerequisite.js";
 import { PREFER_SCHEMA_FOR_API_PAYLOAD_DOCUMENTATION } from "./prefer-schema-for-api-payload.js";
 import { PREFER_SEMANTIC_COLORS_DOCUMENTATION } from "./prefer-semantic-colors.js";
 import { PREFER_SERVER_ACTIONS_DOCUMENTATION } from "./prefer-server-actions.js";
@@ -283,6 +285,7 @@ export const RULE_DOCUMENTATION = {
   "no-sleep-in-test-body": NO_SLEEP_IN_TEST_BODY_DOCUMENTATION,
   "no-storage-in-stateless-modules": NO_STORAGE_IN_STATELESS_MODULES_DOCUMENTATION,
   "no-string-concat-in-loop": NO_STRING_CONCAT_IN_LOOP_DOCUMENTATION,
+  "no-swap-prone-positional-parameters": NO_SWAP_PRONE_POSITIONAL_PARAMETERS_DOCUMENTATION,
   "no-tautological-expect": NO_TAUTOLOGICAL_EXPECT_DOCUMENTATION,
   "no-test-comments": NO_TEST_COMMENTS_DOCUMENTATION,
   "no-trailing-value-narration": NO_TRAILING_VALUE_NARRATION_DOCUMENTATION,
@@ -327,6 +330,7 @@ export const RULE_DOCUMENTATION = {
   "prefer-nominal-id-types": PREFER_NOMINAL_ID_TYPES_DOCUMENTATION,
   "prefer-non-nullable-collection": PREFER_NON_NULLABLE_COLLECTION_DOCUMENTATION,
   "prefer-nullish-filter-predicate": PREFER_NULLISH_FILTER_PREDICATE_DOCUMENTATION,
+  "prefer-required-prerequisite": PREFER_REQUIRED_PREREQUISITE_DOCUMENTATION,
   "prefer-schema-for-api-payload": PREFER_SCHEMA_FOR_API_PAYLOAD_DOCUMENTATION,
   "prefer-semantic-colors": PREFER_SEMANTIC_COLORS_DOCUMENTATION,
   "prefer-server-actions": PREFER_SERVER_ACTIONS_DOCUMENTATION,

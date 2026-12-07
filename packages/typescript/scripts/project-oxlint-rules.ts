@@ -110,10 +110,12 @@ async function project(): Promise<void> {
   const rules = [...contextsByRule].map(([displayId, contexts]) => {
     const { namespace, id } = splitRule(displayId);
     const plugin = plugins.get(namespace);
+    const meta = plugin?.rules[id]?.meta;
+    if (plugin !== undefined && meta === undefined) throw new Error(`missing installed metadata for ${displayId}`);
     const description =
-      plugin === undefined
+      meta === undefined
         ? nativeDescription(displayId, native, summaries)
-        : pluginDescription(displayId, plugin.rules[id]?.meta, namespace === ESLINT_CORE_PLUGIN ? summaries[displayId] : undefined);
+        : pluginDescription(displayId, meta, namespace === ESLINT_CORE_PLUGIN ? summaries[displayId] : undefined);
     const provider = providerId(namespace);
     // Version-one catalog labels remain compatible; both expose one policy.
     const profiles = ["application", "standard"].map((name) => ({ name, contexts }));
@@ -216,8 +218,7 @@ function nativeDescription(
   };
 }
 
-function pluginDescription(displayId: string, meta: RuleMeta | undefined, coreSummary: string | undefined): Description {
-  if (meta === undefined) throw new Error(`missing installed metadata for ${displayId}`);
+function pluginDescription(displayId: string, meta: RuleMeta, coreSummary: string | undefined): Description {
   const autofix = meta.fixable === undefined || meta.fixable === null ? "none" : "available";
   const hasSuggestions = meta.hasSuggestions === true;
   if (coreSummary !== undefined) {
