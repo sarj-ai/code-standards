@@ -83,8 +83,7 @@ def _negative_only(node: ast.expr, imports: ImportIndex) -> bool:
         return False
     left = compare.left
     right = compare.comparators[0]
-    op = compare.ops[0]
-    match op:
+    match compare.ops[0]:
         case ast.NotEq():
             return (
                 (_status_code(left) and _server_error(right, imports))

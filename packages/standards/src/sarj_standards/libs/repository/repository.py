@@ -381,8 +381,7 @@ def check_ci_history(root: Path) -> list[Finding]:
         except (OSError, yaml.YAMLError) as exc:
             findings.append(Finding("ci-history", str(path.relative_to(root)), f"invalid workflow YAML: {exc}"))
             continue
-        jobs = table_field(as_table(document), "jobs")
-        for job_name, raw_job in jobs.items():
+        for job_name, raw_job in table_field(as_table(document), "jobs").items():
             job = as_table(raw_job)
             steps = list_field(job, "steps")
             runs_tests = any(_TEST_COMMAND_RE.search(str(as_table(step).get("run", ""))) for step in steps)
@@ -550,8 +549,7 @@ def _managed_config_source(root: Path, path: Path, canonical_root: Path) -> Path
 def _is_full_checkout(step: Mapping[str, object]) -> bool:
     if step.get("uses") is None or not str(step["uses"]).startswith("actions/checkout@"):
         return False
-    depth = table_field(step, "with").get("fetch-depth")
-    return depth in {0, "0"}
+    return table_field(step, "with").get("fetch-depth") in {0, "0"}
 
 
 def _manifest_version(path: Path) -> str | None:
@@ -570,8 +568,7 @@ def _uv_lock_version(path: Path, distribution: str) -> str | None:
         document: object = tomllib.loads(path.read_text(encoding="utf-8"))
     except OSError, tomllib.TOMLDecodeError:
         return None
-    packages = list_field(as_table(document), "package")
-    for raw in packages:
+    for raw in list_field(as_table(document), "package"):
         package = as_table(raw)
         if text_field(package, "name") == distribution:
             return text_field(package, "version")

@@ -508,9 +508,8 @@ def _explicit_docstring_consumers(
             consumed.add(key)
         if (is_getdoc or is_help) and _is_current_module_import(node.args[0], imports):
             consumed.add("__doc__")
-        resolved_function = _resolve_imported_name(node.func, imports)
         if (
-            resolved_function in _LIVEKIT_TOOL_DECORATORS
+            _resolve_imported_name(node.func, imports) in _LIVEKIT_TOOL_DECORATORS
             and _livekit_uses_docstring(node)
             and (key := _resolve_owner(node.args[0], owners, aliases, owner_index))
         ):

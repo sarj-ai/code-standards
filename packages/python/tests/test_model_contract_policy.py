@@ -101,5 +101,5 @@ def test_stronger_dependency_owns_its_model_without_hiding_other_outcomes(tmp_pa
     findings = analyze(["prefer-discriminated-model-union", "prefer-outcome-variants"], [path], root=tmp_path)
     assert [(finding.code, finding.severity) for finding in findings] == [
         ("SARJ510", Severity.ERROR),
-        ("SARJ571", Severity.WARNING),
+        ("SARJ571", Severity.ERROR),
     ]

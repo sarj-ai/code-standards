@@ -17,9 +17,10 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_index import statement_blocks, walk as walk_ast
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
 from sarj_python_lint.rules._finite_literal_dispatch import finite_literal_dispatches
+from sarj_python_lint.rules._runtime_names import RuntimeNames
 
 
 if TYPE_CHECKING:
@@ -35,6 +36,7 @@ _GUARDED_TEST_PARTS = 2
 _MIN_GROUP_VALUES = 2
 _MAX_GROUP_VALUES = 6
 _ENUM_BASES = frozenset({"enum.Enum", "enum.IntEnum", "enum.StrEnum"})
+_MAX_FROZEN_CLASSES = 8
 
 
 @final
@@ -64,6 +66,7 @@ class PreferMatchValueDispatch(Rule):
             "Cases must be distinct string, bytes, or numeric literals, or singly bound module constants containing them; shadowed constants and singleton values are excluded.",
             "This is a readability suggestion, not proof of exhaustiveness or a safe automatic rewrite: attributes can have side effects and match evaluates its subject once.",
             "Grouped or guarded ladders and terminal sibling branches require three distinct arms on a bare name; only the last arm may have a selector-first guard.",
+            "Methods on Pydantic models or dataclasses with same-file proven freezing qualify for two or more unguarded terminal sibling branches testing the same direct attribute of an unrebound self before a fallback, with ERROR when the declared Python minimum is at least 3.10 and the file has no dynamic namespace access.",
             "Two or more terminal sibling equality branches with a terminal fallback, or an if/elif ladder with else, also qualify when comparing one bare name with distinct values from the same qualified namespace. Imported values are not assumed to be exhaustive enum members. This subset remains review-only because import attributes and equality may have custom behavior.",
             "Legacy grouped ladders contain two to six distinct string literals in a tuple, list, or set; the finite-parameter subset accepts any nonempty literal group within its proven domain. Set hashing and custom equality can differ from pattern matching; no runtime string type is inferred.",
             "Declared support for Python before 3.10 suppresses this recommendation when proven by the nearest project metadata or exact installed-distribution ownership. Missing or ambiguous target metadata retains advisory behavior; it does not prove a modern target.",
@@ -288,16 +291,18 @@ class PreferMatchValueDispatch(Rule):
         findings: list[Diagnostic] = []
         candidates = _candidate_dispatches(context, tree)
         finite_candidates = finite_literal_dispatches(context)
-        if (candidates or finite_candidates) and context.session.python_target.has_declared_support_before(
-            path, (3, 10)
-        ):
+        frozen_candidates = _frozen_self_dispatches(context)
+        target = context.session.python_target
+        if (candidates or finite_candidates or frozen_candidates) and target.has_declared_support_before(path, (3, 10)):
             return []
         provenance = context.static_resource_provenance if candidates else None
         findings.extend(
             self._dispatch_diagnostic(context, node, subject, provenance, qualified=qualified)
             for node, subject, qualified in sorted(candidates, key=lambda candidate: candidate[0].lineno)
         )
-        existing: set[int] = _owned_dispatch_nodes(context, tree, candidates) if finite_candidates else set()
+        existing: set[int] = (
+            _owned_dispatch_nodes(context, tree, candidates) if finite_candidates or frozen_candidates else set()
+        )
         findings.extend(
             Diagnostic(
                 path=path,
@@ -314,6 +319,12 @@ class PreferMatchValueDispatch(Rule):
             for node, subject in finite_candidates
             if id(node) not in existing and not context.suppressions.is_suppressed(node.lineno, self.code)
         )
+        existing.update(id(node) for node, _ in finite_candidates)
+        findings.extend(
+            self._dispatch_diagnostic(context, node, subject, None, qualified=False, frozen_self=True)
+            for node, subject in frozen_candidates.items()
+            if id(node) not in existing
+        )
         return sorted(findings, key=lambda diagnostic: (diagnostic.line, diagnostic.col))
 
     def _dispatch_diagnostic(
@@ -324,26 +335,22 @@ class PreferMatchValueDispatch(Rule):
         provenance: ResourceProvenance | None,
         *,
         qualified: bool,
+        frozen_self: bool = False,
     ) -> Diagnostic:
-        arms = _dispatch_arms(node, context)
+        arms = [node] if frozen_self else _dispatch_arms(node, context)
         identity = any(_identity_test(arm.test) for arm in arms)
         fallback = bool(arms[-1].orelse) or len(arms) == 1 or not node.orelse
+        blocking = frozen_self and _blocking_target(context)
+        if provenance is not None and fallback and not identity:
+            blocking = _blocking_literal_dispatch(context, node, provenance) or (
+                qualified and _blocking_qualified_dispatch(context, node, subject, provenance)
+            )
         return Diagnostic(
             path=context.path,
             line=node.lineno,
             col=node.col_offset + 1,
             code=self.code,
-            severity=(
-                Severity.ERROR
-                if provenance is not None
-                and fallback
-                and not identity
-                and (
-                    _blocking_literal_dispatch(context, node, provenance)
-                    or (qualified and _blocking_qualified_dispatch(context, node, subject, provenance))
-                )
-                else Severity.WARNING
-            ),
+            severity=Severity.ERROR if blocking else Severity.WARNING,
             message=(
                 f"Repeated value dispatch on '{subject}'{' with a fallback' if fallback else ''} — consider "
                 "match/case; preserve fallback and constant semantics, and review repeated attribute "
@@ -397,6 +404,138 @@ def _candidate_dispatches(context: PythonFileContext, tree: ast.Module) -> list[
         if subject is not None:
             candidates.append((branches[0], subject, qualified))
     return candidates
+
+
+def _frozen_self_dispatches(context: PythonFileContext) -> dict[ast.If, str]:
+    candidates: dict[ast.If, str] = {}
+    if context.has_wildcard_import:
+        return candidates
+    for method in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
+        owner = context.parents.get(method)
+        positional = method.args.posonlyargs or method.args.args
+        if not isinstance(owner, ast.ClassDef) or not positional or positional[0].arg != "self":
+            continue
+        runs: dict[ast.If, str] = {}
+        for block in statement_blocks(method.body):
+            _collect_frozen_siblings(block, runs)
+        if not runs or context.runtime_bindings.lookup(method, "self") != (positional[0],):
+            continue
+        if not any(
+            _subject(decorator) in {"classmethod", "staticmethod"}
+            or RuntimeNames(context).imported_qualified(decorator) in {"builtins.classmethod", "builtins.staticmethod"}
+            for decorator in method.decorator_list
+        ) and _frozen_class(owner, context):
+            candidates.update(runs)
+    return candidates
+
+
+@dataclass(frozen=True, slots=True)
+class _SelfBranch:
+    node: ast.If
+    attribute: str
+    values: set[_Literal]
+    body: tuple[str, ...]
+
+
+def _collect_frozen_siblings(block: list[ast.stmt], runs: dict[ast.If, str]) -> None:
+    index = 0
+    while index + _MIN_TESTS < len(block):
+        first = _self_branch(block[index])
+        index += 1
+        if first is None:
+            continue
+        values = first.values.copy()
+        bodies = {first.body}
+        while index < len(block) and (sibling := _self_branch(block[index])) is not None:
+            if sibling.attribute != first.attribute or not values.isdisjoint(sibling.values) or sibling.body in bodies:
+                break
+            values.update(sibling.values)
+            bodies.add(sibling.body)
+            index += 1
+        if len(bodies) >= _MIN_TESTS and index < len(block):
+            runs[first.node] = f"self.{first.attribute}"
+
+
+def _self_branch(statement: ast.stmt) -> _SelfBranch | None:
+    match statement:
+        case ast.If(
+            test=ast.Compare(left=ast.Attribute(value=ast.Name(id="self"), attr=attribute)) as test,
+            body=[*_, ast.Return() | ast.Raise()],
+            orelse=[],
+        ) if (values := _expanded_values(test, {})) is not None:
+            try:
+                return _SelfBranch(statement, attribute, values, tuple(ast.dump(item) for item in statement.body))
+            except RecursionError:
+                return None
+        case _:
+            return None
+
+
+def _frozen_class(node: ast.ClassDef, context: PythonFileContext) -> bool:
+    if any(
+        isinstance(decorator, ast.Call)
+        and isinstance(value := _frozen_keyword(decorator.keywords), ast.Constant)
+        and value.value is True
+        and context.resource_provenance.runtime_import_name(decorator.func) == "dataclasses.dataclass"
+        for decorator in node.decorator_list
+    ):
+        return True
+    classes = [node]
+    for index in range(_MAX_FROZEN_CLASSES):
+        if index == len(classes):
+            break
+        owner = classes[index]
+        match _declared_frozen(owner, context):
+            case ast.Constant(value=True):
+                return True
+            case ast.expr():
+                return False
+            case None:
+                pass
+        for base in owner.bases:
+            if len(classes) == _MAX_FROZEN_CLASSES:
+                break
+            if (parent := _same_file_base(base, context)) is not None and parent not in classes:
+                classes.append(parent)
+    return False
+
+
+def _same_file_base(base: ast.expr, context: PythonFileContext) -> ast.ClassDef | None:
+    if not isinstance(base, ast.Name):
+        return None
+    match context.runtime_bindings.lookup(context.binding_inventory.scope(base), base.id):
+        case [ast.ClassDef() as parent] if context.parents[parent] is context.tree:
+            return parent
+        case _:
+            return None
+
+
+def _declared_frozen(node: ast.ClassDef, context: PythonFileContext) -> ast.expr | None:
+    if (value := _frozen_keyword(node.keywords)) is not None:
+        return value
+    for target in reversed(context.binding_inventory.bindings.get(node, {}).get("model_config", ())):
+        assignment = context.parents.get(target)
+        if not isinstance(assignment, ast.Assign | ast.AnnAssign) or context.parents.get(assignment) is not node:
+            continue
+        match assignment.value:
+            case ast.Dict(keys=keys, values=values):
+                pairs = zip(reversed(keys), reversed(values), strict=True)
+                return next(
+                    (item for key, item in pairs if isinstance(key, ast.Constant) and key.value == "frozen"), None
+                )
+            case ast.Call(func=func, keywords=keywords) if context.module_imports.resolves(
+                func, sources=frozenset({"pydantic", "pydantic.config"}), symbol="ConfigDict"
+            ):
+                return _frozen_keyword(keywords)
+            case None:
+                continue
+            case _:
+                return None
+    return None
+
+
+def _frozen_keyword(keywords: list[ast.keyword]) -> ast.expr | None:
+    return next((keyword.value for keyword in keywords if keyword.arg == "frozen"), None)
 
 
 def _qualified_dispatch_subject(branches: list[ast.If], context: PythonFileContext) -> str | None:
@@ -482,7 +621,7 @@ def _dispatch_arms(node: ast.If, context: PythonFileContext) -> list[ast.If]:
 def _blocking_qualified_dispatch(
     context: PythonFileContext, node: ast.If, subject: str, provenance: ResourceProvenance
 ) -> bool:
-    if context.dynamic_namespace or not context.session.python_target.has_declared_minimum(context.path, (3, 10)):
+    if not _blocking_target(context):
         return False
     binding = provenance.binding(subject, node)
     owner = provenance.scope(node)
@@ -495,7 +634,7 @@ def _blocking_qualified_dispatch(
 
 
 def _blocking_literal_dispatch(context: PythonFileContext, node: ast.If, provenance: ResourceProvenance) -> bool:
-    if context.dynamic_namespace or not context.session.python_target.has_declared_minimum(context.path, (3, 10)):
+    if not _blocking_target(context):
         return False
     chain = _elif_chain(node, context.source_lines, set())
     if not chain.last.orelse:
@@ -525,6 +664,10 @@ def _blocking_literal_dispatch(context: PythonFileContext, node: ast.If, provena
         ):
             return False
     return len(chain.branches) >= _MIN_TESTS
+
+
+def _blocking_target(context: PythonFileContext) -> bool:
+    return not context.dynamic_namespace and context.session.python_target.has_declared_minimum(context.path, (3, 10))
 
 
 def _terminal_sibling_dispatches(tree: ast.Module, *, node_index: NodeIndex | None = None) -> list[list[ast.If]]:
@@ -568,12 +711,13 @@ def _expanded_dispatch_subject(branches: list[ast.If], constants: dict[str, _Lit
             return None
         bodies.add(body)
         selector = _guarded_selector(branch.test, is_last=index == len(branches) - 1)
-        if selector is None:
+        if (
+            not isinstance(selector, ast.Compare)
+            or not isinstance(selector.left, ast.Name)
+            or (alternatives := _expanded_values(selector, constants)) is None
+        ):
             return None
-        parsed = _expanded_selector(selector, constants)
-        if parsed is None:
-            return None
-        candidate, alternatives = parsed
+        candidate = selector.left.id
         if (
             candidate in constants
             or (subject is not None and candidate != subject)
@@ -585,13 +729,12 @@ def _expanded_dispatch_subject(branches: list[ast.If], constants: dict[str, _Lit
     return subject
 
 
-def _expanded_selector(expression: ast.expr, constants: dict[str, _Literal]) -> tuple[str, set[_Literal]] | None:
+def _expanded_values(expression: ast.Compare, constants: dict[str, _Literal]) -> set[_Literal] | None:
     match expression:
-        case ast.Compare(left=ast.Name(id=name), ops=[ast.Eq()], comparators=[right]):
+        case ast.Compare(ops=[ast.Eq()], comparators=[right]):
             value = constants.get(right.id) if isinstance(right, ast.Name) else _literal(right)
-            return (name, {value}) if value is not None else None
+            return {value} if value is not None else None
         case ast.Compare(
-            left=ast.Name(id=name),
             ops=[ast.In()],
             comparators=[ast.Tuple(elts=items) | ast.List(elts=items) | ast.Set(elts=items)],
         ):
@@ -602,7 +745,7 @@ def _expanded_selector(expression: ast.expr, constants: dict[str, _Literal]) -> 
                 if not isinstance(item, ast.Constant) or not isinstance(item.value, str) or item.value in values:
                     return None
                 values.add(item.value)
-            return name, values
+            return values
         case _:
             return None
 

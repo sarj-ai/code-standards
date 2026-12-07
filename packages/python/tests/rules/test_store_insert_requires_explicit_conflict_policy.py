@@ -307,3 +307,16 @@ def test_nested_insert_returning_fields_use_the_nested_insert_boundary() -> None
         "(WITH nested AS (INSERT INTO audit(id) VALUES(%s) RETURNING {fields}) SELECT id FROM nested)"
     )
     assert len(StoreInsertRequiresExplicitConflictPolicy().check(P, _source_with_returning_composition(query))) == 1
+
+
+@pytest.mark.parametrize(
+    ("query", "advice"),
+    [
+        ("INSERT INTO item(id) VALUES(%s)", "make the write idempotent"),
+        ("INSERT INTO item(id) VALUES(%s) RETURNING id", "DO NOTHING returns no row on conflict"),
+    ],
+)
+def test_message_matches_returning_shape(query: str, advice: str) -> None:
+    findings = StoreInsertRequiresExplicitConflictPolicy().check(P, _source(query))
+    assert len(findings) == 1
+    assert advice in findings[0].message

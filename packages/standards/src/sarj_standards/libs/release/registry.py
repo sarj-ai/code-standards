@@ -188,8 +188,7 @@ def lint_config_requirements(root: Path) -> tuple[RegistryRequirement, ...]:
     except (OSError, tomllib.TOMLDecodeError) as exc:
         msg = f"could not read compatibility-bundle manifest {pyproject}: {exc}"
         raise ValueError(msg) from exc
-    project = string_object_dict(parsed, label="standards manifest")
-    project_table = project.get("project")
+    project_table = string_object_dict(parsed, label="standards manifest").get("project")
     if not is_object_dict(project_table):
         msg = f"{pyproject} has no project table"
         raise ValueError(msg)
