@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 import tokenize
 from typing import TYPE_CHECKING, ClassVar, override
@@ -10,7 +9,6 @@ from sarj_python_lint.rule_base import (
     AutofixPolicy,
     ColumnEncoding,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -173,40 +171,32 @@ class TrailingValueNarration(Rule):
             "Detection targets one-line numeric assignments with one simple name or attribute target and a trailing comment that repeats one number and unit.",
             "Calls, returns, loops, assertions, chained or destructured assignments, multi-number comments, approximate conversions, reasons, references, directives, bracketed values, invalid syntax, and generated files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="repeated-numeric-unit",
+        examples={
+            "repeated-numeric-unit": RuleExample(
                 title="Comment repeats the duration",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("settings.py", "STALE_TIME = 5 * 60 * 1000  # 5 minutes\n"),),
-                focus_path=PurePosixPath("settings.py"),
+                files={"settings.py": "STALE_TIME = 5 * 60 * 1000  # 5 minutes\n"},
+                focus_path="settings.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="unit-encoded-in-value",
+            "unit-encoded-in-value": RuleExample(
                 title="Typed value carries the unit",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "settings.py",
-                        "from datetime import timedelta\n\nSTALE_TIME = timedelta(minutes=5)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("settings.py"),
+                files={"settings.py": "from datetime import timedelta\n\nSTALE_TIME = timedelta(minutes=5)\n"},
+                focus_path="settings.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="safe-autofix-subset",
+            "safe-autofix-subset": RuleExample(
                 title="Exact authored words have a convergent comment fix",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/service.py", "TIMEOUT_MS = 1_000  # 1000ms\n"),),
-                fixed_files=(ExampleFile.python("app/service.py", "TIMEOUT_MS = 1_000\n"),),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": "TIMEOUT_MS = 1_000  # 1000ms\n"},
+                fixed_files={"app/service.py": "TIMEOUT_MS = 1_000\n"},
+                focus_path="app/service.py",
                 expected_count=1,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

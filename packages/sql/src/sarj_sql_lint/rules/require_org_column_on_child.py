@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_sql_lint._postgres_ctas import mask_copy_input
@@ -8,7 +7,6 @@ from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -53,44 +51,36 @@ class RequireOrgColumnOnChild(Rule):
             "The referenced table must be known to declare a NOT NULL organization_id in the same file or a sibling migration under the same migrations directory; unknown parents are silent.",
             "References made by the whole primary key are skipped: one-to-one extension tables need no organization column of their own; join and item tables whose key merely includes the parent column are still checked. Temporary tables, and tables that gain organization_id through an ALTER TABLE in the same file, are skipped. Tables defined with LIKE are skipped because their columns are not visible. The column name organization_id is fixed. Tables that are deliberately organization-agnostic need a suppression with a reason.",
         ),
-        examples=(
-            RuleExample(
-                example_id="child-without-organization",
+        examples={
+            "child-without-organization": RuleExample(
                 title="New table references an organization-scoped table but has no organization column",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/001_notes.sql",
-                        "-- migrate:up\n"
-                        "CREATE TABLE note (id UUID PRIMARY KEY, organization_id UUID NOT NULL);\n"
-                        "CREATE TABLE note_tag (note_id UUID NOT NULL REFERENCES note (id), tag TEXT NOT NULL);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/001_notes.sql"),
+                files={
+                    "migrations/001_notes.sql": "-- migrate:up\n"
+                    "CREATE TABLE note (id UUID PRIMARY KEY, organization_id UUID NOT NULL);\n"
+                    "CREATE TABLE note_tag (note_id UUID NOT NULL REFERENCES note (id), tag TEXT NOT NULL);\n"
+                },
+                focus_path="migrations/001_notes.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="child-with-organization",
+            "child-with-organization": RuleExample(
                 title="New table declares its own organization column",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/001_notes.sql",
-                        "-- migrate:up\n"
-                        "CREATE TABLE note (id UUID PRIMARY KEY, organization_id UUID NOT NULL);\n"
-                        "CREATE TABLE note_tag (\n"
-                        "  organization_id UUID NOT NULL,\n"
-                        "  note_id UUID NOT NULL REFERENCES note (id),\n"
-                        "  tag TEXT NOT NULL\n"
-                        ");\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/001_notes.sql"),
+                files={
+                    "migrations/001_notes.sql": "-- migrate:up\n"
+                    "CREATE TABLE note (id UUID PRIMARY KEY, organization_id UUID NOT NULL);\n"
+                    "CREATE TABLE note_tag (\n"
+                    "  organization_id UUID NOT NULL,\n"
+                    "  note_id UUID NOT NULL REFERENCES note (id),\n"
+                    "  tag TEXT NOT NULL\n"
+                    ");\n"
+                },
+                focus_path="migrations/001_notes.sql",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

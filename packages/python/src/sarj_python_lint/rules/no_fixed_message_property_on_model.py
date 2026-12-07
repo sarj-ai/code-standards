@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -48,66 +46,58 @@ class NoFixedMessagePropertyOnModel(ProjectRule):
                 "and non-model classes are outside this check."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="fixed-text-on-model",
+        examples={
+            "fixed-text-on-model": RuleExample(
                 title="A lifecycle deadline model renders its own failure message",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from datetime import datetime\n"
-                        "from typing import Literal\n"
-                        "\nfrom pydantic import BaseModel\n\n\n"
-                        "class LifecycleDeadlineFailure(BaseModel, frozen=True, extra='forbid', strict=True):\n"
-                        "    code: Literal['stop_margin', 'materialization_deadline', 'workflow_deadline']\n"
-                        "    observed_at: datetime\n"
-                        "    deadline: datetime\n\n"
-                        "    @property\n"
-                        "    def rendered_message(self) -> str:\n"
-                        "        match self.code:\n"
-                        "            case 'stop_margin':\n"
-                        "                return 'Stop missed its pre-due safety margin'\n"
-                        "            case 'materialization_deadline':\n"
-                        "                return 'Batch materialization missed Stop deadline'\n"
-                        "            case _:\n"
-                        "                return 'Workflow deadline exceeded'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from datetime import datetime\n"
+                    "from typing import Literal\n"
+                    "\nfrom pydantic import BaseModel\n\n\n"
+                    "class LifecycleDeadlineFailure(BaseModel, frozen=True, extra='forbid', strict=True):\n"
+                    "    code: Literal['stop_margin', 'materialization_deadline', 'workflow_deadline']\n"
+                    "    observed_at: datetime\n"
+                    "    deadline: datetime\n\n"
+                    "    @property\n"
+                    "    def rendered_message(self) -> str:\n"
+                    "        match self.code:\n"
+                    "            case 'stop_margin':\n"
+                    "                return 'Stop missed its pre-due safety margin'\n"
+                    "            case 'materialization_deadline':\n"
+                    "                return 'Batch materialization missed Stop deadline'\n"
+                    "            case _:\n"
+                    "                return 'Workflow deadline exceeded'\n"
+                },
+                focus_path="app/models.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="formatter-with-typed-mapping",
+            "formatter-with-typed-mapping": RuleExample(
                 title="A formatter looks up every deadline message by its code",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/formatting.py",
-                        "from collections.abc import Mapping\n"
-                        "from datetime import datetime\n"
-                        "from typing import Literal\n"
-                        "\nfrom pydantic import BaseModel\n\n\n"
-                        "type DeadlineCode = Literal['stop_margin', 'materialization_deadline', 'workflow_deadline']\n\n\n"
-                        "class LifecycleDeadlineFailure(BaseModel, frozen=True, extra='forbid', strict=True):\n"
-                        "    code: DeadlineCode\n"
-                        "    observed_at: datetime\n"
-                        "    deadline: datetime\n\n\n"
-                        "_DEADLINE_MESSAGES: Mapping[DeadlineCode, str] = {\n"
-                        "    'stop_margin': 'Stop missed its pre-due safety margin',\n"
-                        "    'materialization_deadline': 'Batch materialization missed Stop deadline',\n"
-                        "    'workflow_deadline': 'Workflow deadline exceeded',\n"
-                        "}\n\n\n"
-                        "def render_lifecycle_deadline_failure(code: DeadlineCode) -> str:\n"
-                        "    return _DEADLINE_MESSAGES[code]\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/formatting.py"),
+                files={
+                    "app/formatting.py": "from collections.abc import Mapping\n"
+                    "from datetime import datetime\n"
+                    "from typing import Literal\n"
+                    "\nfrom pydantic import BaseModel\n\n\n"
+                    "type DeadlineCode = Literal['stop_margin', 'materialization_deadline', 'workflow_deadline']\n\n\n"
+                    "class LifecycleDeadlineFailure(BaseModel, frozen=True, extra='forbid', strict=True):\n"
+                    "    code: DeadlineCode\n"
+                    "    observed_at: datetime\n"
+                    "    deadline: datetime\n\n\n"
+                    "_DEADLINE_MESSAGES: Mapping[DeadlineCode, str] = {\n"
+                    "    'stop_margin': 'Stop missed its pre-due safety margin',\n"
+                    "    'materialization_deadline': 'Batch materialization missed Stop deadline',\n"
+                    "    'workflow_deadline': 'Workflow deadline exceeded',\n"
+                    "}\n\n\n"
+                    "def render_lifecycle_deadline_failure(code: DeadlineCode) -> str:\n"
+                    "    return _DEADLINE_MESSAGES[code]\n"
+                },
+                focus_path="app/formatting.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

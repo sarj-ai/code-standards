@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -9,7 +8,6 @@ from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Fix,
     Rule,
@@ -46,36 +44,33 @@ class NumericLiteralSeparators(Rule):
             "Safe fixes change numeric token spelling only and preserve the parsed AST, including ordinary f-string expressions. Debug expression labels and template-string expression text are preserved without autofix.",
             "Generated files and exact-code suppressions are respected. No constant names or numeric domains are invented.",
         ),
-        examples=(
-            RuleExample(
-                example_id="undeclared-domain",
+        examples={
+            "undeclared-domain": RuleExample(
                 title="The contract is implicit",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/service.py", "RATE = 16000\n"),),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": "RATE = 16000\n"},
+                focus_path="app/service.py",
                 expected_count=1,
-                fixed_files=(ExampleFile.python("app/service.py", "RATE = 16_000\n"),),
+                fixed_files={"app/service.py": "RATE = 16_000\n"},
                 public=True,
             ),
-            RuleExample(
-                example_id="declared-domain",
+            "declared-domain": RuleExample(
                 title="The contract is explicit",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/service.py", "RATE = 16_000\n"),),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": "RATE = 16_000\n"},
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="ordinary-fstring-expression",
+            "ordinary-fstring-expression": RuleExample(
                 title="Group digits without changing formatted output",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/service.py", 'message = f"Rate: {16000:,}"\n'),),
-                fixed_files=(ExampleFile.python("app/service.py", 'message = f"Rate: {16_000:,}"\n'),),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": 'message = f"Rate: {16000:,}"\n'},
+                fixed_files={"app/service.py": 'message = f"Rate: {16_000:,}"\n'},
+                focus_path="app/service.py",
                 expected_count=1,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

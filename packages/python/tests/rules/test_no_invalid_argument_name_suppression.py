@@ -12,12 +12,12 @@ if TYPE_CHECKING:
 
 @pytest.mark.parametrize(
     "example",
-    NoInvalidArgumentNameSuppression.public_examples(),
-    ids=[example.example_id for example in NoInvalidArgumentNameSuppression.public_examples()],
+    tuple(NoInvalidArgumentNameSuppression.public_examples().values()),
+    ids=tuple(NoInvalidArgumentNameSuppression.public_examples()),
 )
 def test_public_examples_are_executable(example: RuleExample) -> None:
     assert (
-        len(NoInvalidArgumentNameSuppression().check(Path(example.focus_file.path), example.focus_file.source))
+        len(NoInvalidArgumentNameSuppression().check(Path(example.focus_path), example.focus_source))
         == example.expected_count
     )
 

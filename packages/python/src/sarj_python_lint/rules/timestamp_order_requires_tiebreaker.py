@@ -2,14 +2,12 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -88,44 +86,36 @@ class TimestampOrderRequiresTiebreaker(Rule):
                 "equal-timestamp rows produce the same observable value."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="created-at-is-the-only-order-key",
+        examples={
+            "created-at-is-the-only-order-key": RuleExample(
                 title="A store query orders only by a timestamp",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/task_store.py",
-                        "QUERY = (\n"
-                        '    "SELECT id, created_at FROM task "\n'
-                        '    "WHERE created_at < %s "\n'
-                        '    "ORDER BY created_at DESC LIMIT 50"\n'
-                        ")\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/task_store.py"),
+                files={
+                    "app/task_store.py": "QUERY = (\n"
+                    '    "SELECT id, created_at FROM task "\n'
+                    '    "WHERE created_at < %s "\n'
+                    '    "ORDER BY created_at DESC LIMIT 50"\n'
+                    ")\n"
+                },
+                focus_path="app/task_store.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="created-at-is-followed-by-id",
+            "created-at-is-followed-by-id": RuleExample(
                 title="A stable key breaks equal-timestamp ties",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/task_store.py",
-                        "QUERY = (\n"
-                        '    "SELECT id, created_at FROM task "\n'
-                        '    "WHERE (created_at, id) < (%s, %s) "\n'
-                        '    "ORDER BY created_at DESC, id DESC LIMIT 50"\n'
-                        ")\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/task_store.py"),
+                files={
+                    "app/task_store.py": "QUERY = (\n"
+                    '    "SELECT id, created_at FROM task "\n'
+                    '    "WHERE (created_at, id) < (%s, %s) "\n'
+                    '    "ORDER BY created_at DESC, id DESC LIMIT 50"\n'
+                    ")\n"
+                },
+                focus_path="app/task_store.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 
@@ -207,8 +197,7 @@ def _timestamp_ending_order_clause(sql: str) -> str | None:
             continue
         item_ends = [start - 1 for start in clause.item_starts[1:]] + [clause.end]
         items = [sql[start:end].strip() for start, end in zip(clause.item_starts, item_ends, strict=True)]
-        timestamp = _unstable_timestamp_item(sql, depths, order.start(), clause_depth, items)
-        if timestamp is not None:
+        if (timestamp := _unstable_timestamp_item(sql, depths, order.start(), clause_depth, items)) is not None:
             return timestamp
     return None
 

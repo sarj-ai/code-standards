@@ -2,12 +2,10 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, override
 
 from sarj_python_lint.rule_base import (
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -44,42 +42,40 @@ class NoFirstPartyPrivateImport(Rule):
             "Static imports and literal importlib.import_module calls with stable stdlib import provenance are analyzed.",
             "Relative imports, dynamic module names, public and dunder names, third-party and standard-library imports, and supported compiled extensions are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="cross-package-private-import",
+        examples={
+            "cross-package-private-import": RuleExample(
                 title="Service imports another package's private helper",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(".git/keep", "fixture\n"),
-                    ExampleFile.python("python/service/pyproject.toml", '[project]\nname = "service"\n'),
-                    ExampleFile.python("python/service/service/__init__.py", "\n"),
-                    ExampleFile.python("python/service/service/consumer.py", "from core.helpers import _decode\n"),
-                    ExampleFile.python("python/core/pyproject.toml", '[project]\nname = "core"\n'),
-                    ExampleFile.python("python/core/core/__init__.py", "\n"),
-                    ExampleFile.python("python/core/core/helpers.py", "def _decode(value):\n    return value\n"),
-                ),
-                focus_path=PurePosixPath("python/service/service/consumer.py"),
+                files={
+                    ".git/keep": "fixture\n",
+                    "python/service/pyproject.toml": '[project]\nname = "service"\n',
+                    "python/service/service/__init__.py": "\n",
+                    "python/service/service/consumer.py": "from core.helpers import _decode\n",
+                    "python/core/pyproject.toml": '[project]\nname = "core"\n',
+                    "python/core/core/__init__.py": "\n",
+                    "python/core/core/helpers.py": "def _decode(value):\n    return value\n",
+                },
+                focus_path="python/service/service/consumer.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="cross-package-public-import",
+            "cross-package-public-import": RuleExample(
                 title="Service imports a public helper",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(".git/keep", "fixture\n"),
-                    ExampleFile.python("python/service/pyproject.toml", '[project]\nname = "service"\n'),
-                    ExampleFile.python("python/service/service/__init__.py", "\n"),
-                    ExampleFile.python("python/service/service/consumer.py", "from core.helpers import decode\n"),
-                    ExampleFile.python("python/core/pyproject.toml", '[project]\nname = "core"\n'),
-                    ExampleFile.python("python/core/core/__init__.py", "\n"),
-                    ExampleFile.python("python/core/core/helpers.py", "def decode(value):\n    return value\n"),
-                ),
-                focus_path=PurePosixPath("python/service/service/consumer.py"),
+                files={
+                    ".git/keep": "fixture\n",
+                    "python/service/pyproject.toml": '[project]\nname = "service"\n',
+                    "python/service/service/__init__.py": "\n",
+                    "python/service/service/consumer.py": "from core.helpers import decode\n",
+                    "python/core/pyproject.toml": '[project]\nname = "core"\n',
+                    "python/core/core/__init__.py": "\n",
+                    "python/core/core/helpers.py": "def decode(value):\n    return value\n",
+                },
+                focus_path="python/service/service/consumer.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 
@@ -231,8 +227,7 @@ def _non_import_bindings(tree: ast.Module, *, node_index: NodeIndex | None = Non
 def _from_import_hits(node: ast.ImportFrom) -> list[_PrivateImport]:
     if node.level or not node.module:
         return []
-    private_segment = _private_segment(node.module)
-    if private_segment is not None:
+    if (private_segment := _private_segment(node.module)) is not None:
         return [
             _PrivateImport(
                 line=node.lineno,

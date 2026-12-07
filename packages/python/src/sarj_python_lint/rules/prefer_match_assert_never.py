@@ -4,7 +4,6 @@ import ast
 from dataclasses import dataclass
 from functools import cache
 from itertools import chain
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
@@ -12,7 +11,6 @@ from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -97,95 +95,72 @@ class PreferMatchAssertNever(ProjectRule):
             "The defaulting check skips a local whose only bindings are assignments of a proper enum subset in the immediately preceding match.",
             "Independently warns on import-proven assert_never calls with a trailing blanket or argument-type ignore; module-wide disables are not analyzed.",
         ),
-        examples=(
-            RuleExample(
-                example_id="safe-exhaustive-ignore-removal",
+        examples={
+            "safe-exhaustive-ignore-removal": RuleExample(
                 title="Remove an already unnecessary exhaustiveness suppression",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/dispatch.py",
-                        "from enum import StrEnum\nfrom typing import assert_never\n"
-                        "class Status(StrEnum):\n    READY = 'ready'\n    DONE = 'done'\n"
-                        "def label(status: Status) -> str:\n"
-                        "    if status is Status.READY:\n        return 'Ready'\n"
-                        "    if status is Status.DONE:\n        return 'Done'\n"
-                        "    assert_never(status)  # type: ignore[arg-type]\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/dispatch.py"),
+                files={
+                    "app/dispatch.py": "from enum import StrEnum\nfrom typing import assert_never\n"
+                    "class Status(StrEnum):\n    READY = 'ready'\n    DONE = 'done'\n"
+                    "def label(status: Status) -> str:\n"
+                    "    if status is Status.READY:\n        return 'Ready'\n"
+                    "    if status is Status.DONE:\n        return 'Done'\n"
+                    "    assert_never(status)  # type: ignore[arg-type]\n"
+                },
+                focus_path="app/dispatch.py",
                 expected_count=1,
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/dispatch.py",
-                        "from enum import StrEnum\nfrom typing import assert_never\n"
-                        "class Status(StrEnum):\n    READY = 'ready'\n    DONE = 'done'\n"
-                        "def label(status: Status) -> str:\n"
-                        "    if status is Status.READY:\n        return 'Ready'\n"
-                        "    if status is Status.DONE:\n        return 'Done'\n"
-                        "    assert_never(status)  \n",
-                    ),
-                ),
+                fixed_files={
+                    "app/dispatch.py": "from enum import StrEnum\nfrom typing import assert_never\n"
+                    "class Status(StrEnum):\n    READY = 'ready'\n    DONE = 'done'\n"
+                    "def label(status: Status) -> str:\n"
+                    "    if status is Status.READY:\n        return 'Ready'\n"
+                    "    if status is Status.DONE:\n        return 'Done'\n"
+                    "    assert_never(status)  \n"
+                },
             ),
-            RuleExample(
-                example_id="silent-closed-set-wildcard",
+            "silent-closed-set-wildcard": RuleExample(
                 title="Closed-set match silently ignores a variant",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "dispatch.py",
-                        'from enum import StrEnum\n\nclass Kind(StrEnum):\n    A = "a"\n    B = "b"\n    C = "c"\n\ndef handle(kind: Kind) -> None:\n    match kind:\n        case Kind.A:\n            handle_a()\n        case Kind.B:\n            handle_b()\n        case _:\n            pass\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("dispatch.py"),
+                files={
+                    "dispatch.py": 'from enum import StrEnum\n\nclass Kind(StrEnum):\n    A = "a"\n    B = "b"\n    C = "c"\n\ndef handle(kind: Kind) -> None:\n    match kind:\n        case Kind.A:\n            handle_a()\n        case Kind.B:\n            handle_b()\n        case _:\n            pass\n'
+                },
+                focus_path="dispatch.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="defaulting-enum-wildcard",
+            "defaulting-enum-wildcard": RuleExample(
                 scenario="explicit-enum-default",
                 title="An enum wildcard hides the members that share a default",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "dispatch.py",
-                        'from enum import StrEnum\n\nclass Job(StrEnum):\n    CALLER_EXPERIENCE = "caller_experience"\n    JUDGE = "judge"\n    TRANSCRIPT = "transcript"\n    REPORT = "report"\n\ndef max_output_tokens(job: Job) -> int:\n    match job:\n        case Job.CALLER_EXPERIENCE:\n            return 4_000\n        case Job.JUDGE:\n            return 8_000\n        case _:\n            return 2_000\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("dispatch.py"),
+                files={
+                    "dispatch.py": 'from enum import StrEnum\n\nclass Job(StrEnum):\n    CALLER_EXPERIENCE = "caller_experience"\n    JUDGE = "judge"\n    TRANSCRIPT = "transcript"\n    REPORT = "report"\n\ndef max_output_tokens(job: Job) -> int:\n    match job:\n        case Job.CALLER_EXPERIENCE:\n            return 4_000\n        case Job.JUDGE:\n            return 8_000\n        case _:\n            return 2_000\n'
+                },
+                focus_path="dispatch.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="explicit-enum-default",
+            "explicit-enum-default": RuleExample(
                 scenario="explicit-enum-default",
                 title="Group enum members that share a default",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "dispatch.py",
-                        'from enum import StrEnum\nfrom typing import assert_never\n\nclass Job(StrEnum):\n    CALLER_EXPERIENCE = "caller_experience"\n    JUDGE = "judge"\n    TRANSCRIPT = "transcript"\n    REPORT = "report"\n\ndef max_output_tokens(job: Job) -> int:\n    match job:\n        case Job.CALLER_EXPERIENCE:\n            return 4_000\n        case Job.JUDGE:\n            return 8_000\n        case Job.TRANSCRIPT | Job.REPORT:\n            return 2_000\n        case _ as unreachable:\n            assert_never(unreachable)\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("dispatch.py"),
+                files={
+                    "dispatch.py": 'from enum import StrEnum\nfrom typing import assert_never\n\nclass Job(StrEnum):\n    CALLER_EXPERIENCE = "caller_experience"\n    JUDGE = "judge"\n    TRANSCRIPT = "transcript"\n    REPORT = "report"\n\ndef max_output_tokens(job: Job) -> int:\n    match job:\n        case Job.CALLER_EXPERIENCE:\n            return 4_000\n        case Job.JUDGE:\n            return 8_000\n        case Job.TRANSCRIPT | Job.REPORT:\n            return 2_000\n        case _ as unreachable:\n            assert_never(unreachable)\n'
+                },
+                focus_path="dispatch.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="explicit-closed-set-failure",
+            "explicit-closed-set-failure": RuleExample(
                 title="Closed-set match rejects an unhandled variant",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "dispatch.py",
-                        'from enum import StrEnum\nfrom typing import assert_never\n\nclass Kind(StrEnum):\n    A = "a"\n    B = "b"\n    C = "c"\n\ndef handle(kind: Kind) -> None:\n    match kind:\n        case Kind.A:\n            handle_a()\n        case Kind.B:\n            handle_b()\n        case Kind.C:\n            handle_c()\n        case _ as unreachable:\n            assert_never(unreachable)\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("dispatch.py"),
+                files={
+                    "dispatch.py": 'from enum import StrEnum\nfrom typing import assert_never\n\nclass Kind(StrEnum):\n    A = "a"\n    B = "b"\n    C = "c"\n\ndef handle(kind: Kind) -> None:\n    match kind:\n        case Kind.A:\n            handle_a()\n        case Kind.B:\n            handle_b()\n        case Kind.C:\n            handle_c()\n        case _ as unreachable:\n            assert_never(unreachable)\n'
+                },
+                focus_path="dispatch.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

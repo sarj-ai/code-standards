@@ -3,13 +3,11 @@ from __future__ import annotations
 import ast
 from collections import defaultdict
 import math
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -54,36 +52,28 @@ class PreferMonotonicForElapsedTime(Rule):
             "Only unshadowed module-level clock imports are resolved. Reassignment, additional timestamp uses, escapes, nested-scope reads, comprehensions, reflection, and mixed-clock expressions are excluded.",
             "A private `self._field` of one class is reported as a warning only when every write is None or time.time() and every read is a None check or the right operand of time.time() - self._field; other instance fields, process or persisted deadlines, indirect end-clock readings, and generated files are not inferred. No automatic rewrite is provided.",
         ),
-        examples=(
-            RuleExample(
-                example_id="wall-clock-elapsed",
+        examples={
+            "wall-clock-elapsed": RuleExample(
                 title="A local wall clock measures duration",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/metrics.py",
-                        "import time\n\ndef measure():\n    started = time.time()\n    while time.time() - started < 5:\n        work()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/metrics.py"),
+                files={
+                    "app/metrics.py": "import time\n\ndef measure():\n    started = time.time()\n    while time.time() - started < 5:\n        work()\n"
+                },
+                focus_path="app/metrics.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="monotonic-elapsed",
+            "monotonic-elapsed": RuleExample(
                 title="A monotonic clock measures duration",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/metrics.py",
-                        "import time\n\ndef measure():\n    started = time.monotonic()\n    while time.monotonic() - started < 5:\n        work()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/metrics.py"),
+                files={
+                    "app/metrics.py": "import time\n\ndef measure():\n    started = time.monotonic()\n    while time.monotonic() - started < 5:\n        work()\n"
+                },
+                focus_path="app/metrics.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -43,36 +41,28 @@ class NoUnknownPydanticValidatorField(Rule):
             "Visible namespace APIs, dynamic module access, ambiguous imports and escaped or mutated imported objects exclude the file.",
             "One diagnostic is emitted per decorator even if several field targets are missing.",
         ),
-        examples=(
-            RuleExample(
-                example_id="missing-field",
+        examples={
+            "missing-field": RuleExample(
                 title="Decorator targets a field the model does not declare",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from pydantic import BaseModel, field_validator\nclass Model(BaseModel):\n    value: int\n    @field_validator('missing')\n    @classmethod\n    def check(cls, value: int) -> int: return value\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from pydantic import BaseModel, field_validator\nclass Model(BaseModel):\n    value: int\n    @field_validator('missing')\n    @classmethod\n    def check(cls, value: int) -> int: return value\n"
+                },
+                focus_path="app/models.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="declared-field",
+            "declared-field": RuleExample(
                 title="Decorator names the declared field",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from pydantic import BaseModel, field_validator\nclass Model(BaseModel):\n    value: int\n    @field_validator('value')\n    @classmethod\n    def check(cls, value: int) -> int: return value\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from pydantic import BaseModel, field_validator\nclass Model(BaseModel):\n    value: int\n    @field_validator('value')\n    @classmethod\n    def check(cls, value: int) -> int: return value\n"
+                },
+                focus_path="app/models.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -26,11 +26,11 @@ def _check(source: str, path: str = "app/services/files.py") -> list[Diagnostic]
 
 @pytest.mark.parametrize(
     "example",
-    PreferNominalIdTypes.public_examples(),
-    ids=[example.example_id for example in PreferNominalIdTypes.public_examples()],
+    tuple(PreferNominalIdTypes.public_examples().values()),
+    ids=tuple(PreferNominalIdTypes.public_examples()),
 )
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    assert len(_check(example.focus_file.source, str(example.focus_file.path))) == example.expected_count
+    assert len(_check(example.focus_source, str(example.focus_path))) == example.expected_count
 
 
 @pytest.mark.parametrize(

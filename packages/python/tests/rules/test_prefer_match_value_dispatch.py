@@ -1676,9 +1676,9 @@ def test_upstream_exhaustiveness_detects_new_format_only_after_explicit_match(
 _EXAMPLES = PreferMatchValueDispatch.public_examples()
 
 
-@pytest.mark.parametrize("example", _EXAMPLES, ids=tuple(example.example_id for example in _EXAMPLES))
+@pytest.mark.parametrize("example", tuple(_EXAMPLES.values()), ids=tuple(_EXAMPLES))
 def test_documentation_examples(example: RuleExample) -> None:
-    assert len(_check(example.focus_file.source, str(example.focus_path))) == example.expected_count
+    assert len(_check(example.focus_source, str(example.focus_path))) == example.expected_count
 
 
 def test_two_tests_and_fallback_are_a_warning() -> None:

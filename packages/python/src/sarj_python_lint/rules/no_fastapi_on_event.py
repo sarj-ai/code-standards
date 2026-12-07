@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -52,37 +50,29 @@ class NoFastapiOnEvent(Rule):
             "Decorators on proven FastAPI, APIRouter, Starlette, and Starlette Router values or their `.router` are checked.",
             "Factory-returned applications and dynamically selected event names are intentionally not inferred.",
         ),
-        examples=(
-            RuleExample(
-                example_id="deprecated-startup-event",
+        examples={
+            "deprecated-startup-event": RuleExample(
                 title="Do not register startup through on_event",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/main.py",
-                        'from fastapi import FastAPI\napp = FastAPI()\n\n@app.on_event("startup")\nasync def start() -> None:\n    pass\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/main.py"),
+                files={
+                    "app/main.py": 'from fastapi import FastAPI\napp = FastAPI()\n\n@app.on_event("startup")\nasync def start() -> None:\n    pass\n'
+                },
+                focus_path="app/main.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="lifespan-context-manager",
+            "lifespan-context-manager": RuleExample(
                 title="Pair startup and shutdown in lifespan",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/main.py",
-                        "from contextlib import asynccontextmanager\nfrom fastapi import FastAPI\n\n"
-                        "@asynccontextmanager\nasync def lifespan(app: FastAPI):\n    yield\n\napp = FastAPI(lifespan=lifespan)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/main.py"),
+                files={
+                    "app/main.py": "from contextlib import asynccontextmanager\nfrom fastapi import FastAPI\n\n"
+                    "@asynccontextmanager\nasync def lifespan(app: FastAPI):\n    yield\n\napp = FastAPI(lifespan=lifespan)\n"
+                },
+                focus_path="app/main.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

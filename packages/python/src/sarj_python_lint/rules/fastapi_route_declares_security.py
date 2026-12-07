@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -31,15 +29,14 @@ _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 
 def _example(
-    *, example_id: str, title: str, source: str, matches: bool, public: bool = False, scenario: str = "primary"
+    *, title: str, source: str, outcome: ExampleOutcome, public: bool = False, scenario: str = "primary"
 ) -> RuleExample:
     return RuleExample(
-        example_id=example_id,
         title=title,
-        outcome=ExampleOutcome.MATCH if matches else ExampleOutcome.NO_MATCH,
-        files=(ExampleFile.python("app/routes.py", source),),
-        focus_path=PurePosixPath("app/routes.py"),
-        expected_count=1 if matches else 0,
+        outcome=outcome,
+        files={"app/routes.py": source},
+        focus_path="app/routes.py",
+        expected_count=int(outcome is ExampleOutcome.MATCH),
         public=public,
         scenario=scenario,
     )
@@ -79,9 +76,8 @@ class FastapiRouteDeclaresSecurity(ProjectRule):
             ),
             "Tests and generated code are excluded.",
         ),
-        examples=(
-            _example(
-                example_id="depends-only",
+        examples={
+            "depends-only": _example(
                 title="A route whose only access dependency uses `Depends`",
                 source=(
                     "from fastapi import APIRouter, Depends\n"
@@ -89,19 +85,17 @@ class FastapiRouteDeclaresSecurity(ProjectRule):
                     "@router.get('/items', dependencies=[Depends(require_user)])\n"
                     "def items() -> Items: ...\n"
                 ),
-                matches=True,
+                outcome=ExampleOutcome.MATCH,
                 public=True,
             ),
-            _example(
-                example_id="no-dependencies",
+            "no-dependencies": _example(
                 title="A route with no dependencies at all",
                 source=(
                     "from fastapi import APIRouter\nrouter = APIRouter()\n@router.post('/items')\ndef create() -> Item: ...\n"
                 ),
-                matches=True,
+                outcome=ExampleOutcome.MATCH,
             ),
-            _example(
-                example_id="decorator-security",
+            "decorator-security": _example(
                 title="The decorator declares a `Security` dependency",
                 source=(
                     "from fastapi import APIRouter, Security\n"
@@ -109,11 +103,10 @@ class FastapiRouteDeclaresSecurity(ProjectRule):
                     "@router.get('/items', dependencies=[Security(require_permission(Permission.ITEMS_READ))])\n"
                     "def items() -> Items: ...\n"
                 ),
-                matches=False,
+                outcome=ExampleOutcome.NO_MATCH,
                 public=True,
             ),
-            _example(
-                example_id="parameter-security",
+            "parameter-security": _example(
                 title="An `Annotated` parameter declares a `Security` dependency",
                 source=(
                     "from typing import Annotated\n"
@@ -122,10 +115,9 @@ class FastapiRouteDeclaresSecurity(ProjectRule):
                     "@router.get('/items')\n"
                     "def items(scope: Annotated[Scope, Security(require_permission(Permission.ITEMS_READ))]) -> Items: ...\n"
                 ),
-                matches=False,
+                outcome=ExampleOutcome.NO_MATCH,
             ),
-            _example(
-                example_id="router-security",
+            "router-security": _example(
                 title="The router declares a `Security` dependency for all of its routes",
                 source=(
                     "from fastapi import APIRouter, Security\n"
@@ -133,34 +125,31 @@ class FastapiRouteDeclaresSecurity(ProjectRule):
                     "@router.delete('/items/{item_id}')\n"
                     "def delete(item_id: str) -> None: ...\n"
                 ),
-                matches=False,
+                outcome=ExampleOutcome.NO_MATCH,
             ),
-            _example(
-                example_id="inherited-application-security",
+            "inherited-application-security": _example(
                 title="An included router inherits the application's Security declaration",
                 source=(
                     "from fastapi import APIRouter, FastAPI, Security\n"
                     "router = APIRouter()\n@router.get('/items')\ndef items(): ...\n"
                     "app = FastAPI(dependencies=[Security(require_user)])\napp.include_router(router)\n"
                 ),
-                matches=False,
+                outcome=ExampleOutcome.NO_MATCH,
                 public=True,
                 scenario="inherited-router-access",
             ),
-            _example(
-                example_id="unguarded-application-mount",
+            "unguarded-application-mount": _example(
                 title="An included router has no inherited Security declaration",
                 source=(
                     "from fastapi import APIRouter, FastAPI\n"
                     "router = APIRouter()\n@router.get('/items')\ndef items(): ...\n"
                     "app = FastAPI()\napp.include_router(router)\n"
                 ),
-                matches=True,
+                outcome=ExampleOutcome.MATCH,
                 public=True,
                 scenario="inherited-router-access",
             ),
-            _example(
-                example_id="explicit-public-route",
+            "explicit-public-route": _example(
                 title="A public route says so with an explicit marker",
                 source=(
                     "from fastapi import APIRouter, Security\n"
@@ -168,9 +157,9 @@ class FastapiRouteDeclaresSecurity(ProjectRule):
                     "@router.get('/health', dependencies=[Security(public_route)])\n"
                     "def health() -> Health: ...\n"
                 ),
-                matches=False,
+                outcome=ExampleOutcome.NO_MATCH,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -43,11 +43,11 @@ def test_promoted_example_blocks_and_supports_exact_local_exception(rule_id: Rul
     assert documentation.default_level is Severity.ERROR
     (tmp_path / ".git").mkdir()
     (tmp_path / "pyproject.toml").write_text("[project]\nname = 'example'\nversion = '0.1.0'\n")
-    example = next(example for example in rule.public_examples() if example.expected_count)
-    for file in example.files:
-        target = tmp_path / file.path
+    example = next(example for example in rule.public_examples().values() if example.expected_count)
+    for file_path, file_source in example.files.items():
+        target = tmp_path / file_path
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(file.source)
+        target.write_text(file_source)
     focus = tmp_path / example.focus_path
     findings = analyze([rule_id], [focus])
     assert len(findings) == example.expected_count

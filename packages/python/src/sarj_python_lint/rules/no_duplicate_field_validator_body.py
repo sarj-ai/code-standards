@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 import copy
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -71,26 +69,24 @@ class NoDuplicateFieldValidatorBody(Rule):
             "Bodies must match structurally after renaming parameters by position and dropping a leading docstring.",
             "Validators with different `mode` arguments, different decorator stacks, or near-identical bodies are not reported.",
         ),
-        examples=(
-            RuleExample(
-                example_id="duplicate-strip-validators",
+        examples={
+            "duplicate-strip-validators": RuleExample(
                 title="Two validators repeat one strip rule",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("models/contact.py", _MATCH_SOURCE),),
-                focus_path=PurePosixPath("models/contact.py"),
+                files={"models/contact.py": _MATCH_SOURCE},
+                focus_path="models/contact.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="one-multi-field-validator",
+            "one-multi-field-validator": RuleExample(
                 title="One validator names every field that shares the rule",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("models/contact.py", _NO_MATCH_SOURCE),),
-                focus_path=PurePosixPath("models/contact.py"),
+                files={"models/contact.py": _NO_MATCH_SOURCE},
+                focus_path="models/contact.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

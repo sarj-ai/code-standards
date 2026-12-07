@@ -45,7 +45,7 @@ def test_exception_causal_claims_are_retained_by_comment_fixes(body: str) -> Non
 def _example(rule_id: RuleId) -> RuleExample:
     documentation = REGISTRY[rule_id].documentation
     assert documentation is not None
-    return next(example for example in documentation.examples if example.example_id == "safe-autofix-subset")
+    return documentation.examples["safe-autofix-subset"]
 
 
 @pytest.mark.parametrize("rule_id", _RULES)
@@ -55,8 +55,8 @@ def test_exact_comment_fixes_preserve_code_ranges_and_converge(
     rule_id: RuleId, newline: str, *, final_newline: bool
 ) -> None:
     example = _example(RuleId(rule_id))
-    source = example.focus_file.source
-    expected = example.fixed_files[0].source
+    source = example.focus_source
+    expected = example.fixed_files[example.focus_path]
     if not final_newline:
         source = source.removesuffix("\n")
         expected = expected.removesuffix("\n")
@@ -141,7 +141,7 @@ def test_native_comment_findings_with_unresolved_meaning_remain_manual(rule_id: 
 )
 def test_accumulation_without_exact_ownership_has_only_a_manual_budget_finding(old: str, new: str) -> None:
     rule_id = "excessive-commentary"
-    source = _example(RuleId(rule_id)).focus_file.source.replace(old, new)
+    source = _example(RuleId(rule_id)).focus_source.replace(old, new)
     path = Path("tests/support/service.py")
     findings = REGISTRY[rule_id]().check(path, source)
     assert len(findings) == 1
@@ -155,7 +155,7 @@ def test_accumulation_without_exact_ownership_has_only_a_manual_budget_finding(o
 def test_comment_fixes_preserve_suppression_and_other_comments(rule_id: RuleId) -> None:
     example = _example(RuleId(rule_id))
     code = REGISTRY[rule_id].code
-    source = example.focus_file.source
+    source = example.focus_source
     lines = source.splitlines(keepends=True)
     line = next(index for index, value in enumerate(lines) if "#" in value)
     lines[line] = lines[line].removesuffix("\n") + f"  # sarj-noqa: {code} -- existing boundary\n"
@@ -204,7 +204,7 @@ def test_prose_narration_and_untracked_work_require_manual_deletion(body: str) -
 
 @pytest.mark.parametrize("rule_id", _RULES)
 def test_comment_fixes_compile_to_identical_code_objects(rule_id: RuleId) -> None:
-    source = _example(RuleId(rule_id)).focus_file.source
+    source = _example(RuleId(rule_id)).focus_source
     fixed = fix_source(Path("app/service.py"), source, rule_ids=[rule_id])
     assert fixed != source
     original_code = compile(  # sarj-noqa: SARJ557 -- Compile reviewed fixtures to validate compiler behavior and transformation equivalence.

@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
 import pytest
+from sarj_rule_contracts import relative_path
 
-from sarj_sql_lint.rule_base import ExampleFile, ExampleOutcome, Rule, RuleExample
+from sarj_sql_lint.rule_base import ExampleOutcome, Rule, RuleExample
 from sarj_sql_lint.rules import REGISTRY
 
 
@@ -66,28 +66,27 @@ def test_every_rule_has_valid_source_owned_documentation() -> None:
         assert spec.rule_id == rule_id
         assert spec.code == REGISTRY[rule_id].code
         assert spec.summary == REGISTRY[rule_id].description
-        assert {example.outcome for example in spec.public_examples} == {"match", "no-match"}
+        assert {example.outcome for example in spec.public_examples.values()} == {"match", "no-match"}
 
 
 def test_rule_examples_are_private_by_default_path_aware_and_multi_file() -> None:
     example = RuleExample(
-        example_id="schema-and-migration",
         title="Multi-file SQL fixture",
         outcome=ExampleOutcome.NO_MATCH,
-        files=(
-            ExampleFile.sql("schema/current.sql", "CREATE TABLE item (id BIGINT);\n"),
-            ExampleFile.sql("migrations/001_item.sql", "CREATE TABLE item (id BIGINT);\n"),
-        ),
-        focus_path=PurePosixPath("migrations/001_item.sql"),
+        files={
+            "schema/current.sql": "CREATE TABLE item (id BIGINT);\n",
+            "migrations/001_item.sql": "CREATE TABLE item (id BIGINT);\n",
+        },
+        focus_path="migrations/001_item.sql",
         expected_count=0,
     )
 
     assert example.public is False
-    assert example.focus_file.path == PurePosixPath("migrations/001_item.sql")
+    assert example.focus_path == "migrations/001_item.sql"
     assert len(example.files) == 2
 
 
 @pytest.mark.parametrize("path", ["/private/migration.sql", "../outside.sql", "db/../../outside.sql"])
 def test_rule_example_files_reject_unsafe_paths(path: str) -> None:
     with pytest.raises(ValueError, match="safe relative paths"):
-        ExampleFile.sql(path, "SELECT 1;\n")
+        relative_path(path)

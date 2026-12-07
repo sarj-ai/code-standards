@@ -2,14 +2,12 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -106,26 +104,24 @@ class NoEnumValueBridge(ProjectRule):
                 "In test functions, skips a conversion that is the right operand of a single `is` or `==` assertion."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="batch-call-status-by-value",
+        examples={
+            "batch-call-status-by-value": RuleExample(
                 title="A batch call status is converted by its value",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("adapter.py", _REJECT),),
-                focus_path=PurePosixPath("adapter.py"),
+                files={"adapter.py": _REJECT},
+                focus_path="adapter.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="batch-call-status-mapping",
+            "batch-call-status-mapping": RuleExample(
                 title="The adapter maps each client call status",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("adapter.py", _ACCEPT),),
-                focus_path=PurePosixPath("adapter.py"),
+                files={"adapter.py": _ACCEPT},
+                focus_path="adapter.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

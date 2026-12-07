@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -44,26 +42,24 @@ class NoMutatingInputWithResult(ProjectRule):
             "None-returning commands, receiver state named self/cls, fresh copies, nested attributes, opaque mutator calls, generators, missing return annotations and unresolved or more than eight alias links are excluded.",
             "Intentional mutation-and-result APIs may retain a reasoned exact suppression. Warnings require review; no copying, return-type change or lifecycle rewrite is automatic.",
         ),
-        examples=(
-            RuleExample(
-                example_id="attrs-request-mutated-before-response",
+        examples={
+            "attrs-request-mutated-before-response": RuleExample(
                 title="Sending a generated request changes the caller's request",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("api.py", _BAD),),
-                focus_path=PurePosixPath("api.py"),
+                files={"api.py": _BAD},
+                focus_path="api.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="attrs-request-replaced-before-response",
+            "attrs-request-replaced-before-response": RuleExample(
                 title="Send a replacement and keep the input unchanged",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("api.py", _GOOD),),
-                focus_path=PurePosixPath("api.py"),
+                files={"api.py": _GOOD},
+                focus_path="api.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 
@@ -133,8 +129,7 @@ def _input_owner(
             arguments = (*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs)
             return binding.arg if binding in arguments and binding.arg not in {"self", "cls"} else None
         case ast.Name():
-            value = context.static_resource_provenance.assignment_value(binding, expression)
-            if value is not None:
+            if (value := context.static_resource_provenance.assignment_value(binding, expression)) is not None:
                 return _input_owner(value, function, context, depth + 1)
         case _:
             pass

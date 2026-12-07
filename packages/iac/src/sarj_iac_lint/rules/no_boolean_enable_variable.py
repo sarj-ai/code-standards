@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -10,7 +9,6 @@ from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -68,90 +66,68 @@ class NoBooleanEnableVariable(Rule):
             "Result caches must include the current UTC date or leave this rule uncached; unchanged source can acquire an expiry finding.",
             "No automatic deletion or branch selection is safe: changing count/for_each can destroy resources.",
         ),
-        examples=(
-            RuleExample(
-                example_id="boolean-enable-input",
+        examples={
+            "boolean-enable-input": RuleExample(
                 title="An extra switch gates the intended implementation",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.iac("main.tf", 'variable "keyless_storage_enabled" {\n  type = bool\n}\n'),),
-                focus_path=PurePosixPath("main.tf"),
+                files={"main.tf": 'variable "keyless_storage_enabled" {\n  type = bool\n}\n'},
+                focus_path="main.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="temporary-switch-with-removal-plan",
+            "temporary-switch-with-removal-plan": RuleExample(
                 title="Record the deadline and deletion condition in the input description",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'variable "private_route_enabled" {\n  type = bool\n  description = "Retire by: 2099-12-31\\nRemove when: All deployments use the private route; delete this input and the legacy route."\n}\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'variable "private_route_enabled" {\n  type = bool\n  description = "Retire by: 2099-12-31\\nRemove when: All deployments use the private route; delete this input and the legacy route."\n}\n'
+                },
+                focus_path="main.tf",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="permanent-control-without-rationale",
+            "permanent-control-without-rationale": RuleExample(
                 scenario="permanent",
                 title="A permanent exemption needs a rationale",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf", 'variable "paging_enabled" {\n  type = bool\n  description = "Permanent:"\n}\n'
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={"main.tf": 'variable "paging_enabled" {\n  type = bool\n  description = "Permanent:"\n}\n'},
+                focus_path="main.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="permanent-operational-control",
+            "permanent-operational-control": RuleExample(
                 scenario="permanent",
                 title="Explain a lasting per-environment control",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'variable "paging_enabled" {\n  type = bool\n  description = "Permanent: Production pages on-call; disposable environments must keep paging off."\n}\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'variable "paging_enabled" {\n  type = bool\n  description = "Permanent: Production pages on-call; disposable environments must keep paging off."\n}\n'
+                },
+                focus_path="main.tf",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="expired-nonboolean-migration-mode",
+            "expired-nonboolean-migration-mode": RuleExample(
                 scenario="migration-mode",
                 title="Explicit lifecycle records also expire on migration modes",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'variable "migration_phase" {\n  type = string\n  description = "Retire by: 2000-01-01\\nRemove when: Every deployment uses the new store; delete the old phase and input."\n}\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'variable "migration_phase" {\n  type = string\n  description = "Retire by: 2000-01-01\\nRemove when: Every deployment uses the new store; delete the old phase and input."\n}\n'
+                },
+                focus_path="main.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="scheduled-nonboolean-migration-mode",
+            "scheduled-nonboolean-migration-mode": RuleExample(
                 scenario="migration-mode",
                 title="Keep an explicitly scheduled migration mode until cutover",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'variable "migration_phase" {\n  type = string\n  description = "Retire by: 2099-12-31\\nRemove when: Every deployment uses the new store; delete the old phase and input."\n}\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'variable "migration_phase" {\n  type = string\n  description = "Retire by: 2099-12-31\\nRemove when: Every deployment uses the new store; delete the old phase and input."\n}\n'
+                },
+                focus_path="main.tf",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 
@@ -204,8 +180,7 @@ def _description(block: Block) -> str:
     if len(descriptions) != 1:
         return ""
     value = descriptions[0].value.replace("\r\n", "\n")
-    literal = literal_string(value)
-    if literal is not None:
+    if (literal := literal_string(value)) is not None:
         return literal.replace("\r\n", "\n")
     token = literal_token(value)
     heredoc = _HEREDOC.fullmatch(token) if token is not None else None

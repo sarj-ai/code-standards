@@ -9,17 +9,43 @@ from typing import TYPE_CHECKING, Final, Literal, NewType, Self
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
 
-_DEFAULT_CASE_PATH = PurePosixPath("case.txt")
 _KEBAB_CASE: Final = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _MAX_SUMMARY_LENGTH: Final = 160
 _PUBLIC_PAIR_SIZE: Final = 2
-_MAX_NPM_NAME_LENGTH: Final = 214
 
 RuleId = NewType("RuleId", str)
 MessageId = NewType("MessageId", str)
+ProblemKey = NewType("ProblemKey", str)
+HttpsUrl = NewType("HttpsUrl", str)
+RelativePath = NewType("RelativePath", PurePosixPath)
+
+
+def problem_key(value: str) -> ProblemKey:
+    if not _KEBAB_CASE.fullmatch(value):
+        msg = "problem key must be non-empty lowercase kebab-case"
+        raise ValueError(msg)
+    return ProblemKey(value)
+
+
+def relative_path(value: str | PurePosixPath) -> RelativePath:
+    path = PurePosixPath(value)
+    if path.is_absolute() or ".." in path.parts or not path.name or "\\" in path.as_posix():
+        msg = "example file paths must be safe relative paths"
+        raise ValueError(msg)
+    return RelativePath(path)
+
+
+def https_url(value: str) -> HttpsUrl:
+    if not value.startswith("https://"):
+        msg = "catalog documentation must use https"
+        raise ValueError(msg)
+    return HttpsUrl(value)
+
+
+_DEFAULT_CASE_PATH = relative_path("case.txt")
 
 
 class Language(StrEnum):
@@ -30,6 +56,9 @@ class Language(StrEnum):
     IAC = "iac"
     CONFIG = "config"
     SHELL = "shell"
+
+
+type Languages = tuple[Language, *tuple[Language, ...]]
 
 
 class RuleOrigin(StrEnum):
@@ -166,104 +195,21 @@ def diagnostic_severity(value: DefaultLevel) -> DiagnosticSeverity:
 
 
 @dataclass(frozen=True, slots=True)
-class ExampleFile:
-    path: PurePosixPath
-    source: str = field(repr=False)
-
-    def __post_init__(self) -> None:
-        if self.path.is_absolute() or ".." in self.path.parts or not self.path.name or "\\" in self.path.as_posix():
-            msg = "example file paths must be safe relative paths"
-            raise ValueError(msg)
-        if not self.source:
-            msg = "example file source must not be empty"
-            raise ValueError(msg)
-
-    @classmethod
-    def python(cls, path: str | PurePosixPath, source: str) -> Self:
-        return cls(PurePosixPath(path), source)
-
-    @classmethod
-    def sql(cls, path: str | PurePosixPath, source: str) -> Self:
-        return cls(PurePosixPath(path), source)
-
-    @classmethod
-    def iac(cls, path: str | PurePosixPath, source: str) -> Self:
-        return cls(PurePosixPath(path), source)
-
-
-@dataclass(frozen=True, slots=True)
-class ExampleDependency:
-    module: str
-    version: str
-
-    def __post_init__(self) -> None:
-        if (
-            not re.fullmatch(r"(?:@[a-z0-9._-]+/[a-z0-9._-]+|[a-z0-9][a-z0-9._-]*)", self.module)
-            or len(self.module) > _MAX_NPM_NAME_LENGTH
-            or any(part in {".", ".."} for part in self.module.split("/"))
-        ):
-            msg = "example dependency must name a registry package"
-            raise ValueError(msg)
-        if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?", self.version):
-            msg = "example dependency must require an exact installed version"
-            raise ValueError(msg)
-
-
-@dataclass(frozen=True, slots=True)
 class RuleExample:
-    example_id: str
     outcome: ExpectedOutcome
-    files: tuple[ExampleFile, ...]
-    focus_path: PurePosixPath
+    files: Mapping[str, str]
+    focus_path: str
     expected_count: int
     title: str
     public: bool = False
-    fixed_files: tuple[ExampleFile, ...] = ()
+    fixed_files: Mapping[str, str] = field(default_factory=dict[str, str])
     scenario: str = "primary"
     rule_options_json: str | None = None
-    installed_dependencies: tuple[ExampleDependency, ...] = ()
-
-    def __post_init__(self) -> None:
-        if not _KEBAB_CASE.fullmatch(self.example_id):
-            msg = "example ID must be non-empty lowercase kebab-case"
-            raise ValueError(msg)
-        if not _KEBAB_CASE.fullmatch(self.scenario):
-            msg = "example scenario must be non-empty lowercase kebab-case"
-            raise ValueError(msg)
-        if not self.title.strip():
-            msg = "example title must not be empty"
-            raise ValueError(msg)
-        if self.rule_options_json is not None and not isinstance(json.loads(self.rule_options_json), list):
-            msg = "example rule options must be a JSON array"
-            raise ValueError(msg)
-        modules = tuple(item.module for item in self.installed_dependencies)
-        if len(modules) != len(set(modules)):
-            msg = "example dependencies must have unique modules"
-            raise ValueError(msg)
-        paths = tuple(item.path for item in self.files)
-        if not paths or len(paths) != len(set(paths)):
-            msg = "example files must have unique paths"
-            raise ValueError(msg)
-        fixed_paths = tuple(item.path for item in self.fixed_files)
-        if len(fixed_paths) != len(set(fixed_paths)):
-            msg = "fixed example files must have unique paths"
-            raise ValueError(msg)
-        if self.focus_path not in paths:
-            msg = "example focus path must name one example file"
-            raise ValueError(msg)
-        if self.expected_count < 0:
-            msg = "example expected count must not be negative"
-            raise ValueError(msg)
-        if self.outcome is ExpectedOutcome.MATCH and self.expected_count < 1:
-            msg = "matching examples must expect at least one diagnostic"
-            raise ValueError(msg)
-        if self.outcome is ExpectedOutcome.NO_MATCH and self.expected_count != 0:
-            msg = "non-matching examples must expect zero diagnostics"
-            raise ValueError(msg)
+    installed_dependencies: Mapping[str, str] = field(default_factory=dict[str, str])
 
     @property
-    def focus_file(self) -> ExampleFile:
-        return next(item for item in self.files if item.path == self.focus_path)
+    def focus_source(self) -> str:
+        return self.files[self.focus_path]
 
 
 @dataclass(frozen=True, slots=True)
@@ -276,7 +222,7 @@ class RuleDocumentation:
     autofix: AutofixPolicy = AutofixPolicy.NONE
     aliases: tuple[str, ...] = ()
     limitations: tuple[str, ...] = ()
-    examples: tuple[RuleExample, ...] = ()
+    examples: Mapping[str, RuleExample] = field(default_factory=dict[str, RuleExample])
 
     def __post_init__(self) -> None:
         for label, value in (
@@ -295,19 +241,15 @@ class RuleDocumentation:
         ):
             msg = "rule aliases must be unique lowercase kebab-case IDs"
             raise ValueError(msg)
-        if any(not limitation.strip() for limitation in self.limitations):
-            msg = "rule limitations must not be empty"
-            raise ValueError(msg)
-        example_ids = tuple(example.example_id for example in self.examples)
-        if len(example_ids) != len(set(example_ids)):
-            msg = "rule example IDs must be unique"
+        if any(not _KEBAB_CASE.fullmatch(example_id) for example_id in self.examples):
+            msg = "example ID must be non-empty lowercase kebab-case"
             raise ValueError(msg)
         self._validate_public_scenarios()
 
     def _validate_public_scenarios(self) -> None:
-        public_scenarios = {example.scenario for example in self.examples if example.public}
-        for scenario in public_scenarios:
-            pair = tuple(example for example in self.examples if example.public and example.scenario == scenario)
+        public = tuple(example for example in self.examples.values() if example.public)
+        for scenario in {example.scenario for example in public}:
+            pair = tuple(example for example in public if example.scenario == scenario)
             if len(pair) != _PUBLIC_PAIR_SIZE or {example.outcome for example in pair} != {
                 ExpectedOutcome.MATCH,
                 ExpectedOutcome.NO_MATCH,
@@ -331,7 +273,7 @@ class RuleSpec(RuleDocumentation):
     def __post_init__(self) -> None:
         RuleDocumentation.__post_init__(self)
         self._validate_identity()
-        if self.autofix is AutofixPolicy.NONE and any(example.fixed_files for example in self.examples):
+        if self.autofix is AutofixPolicy.NONE and any(example.fixed_files for example in self.examples.values()):
             msg = "rules without autofix must not publish fixed example files"
             raise ValueError(msg)
         self._validate_metadata()
@@ -385,29 +327,14 @@ class RuleSpec(RuleDocumentation):
 
 @dataclass(frozen=True, slots=True)
 class RuleProblem:
-    key: str
+    key: ProblemKey
     summary: str
     harm: str
-    languages: frozenset[Language]
-    bad_examples: tuple[str, ...]
-    good_examples: tuple[str, ...]
+    languages: Languages
+    bad_examples: tuple[str, *tuple[str, ...]]
+    good_examples: tuple[str, *tuple[str, ...]]
     exclusions: tuple[str, ...] = ()
     autofix: AutofixPolicy = AutofixPolicy.NONE
-
-    def __post_init__(self) -> None:
-        if not self.key or not self.key.replace("-", "").isalnum() or self.key != self.key.lower():
-            msg = "problem key must be non-empty lowercase kebab-case"
-            raise ValueError(msg)
-        for label, value in (("summary", self.summary), ("harm", self.harm)):
-            if not value.strip():
-                msg = f"problem {label} must not be empty"
-                raise ValueError(msg)
-        if not self.languages:
-            msg = "problem must name at least one language"
-            raise ValueError(msg)
-        if not self.bad_examples or not self.good_examples:
-            msg = "problem must contain both bad and good examples"
-            raise ValueError(msg)
 
 
 @dataclass(frozen=True, slots=True)
@@ -415,19 +342,13 @@ class CatalogRule:
     identifier: str
     summary: str
     origin: RuleOrigin
-    languages: frozenset[Language]
+    languages: Languages
     configurable: bool = False
-    documentation: str | None = None
+    documentation: HttpsUrl | None = None
 
     def __post_init__(self) -> None:
         if not self.identifier.strip() or not self.summary.strip():
             msg = "catalog rule identifier and summary must not be empty"
-            raise ValueError(msg)
-        if not self.languages:
-            msg = "catalog rule must name at least one language"
-            raise ValueError(msg)
-        if self.documentation is not None and not self.documentation.startswith("https://"):
-            msg = "catalog documentation must use https"
             raise ValueError(msg)
 
 
@@ -453,15 +374,12 @@ class EvaluationCase:
     language: Language
     source: str = field(repr=False)
     expected: ExpectedOutcome = ExpectedOutcome.NO_MATCH
-    path: PurePosixPath = _DEFAULT_CASE_PATH
+    path: RelativePath = _DEFAULT_CASE_PATH
     private: bool = False
 
     def __post_init__(self) -> None:
         if not self.case_id.strip() or not self.source:
             msg = "evaluation case ID and source must not be empty"
-            raise ValueError(msg)
-        if self.path.is_absolute() or ".." in self.path.parts:
-            msg = "evaluation case paths must be safe relative paths"
             raise ValueError(msg)
 
     @property
@@ -486,5 +404,5 @@ class NativeRuleSpec(RuleDocumentation):
         return f"{self.engine}:{self.rule_id}"
 
     @property
-    def public_examples(self) -> tuple[RuleExample, ...]:
-        return tuple(example for example in self.examples if example.public)
+    def public_examples(self) -> Mapping[str, RuleExample]:
+        return {example_id: example for example_id, example in self.examples.items() if example.public}

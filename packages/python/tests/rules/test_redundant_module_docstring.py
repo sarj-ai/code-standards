@@ -19,10 +19,11 @@ def _check(source: str, path: str = "package/element.py") -> list[Diagnostic]:
 _PUBLIC_EXAMPLES = RedundantModuleDocstring.public_examples()
 
 
-@pytest.mark.parametrize("example", _PUBLIC_EXAMPLES, ids=tuple(e.example_id for e in _PUBLIC_EXAMPLES))
+@pytest.mark.parametrize("example", tuple(_PUBLIC_EXAMPLES.values()), ids=tuple(_PUBLIC_EXAMPLES))
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(RedundantModuleDocstring().check(Path(focus.path), focus.source)) == example.expected_count
+    assert (
+        len(RedundantModuleDocstring().check(Path(example.focus_path), example.focus_source)) == example.expected_count
+    )
 
 
 @pytest.mark.parametrize(

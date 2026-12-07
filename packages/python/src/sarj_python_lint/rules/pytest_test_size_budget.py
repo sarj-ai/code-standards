@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -67,99 +65,77 @@ class PytestTestSizeBudget(Rule):
             "Other with blocks, try/finally cleanup, comprehensions and conditional expressions are allowed.",
             "The budget is a review threshold, not a correctness boundary; integration and scenario tests may legitimately exceed it.",
         ),
-        examples=(
-            RuleExample(
-                example_id="branching-on-a-parameter",
+        examples={
+            "branching-on-a-parameter": RuleExample(
                 title="Split or parametrize instead of branching",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_guard.py",
-                        "import pytest\n\n\n"
-                        "@pytest.mark.parametrize('allowed', [True, False])\n"
-                        "def test_guard(allowed):\n"
-                        "    if allowed:\n"
-                        "        assert check('ok')\n"
-                        "    else:\n"
-                        "        with pytest.raises(ValueError):\n"
-                        "            check('bad')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_guard.py"),
+                files={
+                    "tests/test_guard.py": "import pytest\n\n\n"
+                    "@pytest.mark.parametrize('allowed', [True, False])\n"
+                    "def test_guard(allowed):\n"
+                    "    if allowed:\n"
+                    "        assert check('ok')\n"
+                    "    else:\n"
+                    "        with pytest.raises(ValueError):\n"
+                    "            check('bad')\n"
+                },
+                focus_path="tests/test_guard.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="one-test-per-outcome",
+            "one-test-per-outcome": RuleExample(
                 title="One straight-line test per outcome",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_guard.py",
-                        "import pytest\n\n\n"
-                        "def test_guard_accepts_ok():\n"
-                        "    assert check('ok')\n\n\n"
-                        "def test_guard_rejects_bad():\n"
-                        "    with pytest.raises(ValueError):\n"
-                        "        check('bad')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_guard.py"),
+                files={
+                    "tests/test_guard.py": "import pytest\n\n\n"
+                    "def test_guard_accepts_ok():\n"
+                    "    assert check('ok')\n\n\n"
+                    "def test_guard_rejects_bad():\n"
+                    "    with pytest.raises(ValueError):\n"
+                    "        check('bad')\n"
+                },
+                focus_path="tests/test_guard.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="suppressed-assertion",
+            "suppressed-assertion": RuleExample(
                 title="Let a failed outcome assertion fail the test",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_batch.py",
-                        "from contextlib import suppress\n\n\n"
-                        "def test_settles_one_call():\n"
-                        "    with suppress(AssertionError):\n"
-                        "        assert settled_calls() == 1\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_batch.py"),
+                files={
+                    "tests/test_batch.py": "from contextlib import suppress\n\n\n"
+                    "def test_settles_one_call():\n"
+                    "    with suppress(AssertionError):\n"
+                    "        assert settled_calls() == 1\n"
+                },
+                focus_path="tests/test_batch.py",
                 expected_count=1,
                 public=True,
                 scenario="assertion-failure",
             ),
-            RuleExample(
-                example_id="visible-assertion-failure",
+            "visible-assertion-failure": RuleExample(
                 title="Assert the observed result directly",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_batch.py",
-                        "def test_settles_one_call():\n    assert settled_calls() == 1\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_batch.py"),
+                files={"tests/test_batch.py": "def test_settles_one_call():\n    assert settled_calls() == 1\n"},
+                focus_path="tests/test_batch.py",
                 expected_count=0,
                 public=True,
                 scenario="assertion-failure",
             ),
-            RuleExample(
-                example_id="over-budget",
+            "over-budget": RuleExample(
                 title="Split a test that checks several behaviors",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_cart.py",
-                        "def test_cart():\n"
-                        "    cart = Cart()\n"
-                        + "".join(
-                            f"    cart.add('item-{index}')\n    assert len(cart) == {index + 1}\n" for index in range(8)
-                        ),
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_cart.py"),
+                files={
+                    "tests/test_cart.py": "def test_cart():\n"
+                    "    cart = Cart()\n"
+                    + "".join(
+                        f"    cart.add('item-{index}')\n    assert len(cart) == {index + 1}\n" for index in range(8)
+                    )
+                },
+                focus_path="tests/test_cart.py",
                 expected_count=1,
                 public=False,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

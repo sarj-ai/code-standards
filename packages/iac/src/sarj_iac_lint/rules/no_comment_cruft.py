@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
@@ -15,7 +14,6 @@ from sarj_iac_lint._hcl import (
 from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -106,68 +104,55 @@ class NoCommentCruft(Rule):
             "Tool directives, heredoc bodies, YAML block scalars, and malformed block comments are excluded.",
             "Disabled HCL comment runs must be code-dominant and produce one finding per contiguous run.",
         ),
-        examples=(
-            RuleExample(
-                example_id="commented-resource",
+        examples={
+            "commented-resource": RuleExample(
                 title="Disabled HCL resource",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        '# resource "google_storage_bucket" "old" {\n'
-                        '#   name          = "legacy-artifacts"\n'
-                        '#   location      = "US"\n'
-                        "#   force_destroy = true\n"
-                        "# }\n"
-                        'resource "google_storage_bucket" "new" {}\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": '# resource "google_storage_bucket" "old" {\n'
+                    '#   name          = "legacy-artifacts"\n'
+                    '#   location      = "US"\n'
+                    "#   force_destroy = true\n"
+                    "# }\n"
+                    'resource "google_storage_bucket" "new" {}\n'
+                },
+                focus_path="main.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="reason-comment",
+            "reason-comment": RuleExample(
                 title="Comment explaining an infrastructure constraint",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        "# Keep this bucket in us-central1 for data residency.\n"
-                        'resource "google_storage_bucket" "records" {}\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": "# Keep this bucket in us-central1 for data residency.\n"
+                    'resource "google_storage_bucket" "records" {}\n'
+                },
+                focus_path="main.tf",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="decorative-divider",
+            "decorative-divider": RuleExample(
                 title="Decorative divider around a section title",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.iac("main.tf", '# ==== Networking ====\nmodule "networking" {}\n'),),
-                fixed_files=(ExampleFile.iac("main.tf", '\nmodule "networking" {}\n'),),
-                focus_path=PurePosixPath("main.tf"),
+                files={"main.tf": '# ==== Networking ====\nmodule "networking" {}\n'},
+                fixed_files={"main.tf": '\nmodule "networking" {}\n'},
+                focus_path="main.tf",
                 expected_count=1,
                 scenario="divider",
                 public=True,
             ),
-            RuleExample(
-                example_id="descriptive-section-comment",
+            "descriptive-section-comment": RuleExample(
                 title="Section comment that explains a constraint",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        '# Networking is isolated to preserve the production trust boundary.\nmodule "networking" {}\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": '# Networking is isolated to preserve the production trust boundary.\nmodule "networking" {}\n'
+                },
+                focus_path="main.tf",
                 expected_count=0,
                 scenario="divider",
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

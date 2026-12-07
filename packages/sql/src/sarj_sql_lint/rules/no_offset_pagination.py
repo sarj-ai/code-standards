@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
@@ -8,7 +7,6 @@ from sarj_sql_lint._postgres_ctas import mask_copy_input
 from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -141,38 +139,30 @@ class NoOffsetPagination(Rule):
             "Parenthesized numeric arithmetic and common numeric wrappers preserve dynamic-offset detection. Casts on later arithmetic operands, quoted/multiword type names and arbitrary function bodies remain unresolved.",
             "Dumps, migrations, generated paths or marked files, tests, fixtures, snapshots, ORM calls, bare procedural variables, and ambiguous templates are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="offset-pagination",
+        examples={
+            "offset-pagination": RuleExample(
                 title="Pagination that scans skipped rows",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "queries/events.sql",
-                        "SELECT created_at, id FROM event ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("queries/events.sql"),
+                files={
+                    "queries/events.sql": "SELECT created_at, id FROM event ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2;\n"
+                },
+                focus_path="queries/events.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="cursor-pagination",
+            "cursor-pagination": RuleExample(
                 title="Pagination bounded by a stable cursor",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "queries/events.sql",
-                        "SELECT created_at, id FROM event\n"
-                        "WHERE (created_at, id) < ($1, $2)\n"
-                        "ORDER BY created_at DESC, id DESC LIMIT $3;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("queries/events.sql"),
+                files={
+                    "queries/events.sql": "SELECT created_at, id FROM event\n"
+                    "WHERE (created_at, id) < ($1, $2)\n"
+                    "ORDER BY created_at DESC, id DESC LIMIT $3;\n"
+                },
+                focus_path="queries/events.sql",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -10,7 +10,7 @@ from sarj_standards.libs.linting import embedded_shell, shell_format
 from sarj_standards.libs.linting.devops_programs import block_embeds_program, execution_blocks
 from sarj_standards.libs.linting.devops_tools import checked_tool
 from sarj_standards.libs.linting.shell_ast import parse_shell
-from sarj_standards.libs.rules import EvaluationCase, Language, RuleProblem
+from sarj_standards.libs.rules import EvaluationCase, Language, RuleProblem, problem_key
 
 
 if TYPE_CHECKING:
@@ -18,10 +18,10 @@ if TYPE_CHECKING:
 
 
 PROBLEM = RuleProblem(
-    key="actions-expression-shell-boundaries",
+    key=problem_key("actions-expression-shell-boundaries"),
     summary="Actions interpolation ends outside its single-quoted string literals.",
     harm="Truncated interpolation masks report false shell syntax errors and false embedded programs.",
-    languages=frozenset({Language.SHELL}),
+    languages=(Language.SHELL,),
     bad_examples=("printf '%s\\n' '${{ format('{0}', '}}') }}'\n",),
     good_examples=("printf '%s\\n' '${{ format('{0}', 'value') }}'\n",),
     exclusions=("Expression semantics remain owned by actionlint", "Templated blocks remain check only"),

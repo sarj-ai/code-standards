@@ -23,11 +23,11 @@ def _check(source: str, path: Path = MIGRATION) -> list[Diagnostic]:
 
 @pytest.mark.parametrize(
     "example",
-    NoDuplicateIndex.public_examples(),
-    ids=tuple(example.example_id for example in NoDuplicateIndex.public_examples()),
+    tuple(NoDuplicateIndex.public_examples().values()),
+    ids=tuple(NoDuplicateIndex.public_examples()),
 )
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    assert len(_check(example.focus_file.source, Path(example.focus_file.path))) == example.expected_count
+    assert len(_check(example.focus_source, Path(example.focus_path))) == example.expected_count
 
 
 def test_normalizes_table_method_whitespace_order_and_operator_class() -> None:

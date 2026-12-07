@@ -2,14 +2,12 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, ClassVar, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -68,72 +66,53 @@ class DocstringArgsRestateSignature(Rule):
             "The rule reads Google-style argument sections and requires every documented entry to be a restatement before reporting.",
             "Generated files, runtime-consumed prompt, CLI, and route docstrings, protected facts, and empty machine-generated stubs are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="safe-private-autofix-subset",
+        examples={
+            "safe-private-autofix-subset": RuleExample(
                 title="Unescaped private helper keeps its behavioral contract",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        (
-                            "def outer(value):\n"
-                            "    def _count(tenant_id: str) -> int:\n"
-                            '        """Count active widgets.\n'
-                            "\n"
-                            "        Args:\n"
-                            "            tenant_id: Tenant ID\n"
-                            '        """\n'
-                            "        return 0\n"
-                            "    return _count(value)\n"
-                        ),
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        (
-                            "def outer(value):\n"
-                            "    def _count(tenant_id: str) -> int:\n"
-                            '        """Count active widgets.\n'
-                            '        """\n'
-                            "        return 0\n"
-                            "    return _count(value)\n"
-                        ),
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "def outer(value):\n"
+                    "    def _count(tenant_id: str) -> int:\n"
+                    '        """Count active widgets.\n'
+                    "\n"
+                    "        Args:\n"
+                    "            tenant_id: Tenant ID\n"
+                    '        """\n'
+                    "        return 0\n"
+                    "    return _count(value)\n"
+                },
+                fixed_files={
+                    "app/service.py": "def outer(value):\n"
+                    "    def _count(tenant_id: str) -> int:\n"
+                    '        """Count active widgets.\n'
+                    '        """\n'
+                    "        return 0\n"
+                    "    return _count(value)\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
             ),
-            RuleExample(
-                example_id="argument-restates-signature",
+            "argument-restates-signature": RuleExample(
                 title="Argument description repeats its name",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/widgets.py",
-                        'def count_widgets(tenant_id: str) -> int:\n    """Count active widgets.\n\n    Args:\n        tenant_id: Tenant ID\n    """\n    return 0\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/widgets.py"),
+                files={
+                    "app/widgets.py": 'def count_widgets(tenant_id: str) -> int:\n    """Count active widgets.\n\n    Args:\n        tenant_id: Tenant ID\n    """\n    return 0\n'
+                },
+                focus_path="app/widgets.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="argument-documents-unit",
+            "argument-documents-unit": RuleExample(
                 title="Unit and sentinel semantics add a contract",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/widgets.py",
-                        'def set_timeout(timeout_ms: int) -> None:\n    """Configure request handling.\n\n    Args:\n        timeout_ms: Request deadline in milliseconds; zero disables retries.\n    """\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/widgets.py"),
+                files={
+                    "app/widgets.py": 'def set_timeout(timeout_ms: int) -> None:\n    """Configure request handling.\n\n    Args:\n        timeout_ms: Request deadline in milliseconds; zero disables retries.\n    """\n'
+                },
+                focus_path="app/widgets.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

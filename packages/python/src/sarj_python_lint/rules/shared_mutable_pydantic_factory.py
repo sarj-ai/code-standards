@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from collections import Counter
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -59,36 +57,28 @@ class SharedMutablePydanticFactory(Rule):
             "Factories producing new values, explicit copies, or values derived from validated data are excluded; intentional sharing needs a local suppression.",
             "ERROR requires an inert body of plain field declarations, literal values, docstrings and pass statements. Descriptors, computed members and other class-creation effects retain WARNING because they can replace the source factory.",
         ),
-        examples=(
-            RuleExample(
-                example_id="captured-list",
+        examples={
+            "captured-list": RuleExample(
                 title="A factory returns the same mutable list for every model",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from pydantic import BaseModel, Field\nSHARED = []\nclass Model(BaseModel):\n    values: list[int] = Field(default_factory=lambda: SHARED)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from pydantic import BaseModel, Field\nSHARED = []\nclass Model(BaseModel):\n    values: list[int] = Field(default_factory=lambda: SHARED)\n"
+                },
+                focus_path="app/models.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="fresh-list",
+            "fresh-list": RuleExample(
                 title="The factory creates an independent list",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from pydantic import BaseModel, Field\nclass Model(BaseModel):\n    values: list[int] = Field(default_factory=list)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from pydantic import BaseModel, Field\nclass Model(BaseModel):\n    values: list[int] = Field(default_factory=list)\n"
+                },
+                focus_path="app/models.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

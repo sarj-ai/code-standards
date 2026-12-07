@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -14,7 +13,6 @@ from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -65,55 +63,43 @@ class NoRedundantNullability(Rule):
             "Named nullability constraints, duplicate or conflicting declarations, serial types, generated columns and identity columns are excluded. Only a primary key declared on the same column proves redundant NOT NULL; table-level keys are not inferred.",
             "Autofix removes only an unnamed plain NULL clause on the same physical line as its column declaration, preserving comments and line endings. Redundant NOT NULL remains manual because catalog constraints and their dependencies may be intentional. DEFAULT NULL and NULL predicates retain their meaning.",
         ),
-        examples=(
-            RuleExample(
-                example_id="redundant-null",
+        examples={
+            "redundant-null": RuleExample(
                 title="Nullable columns need no NULL clause",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.sql("migrations/001_item.sql", "CREATE TABLE item (note TEXT NULL);\n"),),
-                fixed_files=(ExampleFile.sql("migrations/001_item.sql", "CREATE TABLE item (note TEXT);\n"),),
-                focus_path=PurePosixPath("migrations/001_item.sql"),
+                files={"migrations/001_item.sql": "CREATE TABLE item (note TEXT NULL);\n"},
+                fixed_files={"migrations/001_item.sql": "CREATE TABLE item (note TEXT);\n"},
+                focus_path="migrations/001_item.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="primary-key-nullability",
+            "primary-key-nullability": RuleExample(
                 scenario="primary-key-nullability",
                 title="An inline primary key already enforces NOT NULL",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/001_item.sql", "CREATE TABLE item (id INTEGER PRIMARY KEY NOT NULL);\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/001_item.sql"),
+                files={"migrations/001_item.sql": "CREATE TABLE item (id INTEGER PRIMARY KEY NOT NULL);\n"},
+                focus_path="migrations/001_item.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="primary-key-only",
+            "primary-key-only": RuleExample(
                 scenario="primary-key-nullability",
                 title="Keep the primary key without an extra nullability declaration",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.sql("migrations/001_item.sql", "CREATE TABLE item (id INTEGER PRIMARY KEY);\n"),),
-                focus_path=PurePosixPath("migrations/001_item.sql"),
+                files={"migrations/001_item.sql": "CREATE TABLE item (id INTEGER PRIMARY KEY);\n"},
+                focus_path="migrations/001_item.sql",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="implicit-nullability",
+            "implicit-nullability": RuleExample(
                 title="Keep only constraints that change nullability",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/001_item.sql", "CREATE TABLE item (id INTEGER PRIMARY KEY, note TEXT);\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/001_item.sql"),
+                files={"migrations/001_item.sql": "CREATE TABLE item (id INTEGER PRIMARY KEY, note TEXT);\n"},
+                focus_path="migrations/001_item.sql",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

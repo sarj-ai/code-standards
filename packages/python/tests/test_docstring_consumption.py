@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, RuleProblem
+from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, RuleProblem, problem_key
 
 from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rules.redundant_class_docstring import RedundantClassDocstring
@@ -9,10 +9,10 @@ from sarj_python_lint.rules.redundant_docstring import RedundantDocstring
 
 
 PROBLEM = RuleProblem(
-    key="shared-runtime-docstring-consumption",
+    key=problem_key("shared-runtime-docstring-consumption"),
     summary="Class and function docstring rules must preserve every recognized runtime reader.",
     harm="Diverging analysis can recommend removing docstrings that affect runtime output.",
-    languages=frozenset({Language.PYTHON}),
+    languages=(Language.PYTHON,),
     bad_examples=('class RetryPolicy:\n    """Retry policy."""\n    attempts = 3\n',),
     good_examples=('class RetryPolicy:\n    """Retry policy."""\n    attempts = 3\nhelp(RetryPolicy)\n',),
 )

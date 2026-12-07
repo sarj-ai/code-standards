@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -86,26 +84,24 @@ class NoRawRedirectTargetCheck(Rule):
             ),
             "Tests and generated files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="leading-slash-check",
+        examples={
+            "leading-slash-check": RuleExample(
                 title="A leading-slash check lets a scheme-relative target through",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/login.py", _BAD),),
-                focus_path=PurePosixPath("app/login.py"),
+                files={"app/login.py": _BAD},
+                focus_path="app/login.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="shared-helper",
+            "shared-helper": RuleExample(
                 title="The redirect target goes through a shared helper",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/login.py", _GOOD),),
-                focus_path=PurePosixPath("app/login.py"),
+                files={"app/login.py": _GOOD},
+                focus_path="app/login.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

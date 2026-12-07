@@ -1,17 +1,21 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from importlib import import_module
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
-from sarj_rule_contracts.contracts import RuleId
+from sarj_rule_contracts.contracts import ExpectedOutcome, RuleId, relative_path
 
 
 if TYPE_CHECKING:
     from sarj_rule_contracts.contracts import NativeRuleSpec, RuleExample
+
+
+_SCENARIO = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,88 +32,110 @@ type ExampleFixer = Callable[[Path, Path, str], str]
 
 
 def verify_examples(
-    examples: Sequence[RuleExample],
+    examples: Mapping[str, RuleExample],
     analyze: ExampleAnalyzer,
     *,
     expected_code: str | None = None,
     fix: ExampleFixer | None = None,
 ) -> int:
-    public_outcomes = {example.outcome.value for example in examples if example.public}
+    public_outcomes = {example.outcome.value for example in examples.values() if example.public}
     if public_outcomes != {"match", "no-match"}:
         msg = "rule requires public match and no-match examples"
         raise ValueError(msg)
-    for example in examples:
-        _verify_supported_setup(example, fix_available=fix is not None)
+    for example_id, example in examples.items():
+        _verify_authored(example_id, example, fix_available=fix is not None)
         with TemporaryDirectory(prefix="sarj-rule-example-") as directory:
             root = Path(directory).resolve()
             (root / ".git").mkdir()
-            for file in example.files:
-                path = root / file.path
+            for name, source in example.files.items():
+                path = root / relative_path(name)
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(file.source, encoding="utf-8", newline="")
+                path.write_text(source, encoding="utf-8", newline="")
             focus = root / example.focus_path
             findings = [finding for finding in analyze(root, focus) if finding.path.resolve() == focus.resolve()]
-            _verify_findings(example, findings, expected_code)
+            _verify_findings(example_id, example, findings, expected_code)
             if example.fixed_files and fix is not None:
-                _verify_fixes(example, root, analyze, fix)
+                _verify_fixes(example_id, example, root, analyze, fix)
     return len(examples)
 
 
-def _verify_supported_setup(example: RuleExample, *, fix_available: bool) -> None:
+def _verify_authored(example_id: str, example: RuleExample, *, fix_available: bool) -> None:
+    _verify_shape(example_id, example)
+    if not example.title.strip():
+        msg = f"{example_id}: example title must not be empty"
+        raise ValueError(msg)
+    if not all((*example.files.values(), *example.fixed_files.values())):
+        msg = f"{example_id}: example file source must not be empty"
+        raise ValueError(msg)
+    for name in (*example.files, *example.fixed_files):
+        relative_path(name)
     if example.fixed_files and not fix_available:
-        msg = f"{example.example_id}: this analyzer has no fix adapter"
+        msg = f"{example_id}: this analyzer has no fix adapter"
         raise ValueError(msg)
     if example.rule_options_json is not None:
-        msg = f"{example.example_id}: this analyzer has no rule options adapter"
+        msg = f"{example_id}: this analyzer has no rule options adapter"
         raise ValueError(msg)
     if example.installed_dependencies:
-        msg = f"{example.example_id}: this analyzer has no installed dependency adapter"
+        msg = f"{example_id}: this analyzer has no installed dependency adapter"
         raise ValueError(msg)
 
 
-def _verify_fixes(example: RuleExample, root: Path, analyze: ExampleAnalyzer, fix: ExampleFixer) -> None:
-    expected = {file.path: file.source for file in example.files}
-    if any(file.path not in expected for file in example.fixed_files):
-        msg = f"{example.example_id}: source fix adapter cannot create files"
+def _verify_shape(example_id: str, example: RuleExample) -> None:
+    if not _SCENARIO.fullmatch(example.scenario):
+        msg = f"{example_id}: example scenario must be non-empty lowercase kebab-case"
         raise ValueError(msg)
-    expected.update({file.path: file.source for file in example.fixed_files})
-    for file in example.files:
-        path = root / file.path
-        actual = fix(root, path, file.source)
-        if actual != expected[file.path]:
-            msg = f"{example.example_id}: unexpected fixed source for {file.path}"
+    if example.focus_path not in example.files:
+        msg = f"{example_id}: example focus path must name one example file"
+        raise ValueError(msg)
+    if (example.expected_count > 0) is not (example.outcome is ExpectedOutcome.MATCH) or example.expected_count < 0:
+        msg = f"{example_id}: matching examples must expect diagnostics and non-matching examples none"
+        raise ValueError(msg)
+
+
+def _verify_fixes(
+    example_id: str, example: RuleExample, root: Path, analyze: ExampleAnalyzer, fix: ExampleFixer
+) -> None:
+    if any(name not in example.files for name in example.fixed_files):
+        msg = f"{example_id}: source fix adapter cannot create files"
+        raise ValueError(msg)
+    expected = {**example.files, **example.fixed_files}
+    for name, source in example.files.items():
+        if fix(root, root / name, source) != expected[name]:
+            msg = f"{example_id}: unexpected fixed source for {name}"
             raise ValueError(msg)
     for name, source in expected.items():
         (root / name).write_text(source, encoding="utf-8", newline="")
     for name, source in expected.items():
         if fix(root, root / name, source) != source:
-            msg = f"{example.example_id}: fix does not converge for {name}"
+            msg = f"{example_id}: fix does not converge for {name}"
             raise ValueError(msg)
     focus = root / example.focus_path
     if any(finding.path.resolve() == focus.resolve() for finding in analyze(root, focus)):
-        msg = f"{example.example_id}: fixed source still reports the selected rule"
+        msg = f"{example_id}: fixed source still reports the selected rule"
         raise ValueError(msg)
 
 
-def _verify_findings(example: RuleExample, findings: Sequence[ExampleFinding], expected_code: str | None) -> None:
-    lines = example.focus_file.source.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+def _verify_findings(
+    example_id: str, example: RuleExample, findings: Sequence[ExampleFinding], expected_code: str | None
+) -> None:
+    lines = example.focus_source.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     if any(
         not 1 <= finding.line <= len(lines)
         or not 1 <= finding.col <= len(lines[finding.line - 1].encode("utf-8")) + 1
         or not finding.code.strip()
         for finding in findings
     ):
-        msg = f"{example.example_id}: invalid diagnostic location or code"
+        msg = f"{example_id}: invalid diagnostic location or code"
         raise ValueError(msg)
     if expected_code is not None and any(finding.code != expected_code for finding in findings):
-        msg = f"{example.example_id}: unexpected diagnostic code; expected {expected_code}"
+        msg = f"{example_id}: unexpected diagnostic code; expected {expected_code}"
         raise ValueError(msg)
     locations = {(finding.line, finding.col, finding.code) for finding in findings}
     if len(locations) != len(findings):
-        msg = f"{example.example_id}: duplicate diagnostic locations"
+        msg = f"{example_id}: duplicate diagnostic locations"
         raise ValueError(msg)
     if len(findings) != example.expected_count:
-        msg = f"{example.example_id}: expected {example.expected_count} diagnostics, found {len(findings)}"
+        msg = f"{example_id}: expected {example.expected_count} diagnostics, found {len(findings)}"
         raise ValueError(msg)
 
 
@@ -154,7 +180,10 @@ def verify_native_rule(rule: type[NativeRule], analyze: NativeAnalyzer, *, fix: 
     def run(_root: Path, focus: Path) -> list[ExampleFinding]:
         return [ExampleFinding(d.path, d.line, d.col, d.code, d.message) for d in analyze([rule.id], [focus])]
 
-    if fix is None and any(example.fixed_files for example in spec.examples):
+    if any(not limitation.strip() for limitation in spec.limitations):
+        msg = f"{rule.id}: rule limitations must not be empty"
+        raise ValueError(msg)
+    if fix is None and any(example.fixed_files for example in spec.examples.values()):
         module = import_module(f"{rule.__module__.partition('.')[0]}.autofix")
         if not isinstance(module, _NativeFixer):
             msg = f"{rule.id}: missing native fix adapter"

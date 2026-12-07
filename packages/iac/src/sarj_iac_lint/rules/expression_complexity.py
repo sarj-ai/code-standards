@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_iac_lint._hcl import template_expressions, tokens
@@ -8,7 +7,6 @@ from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -62,62 +60,49 @@ class ExpressionComplexity(Rule):
             "Does not limit variable counts or prove that a necessary security check can be deleted. Malformed HCL is left to native validation.",
             "Conditional safe fixes reuse the existing bounded, same-type literal-conditional evaluator for a complete single-line attribute in an unlabelled top-level locals block. Symbolic expressions, real validation, mixed scalar types, escapes, templates and values outside the evaluator bounds remain manual.",
         ),
-        examples=(
-            RuleExample(
-                example_id="closed-literal-tree",
+        examples={
+            "closed-literal-tree": RuleExample(
                 scenario="closed-literal-tree",
                 title="Fold a complete literal conditional tree",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        "locals {\n  value = true ? (true ? (true ? (true ? (true ? (true ? (true ? (1) : 2) : 2) : 2) : 2) : 2) : 2) : 2\n}\n",
-                    ),
-                ),
-                fixed_files=(ExampleFile.iac("main.tf", "locals {\n  value = 1\n}\n"),),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": "locals {\n  value = true ? (true ? (true ? (true ? (true ? (true ? (true ? (1) : 2) : 2) : 2) : 2) : 2) : 2) : 2\n}\n"
+                },
+                fixed_files={"main.tf": "locals {\n  value = 1\n}\n"},
+                focus_path="main.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="closed-literal-tree-fixed",
+            "closed-literal-tree-fixed": RuleExample(
                 scenario="closed-literal-tree",
                 title="The selected literal retains its scalar type",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.iac("main.tf", "locals {\n  value = 1\n}\n"),),
-                focus_path=PurePosixPath("main.tf"),
+                files={"main.tf": "locals {\n  value = 1\n}\n"},
+                focus_path="main.tf",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="large-predicate",
+            "large-predicate": RuleExample(
                 title="A statement combines too many independent checks",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        "locals {\n  ready = var.a > 0 && var.b > 0 && var.c > 0 && var.d > 0 && var.e > 0 && var.f > 0 && var.g > 0\n}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": "locals {\n  ready = var.a > 0 && var.b > 0 && var.c > 0 && var.d > 0 && var.e > 0 && var.f > 0 && var.g > 0\n}\n"
+                },
+                focus_path="main.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="small-domain-check",
+            "small-domain-check": RuleExample(
                 title="A small range validation remains readable",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "variables.tf",
-                        'variable "port" {\n  type = number\n  validation {\n    condition = var.port > 0 && var.port < 65536\n    error_message = "Supply a valid port."\n  }\n}\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("variables.tf"),
+                files={
+                    "variables.tf": 'variable "port" {\n  type = number\n  validation {\n    condition = var.port > 0 && var.port < 65536\n    error_message = "Supply a valid port."\n  }\n}\n'
+                },
+                focus_path="variables.tf",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

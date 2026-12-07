@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, final, override
 
@@ -9,7 +8,6 @@ from sarj_iac_lint._hcl import blocks, literal_string, strip_outer_parentheses, 
 from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -69,50 +67,42 @@ class NoMockedTerraformTestOracle(Rule):
                 "JSON test syntax, provider-scoped overrides, and dynamic expressions are also excluded."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="direct-override-reassertion",
+        examples={
+            "direct-override-reassertion": RuleExample(
                 title="Assertion repeats its own module output override",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "tests/routing.tftest.hcl",
-                        "override_module {\n"
-                        "  target = module.storage\n"
-                        '  outputs = { arn = "fixture-arn" }\n'
-                        "}\n\n"
-                        'run "routing" {\n'
-                        "  assert {\n"
-                        '    condition     = module.storage.arn == "fixture-arn"\n'
-                        '    error_message = "ARN mismatch"\n'
-                        "  }\n"
-                        "}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/routing.tftest.hcl"),
+                files={
+                    "tests/routing.tftest.hcl": "override_module {\n"
+                    "  target = module.storage\n"
+                    '  outputs = { arn = "fixture-arn" }\n'
+                    "}\n\n"
+                    'run "routing" {\n'
+                    "  assert {\n"
+                    '    condition     = module.storage.arn == "fixture-arn"\n'
+                    '    error_message = "ARN mismatch"\n'
+                    "  }\n"
+                    "}\n"
+                },
+                focus_path="tests/routing.tftest.hcl",
                 expected_count=1,
                 public=True,
                 scenario="terraform-provider-evidence",
             ),
-            RuleExample(
-                example_id="mock-backed-configuration-test",
+            "mock-backed-configuration-test": RuleExample(
                 title="Empty mock provider validates configured plan behavior",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "tests/routing.tftest.hcl",
-                        'mock_provider "aws" {}\n\n'
-                        'run "routing" {\n  command = plan\n\n'
-                        "  assert {\n    condition     = aws_s3_bucket.main.bucket == var.bucket_name\n"
-                        '    error_message = "bucket configuration drifted"\n  }\n}\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/routing.tftest.hcl"),
+                files={
+                    "tests/routing.tftest.hcl": 'mock_provider "aws" {}\n\n'
+                    'run "routing" {\n  command = plan\n\n'
+                    "  assert {\n    condition     = aws_s3_bucket.main.bucket == var.bucket_name\n"
+                    '    error_message = "bucket configuration drifted"\n  }\n}\n'
+                },
+                focus_path="tests/routing.tftest.hcl",
                 expected_count=0,
                 public=True,
                 scenario="terraform-provider-evidence",
             ),
-        ),
+        },
     )
     description = documentation.summary
 

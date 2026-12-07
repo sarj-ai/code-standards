@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -32,7 +30,7 @@ _BODY = frozenset({"fastapi.Body", "fastapi.param_functions.Body"})
 _DEPENDS = frozenset({"fastapi.Depends", "fastapi.param_functions.Depends"})
 _ANNOTATED = frozenset({"typing.Annotated", "typing_extensions.Annotated"})
 _CONFIG_SOURCES = frozenset({"pydantic", "pydantic.config"})
-_EXAMPLE_PATH = PurePosixPath("app/templates.py")
+_EXAMPLE_PATH = "app/templates.py"
 _BAD = """\
 from typing import Annotated
 
@@ -96,26 +94,24 @@ class PreserveJsonMergePatchNulls(Rule):
                 "Other serializers and dump options are excluded."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="lost-explicit-merge-patch-null",
+        examples={
+            "lost-explicit-merge-patch-null": RuleExample(
                 title="A model update drops an explicit clear",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python(_EXAMPLE_PATH, _BAD),),
+                files={_EXAMPLE_PATH: _BAD},
                 focus_path=_EXAMPLE_PATH,
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="preserved-explicit-merge-patch-null",
+            "preserved-explicit-merge-patch-null": RuleExample(
                 title="A model update preserves an explicit clear",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python(_EXAMPLE_PATH, _GOOD),),
+                files={_EXAMPLE_PATH: _GOOD},
                 focus_path=_EXAMPLE_PATH,
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -2,17 +2,18 @@ from __future__ import annotations
 
 from dataclasses import replace
 import json
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import re
 import subprocess
 from typing import TYPE_CHECKING
 import warnings
 
 import pytest
+from sarj_rule_contracts import relative_path
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
-from sarj_python_lint.rule_base import Diagnostic, ExampleFile, ExampleOutcome, Rule, RuleExample, Severity
+from sarj_python_lint.rule_base import Diagnostic, ExampleOutcome, Rule, RuleExample, Severity
 from sarj_python_lint.rules import REGISTRY
 
 
@@ -31,11 +32,11 @@ _LEDGER_PATH = Path(__file__).parent / "code_ledger.json"
 _RULES_DIR = "packages/python/src/sarj_python_lint/rules"
 
 _AUTHORED_EXAMPLES = tuple(
-    (rule_id, example)
+    (rule_id, example_id, example)
     for rule_id, rule in sorted(REGISTRY.items())
     for documentation in (rule.documentation,)
     if documentation is not None
-    for example in documentation.examples
+    for example_id, example in documentation.examples.items()
 )
 
 _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
@@ -231,32 +232,31 @@ def test_every_rule_has_valid_source_owned_documentation() -> None:
         assert spec.rule_id == rule_id
         assert spec.code == REGISTRY[rule_id].code
         assert spec.summary == REGISTRY[rule_id].description
-        assert {example.outcome for example in spec.public_examples} == {"match", "no-match"}
+        assert {example.outcome for example in spec.public_examples.values()} == {"match", "no-match"}
 
     for (rule_id, example_id), expected_severity in _PUBLIC_MATCH_SEVERITIES.items():
         spec = documented[rule_id]
         assert spec is not None
         assert spec.default_level is Severity.ERROR
-        examples = [example for example in spec.public_examples if example.example_id == example_id]
-        assert len(examples) == 1, f"{rule_id}:{example_id}: severity oracle must name one public example"
-        assert examples[0].outcome is ExampleOutcome.MATCH
+        assert example_id in spec.public_examples, f"{rule_id}:{example_id}: severity oracle must name a public example"
+        assert spec.public_examples[example_id].outcome is ExampleOutcome.MATCH
         assert expected_severity is Severity.WARNING
 
 
 @pytest.mark.parametrize(
-    ("rule_id", "example"),
+    ("rule_id", "example_id", "example"),
     _AUTHORED_EXAMPLES,
-    ids=tuple(f"{rule_id}:{example.example_id}" for rule_id, example in _AUTHORED_EXAMPLES),
+    ids=tuple(f"{rule_id}:{example_id}" for rule_id, example_id, _ in _AUTHORED_EXAMPLES),
 )
-def test_authored_example_files_compile_as_python(rule_id: RuleId, example: RuleExample) -> None:
-    for file in example.files:
-        if file.path.suffix == ".py":
+def test_authored_example_files_compile_as_python(rule_id: RuleId, example_id: str, example: RuleExample) -> None:
+    for name, source in example.files.items():
+        if name.endswith(".py"):
             try:
                 compile(  # sarj-noqa: SARJ557 -- Compile reviewed fixtures to validate compiler behavior and transformation equivalence.
-                    file.source, str(file.path), "exec", dont_inherit=True
+                    source, name, "exec", dont_inherit=True
                 )
             except SyntaxError as error:
-                pytest.fail(f"{rule_id}:{example.example_id}:{file.path}: invalid Python example: {error}")
+                pytest.fail(f"{rule_id}:{example_id}:{name}: invalid Python example: {error}")
 
 
 @pytest.mark.parametrize("rule_id", sorted(REGISTRY))
@@ -276,10 +276,10 @@ def _analyze_example(rule_id: RuleId, example: RuleExample, root: Path) -> list[
     root.mkdir(parents=True, exist_ok=True)
     (root / "pyproject.toml").touch(exist_ok=True)
     paths: list[Path] = []
-    for item in example.files:
-        target = root / item.path
+    for name, source in example.files.items():
+        target = root / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(item.source, encoding="utf-8")
+        target.write_text(source, encoding="utf-8")
         if target.suffix == ".py":
             paths.append(target)
     focus = root / example.focus_path
@@ -295,29 +295,30 @@ def _analyze_example(rule_id: RuleId, example: RuleExample, root: Path) -> list[
 def test_example_source_quoted_as_data_is_not_executed(rule_id: RuleId, tmp_path: Path) -> None:
     documentation = REGISTRY[rule_id].documentation
     assert documentation is not None
-    for example in documentation.examples:
-        files = tuple(
-            replace(file, source=f"_source_example = {file.source!r}\n") if file.path == example.focus_path else file
-            for file in example.files
-        )
+    for example_id, example in documentation.examples.items():
+        files = {**example.files, example.focus_path: f"_source_example = {example.focus_source!r}\n"}
         quoted = replace(example, files=files, outcome=ExampleOutcome.NO_MATCH, expected_count=0)
-        findings = _analyze_example(rule_id, quoted, tmp_path / example.example_id)
-        assert findings == [], f"{rule_id}:{example.example_id}: example data was treated as executable source"
+        findings = _analyze_example(rule_id, quoted, tmp_path / example_id)
+        assert findings == [], f"{rule_id}:{example_id}: example data was treated as executable source"
 
 
 @pytest.mark.parametrize("rule_id", sorted(REGISTRY.keys() - _warning_python_rule_ids()))
 def test_error_level_python_rules_emit_blocking_public_examples(tmp_path: Path, rule_id: RuleId) -> None:
-    examples = [example for example in REGISTRY[rule_id].public_examples() if example.outcome is ExampleOutcome.MATCH]
+    examples = {
+        example_id: example
+        for example_id, example in REGISTRY[rule_id].public_examples().items()
+        if example.outcome is ExampleOutcome.MATCH
+    }
     assert examples, f"{rule_id}: no published rejecting example to test severity"
-    assert any((rule_id, example.example_id) not in _PUBLIC_MATCH_SEVERITIES for example in examples), (
+    assert any((rule_id, example_id) not in _PUBLIC_MATCH_SEVERITIES for example_id in examples), (
         f"{rule_id}: no blocking public match example"
     )
-    for example in examples:
-        findings = _analyze_example(rule_id, example, tmp_path.parent / "error-examples" / rule_id / example.example_id)
-        assert len(findings) == example.expected_count, f"{rule_id}:{example.example_id}"
-        expected_severity = _PUBLIC_MATCH_SEVERITIES.get((rule_id, example.example_id), Severity.ERROR)
+    for example_id, example in examples.items():
+        findings = _analyze_example(rule_id, example, tmp_path.parent / "error-examples" / rule_id / example_id)
+        assert len(findings) == example.expected_count, f"{rule_id}:{example_id}"
+        expected_severity = _PUBLIC_MATCH_SEVERITIES.get((rule_id, example_id), Severity.ERROR)
         assert all(diagnostic.severity is expected_severity for diagnostic in findings), (
-            f"{rule_id}:{example.example_id}: expected {expected_severity.value} diagnostics"
+            f"{rule_id}:{example_id}: expected {expected_severity.value} diagnostics"
         )
         if expected_severity is Severity.WARNING:
             assert all(diagnostic.fixes == () for diagnostic in findings)
@@ -325,26 +326,22 @@ def test_error_level_python_rules_emit_blocking_public_examples(tmp_path: Path, 
 
 def test_rule_examples_are_private_by_default_path_aware_and_multi_file() -> None:
     example = RuleExample(
-        example_id="cross-module-case",
         title="Cross-module fixture",
         outcome=ExampleOutcome.NO_MATCH,
-        files=(
-            ExampleFile.python("app/service.py", "from .types import Item\n"),
-            ExampleFile.python("app/types.py", "class Item: ...\n"),
-        ),
-        focus_path=PurePosixPath("app/service.py"),
+        files={"app/service.py": "from .types import Item\n", "app/types.py": "class Item: ...\n"},
+        focus_path="app/service.py",
         expected_count=0,
     )
 
     assert example.public is False
-    assert example.focus_file.path == PurePosixPath("app/service.py")
+    assert example.focus_path == "app/service.py"
     assert len(example.files) == 2
 
 
 @pytest.mark.parametrize("path", ["/private/source.py", "../outside.py", "app/../../outside.py"])
 def test_rule_example_files_reject_unsafe_paths(path: str) -> None:
     with pytest.raises(ValueError, match="safe relative paths"):
-        ExampleFile.python(path, "value = 1\n")
+        relative_path(path)
 
 
 def test_no_two_rules_share_a_code() -> None:

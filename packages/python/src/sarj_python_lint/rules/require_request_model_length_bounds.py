@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -106,26 +104,24 @@ class RequireRequestModelLengthBounds(Rule):
             ),
             "Parameters injected with Depends, Security, Header or Cookie, tests and generated files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="unbounded-request-string",
+        examples={
+            "unbounded-request-string": RuleExample(
                 title="A request string accepts empty and oversized values",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/reports.py", _BAD),),
-                focus_path=PurePosixPath("app/reports.py"),
+                files={"app/reports.py": _BAD},
+                focus_path="app/reports.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="bounded-request-string",
+            "bounded-request-string": RuleExample(
                 title="The request string declares both bounds",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/reports.py", _GOOD),),
-                focus_path=PurePosixPath("app/reports.py"),
+                files={"app/reports.py": _GOOD},
+                focus_path="app/reports.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

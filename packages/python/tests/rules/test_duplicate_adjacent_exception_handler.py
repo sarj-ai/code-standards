@@ -112,12 +112,12 @@ def test_labeled_cases(case: EvaluationCase) -> None:
 
 @pytest.mark.parametrize(
     "example",
-    DuplicateAdjacentExceptionHandler.public_examples(),
-    ids=tuple(example.example_id for example in DuplicateAdjacentExceptionHandler.public_examples()),
+    tuple(DuplicateAdjacentExceptionHandler.public_examples().values()),
+    ids=tuple(DuplicateAdjacentExceptionHandler.public_examples()),
 )
 def test_public_examples(example: RuleExample) -> None:
     assert (
-        len(DuplicateAdjacentExceptionHandler().check(Path(example.focus_path), example.focus_file.source))
+        len(DuplicateAdjacentExceptionHandler().check(Path(example.focus_path), example.focus_source))
         == example.expected_count
     )
 

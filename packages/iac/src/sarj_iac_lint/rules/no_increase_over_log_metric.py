@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -9,7 +8,6 @@ from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -60,42 +58,34 @@ class NoIncreaseOverLogMetric(Rule):
             ),
             "Metrics reached through module inputs, variables, `each.value` or `format()` are not followed, and only `increase` is checked, not `rate`.",
         ),
-        examples=(
-            RuleExample(
-                example_id="increase-over-log-metric",
+        examples={
+            "increase-over-log-metric": RuleExample(
                 title="An alert applies increase to a log-based metric",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'resource "google_monitoring_alert_policy" "errors" {\n  conditions {\n'
-                        "    condition_prometheus_query_language {\n"
-                        '      query = "sum(increase({\\"logging.googleapis.com/user/errors\\"}[10m])) > 0"\n'
-                        "    }\n  }\n}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'resource "google_monitoring_alert_policy" "errors" {\n  conditions {\n'
+                    "    condition_prometheus_query_language {\n"
+                    '      query = "sum(increase({\\"logging.googleapis.com/user/errors\\"}[10m])) > 0"\n'
+                    "    }\n  }\n}\n"
+                },
+                focus_path="main.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="sum-over-time",
+            "sum-over-time": RuleExample(
                 title="An alert sums the log-based metric over the window",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'resource "google_monitoring_alert_policy" "errors" {\n  conditions {\n'
-                        "    condition_prometheus_query_language {\n"
-                        '      query = "sum(sum_over_time({\\"logging.googleapis.com/user/errors\\"}[10m])) > 0"\n'
-                        "    }\n  }\n}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'resource "google_monitoring_alert_policy" "errors" {\n  conditions {\n'
+                    "    condition_prometheus_query_language {\n"
+                    '      query = "sum(sum_over_time({\\"logging.googleapis.com/user/errors\\"}[10m])) > 0"\n'
+                    "    }\n  }\n}\n"
+                },
+                focus_path="main.tf",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

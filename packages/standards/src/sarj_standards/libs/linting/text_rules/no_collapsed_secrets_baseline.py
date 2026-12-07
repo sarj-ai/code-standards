@@ -2,19 +2,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
 from sarj_standards.libs.linting.text_rule_base import Finding, Rule, RuleMeta
-from sarj_standards.libs.rules import DefaultLevel, ExampleFile, ExpectedOutcome, Language, RuleCategory, RuleExample
+from sarj_standards.libs.rules import DefaultLevel, ExpectedOutcome, Language, RuleCategory, RuleExample
 
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 
-_EXAMPLE_PATH = PurePosixPath(".gitattributes")
+_EXAMPLE_PATH = ".gitattributes"
 _HIDING = frozenset({"linguist-generated", "linguist-vendored"})
 _SIZE_EXCLUDED = re.compile(r"(?:^|-)size-(?:excluded?|exclusion|ignored?)$")
 _BASELINE_NAMES = (
@@ -72,26 +71,24 @@ class NoCollapsedSecretsBaseline(Rule):
             ),
         ),
         references=("https://git-scm.com/docs/gitattributes",),
-        examples=(
-            RuleExample(
-                example_id="generated-secrets-baseline",
+        examples={
+            "generated-secrets-baseline": RuleExample(
                 title="A collapsed secrets baseline hides new entries",
                 outcome=ExpectedOutcome.MATCH,
-                files=(ExampleFile(path=_EXAMPLE_PATH, source=".secrets.baseline linguist-generated=true\n"),),
+                files={_EXAMPLE_PATH: ".secrets.baseline linguist-generated=true\n"},
                 focus_path=_EXAMPLE_PATH,
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="visible-secrets-baseline",
+            "visible-secrets-baseline": RuleExample(
                 title="Only unrelated generated files are collapsed",
                 outcome=ExpectedOutcome.NO_MATCH,
-                files=(ExampleFile(path=_EXAMPLE_PATH, source="dist/** linguist-generated=true\n"),),
+                files={_EXAMPLE_PATH: "dist/** linguist-generated=true\n"},
                 focus_path=_EXAMPLE_PATH,
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
 
     @override

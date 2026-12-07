@@ -2,14 +2,12 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -147,109 +145,80 @@ class NoSelectStar(Rule):
             "Dynamic SQL and SQLAlchemy expression trees are not analyzed; bounded CTE wildcards may require a documented suppression.",
             "Autofix only expands a complete single-row integer VALUES query with authored quoted column names, directly consumed by a fresh default psycopg Connection in a closed source-owned function. Other projections remain manual.",
         ),
-        examples=(
-            RuleExample(
-                example_id="safe-autofix",
+        examples={
+            "safe-autofix": RuleExample(
                 title="Expand the authored columns of an owned literal relation",
                 outcome=ExampleOutcome.MATCH,
                 scenario="owned-literal-projection",
-                files=(
-                    ExampleFile.python(
-                        "app/literal_rows.py",
-                        "from psycopg import Connection\n"
-                        "def literal_rows():\n"
-                        "    with Connection.connect() as connection:\n"
-                        '        return connection.execute(\'SELECT * FROM (VALUES (1, 2)) AS "authored"("a", "b")\').fetchall()\n',
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/literal_rows.py",
-                        "from psycopg import Connection\n"
-                        "def literal_rows():\n"
-                        "    with Connection.connect() as connection:\n"
-                        '        return connection.execute(\'SELECT "authored"."a", "authored"."b" FROM (VALUES (1, 2)) AS "authored"("a", "b")\').fetchall()\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/literal_rows.py"),
+                files={
+                    "app/literal_rows.py": "from psycopg import Connection\n"
+                    "def literal_rows():\n"
+                    "    with Connection.connect() as connection:\n"
+                    '        return connection.execute(\'SELECT * FROM (VALUES (1, 2)) AS "authored"("a", "b")\').fetchall()\n'
+                },
+                fixed_files={
+                    "app/literal_rows.py": "from psycopg import Connection\n"
+                    "def literal_rows():\n"
+                    "    with Connection.connect() as connection:\n"
+                    '        return connection.execute(\'SELECT "authored"."a", "authored"."b" FROM (VALUES (1, 2)) AS "authored"("a", "b")\').fetchall()\n'
+                },
+                focus_path="app/literal_rows.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="owned-literal-explicit-projection",
+            "owned-literal-explicit-projection": RuleExample(
                 title="Preserve the explicit authored literal columns",
                 outcome=ExampleOutcome.NO_MATCH,
                 scenario="owned-literal-projection",
-                files=(
-                    ExampleFile.python(
-                        "app/literal_rows.py",
-                        "from psycopg import Connection\n"
-                        "def literal_rows():\n"
-                        "    with Connection.connect() as connection:\n"
-                        '        return connection.execute(\'SELECT "authored"."a", "authored"."b" FROM (VALUES (1, 2)) AS "authored"("a", "b")\').fetchall()\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/literal_rows.py"),
+                files={
+                    "app/literal_rows.py": "from psycopg import Connection\n"
+                    "def literal_rows():\n"
+                    "    with Connection.connect() as connection:\n"
+                    '        return connection.execute(\'SELECT "authored"."a", "authored"."b" FROM (VALUES (1, 2)) AS "authored"("a", "b")\').fetchall()\n'
+                },
+                focus_path="app/literal_rows.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="wildcard-store-projection",
+            "wildcard-store-projection": RuleExample(
                 title="Store query selects every column",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/call_store.py",
-                        "row = cursor.execute(\n    'SELECT c.* FROM call AS c WHERE c.id = %s',\n    (call_id,),\n).fetchone()\ncall = Call.model_validate(row)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/call_store.py"),
+                files={
+                    "app/call_store.py": "row = cursor.execute(\n    'SELECT c.* FROM call AS c WHERE c.id = %s',\n    (call_id,),\n).fetchone()\ncall = Call.model_validate(row)\n"
+                },
+                focus_path="app/call_store.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="explicit-store-projection",
+            "explicit-store-projection": RuleExample(
                 title="Store query selects named columns",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/call_store.py",
-                        "row = cursor.execute(\n    'SELECT c.id, c.status FROM call AS c WHERE c.id = %s',\n    (call_id,),\n).fetchone()\ncall = Call.model_validate(row)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/call_store.py"),
+                files={
+                    "app/call_store.py": "row = cursor.execute(\n    'SELECT c.id, c.status FROM call AS c WHERE c.id = %s',\n    (call_id,),\n).fetchone()\ncall = Call.model_validate(row)\n"
+                },
+                focus_path="app/call_store.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="wrapped-exists-outer-wildcard",
+            "wrapped-exists-outer-wildcard": RuleExample(
                 title="The outer projection still selects every column",
                 outcome=ExampleOutcome.MATCH,
                 scenario="projection-owner",
-                files=(
-                    ExampleFile.python(
-                        "app/queries.py", "query = 'SELECT EXISTS((SELECT * FROM jobs)), * FROM runs'\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("app/queries.py"),
+                files={"app/queries.py": "query = 'SELECT EXISTS((SELECT * FROM jobs)), * FROM runs'\n"},
+                focus_path="app/queries.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="quoted-column-arithmetic",
+            "quoted-column-arithmetic": RuleExample(
                 title="Quoted arithmetic operands do not project a wildcard",
                 outcome=ExampleOutcome.NO_MATCH,
                 scenario="projection-owner",
-                files=(
-                    ExampleFile.python(
-                        "app/queries.py", 'query = \'SELECT "units" * "price" AS total FROM entries\'\n'
-                    ),
-                ),
-                focus_path=PurePosixPath("app/queries.py"),
+                files={"app/queries.py": 'query = \'SELECT "units" * "price" AS total FROM entries\'\n'},
+                focus_path="app/queries.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

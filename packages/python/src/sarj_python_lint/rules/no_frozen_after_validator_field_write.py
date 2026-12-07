@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -56,50 +54,42 @@ class NoFrozenAfterValidatorFieldWrite(Rule):
             "Indirect mutation through method calls, `setattr`, or `object.__setattr__` is outside its scope.",
             "Test and generated files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="after-validator-mutates-frozen-field",
+        examples={
+            "after-validator-mutates-frozen-field": RuleExample(
                 title="After-validator assigns a frozen model field",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from pydantic import BaseModel, ConfigDict, model_validator\n\n"
-                        "class Counter(BaseModel):\n"
-                        "    model_config = ConfigDict(frozen=True)\n"
-                        "    value: int\n\n"
-                        '    @model_validator(mode="after")\n'
-                        "    def normalize(self):\n"
-                        "        self.value = abs(self.value)\n"
-                        "        return self\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from pydantic import BaseModel, ConfigDict, model_validator\n\n"
+                    "class Counter(BaseModel):\n"
+                    "    model_config = ConfigDict(frozen=True)\n"
+                    "    value: int\n\n"
+                    '    @model_validator(mode="after")\n'
+                    "    def normalize(self):\n"
+                    "        self.value = abs(self.value)\n"
+                    "        return self\n"
+                },
+                focus_path="app/models.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="after-validator-only-validates-frozen-field",
+            "after-validator-only-validates-frozen-field": RuleExample(
                 title="Before-validator normalizes the input value",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from pydantic import BaseModel, ConfigDict, field_validator\n\n"
-                        "class Counter(BaseModel):\n"
-                        "    model_config = ConfigDict(frozen=True)\n"
-                        "    value: int\n\n"
-                        '    @field_validator("value", mode="before")\n'
-                        "    @classmethod\n"
-                        "    def normalize(cls, value: int) -> int:\n"
-                        "        return abs(value)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from pydantic import BaseModel, ConfigDict, field_validator\n\n"
+                    "class Counter(BaseModel):\n"
+                    "    model_config = ConfigDict(frozen=True)\n"
+                    "    value: int\n\n"
+                    '    @field_validator("value", mode="before")\n'
+                    "    @classmethod\n"
+                    "    def normalize(cls, value: int) -> int:\n"
+                    "        return abs(value)\n"
+                },
+                focus_path="app/models.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

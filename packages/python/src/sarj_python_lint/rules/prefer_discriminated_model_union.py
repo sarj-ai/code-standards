@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -141,207 +139,166 @@ class PreferDiscriminatedModelUnion(ProjectRule):
             "A separate check inspects direct record constructors with finite Literal, bool or source-resolved Enum/StrEnum tags. A nullable field with a None default (or an omittable TypedDict key) must be consistently supplied by keyword with an expression other than literal None for some observed tags and omitted or passed None for the others.",
             "Constructor evidence is limited to indexed first-party production code. Ambiguous references, class escapes (excluding builtin isinstance checks and match class patterns), subclasses, alternative construction or replacement, positional arguments and keyword unpacking abstain. Only passive record definitions are eligible, including those with read-only properties, empty tuple defaults or a configuration-only local Pydantic base. With unobserved tag values, only visibly non-null expressions establish presence. External callers, structural TypedDict writes and unobserved tag values are outside the proof.",
         ),
-        examples=(
-            RuleExample(
-                example_id="literal-tag-dependent-payload",
+        examples={
+            "literal-tag-dependent-payload": RuleExample(
                 title="An after validator encodes a field dependency that its type cannot express",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from typing import Literal, Self\nfrom pydantic import BaseModel, model_validator\n"
-                        "class Delivery(BaseModel):\n    kind: Literal['email', 'pickup']\n    address: str | None = None\n"
-                        "    @model_validator(mode='after')\n    def validate_address(self) -> Self:\n"
-                        "        if self.kind == 'email' and self.address is None:\n"
-                        "            raise ValueError('Email requires an address')\n        return self\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from typing import Literal, Self\nfrom pydantic import BaseModel, model_validator\n"
+                    "class Delivery(BaseModel):\n    kind: Literal['email', 'pickup']\n    address: str | None = None\n"
+                    "    @model_validator(mode='after')\n    def validate_address(self) -> Self:\n"
+                    "        if self.kind == 'email' and self.address is None:\n"
+                    "            raise ValueError('Email requires an address')\n        return self\n"
+                },
+                focus_path="app/models.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="variants-preserve-other-accepted-states",
+            "variants-preserve-other-accepted-states": RuleExample(
                 title="Only the email variant requires an address; pickup preserves its optional address",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from typing import Annotated, Literal\nfrom pydantic import BaseModel, Field\n"
-                        "class EmailDelivery(BaseModel):\n    kind: Literal['email']\n    address: str\n"
-                        "class PickupDelivery(BaseModel):\n    kind: Literal['pickup']\n    address: str | None = None\n"
-                        "type Delivery = Annotated[EmailDelivery | PickupDelivery, Field(discriminator='kind')]\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from typing import Annotated, Literal\nfrom pydantic import BaseModel, Field\n"
+                    "class EmailDelivery(BaseModel):\n    kind: Literal['email']\n    address: str\n"
+                    "class PickupDelivery(BaseModel):\n    kind: Literal['pickup']\n    address: str | None = None\n"
+                    "type Delivery = Annotated[EmailDelivery | PickupDelivery, Field(discriminator='kind')]\n"
+                },
+                focus_path="app/models.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="untagged-data-variants",
+            "untagged-data-variants": RuleExample(
                 scenario="explicit-data-discriminator",
                 title="Data variants lack a common explicit tag",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/access.py",
-                        "from dataclasses import dataclass\n"
-                        "@dataclass(frozen=True, slots=True)\nclass TeamAccess:\n    team_id: str\n"
-                        "@dataclass(frozen=True, slots=True)\nclass GlobalAccess:\n    group: str\n"
-                        "type Access = TeamAccess | GlobalAccess\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/access.py"),
+                files={
+                    "app/access.py": "from dataclasses import dataclass\n"
+                    "@dataclass(frozen=True, slots=True)\nclass TeamAccess:\n    team_id: str\n"
+                    "@dataclass(frozen=True, slots=True)\nclass GlobalAccess:\n    group: str\n"
+                    "type Access = TeamAccess | GlobalAccess\n"
+                },
+                focus_path="app/access.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="literal-tags-preserve-constructor-calls",
+            "literal-tags-preserve-constructor-calls": RuleExample(
                 scenario="explicit-data-discriminator",
                 title="Explicit tags preserve positional constructor calls with init=False",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/access.py",
-                        "from dataclasses import dataclass, field\nfrom typing import Literal\n"
-                        "@dataclass(frozen=True, slots=True)\nclass TeamAccess:\n"
-                        "    scope: Literal['team'] = field(default='team', init=False)\n    team_id: str\n"
-                        "@dataclass(frozen=True, slots=True)\nclass GlobalAccess:\n"
-                        "    scope: Literal['global'] = field(default='global', init=False)\n    group: str\n"
-                        "type Access = TeamAccess | GlobalAccess\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/access.py"),
+                files={
+                    "app/access.py": "from dataclasses import dataclass, field\nfrom typing import Literal\n"
+                    "@dataclass(frozen=True, slots=True)\nclass TeamAccess:\n"
+                    "    scope: Literal['team'] = field(default='team', init=False)\n    team_id: str\n"
+                    "@dataclass(frozen=True, slots=True)\nclass GlobalAccess:\n"
+                    "    scope: Literal['global'] = field(default='global', init=False)\n    group: str\n"
+                    "type Access = TeamAccess | GlobalAccess\n"
+                },
+                focus_path="app/access.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="untagged-generic-result",
+            "untagged-generic-result": RuleExample(
                 scenario="generic-outcome-discriminator",
                 title="Generic data wrappers still need an explicit discriminator",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/outcomes.py",
-                        "from pydantic import BaseModel\n"
-                        "class Success[T](BaseModel):\n    value: T\n"
-                        "class Error[E](BaseModel):\n    error: E\n"
-                        "type Result[T, E] = Success[T] | Error[E]\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/outcomes.py"),
+                files={
+                    "app/outcomes.py": "from pydantic import BaseModel\n"
+                    "class Success[T](BaseModel):\n    value: T\n"
+                    "class Error[E](BaseModel):\n    error: E\n"
+                    "type Result[T, E] = Success[T] | Error[E]\n"
+                },
+                focus_path="app/outcomes.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="configuration-only-model-base",
+            "configuration-only-model-base": RuleExample(
                 scenario="configuration-base-discriminator",
                 title="A shared configuration-only base does not identify empty variants",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/observations.py",
-                        "from typing import TypeAlias\nfrom pydantic import BaseModel, ConfigDict\n"
-                        "class Contract(BaseModel):\n"
-                        "    model_config = ConfigDict(frozen=True, strict=True, extra='forbid')\n"
-                        "class Present(Contract):\n    body: bytes\n"
-                        "class Missing(Contract):\n    pass\n"
-                        "class Unavailable(Contract):\n    pass\n"
-                        "Read: TypeAlias = Present | Missing | Unavailable\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/observations.py"),
+                files={
+                    "app/observations.py": "from typing import TypeAlias\nfrom pydantic import BaseModel, ConfigDict\n"
+                    "class Contract(BaseModel):\n"
+                    "    model_config = ConfigDict(frozen=True, strict=True, extra='forbid')\n"
+                    "class Present(Contract):\n    body: bytes\n"
+                    "class Missing(Contract):\n    pass\n"
+                    "class Unavailable(Contract):\n    pass\n"
+                    "Read: TypeAlias = Present | Missing | Unavailable\n"
+                },
+                focus_path="app/observations.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="tagged-configuration-only-model-base",
+            "tagged-configuration-only-model-base": RuleExample(
                 scenario="configuration-base-discriminator",
                 title="Tags distinguish observations sharing a configuration-only base",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/observations.py",
-                        "from typing import Literal, TypeAlias\nfrom pydantic import BaseModel, ConfigDict\n"
-                        "class Contract(BaseModel):\n"
-                        "    model_config = ConfigDict(frozen=True, strict=True, extra='forbid')\n"
-                        "class Present(Contract):\n    kind: Literal['present'] = 'present'\n    body: bytes\n"
-                        "class Missing(Contract):\n    kind: Literal['missing'] = 'missing'\n"
-                        "class Unavailable(Contract):\n    kind: Literal['unavailable'] = 'unavailable'\n"
-                        "Read: TypeAlias = Present | Missing | Unavailable\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/observations.py"),
+                files={
+                    "app/observations.py": "from typing import Literal, TypeAlias\nfrom pydantic import BaseModel, ConfigDict\n"
+                    "class Contract(BaseModel):\n"
+                    "    model_config = ConfigDict(frozen=True, strict=True, extra='forbid')\n"
+                    "class Present(Contract):\n    kind: Literal['present'] = 'present'\n    body: bytes\n"
+                    "class Missing(Contract):\n    kind: Literal['missing'] = 'missing'\n"
+                    "class Unavailable(Contract):\n    kind: Literal['unavailable'] = 'unavailable'\n"
+                    "Read: TypeAlias = Present | Missing | Unavailable\n"
+                },
+                focus_path="app/observations.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="tagged-generic-result",
+            "tagged-generic-result": RuleExample(
                 scenario="generic-outcome-discriminator",
                 title="A tagged generic result supports field narrowing and codec validation",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/outcomes.py",
-                        "from typing import Annotated, Literal\nfrom pydantic import BaseModel, Field\n"
-                        "class Success[T](BaseModel):\n    kind: Literal['success'] = 'success'\n    value: T\n"
-                        "class Error[E](BaseModel):\n    kind: Literal['error'] = 'error'\n    error: E\n"
-                        "type Result[T, E] = Annotated[Success[T] | Error[E], Field(discriminator='kind')]\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/outcomes.py"),
+                files={
+                    "app/outcomes.py": "from typing import Annotated, Literal\nfrom pydantic import BaseModel, Field\n"
+                    "class Success[T](BaseModel):\n    kind: Literal['success'] = 'success'\n    value: T\n"
+                    "class Error[E](BaseModel):\n    kind: Literal['error'] = 'error'\n    error: E\n"
+                    "type Result[T, E] = Annotated[Success[T] | Error[E], Field(discriminator='kind')]\n"
+                },
+                focus_path="app/outcomes.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="union-laundered-through-model-dump",
+            "union-laundered-through-model-dump": RuleExample(
                 title="A flat verdict is validated from a dump of private tagged variants",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/verdict.py", _LAUNDERED),),
-                focus_path=PurePosixPath("app/verdict.py"),
+                files={"app/verdict.py": _LAUNDERED},
+                focus_path="app/verdict.py",
                 expected_count=1,
             ),
-            RuleExample(
-                example_id="producer-dependent-payload",
+            "producer-dependent-payload": RuleExample(
                 scenario="constructor-payload",
                 title="Constructor keywords reveal tag-dependent payloads",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from typing import Literal\nfrom pydantic import BaseModel\n"
-                        "class RecordingIssue(BaseModel):\n    reason: Literal['availability', 'download_limit']\n"
-                        "    unavailable_part: str | None = None\n    byte_limit: int | None = None\n"
-                        "RecordingIssue(reason='availability', unavailable_part='metadata')\n"
-                        "RecordingIssue(reason='download_limit', byte_limit=1024)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from typing import Literal\nfrom pydantic import BaseModel\n"
+                    "class RecordingIssue(BaseModel):\n    reason: Literal['availability', 'download_limit']\n"
+                    "    unavailable_part: str | None = None\n    byte_limit: int | None = None\n"
+                    "RecordingIssue(reason='availability', unavailable_part='metadata')\n"
+                    "RecordingIssue(reason='download_limit', byte_limit=1024)\n"
+                },
+                focus_path="app/models.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="producers-use-tagged-variants",
+            "producers-use-tagged-variants": RuleExample(
                 scenario="constructor-payload",
                 title="The recording variants declare their required payloads",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from typing import Annotated, Literal\nfrom pydantic import BaseModel, Field\n"
-                        "class RecordingUnavailable(BaseModel):\n    reason: Literal['availability'] = 'availability'\n"
-                        "    unavailable_part: str\n"
-                        "class RecordingTooLarge(BaseModel):\n    reason: Literal['download_limit'] = 'download_limit'\n"
-                        "    byte_limit: int\n"
-                        "type RecordingIssue = Annotated[RecordingUnavailable | RecordingTooLarge, Field(discriminator='reason')]\n"
-                        "RecordingUnavailable(unavailable_part='metadata')\nRecordingTooLarge(byte_limit=1024)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from typing import Annotated, Literal\nfrom pydantic import BaseModel, Field\n"
+                    "class RecordingUnavailable(BaseModel):\n    reason: Literal['availability'] = 'availability'\n"
+                    "    unavailable_part: str\n"
+                    "class RecordingTooLarge(BaseModel):\n    reason: Literal['download_limit'] = 'download_limit'\n"
+                    "    byte_limit: int\n"
+                    "type RecordingIssue = Annotated[RecordingUnavailable | RecordingTooLarge, Field(discriminator='reason')]\n"
+                    "RecordingUnavailable(unavailable_part='metadata')\nRecordingTooLarge(byte_limit=1024)\n"
+                },
+                focus_path="app/models.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from types import MappingProxyType
 from typing import TYPE_CHECKING, final, override
 
@@ -10,7 +9,6 @@ from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -95,38 +93,30 @@ class NoReservedServerlessEnvName(Rule):
             ),
             "The reserved list follows the provider documentation and is not configurable.",
         ),
-        examples=(
-            RuleExample(
-                example_id="reserved-port",
+        examples={
+            "reserved-port": RuleExample(
                 title="A service sets the reserved port variable",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'resource "google_cloud_run_v2_service" "api" {\n  template {\n    containers {\n'
-                        '      env {\n        name  = "PORT"\n        value = "8080"\n      }\n    }\n  }\n}\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'resource "google_cloud_run_v2_service" "api" {\n  template {\n    containers {\n'
+                    '      env {\n        name  = "PORT"\n        value = "8080"\n      }\n    }\n  }\n}\n'
+                },
+                focus_path="main.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="application-setting",
+            "application-setting": RuleExample(
                 title="A service sets an application-specific name",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'resource "google_cloud_run_v2_service" "api" {\n  template {\n    containers {\n'
-                        '      env {\n        name  = "APP_PORT"\n        value = "8080"\n      }\n    }\n  }\n}\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'resource "google_cloud_run_v2_service" "api" {\n  template {\n    containers {\n'
+                    '      env {\n        name  = "APP_PORT"\n        value = "8080"\n      }\n    }\n  }\n}\n'
+                },
+                focus_path="main.tf",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

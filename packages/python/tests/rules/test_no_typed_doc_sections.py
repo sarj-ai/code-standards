@@ -14,10 +14,9 @@ if TYPE_CHECKING:
 _PUBLIC_EXAMPLES = NoTypedDocSections.public_examples()
 
 
-@pytest.mark.parametrize("example", _PUBLIC_EXAMPLES, ids=tuple(e.example_id for e in _PUBLIC_EXAMPLES))
+@pytest.mark.parametrize("example", tuple(_PUBLIC_EXAMPLES.values()), ids=tuple(_PUBLIC_EXAMPLES))
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(NoTypedDocSections().check(Path(focus.path), focus.source)) == example.expected_count
+    assert len(NoTypedDocSections().check(Path(example.focus_path), example.focus_source)) == example.expected_count
 
 
 @pytest.mark.parametrize("section", ["Args", "Arguments", "Parameters", "Params", "Keyword Args", "Keyword Arguments"])

@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -71,37 +69,29 @@ class PreferMonkeypatchForProcessStateInTest(Rule):
             "Environment variables remain owned by Ruff TID251/B003; argv, locale, timezone, warning filters, and process APIs without an equivalent helper are outside this rule.",
             "Imports and import aliases are resolved conservatively. Indirect container aliases and dynamically selected modules are not inferred.",
         ),
-        examples=(
-            RuleExample(
-                example_id="direct-module-registry-mutation",
+        examples={
+            "direct-module-registry-mutation": RuleExample(
                 title="Test installs a module without guaranteed restoration",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_plugin.py",
-                        "import sys\n\ndef test_plugin(fake_plugin):\n    sys.modules['optional_plugin'] = fake_plugin\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_plugin.py"),
+                files={
+                    "tests/test_plugin.py": "import sys\n\ndef test_plugin(fake_plugin):\n    sys.modules['optional_plugin'] = fake_plugin\n"
+                },
+                focus_path="tests/test_plugin.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="scoped-module-registry-mutation",
+            "scoped-module-registry-mutation": RuleExample(
                 title="Pytest restores the module registry after the test",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_plugin.py",
-                        "import sys\n\ndef test_plugin(monkeypatch, fake_plugin):\n"
-                        "    monkeypatch.setitem(sys.modules, 'optional_plugin', fake_plugin)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_plugin.py"),
+                files={
+                    "tests/test_plugin.py": "import sys\n\ndef test_plugin(monkeypatch, fake_plugin):\n"
+                    "    monkeypatch.setitem(sys.modules, 'optional_plugin', fake_plugin)\n"
+                },
+                focus_path="tests/test_plugin.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 
@@ -212,10 +202,11 @@ def _mutation(
     module_imports: ImportIndex,
     local_imports: ImportIndex,
 ) -> _Mutation | None:
-    if isinstance(node, ast.Call):
-        mutation = _call_mutation(node, parents, module_imports, local_imports)
-        if mutation is not None:
-            return mutation
+    if (
+        isinstance(node, ast.Call)
+        and (mutation := _call_mutation(node, parents, module_imports, local_imports)) is not None
+    ):
+        return mutation
     target: ast.expr | None = None
     match node:
         case ast.Assign():

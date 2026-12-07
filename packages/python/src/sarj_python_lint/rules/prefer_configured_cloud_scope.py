@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -92,26 +90,24 @@ class PreferConfiguredCloudScope(Rule):
                 "A deliberately fixed operational target can retain an exact-code exception; there is no automatic rewrite."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="literal-account-request",
+        examples={
+            "literal-account-request": RuleExample(
                 title="The outgoing API request is bound to a literal account",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/publish.py", _BAD),),
-                focus_path=PurePosixPath("app/publish.py"),
+                files={"app/publish.py": _BAD},
+                focus_path="app/publish.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="configured-account-request",
+            "configured-account-request": RuleExample(
                 title="Construct one Pydantic Settings object and inject it into both consumers",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/publish.py", _GOOD),),
-                focus_path=PurePosixPath("app/publish.py"),
+                files={"app/publish.py": _GOOD},
+                focus_path="app/publish.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

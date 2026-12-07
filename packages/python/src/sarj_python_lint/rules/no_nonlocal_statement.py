@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -44,44 +42,36 @@ class NoNonlocalStatement(Rule):
             "Comments, strings, generated and vendored sources are excluded. Malformed source is left to the syntax checker.",
             "There is no automatic fix because rewriting closure state requires a semantic change.",
         ),
-        examples=(
-            RuleExample(
-                example_id="hidden-closure-rebinding",
+        examples={
+            "hidden-closure-rebinding": RuleExample(
                 title="A callback rebinds its enclosing function's state",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/counter.py",
-                        "def increment(value: int) -> int:\n"
-                        "    def update() -> None:\n"
-                        "        nonlocal value\n"
-                        "        value += 1\n"
-                        "    update()\n"
-                        "    return value\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/counter.py"),
+                files={
+                    "app/counter.py": "def increment(value: int) -> int:\n"
+                    "    def update() -> None:\n"
+                    "        nonlocal value\n"
+                    "        value += 1\n"
+                    "    update()\n"
+                    "    return value\n"
+                },
+                focus_path="app/counter.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="explicit-state-return",
+            "explicit-state-return": RuleExample(
                 title="The caller assigns an explicit return value",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/counter.py",
-                        "def increment(value: int) -> int:\n"
-                        "    def update(current: int) -> int:\n"
-                        "        return current + 1\n"
-                        "    return update(value)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/counter.py"),
+                files={
+                    "app/counter.py": "def increment(value: int) -> int:\n"
+                    "    def update(current: int) -> int:\n"
+                    "        return current + 1\n"
+                    "    return update(value)\n"
+                },
+                focus_path="app/counter.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -43,36 +41,28 @@ class NoGenericJsonParser(Rule):
             "A direct stable total=False TypedDict whose nonempty field set is entirely JsonValue, Any or object also leaves every value open. Required, mixed/domain-valued, inherited, decorated and configured records remain allowed, as do ordinary annotations and arbitrary-JSON model fields. Imported aliases and recursive arbitrary unions without a canonical open type are not inferred.",
             "Generic schema infrastructure may need a reasoned local suppression. No model or complete request schema is synthesized automatically.",
         ),
-        examples=(
-            RuleExample(
-                example_id="generic-response-parser",
+        examples={
+            "generic-response-parser": RuleExample(
                 title="An open JSON mapping does not declare the response fields",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_api.py",
-                        "from pydantic import JsonValue, RootModel\nclass Response(RootModel[dict[str, JsonValue]]):\n    pass\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_api.py"),
+                files={
+                    "tests/test_api.py": "from pydantic import JsonValue, RootModel\nclass Response(RootModel[dict[str, JsonValue]]):\n    pass\n"
+                },
+                focus_path="tests/test_api.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="partial-declarative-response",
+            "partial-declarative-response": RuleExample(
                 title="Declare just the field this consumer needs",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_api.py",
-                        "from pydantic import BaseModel\nclass Response(BaseModel):\n    version: int\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_api.py"),
+                files={
+                    "tests/test_api.py": "from pydantic import BaseModel\nclass Response(BaseModel):\n    version: int\n"
+                },
+                focus_path="tests/test_api.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import ast
 import builtins
-from pathlib import PurePosixPath
 from types import MappingProxyType
 from typing import (
     TYPE_CHECKING,
@@ -14,7 +13,6 @@ from typing import (
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -105,67 +103,48 @@ class UnusedMockSetup(Rule):
             "Only non-generated test paths and stable local names unconditionally initialized from unittest.mock or an unshadowed pytest-mock fixture before configuration are analyzed. Dotted stores, auto-children, configured return-value chains, replacement or unpacked options, dynamic namespace access, and direct constructor-root or builtin namespace mutation are excluded. Unseen external mutations are not resolved.",
             "Only same-block overwrites and exact-path terminal never-called assertions are checked; uncertain evaluation, native setter/iteration effects, custom hash/equality, control flow, reads, and terminal receiver escapes are excluded. Configuration values require literal/native primitive provenance.",
         ),
-        examples=(
-            RuleExample(
-                example_id="overwritten-mock-setup",
+        examples={
+            "overwritten-mock-setup": RuleExample(
                 title="Mock return value is overwritten before use",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_billing.py",
-                        "from unittest.mock import Mock\n\ndef test_charge():\n    charge = Mock()\n    charge.return_value = 1\n    charge.return_value = 2\n    assert charge() == 2\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_billing.py"),
+                files={
+                    "tests/test_billing.py": "from unittest.mock import Mock\n\ndef test_charge():\n    charge = Mock()\n    charge.return_value = 1\n    charge.return_value = 2\n    assert charge() == 2\n"
+                },
+                focus_path="tests/test_billing.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="mock-used-before-reset",
+            "mock-used-before-reset": RuleExample(
                 title="Test uses each configured value",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_billing.py",
-                        "from unittest.mock import Mock\n\ndef test_charge():\n    charge = Mock()\n    charge.return_value = 1\n    assert charge() == 1\n    charge.return_value = 2\n    assert charge() == 2\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_billing.py"),
+                files={
+                    "tests/test_billing.py": "from unittest.mock import Mock\n\ndef test_charge():\n    charge = Mock()\n    charge.return_value = 1\n    assert charge() == 1\n    charge.return_value = 2\n    assert charge() == 2\n"
+                },
+                focus_path="tests/test_billing.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="safe-autofix-subset",
+            "safe-autofix-subset": RuleExample(
                 title="A proven subset has a convergent automatic fix",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_service.py",
-                        (
-                            "from unittest.mock import Mock\n"
-                            "def test_value():\n"
-                            "    value = Mock(return_value=1)\n"
-                            "    value.return_value = 2\n"
-                            "    assert value() == 2\n"
-                        ),
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "tests/test_service.py",
-                        (
-                            "from unittest.mock import Mock\n"
-                            "def test_value():\n"
-                            "    value = Mock()\n"
-                            "    value.return_value = 2\n"
-                            "    assert value() == 2\n"
-                        ),
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_service.py"),
+                files={
+                    "tests/test_service.py": "from unittest.mock import Mock\n"
+                    "def test_value():\n"
+                    "    value = Mock(return_value=1)\n"
+                    "    value.return_value = 2\n"
+                    "    assert value() == 2\n"
+                },
+                fixed_files={
+                    "tests/test_service.py": "from unittest.mock import Mock\n"
+                    "def test_value():\n"
+                    "    value = Mock()\n"
+                    "    value.return_value = 2\n"
+                    "    assert value() == 2\n"
+                },
+                focus_path="tests/test_service.py",
                 expected_count=1,
             ),
-        ),
+        },
         aliases=("unused-mock-setup",),
     )
     description: str = documentation.summary

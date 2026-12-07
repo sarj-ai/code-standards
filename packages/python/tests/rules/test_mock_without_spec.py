@@ -20,8 +20,7 @@ def _check(source: str, path: str = TEST_PATH) -> list[Diagnostic]:
 
 @illustrative_examples(MockWithoutSpec)
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(_check(focus.source, str(focus.path))) == example.expected_count
+    assert len(_check(example.focus_source, str(example.focus_path))) == example.expected_count
 
 
 _BARE_MOCK = """

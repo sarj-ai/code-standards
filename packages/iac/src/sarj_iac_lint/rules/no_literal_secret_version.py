@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from itertools import pairwise
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_iac_lint._hcl import literal_string, tokens
@@ -9,7 +8,6 @@ from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -63,40 +61,32 @@ class NoLiteralSecretVersion(Rule):
             ),
             "A `secret` given as a string literal is reported; a data source reference is accepted.",
         ),
-        examples=(
-            RuleExample(
-                example_id="literal-value",
+        examples={
+            "literal-value": RuleExample(
                 title="A secret version holds a literal value",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'resource "google_secret_manager_secret_version" "token" {\n'
-                        "  secret      = google_secret_manager_secret.token.id\n"
-                        '  secret_data = "s3cr3t-value"\n}\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'resource "google_secret_manager_secret_version" "token" {\n'
+                    "  secret      = google_secret_manager_secret.token.id\n"
+                    '  secret_data = "s3cr3t-value"\n}\n'
+                },
+                focus_path="main.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="value-from-variable",
+            "value-from-variable": RuleExample(
                 title="A secret version takes its value from a sensitive variable",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'resource "google_secret_manager_secret_version" "token" {\n'
-                        "  secret      = google_secret_manager_secret.token.id\n"
-                        "  secret_data = var.token\n}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'resource "google_secret_manager_secret_version" "token" {\n'
+                    "  secret      = google_secret_manager_secret.token.id\n"
+                    "  secret_data = var.token\n}\n"
+                },
+                focus_path="main.tf",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

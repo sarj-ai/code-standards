@@ -5,7 +5,6 @@ from bisect import bisect_right
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from io import StringIO
-from pathlib import Path
 import re
 from string import ascii_lowercase, ascii_uppercase
 from types import MappingProxyType
@@ -15,7 +14,6 @@ from sarj_rule_contracts import (
     AutofixPolicy as AutofixPolicy,
     DefaultLevel as DefaultLevel,
     DiagnosticSeverity as DiagnosticSeverity,
-    ExampleFile as ExampleFile,
     ExampleOutcome as ExampleOutcome,
     NativeRuleSpec as NativeRuleSpec,
     RuleCategory as RuleCategory,
@@ -27,6 +25,7 @@ from sarj_rule_contracts import (
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
+    from pathlib import Path
 
 
 class StatementFragment(NamedTuple):
@@ -888,9 +887,9 @@ class Rule(ABC):
         )
 
     @classmethod
-    def public_examples(cls) -> tuple[RuleExample, ...]:
+    def public_examples(cls) -> Mapping[str, RuleExample]:
         spec = cls.native_spec()
-        return () if spec is None else spec.public_examples
+        return {} if spec is None else spec.public_examples
 
 
 def _scan_source_comment(source: str, start: int, pair: str) -> _CommentScan:

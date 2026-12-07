@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -51,26 +49,24 @@ class DuplicatePytestFixtureParams(Rule):
             "Explicit IDs, decorator unpacking and fixtures using request beyond direct request.param loads are excluded.",
             "Dependent fixtures, hooks and tests may observe case indices, generated IDs or repeated execution; findings require contract review and are never auto-deleted.",
         ),
-        examples=(
-            RuleExample(
-                example_id="repeated-fixture-input",
+        examples={
+            "repeated-fixture-input": RuleExample(
                 title="The same input schedules the dependent tests twice",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("tests/conftest.py", _BAD),),
-                focus_path=PurePosixPath("tests/conftest.py"),
+                files={"tests/conftest.py": _BAD},
+                focus_path="tests/conftest.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="distinct-fixture-inputs",
+            "distinct-fixture-inputs": RuleExample(
                 title="Each fixture parameter represents a distinct input",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("tests/conftest.py", _BAD.replace('"empty", "empty"', '"empty", "filled"')),),
-                focus_path=PurePosixPath("tests/conftest.py"),
+                files={"tests/conftest.py": _BAD.replace('"empty", "empty"', '"empty", "filled"')},
+                focus_path="tests/conftest.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

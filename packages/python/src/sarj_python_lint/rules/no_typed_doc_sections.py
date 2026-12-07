@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -52,75 +50,56 @@ class NoTypedDocSections(Rule):
             "NumPy underlined sections and Sphinx type fields intentionally remain with their selected documentation convention.",
             "A reasoned exact-code suppression on the function declaration or closing docstring line preserves required documentation tooling conventions; markers inside string content are not suppression comments.",
         ),
-        examples=(
-            RuleExample(
-                example_id="safe-private-autofix-subset",
+        examples={
+            "safe-private-autofix-subset": RuleExample(
                 title="Unescaped private helper keeps its behavioral contract",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        (
-                            "def outer(value):\n"
-                            "    def _decode(payload: str) -> int:\n"
-                            '        """Decode the payload.\n'
-                            "\n"
-                            "        Args:\n"
-                            "            payload (str): UTF-8 JSON; duplicate keys are rejected.\n"
-                            '        """\n'
-                            "        return 1\n"
-                            "    return _decode(value)\n"
-                        ),
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        (
-                            "def outer(value):\n"
-                            "    def _decode(payload: str) -> int:\n"
-                            '        """Decode the payload.\n'
-                            "\n"
-                            "        Args:\n"
-                            "            payload: UTF-8 JSON; duplicate keys are rejected.\n"
-                            '        """\n'
-                            "        return 1\n"
-                            "    return _decode(value)\n"
-                        ),
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "def outer(value):\n"
+                    "    def _decode(payload: str) -> int:\n"
+                    '        """Decode the payload.\n'
+                    "\n"
+                    "        Args:\n"
+                    "            payload (str): UTF-8 JSON; duplicate keys are rejected.\n"
+                    '        """\n'
+                    "        return 1\n"
+                    "    return _decode(value)\n"
+                },
+                fixed_files={
+                    "app/service.py": "def outer(value):\n"
+                    "    def _decode(payload: str) -> int:\n"
+                    '        """Decode the payload.\n'
+                    "\n"
+                    "        Args:\n"
+                    "            payload: UTF-8 JSON; duplicate keys are rejected.\n"
+                    '        """\n'
+                    "        return 1\n"
+                    "    return _decode(value)\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
             ),
-            RuleExample(
-                example_id="parameter-type-restatement",
+            "parameter-type-restatement": RuleExample(
                 title="Remove only the repeated type label",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app.py",
-                        'def decode(payload: str) -> dict[str, object]:\n    """Decode the payload.\n\n    Args:\n        payload (str): UTF-8 JSON; duplicate keys are rejected.\n    """\n    return {}\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app.py"),
+                files={
+                    "app.py": 'def decode(payload: str) -> dict[str, object]:\n    """Decode the payload.\n\n    Args:\n        payload (str): UTF-8 JSON; duplicate keys are rejected.\n    """\n    return {}\n'
+                },
+                focus_path="app.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="behavioral-parameter-contract",
+            "behavioral-parameter-contract": RuleExample(
                 title="Argument section records behavior",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app.py",
-                        'def decode(payload: str) -> dict[str, object]:\n    """Decode the payload.\n\n    Args:\n        payload: UTF-8 JSON; duplicate keys are rejected.\n    """\n    return {}\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app.py"),
+                files={
+                    "app.py": 'def decode(payload: str) -> dict[str, object]:\n    """Decode the payload.\n\n    Args:\n        payload: UTF-8 JSON; duplicate keys are rejected.\n    """\n    return {}\n'
+                },
+                focus_path="app.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

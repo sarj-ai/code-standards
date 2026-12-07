@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -42,40 +40,33 @@ class RedundantModuleDocstring(Rule):
             "Imports of __main__ or pydoc conservatively withhold module fixes because they can publish the module or its help. They do not establish that an imported __main__ is the current module, so diagnostics still require an explicit consumer proof or exception.",
             "Legal/license notices are never automatically deleted. Keep their text as comments when removing the surrounding module docstring manually.",
         ),
-        examples=(
-            RuleExample(
-                example_id="module-prose",
+        examples={
+            "module-prose": RuleExample(
                 title="Delete the module's implementation walkthrough",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py", '"""Service entry points.\n\nCoordinates requests.\n"""\nVALUE = 1\n'
-                    ),
-                ),
-                fixed_files=(ExampleFile.python("app/service.py", "VALUE = 1\n"),),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": '"""Service entry points.\n\nCoordinates requests.\n"""\nVALUE = 1\n'},
+                fixed_files={"app/service.py": "VALUE = 1\n"},
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="module-consumer",
+            "module-consumer": RuleExample(
                 title="Keep a module description consumed at runtime",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/service.py", '"""Service command help."""\nDESCRIPTION = __doc__\n'),),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": '"""Service command help."""\nDESCRIPTION = __doc__\n'},
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="safe-autofix-subset",
+            "safe-autofix-subset": RuleExample(
                 title="Unconsumed module prose has a convergent deletion fix",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/service.py", '"""Service module."""\nVALUE = 1\n'),),
-                fixed_files=(ExampleFile.python("app/service.py", "VALUE = 1\n"),),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": '"""Service module."""\nVALUE = 1\n'},
+                fixed_files={"app/service.py": "VALUE = 1\n"},
+                focus_path="app/service.py",
                 expected_count=1,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

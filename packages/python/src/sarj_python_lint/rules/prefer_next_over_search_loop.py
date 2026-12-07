@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -53,40 +51,32 @@ class PreferNextOverSearchLoop(Rule):
             "Loop targets must be names or nested tuples of names. Await in the outermost iterable is allowed because it is evaluated eagerly; await in the condition or result, and yield or assignment expressions anywhere, are excluded because a generator expression would change their scope or semantics.",
             "Constant match results are membership tests: boolean pairs belong to Ruff SIM110/SIM111 and other constants read better as `any()`. Comments in the span, multi-line pieces, suggestions over 120 columns, generated files and stub files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="first-match-loop",
+        examples={
+            "first-match-loop": RuleExample(
                 title="A loop returns the first matching item with a fallback",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service.py",
-                        "def find_admin(users):\n"
-                        "    for user in users:\n"
-                        "        if user.is_admin:\n"
-                        "            return user\n"
-                        "    return None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service.py"),
+                files={
+                    "service.py": "def find_admin(users):\n"
+                    "    for user in users:\n"
+                    "        if user.is_admin:\n"
+                    "            return user\n"
+                    "    return None\n"
+                },
+                focus_path="service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="next-over-generator",
+            "next-over-generator": RuleExample(
                 title="next() states the search and its fallback together",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service.py",
-                        "def find_admin(users):\n    return next((user for user in users if user.is_admin), None)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service.py"),
+                files={
+                    "service.py": "def find_admin(users):\n    return next((user for user in users if user.is_admin), None)\n"
+                },
+                focus_path="service.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

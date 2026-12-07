@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from itertools import pairwise
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -12,7 +11,6 @@ from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -203,38 +201,30 @@ class NoTransactionClockAfterLock(Rule):
             ),
             "The rule sees .sql files; statements embedded in application strings are not inspected.",
         ),
-        examples=(
-            RuleExample(
-                example_id="now-after-row-lock",
+        examples={
+            "now-after-row-lock": RuleExample(
                 title="Transaction start time stamped after a row lock",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "queries/claim_job.sql",
-                        "UPDATE job SET claimed_at = NOW()\n"
-                        "WHERE id = (SELECT id FROM job WHERE claimed_at IS NULL LIMIT 1 FOR UPDATE);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("queries/claim_job.sql"),
+                files={
+                    "queries/claim_job.sql": "UPDATE job SET claimed_at = NOW()\n"
+                    "WHERE id = (SELECT id FROM job WHERE claimed_at IS NULL LIMIT 1 FOR UPDATE);\n"
+                },
+                focus_path="queries/claim_job.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="clock-timestamp-after-row-lock",
+            "clock-timestamp-after-row-lock": RuleExample(
                 title="Wall-clock time stamped after a row lock",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "queries/claim_job.sql",
-                        "UPDATE job SET claimed_at = clock_timestamp()\n"
-                        "WHERE id = (SELECT id FROM job WHERE claimed_at IS NULL LIMIT 1 FOR UPDATE);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("queries/claim_job.sql"),
+                files={
+                    "queries/claim_job.sql": "UPDATE job SET claimed_at = clock_timestamp()\n"
+                    "WHERE id = (SELECT id FROM job WHERE claimed_at IS NULL LIMIT 1 FOR UPDATE);\n"
+                },
+                focus_path="queries/claim_job.sql",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -1,13 +1,11 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_iac_lint._hcl import blocks
 from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -57,77 +55,62 @@ class NoTerraformDataCondition(Rule):
             ),
             "Only .tf files are read; Terraform test files and other HCL dialects are outside this rule.",
         ),
-        examples=(
-            RuleExample(
-                example_id="literal-true-guard",
+        examples={
+            "literal-true-guard": RuleExample(
                 scenario="literal-true-guard",
                 title="A literal true assertion adds no constraint",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'resource "terraform_data" "guard" {\n  lifecycle {\n    precondition {\n      condition = true\n      error_message = "Always passes."\n    }\n  }\n}\n',
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.iac("main.tf", 'resource "terraform_data" "guard" {\n  lifecycle {\n\n\n\n\n  }\n}\n'),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'resource "terraform_data" "guard" {\n  lifecycle {\n    precondition {\n      condition = true\n      error_message = "Always passes."\n    }\n  }\n}\n'
+                },
+                fixed_files={"main.tf": 'resource "terraform_data" "guard" {\n  lifecycle {\n\n\n\n\n  }\n}\n'},
+                focus_path="main.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="no-inert-guard",
+            "no-inert-guard": RuleExample(
                 scenario="literal-true-guard",
                 title="Retain the resource without an inert assertion",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.iac("main.tf", 'resource "terraform_data" "guard" {\n  lifecycle {}\n}\n'),),
-                focus_path=PurePosixPath("main.tf"),
+                files={"main.tf": 'resource "terraform_data" "guard" {\n  lifecycle {}\n}\n'},
+                focus_path="main.tf",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="terraform-data-plan-guard",
+            "terraform-data-plan-guard": RuleExample(
                 title="Do not model deployment policy as a fake resource",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'resource "terraform_data" "deployment_guard" {\n'
-                        "  lifecycle {\n"
-                        "    precondition {\n"
-                        "      condition     = var.enabled\n"
-                        '      error_message = "deployment must be enabled"\n'
-                        "    }\n"
-                        "  }\n"
-                        "}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'resource "terraform_data" "deployment_guard" {\n'
+                    "  lifecycle {\n"
+                    "    precondition {\n"
+                    "      condition     = var.enabled\n"
+                    '      error_message = "deployment must be enabled"\n'
+                    "    }\n"
+                    "  }\n"
+                    "}\n"
+                },
+                focus_path="main.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="terraform-data-provisioning-condition",
+            "terraform-data-provisioning-condition": RuleExample(
                 title="Keep a lifecycle condition protecting a provisioning operation",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'resource "terraform_data" "bootstrap" {\n'
-                        "  triggers_replace = [var.release]\n"
-                        '  provisioner "local-exec" {\n    command = "bootstrap-hosts"\n  }\n'
-                        "  lifecycle {\n    precondition {\n"
-                        '      condition = var.release != ""\n'
-                        '      error_message = "A release is required for provisioning."\n'
-                        "    }\n  }\n}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'resource "terraform_data" "bootstrap" {\n'
+                    "  triggers_replace = [var.release]\n"
+                    '  provisioner "local-exec" {\n    command = "bootstrap-hosts"\n  }\n'
+                    "  lifecycle {\n    precondition {\n"
+                    '      condition = var.release != ""\n'
+                    '      error_message = "A release is required for provisioning."\n'
+                    "    }\n  }\n}\n"
+                },
+                focus_path="main.tf",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -23,10 +23,9 @@ def _check(source: str, path: str = TEST_PATH) -> list[Diagnostic]:
 _PUBLIC_EXAMPLES = OverMockedTest.public_examples()
 
 
-@pytest.mark.parametrize("example", _PUBLIC_EXAMPLES, ids=tuple(e.example_id for e in _PUBLIC_EXAMPLES))
+@pytest.mark.parametrize("example", tuple(_PUBLIC_EXAMPLES.values()), ids=tuple(_PUBLIC_EXAMPLES))
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(OverMockedTest().check(Path(focus.path), focus.source)) == example.expected_count
+    assert len(OverMockedTest().check(Path(example.focus_path), example.focus_source)) == example.expected_count
 
 
 def _patches(count: int, prefix: str = "app.mod") -> str:

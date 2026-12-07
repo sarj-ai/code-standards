@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, final, override
 
@@ -11,7 +10,6 @@ from sqlglot import exp
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -83,55 +81,46 @@ class StoreFieldUpdateReusesUpsert(Rule):
             "Also reviews source-visible abstract set_ methods declared beside an abstract upsert in a store interface. The explicit setter API spelling triggers this interface policy; it does not prove the method is redundant or identify its implementation.",
             "The duplicate-field finding takes precedence at the same method; guarded and multi-statement setters can still be reported for review, one diagnostic per method, with no automatic edit.",
         ),
-        examples=(
-            RuleExample(
-                example_id="duplicate-field-update",
+        examples={
+            "duplicate-field-update": RuleExample(
                 title="Consolidate an ordinary field write",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/user_store.py", _BAD),),
-                focus_path=PurePosixPath("app/user_store.py"),
+                files={"app/user_store.py": _BAD},
+                focus_path="app/user_store.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="guarded-field-update",
+            "guarded-field-update": RuleExample(
                 title="Keep an update with a distinct concurrency contract",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/user_store.py",
-                        _BAD.replace("WHERE id = %s'", "WHERE id = %s AND version = %s'")
-                        .replace("name: str) -> User:", "name: str, version: int) -> User:")
-                        .replace("(name, id_)", "(name, id_, version)"),
-                    ),
-                ),
-                focus_path=PurePosixPath("app/user_store.py"),
+                files={
+                    "app/user_store.py": _BAD.replace("WHERE id = %s'", "WHERE id = %s AND version = %s'")
+                    .replace("name: str) -> User:", "name: str, version: int) -> User:")
+                    .replace("(name, id_)", "(name, id_, version)")
+                },
+                focus_path="app/user_store.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="conditional-setter",
+            "conditional-setter": RuleExample(
                 scenario="setter-review",
                 title="Review a separate guarded setter",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/item_store.py", _FANOUT_BAD),),
-                focus_path=PurePosixPath("app/item_store.py"),
+                files={"app/item_store.py": _FANOUT_BAD},
+                focus_path="app/item_store.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="different-relation",
+            "different-relation": RuleExample(
                 scenario="setter-review",
                 title="Different relation ownership is preserved",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python("app/item_store.py", _FANOUT_BAD.replace("UPDATE item SET", "UPDATE other SET")),
-                ),
-                focus_path=PurePosixPath("app/item_store.py"),
+                files={"app/item_store.py": _FANOUT_BAD.replace("UPDATE item SET", "UPDATE other SET")},
+                focus_path="app/item_store.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

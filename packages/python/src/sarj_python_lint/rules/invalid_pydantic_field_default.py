@@ -2,14 +2,12 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
 from sarj_python_lint._source import read_python_source
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -22,6 +20,8 @@ from sarj_python_lint.rules._paths import checkout_root, is_test_path
 
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from sarj_python_lint._file_context import PythonFileContext
 
 
@@ -151,76 +151,60 @@ class InvalidPydanticFieldDefault(Rule):
             "Imported annotation aliases are followed only to a unique local Python module within the same checkout.",
             "Test and generated files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="default-violates-lower-bound",
+        examples={
+            "default-violates-lower-bound": RuleExample(
                 title="Default is outside the declared field bounds",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from typing import Annotated\nfrom pydantic import BaseModel, Field\n\n"
-                        "PositiveInt = Annotated[int, Field(gt=0)]\n\n"
-                        "class RetryPolicy(BaseModel):\n"
-                        "    attempts: PositiveInt = 0\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from typing import Annotated\nfrom pydantic import BaseModel, Field\n\n"
+                    "PositiveInt = Annotated[int, Field(gt=0)]\n\n"
+                    "class RetryPolicy(BaseModel):\n"
+                    "    attempts: PositiveInt = 0\n"
+                },
+                focus_path="app/models.py",
                 expected_count=1,
                 public=True,
                 scenario="field-bound",
             ),
-            RuleExample(
-                example_id="default-satisfies-lower-bound",
+            "default-satisfies-lower-bound": RuleExample(
                 title="Default satisfies the declared field bounds",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from typing import Annotated\nfrom pydantic import BaseModel, Field\n\n"
-                        "PositiveInt = Annotated[int, Field(gt=0)]\n\n"
-                        "class RetryPolicy(BaseModel):\n"
-                        "    attempts: PositiveInt = 1\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from typing import Annotated\nfrom pydantic import BaseModel, Field\n\n"
+                    "PositiveInt = Annotated[int, Field(gt=0)]\n\n"
+                    "class RetryPolicy(BaseModel):\n"
+                    "    attempts: PositiveInt = 1\n"
+                },
+                focus_path="app/models.py",
                 expected_count=0,
                 public=True,
                 scenario="field-bound",
             ),
-            RuleExample(
-                example_id="non-null-field-has-null-default",
+            "non-null-field-has-null-default": RuleExample(
                 title="A non-null field cannot default to None",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from pydantic import BaseModel\n\nclass User(BaseModel):\n    display_name: str = None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from pydantic import BaseModel\n\nclass User(BaseModel):\n    display_name: str = None\n"
+                },
+                focus_path="app/models.py",
                 expected_count=1,
                 public=True,
                 scenario="nullability",
             ),
-            RuleExample(
-                example_id="nullable-field-has-null-default",
+            "nullable-field-has-null-default": RuleExample(
                 title="Declare None when it is an allowed default",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from pydantic import BaseModel\n\n"
-                        "class User(BaseModel):\n"
-                        "    display_name: str | None = None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from pydantic import BaseModel\n\n"
+                    "class User(BaseModel):\n"
+                    "    display_name: str | None = None\n"
+                },
+                focus_path="app/models.py",
                 expected_count=0,
                 public=True,
                 scenario="nullability",
             ),
-        ),
+        },
     )
     description = documentation.summary
 

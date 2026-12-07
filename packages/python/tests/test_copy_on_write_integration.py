@@ -147,10 +147,10 @@ def test_unpacking_keeps_before_validator_mutation_ownership(expression: str, tm
 def test_unused_copy_error_enters_blocking_baseline(
     rule_id: RuleId, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    example = REGISTRY[rule_id].public_examples()[0]
+    example = next(iter(REGISTRY[rule_id].public_examples().values()))
     target = tmp_path / example.focus_path
     target.parent.mkdir(parents=True)
-    target.write_text(example.focus_file.source)
+    target.write_text(example.focus_source)
     baseline = tmp_path / "baseline.json"
     command = ["check", "--rule", rule_id]
     assert main([*command, str(target)]) == 1

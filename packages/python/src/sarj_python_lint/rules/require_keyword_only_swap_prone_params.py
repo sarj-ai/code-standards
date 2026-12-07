@@ -2,14 +2,12 @@ from __future__ import annotations
 
 import ast
 from collections import defaultdict
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -133,55 +131,40 @@ class RequireKeywordOnlySwapProneParams(Rule):
             "Tests, generated code, migrations, conventional ordered groups, explicit inheritance, local structural protocols, and recognized routes, CLI handlers, callbacks, and runtime protocols are excluded.",
             "External and published calling contracts cannot be proven from one file, so public and module signatures remain advisory without autofix; only proven closed private owners block.",
         ),
-        examples=(
-            RuleExample(
-                example_id="positional-source-and-target",
+        examples={
+            "positional-source-and-target": RuleExample(
                 title="Source and target IDs are positional",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service.py",
-                        "def _move(source_id: str, target_id: str) -> None: ...\n\n_move('inbox', 'archive')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service.py"),
+                files={
+                    "service.py": "def _move(source_id: str, target_id: str) -> None: ...\n\n_move('inbox', 'archive')\n"
+                },
+                focus_path="service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="keyword-only-source-and-target",
+            "keyword-only-source-and-target": RuleExample(
                 title="Source and target IDs are keyword-only",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service.py",
-                        "def move(*, source_id: str, target_id: str) -> None: ...\n\nmove(source_id='inbox', target_id='archive')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service.py"),
+                files={
+                    "service.py": "def move(*, source_id: str, target_id: str) -> None: ...\n\nmove(source_id='inbox', target_id='archive')\n"
+                },
+                focus_path="service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="safe-autofix",
+            "safe-autofix": RuleExample(
                 title="Closed nested helper and its exact caller migrate together",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service.py",
-                        "def move():\n    def _move(source_id: str, target_id: str):\n        return source_id, target_id\n    return _move('inbox', 'archive')\n",
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "service.py",
-                        "def move():\n    def _move(*, source_id: str, target_id: str):\n        return source_id, target_id\n    return _move(source_id='inbox', target_id='archive')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service.py"),
+                files={
+                    "service.py": "def move():\n    def _move(source_id: str, target_id: str):\n        return source_id, target_id\n    return _move('inbox', 'archive')\n"
+                },
+                fixed_files={
+                    "service.py": "def move():\n    def _move(*, source_id: str, target_id: str):\n        return source_id, target_id\n    return _move(source_id='inbox', target_id='archive')\n"
+                },
+                focus_path="service.py",
                 expected_count=1,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

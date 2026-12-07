@@ -2,14 +2,12 @@ from __future__ import annotations
 
 import ast
 from keyword import iskeyword
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 from unicodedata import is_normalized
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -40,30 +38,24 @@ class PreferDirectImportModule(Rule):
             "Function/class bodies, conditional or guarded imports, variable module names, relative imports, callback references, shadowed or mutated providers and generated code are excluded. Static import syntax must be valid for every module-name segment.",
             "Static imports must preserve the current execution position and module binding. No automatic rewrite moves imports or changes optional-dependency or cycle handling. Preserve an intentional loader contract with an explained exact-code exception; genuinely dynamic import_module calls remain allowed.",
         ),
-        examples=(
-            RuleExample(
-                example_id="literal-eager-loader",
+        examples={
+            "literal-eager-loader": RuleExample(
                 title="A known eager dependency is loaded dynamically",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app.py", "import importlib\nplugin = importlib.import_module('plugins.billing')\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("app.py"),
+                files={"app.py": "import importlib\nplugin = importlib.import_module('plugins.billing')\n"},
+                focus_path="app.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="static-module-import",
+            "static-module-import": RuleExample(
                 title="A static import preserves the module binding",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app.py", "import plugins.billing as plugin\n"),),
-                focus_path=PurePosixPath("app.py"),
+                files={"app.py": "import plugins.billing as plugin\n"},
+                focus_path="app.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

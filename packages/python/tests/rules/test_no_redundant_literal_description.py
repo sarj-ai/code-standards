@@ -27,10 +27,12 @@ def test_deep_open_payload_union_is_not_inferred_as_a_closed_description_domain(
     assert _check(source) == []
 
 
-@pytest.mark.parametrize("example", _PUBLIC_EXAMPLES, ids=tuple(item.example_id for item in _PUBLIC_EXAMPLES))
+@pytest.mark.parametrize("example", tuple(_PUBLIC_EXAMPLES.values()), ids=tuple(_PUBLIC_EXAMPLES))
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(NoRedundantLiteralDescription().check(Path(focus.path), focus.source)) == example.expected_count
+    assert (
+        len(NoRedundantLiteralDescription().check(Path(example.focus_path), example.focus_source))
+        == example.expected_count
+    )
 
 
 @pytest.mark.parametrize(

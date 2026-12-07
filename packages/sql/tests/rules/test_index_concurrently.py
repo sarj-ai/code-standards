@@ -19,10 +19,9 @@ def _check(source: str) -> list[Diagnostic]:
 _PUBLIC_EXAMPLES = IndexConcurrently.public_examples()
 
 
-@pytest.mark.parametrize("example", _PUBLIC_EXAMPLES, ids=tuple(example.example_id for example in _PUBLIC_EXAMPLES))
+@pytest.mark.parametrize("example", tuple(_PUBLIC_EXAMPLES.values()), ids=tuple(_PUBLIC_EXAMPLES))
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(IndexConcurrently().check(Path(focus.path), focus.source)) == example.expected_count
+    assert len(IndexConcurrently().check(Path(example.focus_path), example.focus_source)) == example.expected_count
 
 
 def test_flags_create_index_without_concurrently():

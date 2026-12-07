@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -99,34 +97,31 @@ class PreferOptionalFieldGroup(ProjectRule):
                 "if-statement branches are not traced."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="fields-set-under-one-guard",
+        examples={
+            "fields-set-under-one-guard": RuleExample(
                 title="Fallback token counts are set together only when measured",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python(_PATH, _BAD),),
-                focus_path=PurePosixPath(_PATH),
+                files={_PATH: _BAD},
+                focus_path=_PATH,
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="one-optional-nested-model",
+            "one-optional-nested-model": RuleExample(
                 title="One optional nested model holds the fields that travel together",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python(_PATH, _GOOD),),
-                focus_path=PurePosixPath(_PATH),
+                files={_PATH: _GOOD},
+                focus_path=_PATH,
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="field-set-unconditionally",
+            "field-set-unconditionally": RuleExample(
                 title="A constructor sets one field without the shared guard",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python(_PATH, _INDEPENDENT),),
-                focus_path=PurePosixPath(_PATH),
+                files={_PATH: _INDEPENDENT},
+                focus_path=_PATH,
                 expected_count=0,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

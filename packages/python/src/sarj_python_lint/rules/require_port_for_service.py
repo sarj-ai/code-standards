@@ -3,14 +3,12 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 from itertools import pairwise
-from pathlib import Path, PurePosixPath
 import re
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -26,6 +24,8 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
     from sarj_python_lint.rules._project_index import ProjectIndexSet
@@ -201,130 +201,108 @@ class RequirePortForService(ProjectRule):
             "The factory-created path requires stable local runtime classes. Unknown class decorators are not inferred; proven typing final and runtime_checkable decorators preserve class identity. Definition-time defaults and decorator expressions count as enclosing runtime bindings, while nested function bodies do not.",
             "Factory-created collaborator storage and public operations also require original method bodies; unknown method decorators are excluded while canonical typing final and override aliases remain in scope. An unrelated decorated operation does not hide two proven consumed operations.",
         ),
-        examples=(
-            RuleExample(
-                example_id="factory-created-boundary",
+        examples={
+            "factory-created-boundary": RuleExample(
                 scenario="factory-created-boundary",
                 title="A native collaborator is hidden behind a directly constructed concrete boundary",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile(
-                        path=PurePosixPath("pyproject.toml"),
-                        source='[project]\nname = "boundary-example"\nversion = "0.1.0"\n',
-                    ),
-                    ExampleFile.python(
-                        "app/native.py",
-                        "from typing import Protocol\n\n"
-                        "class Backend(Protocol):\n"
-                        "    def read(self) -> str: ...\n"
-                        "    def write(self, value: str) -> None: ...\n\n"
-                        "class Coordinator:\n"
-                        "    def __init__(self) -> None:\n"
-                        "        self.backend: Backend = native_backend()\n"
-                        "    def read(self) -> str:\n"
-                        "        return self.backend.read()\n"
-                        "    def write(self, value: str) -> None:\n"
-                        "        self.backend.write(value)\n\n"
-                        "class Consumer:\n"
-                        "    def receive(self) -> str:\n"
-                        "        return Coordinator().read()\n"
-                        "    def send(self, value: str) -> None:\n"
-                        "        Coordinator().write(value)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/native.py"),
+                files={
+                    "pyproject.toml": '[project]\nname = "boundary-example"\nversion = "0.1.0"\n',
+                    "app/native.py": "from typing import Protocol\n\n"
+                    "class Backend(Protocol):\n"
+                    "    def read(self) -> str: ...\n"
+                    "    def write(self, value: str) -> None: ...\n\n"
+                    "class Coordinator:\n"
+                    "    def __init__(self) -> None:\n"
+                    "        self.backend: Backend = native_backend()\n"
+                    "    def read(self) -> str:\n"
+                    "        return self.backend.read()\n"
+                    "    def write(self, value: str) -> None:\n"
+                    "        self.backend.write(value)\n\n"
+                    "class Consumer:\n"
+                    "    def receive(self) -> str:\n"
+                    "        return Coordinator().read()\n"
+                    "    def send(self, value: str) -> None:\n"
+                    "        Coordinator().write(value)\n",
+                },
+                focus_path="app/native.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="factory-created-public-port",
+            "factory-created-public-port": RuleExample(
                 scenario="factory-created-boundary",
                 title="A typed factory exposes the consumer's public Protocol",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile(
-                        path=PurePosixPath("pyproject.toml"),
-                        source='[project]\nname = "boundary-example"\nversion = "0.1.0"\n',
-                    ),
-                    ExampleFile.python(
-                        "app/native.py",
-                        "from typing import Protocol, final\n\n"
-                        "class Backend(Protocol):\n"
-                        "    def read(self) -> str: ...\n"
-                        "    def write(self, value: str) -> None: ...\n\n"
-                        "class Operations(Protocol):\n"
-                        "    def read(self) -> str: ...\n"
-                        "    def write(self, value: str) -> None: ...\n\n"
-                        "@final\n"
-                        "class Coordinator:\n"
-                        "    def __init__(self) -> None:\n"
-                        "        self.backend: Backend = native_backend()\n"
-                        "    def read(self) -> str:\n"
-                        "        return self.backend.read()\n"
-                        "    def write(self, value: str) -> None:\n"
-                        "        self.backend.write(value)\n\n"
-                        "def coordinator() -> Operations:\n"
-                        "    return Coordinator()\n\n"
-                        "class Consumer:\n"
-                        "    def receive(self) -> str:\n"
-                        "        return coordinator().read()\n"
-                        "    def send(self, value: str) -> None:\n"
-                        "        coordinator().write(value)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/native.py"),
+                files={
+                    "pyproject.toml": '[project]\nname = "boundary-example"\nversion = "0.1.0"\n',
+                    "app/native.py": "from typing import Protocol, final\n\n"
+                    "class Backend(Protocol):\n"
+                    "    def read(self) -> str: ...\n"
+                    "    def write(self, value: str) -> None: ...\n\n"
+                    "class Operations(Protocol):\n"
+                    "    def read(self) -> str: ...\n"
+                    "    def write(self, value: str) -> None: ...\n\n"
+                    "@final\n"
+                    "class Coordinator:\n"
+                    "    def __init__(self) -> None:\n"
+                    "        self.backend: Backend = native_backend()\n"
+                    "    def read(self) -> str:\n"
+                    "        return self.backend.read()\n"
+                    "    def write(self, value: str) -> None:\n"
+                    "        self.backend.write(value)\n\n"
+                    "def coordinator() -> Operations:\n"
+                    "    return Coordinator()\n\n"
+                    "class Consumer:\n"
+                    "    def receive(self) -> str:\n"
+                    "        return coordinator().read()\n"
+                    "    def send(self, value: str) -> None:\n"
+                    "        coordinator().write(value)\n",
+                },
+                focus_path="app/native.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="concrete-service-boundary",
+            "concrete-service-boundary": RuleExample(
                 title="Concrete service directly exposes an injected collaborator",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/services/thing_service.py",
-                        "class ThingService:\n"
-                        "    def __init__(self, client: ThingClient) -> None:\n"
-                        "        self.client = client\n\n"
-                        "    def read(self, key: str) -> str:\n"
-                        "        return self.client.get(key)\n\n"
-                        "    def write(self, key: str, value: str) -> None:\n"
-                        "        self.client.put(key, value)\n\n"
-                        "def sync(service: ThingService) -> None:\n"
-                        "    service.write('inbox', service.read('outbox'))\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/services/thing_service.py"),
+                files={
+                    "app/services/thing_service.py": "class ThingService:\n"
+                    "    def __init__(self, client: ThingClient) -> None:\n"
+                    "        self.client = client\n\n"
+                    "    def read(self, key: str) -> str:\n"
+                    "        return self.client.get(key)\n\n"
+                    "    def write(self, key: str, value: str) -> None:\n"
+                    "        self.client.put(key, value)\n\n"
+                    "def sync(service: ThingService) -> None:\n"
+                    "    service.write('inbox', service.read('outbox'))\n"
+                },
+                focus_path="app/services/thing_service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="declared-service-port",
+            "declared-service-port": RuleExample(
                 title="A visible structural port already describes the service boundary",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/services/thing_service.py",
-                        "from typing import Protocol\n\n"
-                        "class ThingServicePort(Protocol):\n"
-                        "    def read(self, key: str) -> str: ...\n"
-                        "    def write(self, key: str, value: str) -> None: ...\n\n"
-                        "class ThingService:\n"
-                        "    def __init__(self, client: ThingClient) -> None:\n"
-                        "        self.client = client\n\n"
-                        "    def read(self, key: str) -> str:\n"
-                        "        return self.client.get(key)\n\n"
-                        "    def write(self, key: str, value: str) -> None:\n"
-                        "        self.client.put(key, value)\n\n"
-                        "def sync(service: ThingServicePort) -> None:\n"
-                        "    service.write('inbox', service.read('outbox'))\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/services/thing_service.py"),
+                files={
+                    "app/services/thing_service.py": "from typing import Protocol\n\n"
+                    "class ThingServicePort(Protocol):\n"
+                    "    def read(self, key: str) -> str: ...\n"
+                    "    def write(self, key: str, value: str) -> None: ...\n\n"
+                    "class ThingService:\n"
+                    "    def __init__(self, client: ThingClient) -> None:\n"
+                    "        self.client = client\n\n"
+                    "    def read(self, key: str) -> str:\n"
+                    "        return self.client.get(key)\n\n"
+                    "    def write(self, key: str, value: str) -> None:\n"
+                    "        self.client.put(key, value)\n\n"
+                    "def sync(service: ThingServicePort) -> None:\n"
+                    "    service.write('inbox', service.read('outbox'))\n"
+                },
+                focus_path="app/services/thing_service.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

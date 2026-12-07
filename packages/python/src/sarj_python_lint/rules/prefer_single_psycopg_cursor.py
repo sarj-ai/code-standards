@@ -3,13 +3,11 @@ from __future__ import annotations
 import ast
 from collections import defaultdict
 from itertools import pairwise
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -76,26 +74,24 @@ class PreferSinglePsycopgCursor(Rule):
             "The first block directly awaits execute on a single SQL literal and drains its result with fetchall. The second begins with a fresh execute. Fetchone, streaming, and indirect result consumption abstain.",
             "Nested functions, loops, enclosing cursor or pipeline scopes, named cursors, and cursor options other than row_factory are excluded. The rule checks authored production and test code.",
         ),
-        examples=(
-            RuleExample(
-                example_id="repeated-scopes",
+        examples={
+            "repeated-scopes": RuleExample(
                 title="Two cursor scopes run adjacent queries",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/store.py", _BAD),),
-                focus_path=PurePosixPath("app/store.py"),
+                files={"app/store.py": _BAD},
+                focus_path="app/store.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="consumed-results",
+            "consumed-results": RuleExample(
                 title="Reuse a cursor after consuming the result",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/store.py", _GOOD),),
-                focus_path=PurePosixPath("app/store.py"),
+                files={"app/store.py": _GOOD},
+                focus_path="app/store.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

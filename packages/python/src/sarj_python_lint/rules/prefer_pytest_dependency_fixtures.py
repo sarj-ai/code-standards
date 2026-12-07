@@ -3,14 +3,12 @@ from __future__ import annotations
 import ast
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -83,218 +81,170 @@ class PreferPytestDependencyFixtures(ProjectRule):
             "Native pytest collected-parameter facts distinguish requested instances and factories from default arguments, module/class parameter data and visible generation hooks. A requested factory annotated with the unshadowed builtin type[SourceOwnedClass] also establishes that exact collaborator contract. Direct construction bypasses that requested factory and produces a manual warning; calling the supplied factory, construction inside pytest.raises, parametrized factories, shadowed type and unresolved class annotations abstain. No fix changes constructor arguments, borrowed connections, resource acquisition or lifetime.",
             "Also recognizes an unrequested function-scoped provider in the test module, ancestor conftest or a literal pytest_plugins registration when a source-owned ABC implementation borrows an attribute of a typed requested fixture. Its single assigned instance must perform an operation before a later assertion directly observes the original fixture; constructor-only and direct-subject observations abstain. Only direct one-input providers are supported; factories, variants, broader lifetimes, class-local providers, unexplained overrides and nested/dynamic registration abstain. Parametrized owner data, unresolved marks and visible generation hooks abstain. Ambient marks need direct module/class declarations; imported, read/escaped, augmented or indirectly assigned pytestmark bindings abstain. Provider class matching does not prove resource or lifecycle equivalence; these findings require manual fixture/factory selection and have no automatic fix.",
         ),
-        examples=(
-            RuleExample(
-                example_id="repeated-service-subject",
+        examples={
+            "repeated-service-subject": RuleExample(
                 scenario="repeated-service",
                 title="Repeated service operations should request the pytest fixture",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_reader.py",
-                        "class Reader:\n    def read(self): return True\ndef test_first():\n    assert Reader().read()\ndef test_second():\n    assert Reader().read()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_reader.py"),
+                files={
+                    "tests/test_reader.py": "class Reader:\n    def read(self): return True\ndef test_first():\n    assert Reader().read()\ndef test_second():\n    assert Reader().read()\n"
+                },
+                focus_path="tests/test_reader.py",
                 expected_count=2,
                 public=True,
             ),
-            RuleExample(
-                example_id="injected-service-subject",
+            "injected-service-subject": RuleExample(
                 scenario="repeated-service",
                 title="A fixture owns the service lifetime without a global singleton",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_reader.py",
-                        "import pytest\nclass Reader:\n    def read(self): return True\n@pytest.fixture\ndef reader(): return Reader()\ndef test_first(reader):\n    assert reader.read()\ndef test_second(reader):\n    assert reader.read()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_reader.py"),
+                files={
+                    "tests/test_reader.py": "import pytest\nclass Reader:\n    def read(self): return True\n@pytest.fixture\ndef reader(): return Reader()\ndef test_first(reader):\n    assert reader.read()\ndef test_second(reader):\n    assert reader.read()\n"
+                },
+                focus_path="tests/test_reader.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="bypassed-probe-factory",
+            "bypassed-probe-factory": RuleExample(
                 scenario="requested-constructor-factory",
                 title="Direct construction bypasses the requested typed factory",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_probe.py",
-                        "import pytest\nclass Probe:\n    def __init__(self, connection): self.connection = connection\n@pytest.fixture\ndef probe_factory() -> type[Probe]:\n    return Probe\ndef test_connection(probe_factory: type[Probe], connection):\n    probe = Probe(connection)\n    assert probe.connection is connection\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_probe.py"),
+                files={
+                    "tests/test_probe.py": "import pytest\nclass Probe:\n    def __init__(self, connection): self.connection = connection\n@pytest.fixture\ndef probe_factory() -> type[Probe]:\n    return Probe\ndef test_connection(probe_factory: type[Probe], connection):\n    probe = Probe(connection)\n    assert probe.connection is connection\n"
+                },
+                focus_path="tests/test_probe.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="requested-probe-factory",
+            "requested-probe-factory": RuleExample(
                 scenario="requested-constructor-factory",
                 title="The fixture factory receives the same borrowed connection",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_probe.py",
-                        "import pytest\nclass Probe:\n    def __init__(self, connection): self.connection = connection\n@pytest.fixture\ndef probe_factory() -> type[Probe]:\n    return Probe\ndef test_connection(probe_factory: type[Probe], connection):\n    probe = probe_factory(connection)\n    assert probe.connection is connection\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_probe.py"),
+                files={
+                    "tests/test_probe.py": "import pytest\nclass Probe:\n    def __init__(self, connection): self.connection = connection\n@pytest.fixture\ndef probe_factory() -> type[Probe]:\n    return Probe\ndef test_connection(probe_factory: type[Probe], connection):\n    probe = probe_factory(connection)\n    assert probe.connection is connection\n"
+                },
+                focus_path="tests/test_probe.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="helper-function-collaborator",
+            "helper-function-collaborator": RuleExample(
                 scenario="helper-function-collaborator",
                 title="A test helper constructs the function's store dependency",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_read.py",
-                        _FUNCTION_EXAMPLE
-                        + "def _read():\n    store = Store()\n    return read_store(store)\ndef test_read():\n    assert _read() == 1\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_read.py"),
+                files={
+                    "tests/test_read.py": _FUNCTION_EXAMPLE
+                    + "def _read():\n    store = Store()\n    return read_store(store)\ndef test_read():\n    assert _read() == 1\n"
+                },
+                focus_path="tests/test_read.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="helper-injected-function-collaborator",
+            "helper-injected-function-collaborator": RuleExample(
                 scenario="helper-function-collaborator",
                 title="The fixture dependency is passed through the helper",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_read.py",
-                        _FUNCTION_EXAMPLE
-                        + "def _read(store: Port):\n    return read_store(store)\ndef test_read(store: Port):\n    assert _read(store) == 1\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_read.py"),
+                files={
+                    "tests/test_read.py": _FUNCTION_EXAMPLE
+                    + "def _read(store: Port):\n    return read_store(store)\ndef test_read(store: Port):\n    assert _read(store) == 1\n"
+                },
+                focus_path="tests/test_read.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="duplicate-supplied-store",
+            "duplicate-supplied-store": RuleExample(
                 scenario="supplied-store",
                 title="A second store bypasses the supplied fixture",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_store.py",
-                        _EXAMPLE
-                        + "def test_read(store: Store):\n    replacement = Store()\n    assert replacement.read() == 1\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_store.py"),
+                files={
+                    "tests/test_store.py": _EXAMPLE
+                    + "def test_read(store: Store):\n    replacement = Store()\n    assert replacement.read() == 1\n"
+                },
+                focus_path="tests/test_store.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="reuse-supplied-store",
+            "reuse-supplied-store": RuleExample(
                 scenario="supplied-store",
                 title="Use the supplied store fixture",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_store.py", _EXAMPLE + "def test_read(store: Store):\n    assert store.read() == 1\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_store.py"),
+                files={
+                    "tests/test_store.py": _EXAMPLE + "def test_read(store: Store):\n    assert store.read() == 1\n"
+                },
+                focus_path="tests/test_store.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="constructed-collaborator",
+            "constructed-collaborator": RuleExample(
                 title="A test constructs its service's store",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_service.py",
-                        _EXAMPLE
-                        + "def test_read():\n    store = Store()\n    service = Service(store)\n    assert service.read() == 1\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_service.py"),
+                files={
+                    "tests/test_service.py": _EXAMPLE
+                    + "def test_read():\n    store = Store()\n    service = Service(store)\n    assert service.read() == 1\n"
+                },
+                focus_path="tests/test_service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="injected-collaborator",
+            "injected-collaborator": RuleExample(
                 title="The store arrives through pytest",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_service.py",
-                        _EXAMPLE
-                        + "def test_read(store):\n    service = Service(store)\n    assert service.read() == 1\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_service.py"),
+                files={
+                    "tests/test_service.py": _EXAMPLE
+                    + "def test_read(store):\n    service = Service(store)\n    assert service.read() == 1\n"
+                },
+                focus_path="tests/test_service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="existing-factory-identity",
+            "existing-factory-identity": RuleExample(
                 title="An authored identity guard closes the existing factory",
                 outcome=ExampleOutcome.MATCH,
                 scenario="existing-factory-identity",
-                files=(ExampleFile.python("tests/test_service.py", _FACTORY_SOURCE),),
-                fixed_files=(ExampleFile.python("tests/test_service.py", _FACTORY_FIXED),),
-                focus_path=PurePosixPath("tests/test_service.py"),
+                files={"tests/test_service.py": _FACTORY_SOURCE},
+                fixed_files={"tests/test_service.py": _FACTORY_FIXED},
+                focus_path="tests/test_service.py",
                 expected_count=1,
             ),
-            RuleExample(
-                example_id="existing-factory-used",
+            "existing-factory-used": RuleExample(
                 title="The identical existing factory supplies the collaborator",
                 outcome=ExampleOutcome.NO_MATCH,
                 scenario="existing-factory-identity",
-                files=(ExampleFile.python("tests/test_service.py", _FACTORY_FIXED),),
-                focus_path=PurePosixPath("tests/test_service.py"),
+                files={"tests/test_service.py": _FACTORY_FIXED},
+                focus_path="tests/test_service.py",
                 expected_count=0,
             ),
-            RuleExample(
-                example_id="unrequested-plugin-collaborator",
+            "unrequested-plugin-collaborator": RuleExample(
                 scenario="borrowed-fixture-resource",
                 title="A visible plugin fixture owns the collaborator",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python("app/__init__.py", '"""Example application package."""\n'),
-                    ExampleFile.python("app/stores.py", _BORROWED_STORES),
-                    ExampleFile.python("tests/__init__.py", '"""Example test package."""\n'),
-                    ExampleFile.python("tests/fixtures.py", _BORROWED_PROVIDER),
-                    ExampleFile.python("tests/conftest.py", "pytest_plugins = ['tests.fixtures']\n"),
-                    ExampleFile.python(
-                        "tests/test_retry.py",
-                        "from app.stores import Owner, QueueStore\ndef test_retry(owner: Owner):\n    queue = QueueStore(owner.resource)\n    queue.retry()\n    assert owner.read()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_retry.py"),
+                files={
+                    "app/__init__.py": '"""Example application package."""\n',
+                    "app/stores.py": _BORROWED_STORES,
+                    "tests/__init__.py": '"""Example test package."""\n',
+                    "tests/fixtures.py": _BORROWED_PROVIDER,
+                    "tests/conftest.py": "pytest_plugins = ['tests.fixtures']\n",
+                    "tests/test_retry.py": "from app.stores import Owner, QueueStore\ndef test_retry(owner: Owner):\n    queue = QueueStore(owner.resource)\n    queue.retry()\n    assert owner.read()\n",
+                },
+                focus_path="tests/test_retry.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="requested-plugin-collaborator",
+            "requested-plugin-collaborator": RuleExample(
                 scenario="borrowed-fixture-resource",
                 title="Request the collaborator through pytest",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python("app/__init__.py", '"""Example application package."""\n'),
-                    ExampleFile.python("app/stores.py", _BORROWED_STORES),
-                    ExampleFile.python("tests/__init__.py", '"""Example test package."""\n'),
-                    ExampleFile.python("tests/fixtures.py", _BORROWED_PROVIDER),
-                    ExampleFile.python("tests/conftest.py", "pytest_plugins = ['tests.fixtures']\n"),
-                    ExampleFile.python(
-                        "tests/test_retry.py", "def test_retry(queue_store):\n    assert queue_store.retry()\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_retry.py"),
+                files={
+                    "app/__init__.py": '"""Example application package."""\n',
+                    "app/stores.py": _BORROWED_STORES,
+                    "tests/__init__.py": '"""Example test package."""\n',
+                    "tests/fixtures.py": _BORROWED_PROVIDER,
+                    "tests/conftest.py": "pytest_plugins = ['tests.fixtures']\n",
+                    "tests/test_retry.py": "def test_retry(queue_store):\n    assert queue_store.retry()\n",
+                },
+                focus_path="tests/test_retry.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -7,7 +7,7 @@ from enum import StrEnum
 from functools import lru_cache
 from heapq import nsmallest
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import re
 from stat import S_ISREG
 from typing import TYPE_CHECKING, NamedTuple, final, override
@@ -18,7 +18,6 @@ from sarj_sql_lint.rule_base import (
     SQL_WHITESPACE,
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -435,36 +434,28 @@ class RequireFkIndex(Rule):
             ),
             "Schema dumps are excluded; add the owning change to an authored migration.",
         ),
-        examples=(
-            RuleExample(
-                example_id="unindexed-foreign-key",
+        examples={
+            "unindexed-foreign-key": RuleExample(
                 title="Foreign key without a child-table index",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/001_orders.sql",
-                        "CREATE TABLE orders (customer_id BIGINT REFERENCES customer(id) ON DELETE CASCADE);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/001_orders.sql"),
+                files={
+                    "migrations/001_orders.sql": "CREATE TABLE orders (customer_id BIGINT REFERENCES customer(id) ON DELETE CASCADE);\n"
+                },
+                focus_path="migrations/001_orders.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="indexed-foreign-key",
+            "indexed-foreign-key": RuleExample(
                 title="Foreign key covered by an index",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/001_orders.sql",
-                        "CREATE TABLE orders (customer_id BIGINT REFERENCES customer(id) ON DELETE CASCADE);\nCREATE INDEX orders_customer_id_idx ON orders(customer_id);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/001_orders.sql"),
+                files={
+                    "migrations/001_orders.sql": "CREATE TABLE orders (customer_id BIGINT REFERENCES customer(id) ON DELETE CASCADE);\nCREATE INDEX orders_customer_id_idx ON orders(customer_id);\n"
+                },
+                focus_path="migrations/001_orders.sql",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

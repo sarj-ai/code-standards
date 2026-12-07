@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -24,6 +22,8 @@ from sarj_python_lint.rules._project_index import SymbolRef
 
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rule_base import DiagnosticSeverity
     from sarj_python_lint.rules._project_index import ClassSummary, ProjectIndexSet, SourceUnit
@@ -58,7 +58,7 @@ _BAD = (
     + "".join(f"            {name}=self.{name},\n" for name in _FIELDS)
     + "        )\n"
 )
-_PACKAGE = ExampleFile.python("app/__init__.py", '"""Application."""\n')
+_PACKAGE = '"""Application."""\n'
 _GOOD = _BAD.split("        return CanaryReportEntry(")[0] + (
     "        return CanaryReportEntry.model_validate(self, from_attributes=True)\n"
 )
@@ -104,30 +104,24 @@ class NoFieldByFieldModelCopy(ProjectRule):
                 "reuse an existing target instance."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="snapshot-copies-every-field",
+        examples={
+            "snapshot-copies-every-field": RuleExample(
                 title="A snapshot copies every field of a twin model",
                 outcome=ExampleOutcome.MATCH,
-                files=(_PACKAGE, ExampleFile.python("app/report.py", _MODEL), ExampleFile.python("app/entry.py", _BAD)),
-                focus_path=PurePosixPath("app/entry.py"),
+                files={"app/__init__.py": _PACKAGE, "app/report.py": _MODEL, "app/entry.py": _BAD},
+                focus_path="app/entry.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="from-attributes",
+            "from-attributes": RuleExample(
                 title="The snapshot validates the entry's attributes",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    _PACKAGE,
-                    ExampleFile.python("app/report.py", _MODEL),
-                    ExampleFile.python("app/entry.py", _GOOD),
-                ),
-                focus_path=PurePosixPath("app/entry.py"),
+                files={"app/__init__.py": _PACKAGE, "app/report.py": _MODEL, "app/entry.py": _GOOD},
+                focus_path="app/entry.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

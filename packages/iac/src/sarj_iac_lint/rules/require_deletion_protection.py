@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 from types import MappingProxyType
 from typing import TYPE_CHECKING, final, override
 
@@ -9,7 +8,6 @@ from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -150,43 +148,35 @@ class RequireDeletionProtection(Rule):
                 "removal of the resource block."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="unguarded-child-database",
+        examples={
+            "unguarded-child-database": RuleExample(
                 title="Cloud SQL child database uses its deletable default",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "database.tf",
-                        'resource "google_sql_database" "app" {\n'
-                        '  name     = "app"\n'
-                        "  instance = google_sql_database_instance.main.name\n"
-                        "}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("database.tf"),
+                files={
+                    "database.tf": 'resource "google_sql_database" "app" {\n'
+                    '  name     = "app"\n'
+                    "  instance = google_sql_database_instance.main.name\n"
+                    "}\n"
+                },
+                focus_path="database.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="protected-child-database",
+            "protected-child-database": RuleExample(
                 title="Cloud SQL child database uses its provider guard",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "database.tf",
-                        'resource "google_sql_database" "app" {\n'
-                        '  name            = "app"\n'
-                        "  instance        = google_sql_database_instance.main.name\n"
-                        '  deletion_policy = "PREVENT"\n'
-                        "}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("database.tf"),
+                files={
+                    "database.tf": 'resource "google_sql_database" "app" {\n'
+                    '  name            = "app"\n'
+                    "  instance        = google_sql_database_instance.main.name\n"
+                    '  deletion_policy = "PREVENT"\n'
+                    "}\n"
+                },
+                focus_path="database.tf",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

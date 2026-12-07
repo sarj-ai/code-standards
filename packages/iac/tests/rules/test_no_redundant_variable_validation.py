@@ -25,15 +25,15 @@ def _check(tmp_path: Path, source: str, *, relative: str = "variables.tf"):
     return NoRedundantVariableValidation().check(path, source)
 
 
-@pytest.mark.parametrize("example", _EXAMPLES, ids=tuple(example.example_id for example in _EXAMPLES))
+@pytest.mark.parametrize("example", tuple(_EXAMPLES.values()), ids=tuple(_EXAMPLES))
 def test_documentation_examples_are_executable(example: RuleExample, tmp_path: Path) -> None:
     finding_count = 0
-    for file in example.files:
-        path = tmp_path / file.path
+    for file_path, file_source in example.files.items():
+        path = tmp_path / file_path
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(file.source, encoding="utf-8")
-        if file.path == example.focus_path:
-            finding_count = len(NoRedundantVariableValidation().check(path, file.source))
+        path.write_text(file_source, encoding="utf-8")
+        if file_path == example.focus_path:
+            finding_count = len(NoRedundantVariableValidation().check(path, file_source))
 
     assert finding_count == example.expected_count
 

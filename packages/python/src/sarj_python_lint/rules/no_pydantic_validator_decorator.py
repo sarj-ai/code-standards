@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Fix,
     ProjectRule,
@@ -113,51 +111,46 @@ class NoPydanticValidatorDecorator(ProjectRule):
             "Advice follows one level of called helpers in the same module, the same class or a resolved project module, so a hook that delegates a duplicate, clock or bound check is classified by the helper's body.",
             "The safe fix rewrites only an after-mode field_validator on one non-nullable field whose body is `if <test>: raise` checks followed by returning the value unchanged, where every test is a numeric or `len()` comparison against a literal, an upper-case constant or a call with literal arguments, or emptiness of a sized type. It adds ge, gt, le, lt, min_length or max_length to the field's Field call, or assigns a new Field, deletes the hook and updates a single-line `from pydantic import`. Error messages change to Pydantic's; the accepted values do not. Blank-text checks are not rewritten because str.strip() and a `\\S` pattern disagree on control separators.",
         ),
-        examples=(
-            RuleExample(
-                example_id="validator-hook",
+        examples={
+            "validator-hook": RuleExample(
                 title="A validator rejects blank text the field type accepts",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/models.py", _BAD),),
-                focus_path=PurePosixPath("app/models.py"),
+                files={"app/models.py": _BAD},
+                focus_path="app/models.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="precise-type",
+            "precise-type": RuleExample(
                 title="A shared non-blank alias states the invariant in the type",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/models.py", _GOOD),),
-                focus_path=PurePosixPath("app/models.py"),
+                files={"app/models.py": _GOOD},
+                focus_path="app/models.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="bound-hook-fix",
+            "bound-hook-fix": RuleExample(
                 title="A hook that only rejects an empty collection becomes a Field bound",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/corpus.py", _BOUND_BAD),),
-                focus_path=PurePosixPath("app/corpus.py"),
+                files={"app/corpus.py": _BOUND_BAD},
+                focus_path="app/corpus.py",
                 expected_count=1,
-                fixed_files=(ExampleFile.python("app/corpus.py", _BOUND_FIXED),),
+                fixed_files={"app/corpus.py": _BOUND_FIXED},
             ),
-            RuleExample(
-                example_id="unique-validator",
+            "unique-validator": RuleExample(
                 title="A validator rejects duplicate phone numbers across a primary field and a tuple of rows",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/messages.py", _UNIQUE_BAD),),
-                focus_path=PurePosixPath("app/messages.py"),
+                files={"app/messages.py": _UNIQUE_BAD},
+                focus_path="app/messages.py",
                 expected_count=1,
             ),
-            RuleExample(
-                example_id="rows-keyed-by-unique-field",
+            "rows-keyed-by-unique-field": RuleExample(
                 title="One ordered mapping keyed by phone number holds every row, primary first, so duplicates cannot be written",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/messages.py", _UNIQUE_GOOD),),
-                focus_path=PurePosixPath("app/messages.py"),
+                files={"app/messages.py": _UNIQUE_GOOD},
+                focus_path="app/messages.py",
                 expected_count=0,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

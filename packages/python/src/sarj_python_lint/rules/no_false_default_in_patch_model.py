@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -80,26 +78,24 @@ class NoFalseDefaultInPatchModel(Rule):
             "The rule cannot see how the model is later written, so it does not confirm that the stored write ignores unset fields.",
             "Tests, test support and generated files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="nullable-bool-defaults-false",
+        examples={
+            "nullable-bool-defaults-false": RuleExample(
                 title="An omitted flag reads as an explicit False",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/schemas.py", _PATCH),),
-                focus_path=PurePosixPath("app/schemas.py"),
+                files={"app/schemas.py": _PATCH},
+                focus_path="app/schemas.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="nullable-bool-defaults-none",
+            "nullable-bool-defaults-none": RuleExample(
                 title="An omitted flag stays unset",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/schemas.py", _UNSET),),
-                focus_path=PurePosixPath("app/schemas.py"),
+                files={"app/schemas.py": _UNSET},
+                focus_path="app/schemas.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

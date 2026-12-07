@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -91,44 +89,40 @@ class NoModelDumpJsonDefault(Rule):
             "Errors require an import-resolved `pydantic.BaseModel.model_dump` callback. A visibly JSON-safe literal payload, another receiver or a lambda remains advisory.",
             "Payload types and model field serializers are not inferred. There is no automatic fix because JSON mode may change the serialized representation of model fields.",
         ),
-        examples=(
-            RuleExample(
-                example_id="unbound-model-dump-default",
+        examples={
+            "unbound-model-dump-default": RuleExample(
                 title="json.dumps encodes models with BaseModel.model_dump",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/tools.py", _REJECT),),
-                focus_path=PurePosixPath("app/tools.py"),
+                files={"app/tools.py": _REJECT},
+                focus_path="app/tools.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="json-mode-model-dump-default",
+            "json-mode-model-dump-default": RuleExample(
                 title="The stdlib encoder retries unsupported model dumps in JSON mode",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/tools.py", _ACCEPT),),
-                focus_path=PurePosixPath("app/tools.py"),
+                files={"app/tools.py": _ACCEPT},
+                focus_path="app/tools.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="lambda-model-dump-default",
+            "lambda-model-dump-default": RuleExample(
                 title="A lambda default calls model_dump in Python mode",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/encode.py", _LAMBDA),),
-                focus_path=PurePosixPath("app/encode.py"),
+                files={"app/encode.py": _LAMBDA},
+                focus_path="app/encode.py",
                 expected_count=1,
                 public=False,
             ),
-            RuleExample(
-                example_id="lambda-json-mode-default",
+            "lambda-json-mode-default": RuleExample(
                 title="A lambda default dumps in JSON mode",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/encode.py", _JSON_MODE),),
-                focus_path=PurePosixPath("app/encode.py"),
+                files={"app/encode.py": _JSON_MODE},
+                focus_path="app/encode.py",
                 expected_count=0,
                 public=False,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

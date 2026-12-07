@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -71,36 +69,28 @@ class NoSharedMutableDefault(Rule):
             "Complements Ruff B006 for mutable aliases, bytearray defaults, lambda defaults, read-only annotations and known container expressions. Native-owned shapes retain B006.",
             "Recognizes container literals/comprehensions, generic mutable constructors, simple aliases, both-mutable conditional branches, concatenation and literal-count repetition. Unknown factory return mutability and complex rebinding are not inferred.",
         ),
-        examples=(
-            RuleExample(
-                example_id="read-only-annotation",
+        examples={
+            "read-only-annotation": RuleExample(
                 title="A Sequence annotation still shares a mutable list",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service/batch.py",
-                        "from collections.abc import Sequence\n\ndef batch(values: Sequence[int] = []):\n    return values\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service/batch.py"),
+                files={
+                    "service/batch.py": "from collections.abc import Sequence\n\ndef batch(values: Sequence[int] = []):\n    return values\n"
+                },
+                focus_path="service/batch.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="immutable-default",
+            "immutable-default": RuleExample(
                 title="An immutable tuple can be shared safely",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service/batch.py",
-                        "from collections.abc import Sequence\n\ndef batch(values: Sequence[int] = ()):\n    return values\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service/batch.py"),
+                files={
+                    "service/batch.py": "from collections.abc import Sequence\n\ndef batch(values: Sequence[int] = ()):\n    return values\n"
+                },
+                focus_path="service/batch.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -8,7 +7,6 @@ from sarj_sql_lint.rule_base import (
     POSTGRES_IDENTIFIER_CONTINUATION,
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -64,37 +62,29 @@ class NoCreateTrigger(Rule):
             "Analysis stops at COPY FROM STDIN; raw payloads and commands following their terminator are not modeled.",
         ),
         aliases=("no-create-trigger",),
-        examples=(
-            RuleExample(
-                example_id="postgres-trigger",
+        examples={
+            "postgres-trigger": RuleExample(
                 title="Hidden trigger behavior",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001.sql",
-                        "CREATE TRIGGER update_timestamp BEFORE UPDATE ON calls EXECUTE FUNCTION set_timestamp();\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001.sql"),
+                files={
+                    "supabase/migrations/001.sql": "CREATE TRIGGER update_timestamp BEFORE UPDATE ON calls EXECUTE FUNCTION set_timestamp();\n"
+                },
+                focus_path="supabase/migrations/001.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="declarative-constraint",
+            "declarative-constraint": RuleExample(
                 title="Declarative database invariant",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001.sql",
-                        "ALTER TABLE child ADD CONSTRAINT child_tenant_fk "
-                        "FOREIGN KEY (organization_id, parent_id) REFERENCES parent (organization_id, id);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001.sql"),
+                files={
+                    "supabase/migrations/001.sql": "ALTER TABLE child ADD CONSTRAINT child_tenant_fk "
+                    "FOREIGN KEY (organization_id, parent_id) REFERENCES parent (organization_id, id);\n"
+                },
+                focus_path="supabase/migrations/001.sql",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

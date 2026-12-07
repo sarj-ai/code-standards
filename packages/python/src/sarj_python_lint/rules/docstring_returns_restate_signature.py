@@ -2,14 +2,12 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, ClassVar, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -132,72 +130,53 @@ class DocstringReturnsRestateSignature(Rule):
             "Names that document the positions of a fixed tuple return are treated as semantic information.",
             "Generated files, overloads, runtime-consumed docstrings, typed sections, protected facts, result conditions, identity semantics, and whole-docstring restatements owned by SARJ050 are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="safe-private-autofix-subset",
+        examples={
+            "safe-private-autofix-subset": RuleExample(
                 title="Unescaped private helper keeps its behavioral contract",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        (
-                            "def outer():\n"
-                            "    def _get_line_length(line: str) -> int:\n"
-                            '        """Measure a rendered line.\n'
-                            "\n"
-                            "        Returns:\n"
-                            "            The line length.\n"
-                            '        """\n'
-                            "        return len(line)\n"
-                            "    return _get_line_length('sample')\n"
-                        ),
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        (
-                            "def outer():\n"
-                            "    def _get_line_length(line: str) -> int:\n"
-                            '        """Measure a rendered line.\n'
-                            '        """\n'
-                            "        return len(line)\n"
-                            "    return _get_line_length('sample')\n"
-                        ),
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "def outer():\n"
+                    "    def _get_line_length(line: str) -> int:\n"
+                    '        """Measure a rendered line.\n'
+                    "\n"
+                    "        Returns:\n"
+                    "            The line length.\n"
+                    '        """\n'
+                    "        return len(line)\n"
+                    "    return _get_line_length('sample')\n"
+                },
+                fixed_files={
+                    "app/service.py": "def outer():\n"
+                    "    def _get_line_length(line: str) -> int:\n"
+                    '        """Measure a rendered line.\n'
+                    '        """\n'
+                    "        return len(line)\n"
+                    "    return _get_line_length('sample')\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
             ),
-            RuleExample(
-                example_id="return-restates-signature",
+            "return-restates-signature": RuleExample(
                 title="Return description repeats the signature",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/lines.py",
-                        'def get_line_length(line: list[str]) -> int:\n    """Measure a rendered line.\n\n    Returns:\n        The line length.\n    """\n    return len(line)\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/lines.py"),
+                files={
+                    "app/lines.py": 'def get_line_length(line: list[str]) -> int:\n    """Measure a rendered line.\n\n    Returns:\n        The line length.\n    """\n    return len(line)\n'
+                },
+                focus_path="app/lines.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="return-documents-semantics",
+            "return-documents-semantics": RuleExample(
                 title="Return description records semantics",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/lines.py",
-                        'def get_line_length(line: list[str]) -> int:\n    """Measure a rendered line.\n\n    Returns:\n        The number of render fragments queued for output.\n    """\n    return len(line)\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/lines.py"),
+                files={
+                    "app/lines.py": 'def get_line_length(line: list[str]) -> int:\n    """Measure a rendered line.\n\n    Returns:\n        The number of render fragments queued for output.\n    """\n    return len(line)\n'
+                },
+                focus_path="app/lines.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

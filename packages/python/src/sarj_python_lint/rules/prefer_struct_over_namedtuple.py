@@ -2,12 +2,10 @@ from __future__ import annotations
 
 import ast
 import keyword
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, override
 
 from sarj_python_lint.rule_base import (
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -59,36 +57,26 @@ class PreferStructOverNamedtuple(Rule):
             "Tests, generated or vendored code, compatibility branches, dynamic factories, renamed fields, and already annotated records are excluded.",
             "Visible collections-module mutations, namespace capabilities, and escaped native factory references withdraw identity proof conservatively across the file; opaque external mutation is not inferred.",
         ),
-        examples=(
-            RuleExample(
-                example_id="collections-namedtuple",
+        examples={
+            "collections-namedtuple": RuleExample(
                 title="Static record omits field types",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "models.py",
-                        "from collections import namedtuple\n\nRow = namedtuple('Row', ['id', 'name'])\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("models.py"),
+                files={"models.py": "from collections import namedtuple\n\nRow = namedtuple('Row', ['id', 'name'])\n"},
+                focus_path="models.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="typed-named-tuple",
+            "typed-named-tuple": RuleExample(
                 title="Typed tuple-compatible record",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "models.py",
-                        "from typing import NamedTuple\n\nclass Row(NamedTuple):\n    id: int\n    name: str\n\nrow = Row(1, 'Ada')\nid, name = row\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("models.py"),
+                files={
+                    "models.py": "from typing import NamedTuple\n\nclass Row(NamedTuple):\n    id: int\n    name: str\n\nrow = Row(1, 'Ada')\nid, name = row\n"
+                },
+                focus_path="models.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

@@ -19,11 +19,11 @@ def test_advisory_findings_preserve_success(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], rule_id: RuleId
 ) -> None:
     rule = REGISTRY[rule_id]
-    example = next(case for case in rule.public_examples() if case.expected_count)
-    for file in example.files:
-        path = tmp_path / file.path
+    example = next(case for case in rule.public_examples().values() if case.expected_count)
+    for file_path, file_source in example.files.items():
+        path = tmp_path / file_path
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(file.source, encoding="utf-8")
+        path.write_text(file_source, encoding="utf-8")
     assert main(["check", "--rule", rule_id, str(tmp_path / example.focus_path)]) == 0
     captured = capsys.readouterr()
     assert f"{rule.code} warning:" in captured.out

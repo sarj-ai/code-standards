@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
 from sarj_sql_lint._postgres_ctas import mask_copy_input
@@ -10,7 +9,6 @@ from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -62,38 +60,30 @@ class NoDuplicateIndex(Rule):
             "Left-prefix review is limited to ordinary non-unique B-tree indexes with identical physical options and compatible INCLUDE coverage.",
             "Only exact normalized active duplicates block; unique/nonunique access-path comparisons and strict left-prefix advice retain WARNING because query-plan value is unresolved.",
         ),
-        examples=(
-            RuleExample(
-                example_id="duplicate-index-shape",
+        examples={
+            "duplicate-index-shape": RuleExample(
                 title="Two active indexes repeat the same normalized definition",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/002_indexes.sql",
-                        "CREATE INDEX event_owner_a ON event(owner_id DESC);\n"
-                        "CREATE INDEX event_owner_b ON event ( owner_id DESC );\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/002_indexes.sql"),
+                files={
+                    "migrations/002_indexes.sql": "CREATE INDEX event_owner_a ON event(owner_id DESC);\n"
+                    "CREATE INDEX event_owner_b ON event ( owner_id DESC );\n"
+                },
+                focus_path="migrations/002_indexes.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="distinct-index-predicates",
+            "distinct-index-predicates": RuleExample(
                 title="Different partial-index predicates remain distinct",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/002_indexes.sql",
-                        "CREATE INDEX event_open ON event(owner_id) WHERE status = 'open';\n"
-                        "CREATE INDEX event_closed ON event(owner_id) WHERE status = 'closed';\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/002_indexes.sql"),
+                files={
+                    "migrations/002_indexes.sql": "CREATE INDEX event_open ON event(owner_id) WHERE status = 'open';\n"
+                    "CREATE INDEX event_closed ON event(owner_id) WHERE status = 'closed';\n"
+                },
+                focus_path="migrations/002_indexes.sql",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

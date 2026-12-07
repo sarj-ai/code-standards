@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -65,36 +63,28 @@ class NoUniqueViolationMessageMatch(Rule):
             "Generic IntegrityError handlers, driver wrappers, branch-ambiguous aliases, and interprocedural message helpers remain outside its scope.",
             "Tests and generated files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="message-matched-constraint",
+        examples={
+            "message-matched-constraint": RuleExample(
                 title="Unique constraint selected from error text",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/store.py",
-                        "from psycopg import errors\n\ntry:\n    save()\nexcept errors.UniqueViolation as exc:\n    if 'user_email_key' in str(exc):\n        raise DuplicateEmail from exc\n    raise\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/store.py"),
+                files={
+                    "app/store.py": "from psycopg import errors\n\ntry:\n    save()\nexcept errors.UniqueViolation as exc:\n    if 'user_email_key' in str(exc):\n        raise DuplicateEmail from exc\n    raise\n"
+                },
+                focus_path="app/store.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="structured-constraint-check",
+            "structured-constraint-check": RuleExample(
                 title="Unique constraint selected from structured diagnostics",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/store.py",
-                        "from psycopg import errors\n\ntry:\n    save()\nexcept errors.UniqueViolation as exc:\n    if exc.diag.constraint_name == 'user_email_key':\n        raise DuplicateEmail from exc\n    raise\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/store.py"),
+                files={
+                    "app/store.py": "from psycopg import errors\n\ntry:\n    save()\nexcept errors.UniqueViolation as exc:\n    if exc.diag.constraint_name == 'user_email_key':\n        raise DuplicateEmail from exc\n    raise\n"
+                },
+                focus_path="app/store.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

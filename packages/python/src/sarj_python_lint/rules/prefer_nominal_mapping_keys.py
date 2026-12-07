@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     DiagnosticSubject,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -62,37 +60,29 @@ class PreferNominalMappingKeys(Rule):
             "Standard import aliases, Optional/Annotated wrappers, local mapping aliases and quoted annotations are recognized. Imported aliases and opaque value types are not expanded.",
             "No automatic TypedDict, NewType or enum construction is safe without knowing allowed keys, persistence and serialization contracts.",
         ),
-        examples=(
-            RuleExample(
-                example_id="undeclared-domain",
+        examples={
+            "undeclared-domain": RuleExample(
                 title="The contract is implicit",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "def timings(setup: float, run: float) -> dict[str, float]:\n"
-                        "    return {'setup': setup, 'run': run}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "def timings(setup: float, run: float) -> dict[str, float]:\n"
+                    "    return {'setup': setup, 'run': run}\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="declared-domain",
+            "declared-domain": RuleExample(
                 title="The contract is explicit",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "from typing import TypedDict\nclass Timings(TypedDict):\n    total: float\nclass Report:\n    timings: Timings\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "from typing import TypedDict\nclass Timings(TypedDict):\n    total: float\nclass Report:\n    timings: Timings\n"
+                },
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

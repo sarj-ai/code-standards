@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -54,30 +52,24 @@ class StoreInsertRequiresExplicitConflictPolicy(Rule):
             "Plain INSERT remains a review finding when Python handles UniqueViolation or a fixture comment states invalid-row intent; preserve those contracts with an explained exact exception.",
             "Replay-named store INSERT findings already owned by SARJ018 take precedence. This broader policy remains a warning and requires an explained exact exception for intentional database-error fixtures.",
         ),
-        examples=(
-            RuleExample(
-                example_id="fixture-insert-policy",
+        examples={
+            "fixture-insert-policy": RuleExample(
                 title="Fixture inserts need an explicit duplicate decision",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("tests/fixtures/rows.py", _BAD),),
-                focus_path=PurePosixPath("tests/fixtures/rows.py"),
+                files={"tests/fixtures/rows.py": _BAD},
+                focus_path="tests/fixtures/rows.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="fixture-declared-policy",
+            "fixture-declared-policy": RuleExample(
                 title="A fixture declares its duplicate behavior",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/fixtures/rows.py", _BAD.replace("VALUES(%s)", "VALUES(%s) ON CONFLICT DO NOTHING")
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/fixtures/rows.py"),
+                files={"tests/fixtures/rows.py": _BAD.replace("VALUES(%s)", "VALUES(%s) ON CONFLICT DO NOTHING")},
+                focus_path="tests/fixtures/rows.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -46,72 +44,60 @@ class NoMockedPydanticValueObject(ProjectRule):
             "Model-method use, child callable invocation or behavior configuration, wrapped real instances, non-instance create_autospec calls, and doubles without configured model fields are excluded.",
             "Unresolved model ancestry, ambiguous bindings, and indirect configuration beyond the supported provenance analysis are left unreported.",
         ),
-        examples=(
-            RuleExample(
-                example_id="mocked-model-field-data",
+        examples={
+            "mocked-model-field-data": RuleExample(
                 title="A mock bypasses the model's validated data contract",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_profile.py",
-                        "from unittest.mock import Mock\n"
-                        "from pydantic import BaseModel\n\n"
-                        "class Profile(BaseModel):\n"
-                        "    language: str\n\n"
-                        "def test_profile():\n"
-                        "    profile = Mock(spec=Profile)\n"
-                        "    profile.language = 'ar'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_profile.py"),
+                files={
+                    "tests/test_profile.py": "from unittest.mock import Mock\n"
+                    "from pydantic import BaseModel\n\n"
+                    "class Profile(BaseModel):\n"
+                    "    language: str\n\n"
+                    "def test_profile():\n"
+                    "    profile = Mock(spec=Profile)\n"
+                    "    profile.language = 'ar'\n"
+                },
+                focus_path="tests/test_profile.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="real-model-field-data",
+            "real-model-field-data": RuleExample(
                 title="Real model fixtures retain validation and defaults",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_profile.py",
-                        "from pydantic import BaseModel\n\n"
-                        "class Profile(BaseModel):\n"
-                        "    language: str\n\n"
-                        "def make_profile(*, language: str = 'en') -> Profile:\n"
-                        "    return Profile(language=language)\n\n"
-                        "def test_profile():\n"
-                        "    profile = make_profile(language='ar')\n"
-                        "    assert profile.language == 'ar'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_profile.py"),
+                files={
+                    "tests/test_profile.py": "from pydantic import BaseModel\n\n"
+                    "class Profile(BaseModel):\n"
+                    "    language: str\n\n"
+                    "def make_profile(*, language: str = 'en') -> Profile:\n"
+                    "    return Profile(language=language)\n\n"
+                    "def test_profile():\n"
+                    "    profile = make_profile(language='ar')\n"
+                    "    assert profile.language == 'ar'\n"
+                },
+                focus_path="tests/test_profile.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="model-method-failure-injection",
+            "model-method-failure-injection": RuleExample(
                 title="Deliberate method failures remain valid test boundaries",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_profile.py",
-                        "from unittest.mock import Mock\n"
-                        "from pydantic import BaseModel\n\n"
-                        "class Profile(BaseModel):\n"
-                        "    language: str\n"
-                        "    def get_language(self) -> str:\n"
-                        "        return self.language\n\n"
-                        "def test_profile_failure():\n"
-                        "    profile = Mock(spec=Profile)\n"
-                        "    profile.language = 'ar'\n"
-                        "    profile.get_language.side_effect = RuntimeError('unavailable')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_profile.py"),
+                files={
+                    "tests/test_profile.py": "from unittest.mock import Mock\n"
+                    "from pydantic import BaseModel\n\n"
+                    "class Profile(BaseModel):\n"
+                    "    language: str\n"
+                    "    def get_language(self) -> str:\n"
+                    "        return self.language\n\n"
+                    "def test_profile_failure():\n"
+                    "    profile = Mock(spec=Profile)\n"
+                    "    profile.language = 'ar'\n"
+                    "    profile.get_language.side_effect = RuntimeError('unavailable')\n"
+                },
+                focus_path="tests/test_profile.py",
                 expected_count=0,
                 public=False,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

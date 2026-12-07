@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -84,26 +82,24 @@ class FailedProbeZeroThreshold(Rule):
             "Known zero-baseline skip policies, other parameter validation/uses before the comparison, unknown aliases, reassignment, escaping helpers, reflection, test/generated files, and dynamic imports abstain. Control-transferring enclosing finalizers also abstain. Function and variable names do not establish probe intent.",
             "Async command wrappers, imported helpers, deeper interprocedural count parsing, compound success conditions and dynamically constrained thresholds are not inferred. This warning identifies an error-derived accepted sentinel; it does not prove every surrounding health check failed.",
         ),
-        examples=(
-            RuleExample(
-                example_id="failed-probe-accepted-as-zero",
+        examples={
+            "failed-probe-accepted-as-zero": RuleExample(
                 title="Keep failed observation distinct from zero",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/recovery.py", _BAD),),
-                focus_path=PurePosixPath("app/recovery.py"),
+                files={"app/recovery.py": _BAD},
+                focus_path="app/recovery.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="failed-probe-rejected",
+            "failed-probe-rejected": RuleExample(
                 title="Reject a missing observation explicitly",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/recovery.py", _GOOD),),
-                focus_path=PurePosixPath("app/recovery.py"),
+                files={"app/recovery.py": _GOOD},
+                focus_path="app/recovery.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -67,23 +67,23 @@ def test_grouped_dynamic_default_remains_unknown(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "example",
-    _EXAMPLES,
-    ids=tuple(example.example_id for example in _EXAMPLES),
+    tuple(_EXAMPLES.values()),
+    ids=tuple(_EXAMPLES),
 )
 def test_documentation_examples_are_executable(example: RuleExample, tmp_path: Path) -> None:
-    for file in example.files:
-        target = tmp_path / file.path
+    for file_path, file_source in example.files.items():
+        target = tmp_path / file_path
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(file.source, encoding="utf-8")
+        target.write_text(file_source, encoding="utf-8")
     focus = tmp_path / example.focus_path
 
-    findings = NoDeadEnvironmentInput().check(focus, example.focus_file.source)
+    findings = NoDeadEnvironmentInput().check(focus, example.focus_source)
 
     assert len(findings) == example.expected_count
 
 
 def test_public_examples_cover_both_outcomes() -> None:
-    assert {example.outcome for example in _PUBLIC_EXAMPLES} == {"match", "no-match"}
+    assert {example.outcome for example in _PUBLIC_EXAMPLES.values()} == {"match", "no-match"}
 
 
 def test_flags_a_value_constant_in_every_environment(tmp_path: Path) -> None:

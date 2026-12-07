@@ -20,10 +20,12 @@ def _check(source: str, path: str = "models.py"):
 _PUBLIC_EXAMPLES = InvalidPydanticFieldDefault.public_examples()
 
 
-@pytest.mark.parametrize("example", _PUBLIC_EXAMPLES, ids=tuple(e.example_id for e in _PUBLIC_EXAMPLES))
+@pytest.mark.parametrize("example", tuple(_PUBLIC_EXAMPLES.values()), ids=tuple(_PUBLIC_EXAMPLES))
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(InvalidPydanticFieldDefault().check(Path(focus.path), focus.source)) == example.expected_count
+    assert (
+        len(InvalidPydanticFieldDefault().check(Path(example.focus_path), example.focus_source))
+        == example.expected_count
+    )
 
 
 def test_ignores_float_default_coercible_to_integer_literal() -> None:

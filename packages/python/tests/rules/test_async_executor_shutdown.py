@@ -176,9 +176,9 @@ def test_lifecycle_errors_block_and_support_explicit_error_baselines(
     rule_type: type[Rule],
     example_id: str,
 ) -> None:
-    example = next(case for case in rule_type.public_examples() if case.example_id == example_id)
+    example = rule_type.public_examples()[example_id]
     target = tmp_path / "lifecycle.py"
-    target.write_text(example.focus_file.source)
+    target.write_text(example.focus_source)
     baseline = tmp_path / "baseline.json"
     command = ["check", "--rule", rule_type.id]
     assert main([*command, str(target)]) == 1

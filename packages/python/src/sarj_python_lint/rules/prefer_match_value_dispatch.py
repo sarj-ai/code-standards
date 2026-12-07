@@ -3,13 +3,11 @@ from __future__ import annotations
 import ast
 from collections import Counter
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -73,211 +71,164 @@ class PreferMatchValueDispatch(Rule):
             "Declared support for Python before 3.10 suppresses this recommendation when proven by the nearest project metadata or exact installed-distribution ownership. Missing or ambiguous target metadata retains advisory behavior; it does not prove a modern target.",
             "An if/elif ladder without else warns at three or more arms and never receives the safe fix. Identity checks against members of a source-proven Enum, IntEnum or StrEnum class without a custom __eq__ also warn; value patterns compare with ==, so confirm the subject is a member before rewriting. Unresolved, relative or reassigned enum namespaces abstain.",
         ),
-        examples=(
-            RuleExample(
-                example_id="terminal-qualified-value-dispatch",
+        examples={
+            "terminal-qualified-value-dispatch": RuleExample(
                 scenario="qualified-terminal-dispatch",
                 title="Keep error variants and their fallback under one dispatch subject",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile(PurePosixPath("pyproject.toml"), "[project]\nrequires-python = '>=3.10'\n"),
-                    ExampleFile.python(
-                        "app/errors.py",
-                        "from provider import ErrorId\n"
-                        "def classify(error_id):\n"
-                        "    if error_id == ErrorId.INSUFFICIENT:\n        return insufficient()\n"
-                        "    if error_id == ErrorId.INVALID_OPTION:\n        return invalid_option()\n"
-                        "    return rejected()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/errors.py"),
+                files={
+                    "pyproject.toml": "[project]\nrequires-python = '>=3.10'\n",
+                    "app/errors.py": "from provider import ErrorId\n"
+                    "def classify(error_id):\n"
+                    "    if error_id == ErrorId.INSUFFICIENT:\n        return insufficient()\n"
+                    "    if error_id == ErrorId.INVALID_OPTION:\n        return invalid_option()\n"
+                    "    return rejected()\n",
+                },
+                focus_path="app/errors.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="qualified-value-match-retains-fallback",
+            "qualified-value-match-retains-fallback": RuleExample(
                 scenario="qualified-terminal-dispatch",
                 title="Value cases preserve the terminal fallback",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/errors.py",
-                        "from provider import ErrorId\n"
-                        "def classify(error_id):\n"
-                        "    match error_id:\n"
-                        "        case ErrorId.INSUFFICIENT:\n            return insufficient()\n"
-                        "        case ErrorId.INVALID_OPTION:\n            return invalid_option()\n"
-                        "        case _:\n            return rejected()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/errors.py"),
+                files={
+                    "app/errors.py": "from provider import ErrorId\n"
+                    "def classify(error_id):\n"
+                    "    match error_id:\n"
+                    "        case ErrorId.INSUFFICIENT:\n            return insufficient()\n"
+                    "        case ErrorId.INVALID_OPTION:\n            return invalid_option()\n"
+                    "        case _:\n            return rejected()\n"
+                },
+                focus_path="app/errors.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="stable-literal-parameter",
+            "stable-literal-parameter": RuleExample(
                 title="Dispatch a stable parameter through literal cases",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile(PurePosixPath("pyproject.toml"), "[project]\nrequires-python = '>=3.10'\n"),
-                    ExampleFile.python(
-                        "app/parse.py",
-                        "def parse(kind):\n    if kind == 'json': return json_parser()\n    elif kind == 'yaml': return yaml_parser()\n    else: return fallback()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/parse.py"),
+                files={
+                    "pyproject.toml": "[project]\nrequires-python = '>=3.10'\n",
+                    "app/parse.py": "def parse(kind):\n    if kind == 'json': return json_parser()\n    elif kind == 'yaml': return yaml_parser()\n    else: return fallback()\n",
+                },
+                focus_path="app/parse.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="grouped-terminal-suffix-dispatch",
+            "grouped-terminal-suffix-dispatch": RuleExample(
                 scenario="grouped-terminal-dispatch",
                 title="Group terminal format dispatch under one subject",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/formats.py",
-                        "def parse_config(suffix: str, source: str, jsonc_is_valid: bool):\n"
-                        "    if suffix in {'.yaml', '.yml'}:\n"
-                        "        return ('yaml', source)\n"
-                        "    if suffix == '.toml':\n"
-                        "        return ('toml', source)\n"
-                        "    if suffix == '.jsonc' and jsonc_is_valid:\n"
-                        "        return ('jsonc', source)\n"
-                        "    return None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/formats.py"),
+                files={
+                    "app/formats.py": "def parse_config(suffix: str, source: str, jsonc_is_valid: bool):\n"
+                    "    if suffix in {'.yaml', '.yml'}:\n"
+                    "        return ('yaml', source)\n"
+                    "    if suffix == '.toml':\n"
+                    "        return ('toml', source)\n"
+                    "    if suffix == '.jsonc' and jsonc_is_valid:\n"
+                    "        return ('jsonc', source)\n"
+                    "    return None\n"
+                },
+                focus_path="app/formats.py",
                 expected_count=1,
                 public=False,
             ),
-            RuleExample(
-                example_id="grouped-suffix-match-with-guard",
+            "grouped-suffix-match-with-guard": RuleExample(
                 scenario="grouped-terminal-dispatch",
                 title="Retain grouped alternatives, the guard, and the fallback",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/formats.py",
-                        "def parse_config(suffix: str, source: str, jsonc_is_valid: bool):\n"
-                        "    match suffix:\n"
-                        "        case '.yaml' | '.yml':\n"
-                        "            return ('yaml', source)\n"
-                        "        case '.toml':\n"
-                        "            return ('toml', source)\n"
-                        "        case '.jsonc' if jsonc_is_valid:\n"
-                        "            return ('jsonc', source)\n"
-                        "        case _:\n"
-                        "            return None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/formats.py"),
+                files={
+                    "app/formats.py": "def parse_config(suffix: str, source: str, jsonc_is_valid: bool):\n"
+                    "    match suffix:\n"
+                    "        case '.yaml' | '.yml':\n"
+                    "            return ('yaml', source)\n"
+                    "        case '.toml':\n"
+                    "            return ('toml', source)\n"
+                    "        case '.jsonc' if jsonc_is_valid:\n"
+                    "            return ('jsonc', source)\n"
+                    "        case _:\n"
+                    "            return None\n"
+                },
+                focus_path="app/formats.py",
                 expected_count=0,
                 public=False,
             ),
-            RuleExample(
-                example_id="named-file-dispatch",
+            "named-file-dispatch": RuleExample(
                 title="Make repeated filename dispatch explicit",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/migrate.py",
-                        "_ESLINT_SUPPRESSIONS = 'eslint.json'\n"
-                        "_RATCHET_SUPPRESSIONS = 'ratchet.json'\n"
-                        "def migrate(path):\n"
-                        "    if path.name == _ESLINT_SUPPRESSIONS:\n"
-                        "        migrated = rewrite_eslint(path)\n"
-                        "    elif path.name == _RATCHET_SUPPRESSIONS:\n"
-                        "        migrated = rewrite_ratchet(path)\n"
-                        "    else:\n"
-                        "        migrated = rewrite(path)\n"
-                        "    return migrated\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/migrate.py"),
+                files={
+                    "app/migrate.py": "_ESLINT_SUPPRESSIONS = 'eslint.json'\n"
+                    "_RATCHET_SUPPRESSIONS = 'ratchet.json'\n"
+                    "def migrate(path):\n"
+                    "    if path.name == _ESLINT_SUPPRESSIONS:\n"
+                    "        migrated = rewrite_eslint(path)\n"
+                    "    elif path.name == _RATCHET_SUPPRESSIONS:\n"
+                    "        migrated = rewrite_ratchet(path)\n"
+                    "    else:\n"
+                    "        migrated = rewrite(path)\n"
+                    "    return migrated\n"
+                },
+                focus_path="app/migrate.py",
                 expected_count=1,
                 public=False,
             ),
-            RuleExample(
-                example_id="literal-match-dispatch",
+            "literal-match-dispatch": RuleExample(
                 title="Use value cases and retain the fallback",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/migrate.py",
-                        "def migrate(path):\n"
-                        "    match path.name:\n"
-                        "        case 'eslint.json':\n"
-                        "            return rewrite_eslint(path)\n"
-                        "        case 'ratchet.json':\n"
-                        "            return rewrite_ratchet(path)\n"
-                        "        case _:\n"
-                        "            return rewrite(path)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/migrate.py"),
+                files={
+                    "app/migrate.py": "def migrate(path):\n"
+                    "    match path.name:\n"
+                    "        case 'eslint.json':\n"
+                    "            return rewrite_eslint(path)\n"
+                    "        case 'ratchet.json':\n"
+                    "            return rewrite_ratchet(path)\n"
+                    "        case _:\n"
+                    "            return rewrite(path)\n"
+                },
+                focus_path="app/migrate.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="finite-format-partition",
+            "finite-format-partition": RuleExample(
                 scenario="finite-literal-partition",
                 title="An implicit format group hides future values",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/formats.py",
-                        "from typing import Literal\nFormat = Literal['pcm', 'wav', 'mp3', 'flac']\n"
-                        "def encode(value: Format):\n    if value in ('pcm', 'wav'):\n"
-                        "        return direct(value)\n    return compressed(value)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/formats.py"),
+                files={
+                    "app/formats.py": "from typing import Literal\nFormat = Literal['pcm', 'wav', 'mp3', 'flac']\n"
+                    "def encode(value: Format):\n    if value in ('pcm', 'wav'):\n"
+                    "        return direct(value)\n    return compressed(value)\n"
+                },
+                focus_path="app/formats.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="explicit-format-cases",
+            "explicit-format-cases": RuleExample(
                 scenario="finite-literal-partition",
                 title="Every format belongs to an explicit case",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/formats.py",
-                        "from typing import Literal\nFormat = Literal['pcm', 'wav', 'mp3', 'flac']\n"
-                        "def encode(value: Format):\n    match value:\n"
-                        "        case 'pcm' | 'wav':\n            return direct(value)\n"
-                        "        case 'mp3' | 'flac':\n            return compressed(value)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/formats.py"),
+                files={
+                    "app/formats.py": "from typing import Literal\nFormat = Literal['pcm', 'wav', 'mp3', 'flac']\n"
+                    "def encode(value: Format):\n    match value:\n"
+                    "        case 'pcm' | 'wav':\n            return direct(value)\n"
+                    "        case 'mp3' | 'flac':\n            return compressed(value)\n"
+                },
+                focus_path="app/formats.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="safe-autofix-subset",
+            "safe-autofix-subset": RuleExample(
                 title="A proven subset has a convergent automatic fix",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        (
-                            "def label():\n    def _label(value):\n        if value == 'one':\n            return 1\n        elif value == 'two':\n            return 2\n        elif value == 'three':\n            return 3\n        else:\n            return 0\n    return _label('one')\n"
-                        ),
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        (
-                            "def label():\n    def _label(value):\n        match value:\n            case 'one':\n                return 1\n            case 'two':\n                return 2\n            case 'three':\n                return 3\n            case _:\n                return 0\n    return _label('one')\n"
-                        ),
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "def label():\n    def _label(value):\n        if value == 'one':\n            return 1\n        elif value == 'two':\n            return 2\n        elif value == 'three':\n            return 3\n        else:\n            return 0\n    return _label('one')\n"
+                },
+                fixed_files={
+                    "app/service.py": "def label():\n    def _label(value):\n        match value:\n            case 'one':\n                return 1\n            case 'two':\n                return 2\n            case 'three':\n                return 3\n            case _:\n                return 0\n    return _label('one')\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

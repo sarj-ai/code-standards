@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -63,26 +61,24 @@ class CancelOwnedTaskWithoutJoin(Rule):
             "Explicit eager_start other than literal False, opaque task keyword expansion, conditional ownership, custom task factories, namespace mutation/reflection, wildcard imports and generated files are excluded.",
             "The rule offers no automatic cancellation handler: swallowing child cancellation can also swallow a new cancellation of the owner unless the lifecycle policy handles it explicitly.",
         ),
-        examples=(
-            RuleExample(
-                example_id="cancel-without-settlement",
+        examples={
+            "cancel-without-settlement": RuleExample(
                 title="Cancelling a pending child does not wait for it",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/lifecycle.py", _BAD),),
-                focus_path=PurePosixPath("app/lifecycle.py"),
+                files={"app/lifecycle.py": _BAD},
+                focus_path="app/lifecycle.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="join-owned-child",
+            "join-owned-child": RuleExample(
                 title="Wait for the child before the lifespan returns",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/lifecycle.py", _GOOD),),
-                focus_path=PurePosixPath("app/lifecycle.py"),
+                files={"app/lifecycle.py": _GOOD},
+                focus_path="app/lifecycle.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
@@ -11,7 +10,6 @@ from sarj_iac_lint.rule_base import (
     DefaultLevel,
     Diagnostic,
     DiagnosticSeverity,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -186,207 +184,154 @@ class NoEnvironmentConditional(Rule):
                 "may sit further down, so `# sarj-noqa: SARJ204` belongs on the attribute line."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="environment-gated-resource",
+        examples={
+            "environment-gated-resource": RuleExample(
                 title="Resource gated on the environment name",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "sandbox.tf",
-                        'resource "google_storage_bucket" "cache" {\n'
-                        '  count = var.environment == "sandbox" ? 1 : 0\n'
-                        '  name  = "cache"\n'
-                        "}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("sandbox.tf"),
+                files={
+                    "sandbox.tf": 'resource "google_storage_bucket" "cache" {\n'
+                    '  count = var.environment == "sandbox" ? 1 : 0\n'
+                    '  name  = "cache"\n'
+                    "}\n"
+                },
+                focus_path="sandbox.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="named-capability-input",
+            "named-capability-input": RuleExample(
                 title="Resource gated on a named capability input",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "sandbox.tf",
-                        'resource "google_storage_bucket" "cache" {\n'
-                        "  count = var.enable_object_cache ? 1 : 0\n"
-                        '  name  = "cache"\n'
-                        "}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("sandbox.tf"),
+                files={
+                    "sandbox.tf": 'resource "google_storage_bucket" "cache" {\n'
+                    "  count = var.enable_object_cache ? 1 : 0\n"
+                    '  name  = "cache"\n'
+                    "}\n"
+                },
+                focus_path="sandbox.tf",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="hard-coded-environment-choice",
+            "hard-coded-environment-choice": RuleExample(
                 title="Code branches on a hard-coded environment label",
                 outcome=ExampleOutcome.MATCH,
                 scenario="data-selection",
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'locals {\n  redis_tier = var.environment == "prod" ? "STANDARD_HA" : "BASIC"\n}\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={"main.tf": 'locals {\n  redis_tier = var.environment == "prod" ? "STANDARD_HA" : "BASIC"\n}\n'},
+                focus_path="main.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="environment-keyed-input-map",
+            "environment-keyed-input-map": RuleExample(
                 title="Externally supplied map selects a value without hard-coded branches",
                 outcome=ExampleOutcome.NO_MATCH,
                 scenario="data-selection",
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        "locals {\n  redis_tier = var.redis_tiers_by_environment[var.environment]\n}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={"main.tf": "locals {\n  redis_tier = var.redis_tiers_by_environment[var.environment]\n}\n"},
+                focus_path="main.tf",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="module-input-derived-from-environment",
+            "module-input-derived-from-environment": RuleExample(
                 title="Module input computed from the environment name",
                 outcome=ExampleOutcome.MATCH,
                 scenario="module-input",
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'module "iam" {\n'
-                        '  source                             = "./iam"\n'
-                        '  team_platform_owner_privilege      = var.environment == "dev"\n'
-                        '  developer_secret_access_v2_enabled = var.environment == "dev"\n'
-                        "}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'module "iam" {\n'
+                    '  source                             = "./iam"\n'
+                    '  team_platform_owner_privilege      = var.environment == "dev"\n'
+                    '  developer_secret_access_v2_enabled = var.environment == "dev"\n'
+                    "}\n"
+                },
+                focus_path="main.tf",
                 expected_count=2,
                 public=True,
             ),
-            RuleExample(
-                example_id="module-input-passed-from-tfvars",
+            "module-input-passed-from-tfvars": RuleExample(
                 title="Module input passed through from tfvars",
                 outcome=ExampleOutcome.NO_MATCH,
                 scenario="module-input",
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'module "iam" {\n'
-                        '  source                             = "./iam"\n'
-                        "  team_platform_owner_privilege      = var.team_platform_owner_privilege\n"
-                        "  developer_secret_access_v2_enabled = var.developer_secret_access_v2_enabled\n"
-                        "}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'module "iam" {\n'
+                    '  source                             = "./iam"\n'
+                    "  team_platform_owner_privilege      = var.team_platform_owner_privilege\n"
+                    "  developer_secret_access_v2_enabled = var.developer_secret_access_v2_enabled\n"
+                    "}\n"
+                },
+                focus_path="main.tf",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="project-id-with-environment-evidence",
+            "project-id-with-environment-evidence": RuleExample(
                 title="A Google Cloud project ID selects deployment behavior",
                 outcome=ExampleOutcome.MATCH,
                 scenario="ambiguous-identity",
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'provider "google" { project = var.project }\n'
-                        'locals {\n  minimum_replicas = var.project == "example-billing" ? 2 : 1\n}\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'provider "google" { project = var.project }\n'
+                    'locals {\n  minimum_replicas = var.project == "example-billing" ? 2 : 1\n}\n'
+                },
+                focus_path="main.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="business-project-value",
+            "business-project-value": RuleExample(
                 title="Business project identity has no deployment evidence",
                 outcome=ExampleOutcome.NO_MATCH,
                 scenario="ambiguous-identity",
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'locals {\n  queue = var.project == "analytics" ? "events" : "default"\n}\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={"main.tf": 'locals {\n  queue = var.project == "analytics" ? "events" : "default"\n}\n'},
+                focus_path="main.tf",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="composed-environment-membership",
+            "composed-environment-membership": RuleExample(
                 title="Composed deployment identity selects hard-coded policy",
                 outcome=ExampleOutcome.MATCH,
                 scenario="template-operand",
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'locals {\n  selected = !contains(["acme-dev:dev"], "${var.project}:${var.environment}")\n}\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'locals {\n  selected = !contains(["acme-dev:dev"], "${var.project}:${var.environment}")\n}\n'
+                },
+                focus_path="main.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="environment-resource-name",
+            "environment-resource-name": RuleExample(
                 title="Environment interpolation only names a resource",
                 outcome=ExampleOutcome.NO_MATCH,
                 scenario="template-operand",
-                files=(ExampleFile.iac("main.tf", 'locals { name = "cache-${var.environment}" }\n'),),
-                focus_path=PurePosixPath("main.tf"),
+                files={"main.tf": 'locals { name = "cache-${var.environment}" }\n'},
+                focus_path="main.tf",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="catalog-derived-deployment-policy",
+            "catalog-derived-deployment-policy": RuleExample(
                 title="A static deployment catalog selector derives access policy",
                 outcome=ExampleOutcome.MATCH,
                 scenario="catalog-comparison",
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        "locals {\n  access_count = var.project == local.catalog.prod.project ? 1 : 0\n}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={"main.tf": "locals {\n  access_count = var.project == local.catalog.prod.project ? 1 : 0\n}\n"},
+                focus_path="main.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="explicit-deployment-policy-inputs",
+            "explicit-deployment-policy-inputs": RuleExample(
                 title="Pass the access count and roles directly as typed inputs",
                 outcome=ExampleOutcome.NO_MATCH,
                 scenario="catalog-comparison",
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'resource "google_project_iam_member" "query_runner" {\n'
-                        "  count   = var.access_count\n"
-                        "  project = var.project\n"
-                        '  role    = "roles/bigquery.jobUser"\n'
-                        "  member  = var.member\n"
-                        "}\n"
-                        'resource "google_project_iam_member" "ai_roles" {\n'
-                        "  for_each = var.ai_roles\n"
-                        "  project  = var.project\n"
-                        "  role     = each.value\n"
-                        "  member   = var.member\n"
-                        "}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'resource "google_project_iam_member" "query_runner" {\n'
+                    "  count   = var.access_count\n"
+                    "  project = var.project\n"
+                    '  role    = "roles/bigquery.jobUser"\n'
+                    "  member  = var.member\n"
+                    "}\n"
+                    'resource "google_project_iam_member" "ai_roles" {\n'
+                    "  for_each = var.ai_roles\n"
+                    "  project  = var.project\n"
+                    "  role     = each.value\n"
+                    "  member   = var.member\n"
+                    "}\n"
+                },
+                focus_path="main.tf",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

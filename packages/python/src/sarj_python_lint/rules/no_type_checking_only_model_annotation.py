@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -86,26 +84,24 @@ class NoTypeCheckingOnlyModelAnnotation(Rule):
             ),
             "Tests and generated files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="type-checking-only-field-type",
+        examples={
+            "type-checking-only-field-type": RuleExample(
                 title="A model field uses a name imported only for type checking",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/models.py", _BAD),),
-                focus_path=PurePosixPath("app/models.py"),
+                files={"app/models.py": _BAD},
+                focus_path="app/models.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="runtime-field-type",
+            "runtime-field-type": RuleExample(
                 title="The field type is imported at runtime",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/models.py", _GOOD),),
-                focus_path=PurePosixPath("app/models.py"),
+                files={"app/models.py": _GOOD},
+                focus_path="app/models.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

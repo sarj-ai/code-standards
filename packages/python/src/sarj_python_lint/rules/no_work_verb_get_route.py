@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -69,40 +67,32 @@ class NoWorkVerbGetRoute(Rule):
             ),
             "A GET that dispatches work under any other name is not detected. Tests and generated files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="get-retry",
+        examples={
+            "get-retry": RuleExample(
                 title="A GET route retries a batch",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "api.py",
-                        "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n"
-                        "@router.get('/batches/{batch_id}/retry')\nasync def retry(batch_id: str) -> None:\n"
-                        "    return None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("api.py"),
+                files={
+                    "api.py": "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n"
+                    "@router.get('/batches/{batch_id}/retry')\nasync def retry(batch_id: str) -> None:\n"
+                    "    return None\n"
+                },
+                focus_path="api.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="post-retry",
+            "post-retry": RuleExample(
                 title="The retry is a POST",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "api.py",
-                        "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n"
-                        "@router.post('/batches/{batch_id}/retry')\nasync def retry(batch_id: str) -> None:\n"
-                        "    return None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("api.py"),
+                files={
+                    "api.py": "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n"
+                    "@router.post('/batches/{batch_id}/retry')\nasync def retry(batch_id: str) -> None:\n"
+                    "    return None\n"
+                },
+                focus_path="api.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

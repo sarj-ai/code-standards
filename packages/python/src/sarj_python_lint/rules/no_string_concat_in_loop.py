@@ -3,13 +3,11 @@ from __future__ import annotations
 import ast
 from bisect import bisect_left
 from operator import itemgetter
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, NamedTuple, TypeGuard, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -64,85 +62,58 @@ class NoStringConcatInLoop(Rule):
             "Subscript targets, per-iteration reinitialization, and intermediate values consumed by the loop are excluded.",
             "Single-iteration range exemptions require a proven native range callable and literal signed integer bounds; shadowed callables do not prove an iteration count.",
         ),
-        examples=(
-            RuleExample(
-                example_id="string-growth-in-loop",
+        examples={
+            "string-growth-in-loop": RuleExample(
                 title="String accumulator grown on every iteration",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/render.py",
-                        'def render(items):\n    result = ""\n    for item in items:\n        result += str(item)\n    return result\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/render.py"),
+                files={
+                    "app/render.py": 'def render(items):\n    result = ""\n    for item in items:\n        result += str(item)\n    return result\n'
+                },
+                focus_path="app/render.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="join-string-fragments",
+            "join-string-fragments": RuleExample(
                 title="Fragments joined after the loop",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/render.py",
-                        'def render(items):\n    return "".join(str(item) for item in items)\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/render.py"),
+                files={"app/render.py": 'def render(items):\n    return "".join(str(item) for item in items)\n'},
+                focus_path="app/render.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="fstring-growth-in-loop",
+            "fstring-growth-in-loop": RuleExample(
                 title="F-string replacement repeatedly grows the accumulator",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/render.py",
-                        'def render(items):\n    result = ""\n    for item in items:\n        result = f"{result}{item}"\n    return result\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/render.py"),
+                files={
+                    "app/render.py": 'def render(items):\n    result = ""\n    for item in items:\n        result = f"{result}{item}"\n    return result\n'
+                },
+                focus_path="app/render.py",
                 expected_count=1,
                 public=True,
                 scenario="fstring-growth",
             ),
-            RuleExample(
-                example_id="joined-fstring-fragments",
+            "joined-fstring-fragments": RuleExample(
                 title="Join rendered fragments after collecting them",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/render.py",
-                        'def render(items):\n    return "".join(f"{item}" for item in items)\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/render.py"),
+                files={"app/render.py": 'def render(items):\n    return "".join(f"{item}" for item in items)\n'},
+                focus_path="app/render.py",
                 expected_count=0,
                 public=True,
                 scenario="fstring-growth",
             ),
-            RuleExample(
-                example_id="safe-autofix",
+            "safe-autofix": RuleExample(
                 title="A closed literal loop collects fragments and joins once",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/render.py",
-                        "def render():\n    def _render():\n        result = ''\n        for item in ('a', 'b'):\n            result += item\n        return result\n    return _render()\n",
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/render.py",
-                        "def render():\n    def _render():\n        result = []\n        for item in ('a', 'b'):\n            result.append(item)\n        return ''.join(result)\n    return _render()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/render.py"),
+                files={
+                    "app/render.py": "def render():\n    def _render():\n        result = ''\n        for item in ('a', 'b'):\n            result += item\n        return result\n    return _render()\n"
+                },
+                fixed_files={
+                    "app/render.py": "def render():\n    def _render():\n        result = []\n        for item in ('a', 'b'):\n            result.append(item)\n        return ''.join(result)\n    return _render()\n"
+                },
+                focus_path="app/render.py",
                 expected_count=1,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

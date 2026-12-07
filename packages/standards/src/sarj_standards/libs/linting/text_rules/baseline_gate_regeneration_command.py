@@ -1,12 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
 from sarj_standards.libs.linting.text_rule_base import Finding, Rule, RuleMeta
-from sarj_standards.libs.rules import DefaultLevel, ExampleFile, ExpectedOutcome, Language, RuleCategory, RuleExample
+from sarj_standards.libs.rules import DefaultLevel, ExpectedOutcome, Language, RuleCategory, RuleExample
 
 
 if TYPE_CHECKING:
@@ -32,7 +31,7 @@ _COMMAND = re.compile(
 _UPDATE_FLAG = re.compile(
     r"--(?:update|regenerate|rebaseline)\b|\b(?:update|regenerate|rewrite|write)[-_]baselines?\b", re.IGNORECASE
 )
-_EXAMPLE_PATH = PurePosixPath("check_baseline.py")
+_EXAMPLE_PATH = "check_baseline.py"
 _BAD = 'print("Baseline entries may only shrink; remove the fixed entries.")\n'
 _GOOD = 'print("Baseline entries may only shrink; regenerate with: make update-baseline")\n'
 
@@ -72,26 +71,24 @@ class BaselineGateRegenerationCommand(Rule):
                 "baseline."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="shrink-only-without-command",
+        examples={
+            "shrink-only-without-command": RuleExample(
                 title="The gate tells the author the baseline may only shrink and stops there",
                 outcome=ExpectedOutcome.MATCH,
-                files=(ExampleFile(path=_EXAMPLE_PATH, source=_BAD),),
+                files={_EXAMPLE_PATH: _BAD},
                 focus_path=_EXAMPLE_PATH,
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="shrink-only-with-command",
+            "shrink-only-with-command": RuleExample(
                 title="The same warning names the command that rewrites the baseline",
                 outcome=ExpectedOutcome.NO_MATCH,
-                files=(ExampleFile(path=_EXAMPLE_PATH, source=_GOOD),),
+                files={_EXAMPLE_PATH: _GOOD},
                 focus_path=_EXAMPLE_PATH,
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
 
     @override

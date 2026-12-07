@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -68,37 +66,29 @@ class PreferDecimalMoney(ProjectRule):
             "At the same field, this warning takes precedence over the generic SARJ530 numeric advice. An exact suppression of the money warning preserves the generic advice.",
             "Skips parameters and returns of `@override` methods, whose signature belongs to the overridden base API.",
         ),
-        examples=(
-            RuleExample(
-                example_id="float-purchase-price",
+        examples={
+            "float-purchase-price": RuleExample(
                 title="A purchase price uses binary floating point",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/deals.py",
-                        "from pydantic import BaseModel\nclass Deal(BaseModel):\n    purchase_price: float\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/deals.py"),
+                files={
+                    "app/deals.py": "from pydantic import BaseModel\nclass Deal(BaseModel):\n    purchase_price: float\n"
+                },
+                focus_path="app/deals.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="decimal-purchase-price",
+            "decimal-purchase-price": RuleExample(
                 title="A purchase price uses decimal arithmetic",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/deals.py",
-                        "from decimal import Decimal\nfrom pydantic import BaseModel\n"
-                        "class Deal(BaseModel):\n    purchase_price: Decimal\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/deals.py"),
+                files={
+                    "app/deals.py": "from decimal import Decimal\nfrom pydantic import BaseModel\n"
+                    "class Deal(BaseModel):\n    purchase_price: Decimal\n"
+                },
+                focus_path="app/deals.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

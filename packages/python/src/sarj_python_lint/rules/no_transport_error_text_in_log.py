@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -99,26 +97,24 @@ class NoTransportErrorTextInLog(Rule):
                 "that failed. Taint is followed in source order without branch analysis. Tests and generated files are excluded."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="logs-transport-error-text",
+        examples={
+            "logs-transport-error-text": RuleExample(
                 title="The log line renders the HTTP client exception",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("sync/contacts.py", _REJECTED),),
-                focus_path=PurePosixPath("sync/contacts.py"),
+                files={"sync/contacts.py": _REJECTED},
+                focus_path="sync/contacts.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="logs-error-type",
+            "logs-error-type": RuleExample(
                 title="The log line carries only the exception type",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("sync/contacts.py", _ACCEPTED),),
-                focus_path=PurePosixPath("sync/contacts.py"),
+                files={"sync/contacts.py": _ACCEPTED},
+                focus_path="sync/contacts.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

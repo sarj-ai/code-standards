@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -9,7 +8,6 @@ from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     DiagnosticSeverity,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -74,73 +72,54 @@ class NoRedundantLiteralDescription(Rule):
             "Name restatement is a review-only warning: every word of a digit-free literal description, apart from articles and of/for/at, must match a field, model or annotation name part.",
             "Test and generated files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="closed-domain-restated",
+        examples={
+            "closed-domain-restated": RuleExample(
                 title="Closed domain repeated in prose",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from typing import Literal\nfrom pydantic import BaseModel, Field\n\n"
-                        "class Request(BaseModel):\n"
-                        "    mode: Literal['realtime', 'batch'] = Field(\n"
-                        "        description=\"Must be 'realtime' or 'batch'.\"\n"
-                        "    )\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from typing import Literal\nfrom pydantic import BaseModel, Field\n\n"
+                    "class Request(BaseModel):\n"
+                    "    mode: Literal['realtime', 'batch'] = Field(\n"
+                    "        description=\"Must be 'realtime' or 'batch'.\"\n"
+                    "    )\n"
+                },
+                focus_path="app/models.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="closed-domain-behavior-described",
+            "closed-domain-behavior-described": RuleExample(
                 title="Description adds behavior not present in the schema",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from typing import Literal\nfrom pydantic import BaseModel, Field\n\n"
-                        "class Request(BaseModel):\n"
-                        "    mode: Literal['realtime', 'batch'] = Field(\n"
-                        "        description='Use batch mode for work expected to exceed the request timeout.'\n"
-                        "    )\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from typing import Literal\nfrom pydantic import BaseModel, Field\n\n"
+                    "class Request(BaseModel):\n"
+                    "    mode: Literal['realtime', 'batch'] = Field(\n"
+                    "        description='Use batch mode for work expected to exceed the request timeout.'\n"
+                    "    )\n"
+                },
+                focus_path="app/models.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="safe-autofix-subset",
+            "safe-autofix-subset": RuleExample(
                 title="A proven subset has a convergent automatic fix",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        (
-                            "from typing import Literal\n"
-                            "from pydantic import BaseModel, Field\n"
-                            "class Request(BaseModel):\n"
-                            "    mode: Literal['one', 'two'] = Field(description=\"Must be 'one' or 'two'.\")\n"
-                        ),
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        (
-                            "from typing import Literal\n"
-                            "from pydantic import BaseModel, Field\n"
-                            "class Request(BaseModel):\n"
-                            "    mode: Literal['one', 'two'] = Field()\n"
-                        ),
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "from typing import Literal\n"
+                    "from pydantic import BaseModel, Field\n"
+                    "class Request(BaseModel):\n"
+                    "    mode: Literal['one', 'two'] = Field(description=\"Must be 'one' or 'two'.\")\n"
+                },
+                fixed_files={
+                    "app/service.py": "from typing import Literal\n"
+                    "from pydantic import BaseModel, Field\n"
+                    "class Request(BaseModel):\n"
+                    "    mode: Literal['one', 'two'] = Field()\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

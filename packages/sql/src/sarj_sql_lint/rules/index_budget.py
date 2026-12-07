@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections import Counter
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_sql_lint._postgres_ctas import mask_copy_input
@@ -9,7 +8,6 @@ from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -53,38 +51,30 @@ class IndexBudget(Rule):
             "The policy budgets distinct explicit index definitions in one file; it does not dereference query or EXPLAIN links, estimate workload selectivity, or reconstruct fleet-wide index state.",
             "Comment-based index justifications do not waive the budget. The historical rule ID is retained for configuration compatibility.",
         ),
-        examples=(
-            RuleExample(
-                example_id="excess-index-burst",
+        examples={
+            "excess-index-burst": RuleExample(
                 title="A fourth explicit index exceeds the table budget",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/004_indexes.sql",
-                        "CREATE INDEX a_idx ON event(a);\nCREATE INDEX b_idx ON event(b);\n"
-                        "CREATE INDEX c_idx ON event(c);\nCREATE INDEX d_idx ON event(d);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/004_indexes.sql"),
+                files={
+                    "migrations/004_indexes.sql": "CREATE INDEX a_idx ON event(a);\nCREATE INDEX b_idx ON event(b);\n"
+                    "CREATE INDEX c_idx ON event(c);\nCREATE INDEX d_idx ON event(d);\n"
+                },
+                focus_path="migrations/004_indexes.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="within-index-budget",
+            "within-index-budget": RuleExample(
                 title="Three explicit indexes stay within the table budget",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/004_indexes.sql",
-                        "CREATE INDEX a_idx ON event(a);\nCREATE INDEX b_idx ON event(b);\n"
-                        "CREATE INDEX c_idx ON event(c);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/004_indexes.sql"),
+                files={
+                    "migrations/004_indexes.sql": "CREATE INDEX a_idx ON event(a);\nCREATE INDEX b_idx ON event(b);\n"
+                    "CREATE INDEX c_idx ON event(c);\n"
+                },
+                focus_path="migrations/004_indexes.sql",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

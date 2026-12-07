@@ -51,9 +51,9 @@ def test_docstring_ids_require_a_valid_tree_without_poisoning_later_files() -> N
 def test_shared_docstring_exclusions_preserve_standalone_and_rule_order(rule_id: RuleId) -> None:
     rules = [REGISTRY[RuleId(key)]() for key in _RULES]
     hits = 0
-    for example in REGISTRY[RuleId(rule_id)].public_examples():
+    for example in REGISTRY[RuleId(rule_id)].public_examples().values():
         path = Path(example.focus_path)
-        source = example.focus_file.source
+        source = example.focus_source
         separate = sorted(finding.format() for rule in rules for finding in rule.check(path, source))
         forward = sorted(finding.format() for finding in check_source(rules, path, source))
         reverse = sorted(finding.format() for finding in check_source(list(reversed(rules)), path, source))

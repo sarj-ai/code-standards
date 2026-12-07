@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -51,39 +49,31 @@ class DeleteRouteReturnsNoContent(Rule):
             ),
             "Tests and generated files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="implicit-200",
+        examples={
+            "implicit-200": RuleExample(
                 title="A DELETE route answers 200 with a null body",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "api.py",
-                        "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n"
-                        "@router.delete('/keys/{key_id}')\nasync def revoke(key_id: str) -> None:\n    return None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("api.py"),
+                files={
+                    "api.py": "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n"
+                    "@router.delete('/keys/{key_id}')\nasync def revoke(key_id: str) -> None:\n    return None\n"
+                },
+                focus_path="api.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="no-content",
+            "no-content": RuleExample(
                 title="A DELETE route declares 204",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "api.py",
-                        "from fastapi import APIRouter, status\n\nrouter = APIRouter()\n\n"
-                        "@router.delete('/keys/{key_id}', status_code=status.HTTP_204_NO_CONTENT)\n"
-                        "async def revoke(key_id: str) -> None:\n    return None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("api.py"),
+                files={
+                    "api.py": "from fastapi import APIRouter, status\n\nrouter = APIRouter()\n\n"
+                    "@router.delete('/keys/{key_id}', status_code=status.HTTP_204_NO_CONTENT)\n"
+                    "async def revoke(key_id: str) -> None:\n    return None\n"
+                },
+                focus_path="api.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

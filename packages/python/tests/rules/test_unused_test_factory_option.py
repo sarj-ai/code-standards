@@ -3,7 +3,7 @@ from textwrap import indent
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
+from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, relative_path
 
 from sarj_python_lint.__main__ import analyze, main
 from sarj_python_lint.autofix import fix_source
@@ -70,7 +70,7 @@ _CASES = (
         "fixture-shared-helper",
         Language.PYTHON,
         _FACTORY + "_make_widget()\n_make_widget()\n",
-        path=PurePosixPath("tests/conftest.py"),
+        path=relative_path("tests/conftest.py"),
     ),
     EvaluationCase(
         "non-test-function-owner",
@@ -205,12 +205,13 @@ def test_closed_factory_option_cases(case: EvaluationCase) -> None:
 
 @pytest.mark.parametrize(
     "example",
-    UnusedTestFactoryOption.public_examples(),
-    ids=tuple(example.example_id for example in UnusedTestFactoryOption.public_examples()),
+    tuple(UnusedTestFactoryOption.public_examples().values()),
+    ids=tuple(UnusedTestFactoryOption.public_examples()),
 )
 def test_public_examples(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(UnusedTestFactoryOption().check(Path(focus.path), focus.source)) == example.expected_count
+    assert (
+        len(UnusedTestFactoryOption().check(Path(example.focus_path), example.focus_source)) == example.expected_count
+    )
 
 
 @pytest.mark.parametrize("path", ["tests/generated/test_widgets.py", "vendor/tests/test_widgets.py", "app/widget.py"])
@@ -408,7 +409,7 @@ _CALLABLE_CASES = (
     EvaluationCase("wildcard-import", Language.PYTHON, "from dependency import *\n" + _CALLABLE_BASE),
     EvaluationCase("reflection", Language.PYTHON, _CALLABLE_BASE + "globals()['_read'] = other\n"),
     EvaluationCase("exported-factory", Language.PYTHON, _CALLABLE_BASE + "__all__ = ['_make_widget']\n"),
-    EvaluationCase("conftest-shared-factory", Language.PYTHON, _CALLABLE_BASE, path=PurePosixPath("tests/conftest.py")),
+    EvaluationCase("conftest-shared-factory", Language.PYTHON, _CALLABLE_BASE, path=relative_path("tests/conftest.py")),
     EvaluationCase("shared-export-alias", Language.PYTHON, _CALLABLE_BASE + "make_widget = _make_widget\n"),
     EvaluationCase(
         "suppressed-callable",

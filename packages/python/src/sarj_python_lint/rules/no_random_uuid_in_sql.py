@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -67,36 +65,24 @@ class NoRandomUuidInSql(Rule):
             "PostgreSQL gen_random_uuid() and uuid-ossp uuid_generate_v4() are covered.",
             "Known UUIDv7 compatibility functions and calls nested inside UUIDv7 bit-building helpers are excluded per occurrence.",
         ),
-        examples=(
-            RuleExample(
-                example_id="random-uuid-default",
+        examples={
+            "random-uuid-default": RuleExample(
                 title="Table defaults to a random UUID",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/store.py",
-                        'SQL = "CREATE TABLE call (id UUID PRIMARY KEY DEFAULT gen_random_uuid())"\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/store.py"),
+                files={"app/store.py": 'SQL = "CREATE TABLE call (id UUID PRIMARY KEY DEFAULT gen_random_uuid())"\n'},
+                focus_path="app/store.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="uuidv7-default",
+            "uuidv7-default": RuleExample(
                 title="Table defaults to UUIDv7",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/store.py",
-                        'SQL = "CREATE TABLE call (id UUID PRIMARY KEY DEFAULT uuidv7())"\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/store.py"),
+                files={"app/store.py": 'SQL = "CREATE TABLE call (id UUID PRIMARY KEY DEFAULT uuidv7())"\n'},
+                focus_path="app/store.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

@@ -1,12 +1,10 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, override
 
 from sarj_python_lint.rule_base import (
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -66,36 +64,28 @@ class OpaqueParametrizeCaseNeedsId(Rule):
             "Cases with a pytest-readable scalar column or a statically non-None explicit ID are allowed.",
             "Dynamic and callable IDs and repository-level pytest_make_parametrize_id hooks are not evaluated.",
         ),
-        examples=(
-            RuleExample(
-                example_id="opaque-cases-without-ids",
+        examples={
+            "opaque-cases-without-ids": RuleExample(
                 title="Dictionary cases receive generated names",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_handler.py",
-                        'import pytest\n\n@pytest.mark.parametrize("payload", [{}, {"status": "invalid"}])\ndef test_handler(payload):\n    assert handle(payload)\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_handler.py"),
+                files={
+                    "tests/test_handler.py": 'import pytest\n\n@pytest.mark.parametrize("payload", [{}, {"status": "invalid"}])\ndef test_handler(payload):\n    assert handle(payload)\n'
+                },
+                focus_path="tests/test_handler.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="opaque-cases-with-ids",
+            "opaque-cases-with-ids": RuleExample(
                 title="Dictionary cases have stable names",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_handler.py",
-                        'import pytest\n\n@pytest.mark.parametrize(\n    "payload",\n    [\n        pytest.param({}, id="empty-payload"),\n        pytest.param({"status": "invalid"}, id="invalid-status"),\n    ],\n)\ndef test_handler(payload):\n    assert handle(payload)\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_handler.py"),
+                files={
+                    "tests/test_handler.py": 'import pytest\n\n@pytest.mark.parametrize(\n    "payload",\n    [\n        pytest.param({}, id="empty-payload"),\n        pytest.param({"status": "invalid"}, id="invalid-status"),\n    ],\n)\ndef test_handler(payload):\n    assert handle(payload)\n'
+                },
+                focus_path="tests/test_handler.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

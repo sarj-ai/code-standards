@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -75,26 +73,24 @@ class RequireExplicitFrozenSettingsModel(Rule):
             "Classes named Base... or ...Base are skipped as shared bases; their subclasses are inspected.",
             "Tests and generated files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="config-without-frozen",
+        examples={
+            "config-without-frozen": RuleExample(
                 title="A configuration model leaves frozen unset",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/config.py", _BAD),),
-                focus_path=PurePosixPath("app/config.py"),
+                files={"app/config.py": _BAD},
+                focus_path="app/config.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="config-with-frozen",
+            "config-with-frozen": RuleExample(
                 title="The configuration model is frozen explicitly",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/config.py", _GOOD),),
-                focus_path=PurePosixPath("app/config.py"),
+                files={"app/config.py": _GOOD},
+                focus_path="app/config.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

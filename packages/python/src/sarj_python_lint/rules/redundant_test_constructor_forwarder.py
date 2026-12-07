@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -55,16 +53,12 @@ class RedundantTestConstructorForwarder(ProjectRule):
             "Only non-generic first-party Pydantic records with statically known fields, plain ancestry, and no custom methods, decorators or field aliases are proven; application modules are never imported.",
             "Unknown calls, unpacking, escapes, reflection, rebinding, patch strings, narrower parameter types, and unresolved constructor ownership are excluded. No autofix preserves intentional seams.",
         ),
-        examples=tuple(
-            RuleExample(
-                example_id=name,
+        examples={
+            name: RuleExample(
                 title=title,
                 outcome=outcome,
-                files=(
-                    ExampleFile.python("tests/__init__.py", "# Example test package.\n"),
-                    ExampleFile.python("tests/test_record.py", source),
-                ),
-                focus_path=PurePosixPath("tests/test_record.py"),
+                files={"tests/__init__.py": "# Example test package.\n", "tests/test_record.py": source},
+                focus_path="tests/test_record.py",
                 expected_count=count,
                 public=True,
             )
@@ -84,7 +78,7 @@ class RedundantTestConstructorForwarder(ProjectRule):
                     0,
                 ),
             )
-        ),
+        },
     )
     description = documentation.summary
 

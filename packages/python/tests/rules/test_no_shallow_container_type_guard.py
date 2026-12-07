@@ -397,10 +397,9 @@ def test_generated_and_vendor_exclusions(path: str) -> None:
     assert _check(_BASE, Path(path)) == []
 
 
-@pytest.mark.parametrize("example", NoShallowContainerTypeGuard.public_examples())
+@pytest.mark.parametrize("example", tuple(NoShallowContainerTypeGuard.public_examples().values()))
 def test_public_examples(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(_check(focus.source, Path(str(focus.path)))) == example.expected_count
+    assert len(_check(example.focus_source, Path(str(example.focus_path)))) == example.expected_count
 
 
 def test_metadata_and_diagnostic_are_actionable() -> None:

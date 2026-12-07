@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -229,55 +227,40 @@ class PreferWalrusComprehensionFilter(Rule):
             "Nested calls, differing sibling calls, unsafe short-circuit branches, and recognized type-inspection, consuming, or nondeterministic calls are excluded.",
             "General findings cannot prove referential transparency. Outside the exact literal-string autofix subset, a named expression binds in the containing callable, so the chosen name must be fresh and reviewed.",
         ),
-        examples=(
-            RuleExample(
-                example_id="repeated-comprehension-call",
+        examples={
+            "repeated-comprehension-call": RuleExample(
                 title="Comprehension evaluates one call twice",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/values.py",
-                        "def normalized(values):\n    return [value.strip() for value in values if value.strip()]\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/values.py"),
+                files={
+                    "app/values.py": "def normalized(values):\n    return [value.strip() for value in values if value.strip()]\n"
+                },
+                focus_path="app/values.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="bound-comprehension-result",
+            "bound-comprehension-result": RuleExample(
                 title="Comprehension evaluates the call once",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/values.py",
-                        "def normalized(values):\n    return [clean for value in values if (clean := value.strip())]\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/values.py"),
+                files={
+                    "app/values.py": "def normalized(values):\n    return [clean for value in values if (clean := value.strip())]\n"
+                },
+                focus_path="app/values.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="safe-autofix",
+            "safe-autofix": RuleExample(
                 title="A closed helper normalizes exact literal strings once",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/values.py",
-                        "def normalized():\n    def _normalized():\n        return [value.strip() for value in (' a ', '', ' b ') if value.strip()]\n    return _normalized()\n",
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/values.py",
-                        "def normalized():\n    def _normalized():\n        return [stripped_value for value in (' a ', '', ' b ') if (stripped_value := value.strip())]\n    return _normalized()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/values.py"),
+                files={
+                    "app/values.py": "def normalized():\n    def _normalized():\n        return [value.strip() for value in (' a ', '', ' b ') if value.strip()]\n    return _normalized()\n"
+                },
+                fixed_files={
+                    "app/values.py": "def normalized():\n    def _normalized():\n        return [stripped_value for value in (' a ', '', ' b ') if (stripped_value := value.strip())]\n    return _normalized()\n"
+                },
+                focus_path="app/values.py",
                 expected_count=1,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

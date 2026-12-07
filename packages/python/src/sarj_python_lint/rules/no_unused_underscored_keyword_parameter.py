@@ -2,14 +2,12 @@ from __future__ import annotations
 
 import ast
 from itertools import chain
-from pathlib import PurePosixPath
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -56,59 +54,47 @@ class NoUnusedUnderscoredKeywordParameter(Rule):
             "Callables referenced as values are excluded because their external keyword contract is unknown. Lambda parameters, unknown dynamic reflection, and cross-module callback contracts are not resolved.",
             "Generated and vendored files are excluded; test source is checked.",
         ),
-        examples=(
-            RuleExample(
-                example_id="safe-private-nested-autofix",
+        examples={
+            "safe-private-nested-autofix": RuleExample(
                 title="A closed nested helper removes its unused singleton input and callers together",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/sink.py",
-                        "def emit():\n    def _emit(*, _unused=True):\n        return 'ready'\n    return _emit(_unused=False)\n",
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/sink.py", "def emit():\n    def _emit():\n        return 'ready'\n    return _emit()\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("app/sink.py"),
+                files={
+                    "app/sink.py": "def emit():\n    def _emit(*, _unused=True):\n        return 'ready'\n    return _emit(_unused=False)\n"
+                },
+                fixed_files={
+                    "app/sink.py": "def emit():\n    def _emit():\n        return 'ready'\n    return _emit()\n"
+                },
+                focus_path="app/sink.py",
                 expected_count=1,
                 public=False,
             ),
-            RuleExample(
-                example_id="closed-singleton-keyword-input",
+            "closed-singleton-keyword-input": RuleExample(
                 title="A private helper's unused singleton keyword has no contract or retained value",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/sink.py",
-                        "def _emit(*, _unused: bool=True):\n    return 'ready'\n_emit()\n_emit(_unused=False)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/sink.py"),
+                files={
+                    "app/sink.py": "def _emit(*, _unused: bool=True):\n    return 'ready'\n_emit()\n_emit(_unused=False)\n"
+                },
+                focus_path="app/sink.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="discarded-keyword-input",
+            "discarded-keyword-input": RuleExample(
                 title="An ignored keyword input is kept just to silence unused-argument lint",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/sink.py", "def emit(*, _email=None):\n    return 'ready'\n"),),
-                focus_path=PurePosixPath("app/sink.py"),
+                files={"app/sink.py": "def emit(*, _email=None):\n    return 'ready'\n"},
+                focus_path="app/sink.py",
                 expected_count=1,
                 public=False,
             ),
-            RuleExample(
-                example_id="removed-keyword-input",
+            "removed-keyword-input": RuleExample(
                 title="The callable exposes only inputs it uses",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/sink.py", "def emit():\n    return 'ready'\n"),),
-                focus_path=PurePosixPath("app/sink.py"),
+                files={"app/sink.py": "def emit():\n    return 'ready'\n"},
+                focus_path="app/sink.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

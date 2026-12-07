@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, ClassVar, final, override
 
@@ -8,7 +7,6 @@ from sarj_python_lint.rule_base import (
     AutofixPolicy,
     ColumnEncoding,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -50,45 +48,32 @@ class NoFileLevelEscapeHatchSuppression(Rule):
             "Detection covers legacy `ruff: noqa: CODE` and modern `ruff: file-ignore[name]` directives naming configured escape-hatch rules.",
             "Inline noqa comments, balanced Ruff disable/enable ranges, and file-level suppressions for mechanical rules are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="file-wide-escape-hatch",
+        examples={
+            "file-wide-escape-hatch": RuleExample(
                 title="File suppresses every banned API use",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "# ruff: file-ignore[banned-api]\nimport os\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": "# ruff: file-ignore[banned-api]\nimport os\n"},
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="reasoned-inline-suppression",
+            "reasoned-inline-suppression": RuleExample(
                 title="One use is suppressed with a reason",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "import os  # noqa: TID251 — vendor SDK boundary\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": "import os  # noqa: TID251 — vendor SDK boundary\n"},
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="safe-autofix-subset",
+            "safe-autofix-subset": RuleExample(
                 title="A literal-only module cannot use a banned API",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/limits.py", "# ruff: file-ignore[banned-api]\nMAX_RETRIES = 3\n"),),
-                fixed_files=(ExampleFile.python("app/limits.py", "\nMAX_RETRIES = 3\n"),),
-                focus_path=PurePosixPath("app/limits.py"),
+                files={"app/limits.py": "# ruff: file-ignore[banned-api]\nMAX_RETRIES = 3\n"},
+                fixed_files={"app/limits.py": "\nMAX_RETRIES = 3\n"},
+                focus_path="app/limits.py",
                 expected_count=1,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

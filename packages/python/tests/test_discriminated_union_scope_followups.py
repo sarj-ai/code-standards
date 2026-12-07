@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 import pytest
-from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
+from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, relative_path
 
 from sarj_python_lint.rules.prefer_discriminated_model_union import PreferDiscriminatedModelUnion
 
@@ -106,7 +106,7 @@ def _case(case_id: str, source: str, *, match: bool = False) -> EvaluationCase:
         Language.PYTHON,
         source,
         ExpectedOutcome.MATCH if match else ExpectedOutcome.NO_MATCH,
-        path=PurePosixPath("app/results.py"),
+        path=relative_path("app/results.py"),
     )
 
 

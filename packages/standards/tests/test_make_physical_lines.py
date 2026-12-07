@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
 import pytest
 
 from sarj_standards.libs.linting.devops_programs import execution_blocks
 from sarj_standards.libs.linting.embedded_shell import analyze_sources, shell_block
-from sarj_standards.libs.rules import EvaluationCase, ExpectedOutcome, Language, RuleProblem
+from sarj_standards.libs.rules import EvaluationCase, ExpectedOutcome, Language, RuleProblem, problem_key, relative_path
 
 
 if TYPE_CHECKING:
@@ -15,10 +14,10 @@ if TYPE_CHECKING:
 
 
 PROBLEM = RuleProblem(
-    key="make-physical-recipe-lines",
+    key=problem_key("make-physical-recipe-lines"),
     summary="Literal separator data must not truncate Make recipes or introduce interpreter assignments.",
     harm="Truncated recipes miss executable source; fake assignments inside comments can bypass shell analysis.",
-    languages=frozenset({Language.CONFIG}),
+    languages=(Language.CONFIG,),
     bad_examples=("# comment\u2028SHELL=python3\ncheck:\n\tprintf '%s' $$value\n",),
     good_examples=("SHELL=python3\ncheck:\n\tprint(1)\n",),
     exclusions=("Actual LF and CRLF lines retain native Make recipe and variable semantics",),
@@ -39,7 +38,7 @@ def test_recipe_separator_data_preserves_source_and_physical_lines(separator: st
         case _:
             source = f"check:\n\t@{command}\n\tprintf next\n"
             expected = [(2, command), (4 if separator == "\r" else 3, "printf next")]
-    case = EvaluationCase("recipe-separator-data", Language.CONFIG, source, path=PurePosixPath("Makefile"))
+    case = EvaluationCase("recipe-separator-data", Language.CONFIG, source, path=relative_path("Makefile"))
     assert case.language in PROBLEM.languages
     assert [(block.line, block.source) for block in execution_blocks("Makefile", case.source)] == expected
 
@@ -51,7 +50,7 @@ def test_comment_data_cannot_change_recipe_interpreter(separator: str) -> None:
         Language.CONFIG,
         f"# comment{separator}SHELL=python3\ncheck:\n\tprintf '%s' $$value\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath("Makefile"),
+        relative_path("Makefile"),
     )
     [block] = execution_blocks("Makefile", case.source)
     candidate = shell_block(block)

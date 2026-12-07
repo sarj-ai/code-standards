@@ -21,8 +21,7 @@ def _check(source: str, path: str = TEST_PATH) -> list[Diagnostic]:
 
 @illustrative_examples(NoRepeatedTestBody)
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(NoRepeatedTestBody().check(Path(focus.path), focus.source)) == example.expected_count
+    assert len(NoRepeatedTestBody().check(Path(example.focus_path), example.focus_source)) == example.expected_count
 
 
 # The canonical shape: same three statements, different locals, one literal apart.
@@ -135,9 +134,7 @@ def test_three():
 
 
 def test_flags_byte_for_byte_duplicates():
-    src = next(
-        example for example in NoRepeatedTestBody.public_examples() if example.example_id == "verbatim-copy"
-    ).focus_file.source
+    src = NoRepeatedTestBody.public_examples()["verbatim-copy"].focus_source
     # A verbatim copy cannot be collapsed into a `parametrize` — there is no varying argument to lift — so the advice has to differ from the ordinary case.
     [diag] = _check(src)
     assert "is a verbatim copy of" in diag.message

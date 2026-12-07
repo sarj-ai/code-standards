@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -50,38 +48,30 @@ class PreferPydanticModelAssertion(ProjectRule):
         limitations=(
             "Only consecutive plain equality or bool/None identity assertions on two distinct declared fields of a source-proven Pydantic model are considered. Models are resolved through declared parameter/local/return annotations and simple construction/validation calls. Fields inherited through a single source-visible base chain are included; ambiguous multiple inheritance is not expanded. Plain properties, private attributes, model_config and ClassVar type wrappers are excluded; Annotated metadata does not turn a data field into a class variable; Final annotations are conservatively excluded as well. Unknown receivers, non-model objects, calls in expected values, assertion messages, repeated fields, nested attributes and custom comparison operators are excluded. This is a review advisory, never an automatic rewrite or assertion deletion.",
         ),
-        examples=(
-            RuleExample(
-                example_id="scattered-fields",
+        examples={
+            "scattered-fields": RuleExample(
                 title="Two assertions describe one expected model",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_user.py",
-                        _MODEL
-                        + "def test_user(result: User):\n    assert result.id == 1\n    assert result.name == 'Alice'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_user.py"),
+                files={
+                    "tests/test_user.py": _MODEL
+                    + "def test_user(result: User):\n    assert result.id == 1\n    assert result.name == 'Alice'\n"
+                },
+                focus_path="tests/test_user.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="explicit-projection",
+            "explicit-projection": RuleExample(
                 title="One assertion states the selected field contract",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_user.py",
-                        _MODEL
-                        + "def test_user(result: User):\n    assert result.model_dump(include={'id', 'name'}) == {'id': 1, 'name': 'Alice'}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_user.py"),
+                files={
+                    "tests/test_user.py": _MODEL
+                    + "def test_user(result: User):\n    assert result.model_dump(include={'id', 'name'}) == {'id': 1, 'name': 'Alice'}\n"
+                },
+                focus_path="tests/test_user.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

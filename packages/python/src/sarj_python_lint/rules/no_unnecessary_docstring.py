@@ -1,16 +1,13 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Mapping
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -24,16 +21,16 @@ from sarj_python_lint.rules._ast_index import parent_map, walk as walk_ast
 from sarj_python_lint.rules._ast_names import root_name as _metadata_root
 from sarj_python_lint.rules._docstrings import docstring_expression
 from sarj_python_lint.rules._imports import ImportIndex
-from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
 from sarj_python_lint.rules._suppression_comments import comment_lines
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._ast_index import NodeIndex
+    from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
 
 
 _DOCTEST_PROMPT = ">>>"
@@ -143,166 +140,121 @@ class NoUnnecessaryDocstring(ProjectRule):
                 "bindings, lazy outer factories, opaque wrapper headers, and unresolved imports do not prove metadata consumption."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="long-command-help",
+        examples={
+            "long-command-help": RuleExample(
                 scenario="concise-help",
                 title="Framework help does not exempt an operational runbook",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/cli.py",
-                        'import typer\napp = typer.Typer()\n@app.command()\ndef run():\n    """Run the command.\n    Prepare the account.\n    Configure the workspace.\n    Read the deployment runbook.\n    """\n    send()\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/cli.py"),
+                files={
+                    "app/cli.py": 'import typer\napp = typer.Typer()\n@app.command()\ndef run():\n    """Run the command.\n    Prepare the account.\n    Configure the workspace.\n    Read the deployment runbook.\n    """\n    send()\n'
+                },
+                focus_path="app/cli.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="short-command-help",
+            "short-command-help": RuleExample(
                 scenario="concise-help",
                 title="Required concise framework help remains observable",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/cli.py",
-                        'import typer\napp = typer.Typer()\n@app.command()\ndef run():\n    """Run the command."""\n    send()\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/cli.py"),
+                files={
+                    "app/cli.py": 'import typer\napp = typer.Typer()\n@app.command()\ndef run():\n    """Run the command."""\n    send()\n'
+                },
+                focus_path="app/cli.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="module-docstring-autofix",
+            "module-docstring-autofix": RuleExample(
                 scenario="module-docstring-autofix",
                 title="Unconsumed top-of-file prose is deleted",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py", '"""Service entry points.\n\nCoordinates requests.\n"""\nVALUE = 1\n'
-                    ),
-                ),
-                fixed_files=(ExampleFile.python("app/service.py", "VALUE = 1\n"),),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": '"""Service entry points.\n\nCoordinates requests.\n"""\nVALUE = 1\n'},
+                fixed_files={"app/service.py": "VALUE = 1\n"},
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="module-docstring-consumer",
+            "module-docstring-consumer": RuleExample(
                 scenario="module-docstring-autofix",
                 title="A module description consumed at runtime is retained",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/service.py", '"""Service entry points."""\nDESCRIPTION = __doc__\n'),),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": '"""Service entry points."""\nDESCRIPTION = __doc__\n'},
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="safe-private-autofix-subset",
+            "safe-private-autofix-subset": RuleExample(
                 title="Unescaped private helper keeps its behavioral contract",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        (
-                            "def outer(value):\n"
-                            "    def _normalize(item):\n"
-                            '        """Normalize."""\n'
-                            "        return item\n"
-                            "    return _normalize(value)\n"
-                        ),
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        (
-                            "def outer(value):\n"
-                            "    def _normalize(item):\n"
-                            "        return item\n"
-                            "    return _normalize(value)\n"
-                        ),
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "def outer(value):\n"
+                    "    def _normalize(item):\n"
+                    '        """Normalize."""\n'
+                    "        return item\n"
+                    "    return _normalize(value)\n"
+                },
+                fixed_files={
+                    "app/service.py": "def outer(value):\n"
+                    "    def _normalize(item):\n"
+                    "        return item\n"
+                    "    return _normalize(value)\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
             ),
-            RuleExample(
-                example_id="human-only-docstrings",
+            "human-only-docstrings": RuleExample(
                 title="Human-only module, class, and function prose",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        '"""Service entry points."""\n\nclass Service:\n    """Coordinates requests."""\n\n    def run(self) -> None:\n        """Run the service."""\n        return None\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": '"""Service entry points."""\n\nclass Service:\n    """Coordinates requests."""\n\n    def run(self) -> None:\n        """Run the service."""\n        return None\n'
+                },
+                focus_path="app/service.py",
                 expected_count=3,
                 public=True,
             ),
-            RuleExample(
-                example_id="framework-docstring",
+            "framework-docstring": RuleExample(
                 title="Framework consumes the function docstring",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/tools.py",
-                        'from agents import function_tool\n\n@function_tool\ndef lookup_account(account_id: str) -> str:\n    """Look up an account for the model."""\n    return account_id\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/tools.py"),
+                files={
+                    "app/tools.py": 'from agents import function_tool\n\n@function_tool\ndef lookup_account(account_id: str) -> str:\n    """Look up an account for the model."""\n    return account_id\n'
+                },
+                focus_path="app/tools.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="wraps-without-doc-copy",
+            "wraps-without-doc-copy": RuleExample(
                 scenario="metadata-copy",
                 title="A wrapper excluding __doc__ does not consume input prose",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/metadata.py",
-                        'from functools import wraps\n\ndef original() -> int:\n    """This prose is not copied."""\n    return 1\n\n@wraps(original, assigned=())\ndef wrapped() -> int:\n    return original()\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/metadata.py"),
+                files={
+                    "app/metadata.py": 'from functools import wraps\n\ndef original() -> int:\n    """This prose is not copied."""\n    return 1\n\n@wraps(original, assigned=())\ndef wrapped() -> int:\n    return original()\n'
+                },
+                focus_path="app/metadata.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="canonical-metadata-consumers",
+            "canonical-metadata-consumers": RuleExample(
                 scenario="metadata-copy",
                 title="Incidental dataclass metadata does not justify prose",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/metadata.py",
-                        'from dataclasses import dataclass\nfrom functools import lru_cache\n\n@dataclass(frozen=True, slots=True)\nclass Options:\n    """Read by dataclass metadata generation."""\n    limit: int\n\n@lru_cache(maxsize=1)\ndef options() -> Options:\n    """Copied onto the cache wrapper."""\n    return Options(limit=10)\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/metadata.py"),
+                files={
+                    "app/metadata.py": 'from dataclasses import dataclass\nfrom functools import lru_cache\n\n@dataclass(frozen=True, slots=True)\nclass Options:\n    """Read by dataclass metadata generation."""\n    limit: int\n\n@lru_cache(maxsize=1)\ndef options() -> Options:\n    """Copied onto the cache wrapper."""\n    return Options(limit=10)\n'
+                },
+                focus_path="app/metadata.py",
                 expected_count=1,
                 public=False,
             ),
-            RuleExample(
-                example_id="canonical-cache-consumer",
+            "canonical-cache-consumer": RuleExample(
                 scenario="metadata-copy",
                 title="A cache wrapper copies the function's documentation",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/metadata.py",
-                        'from functools import lru_cache\n@lru_cache(maxsize=1)\ndef count() -> int:\n    """Copied onto the wrapper."""\n    return 1\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/metadata.py"),
+                files={
+                    "app/metadata.py": 'from functools import lru_cache\n@lru_cache(maxsize=1)\ndef count() -> int:\n    """Copied onto the wrapper."""\n    return 1\n'
+                },
+                focus_path="app/metadata.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

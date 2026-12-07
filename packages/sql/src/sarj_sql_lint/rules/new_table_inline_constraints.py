@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from bisect import bisect_right
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
@@ -10,7 +9,6 @@ from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -107,38 +105,30 @@ class NewTableInlineConstraints(Rule):
             "Only plain unique indexes over original columns without guards, ordering, expressions, predicates, concurrency, or physical options are candidates for an inline UNIQUE constraint. Later named index attachment, alteration, or removal preserves the standalone index contract, including Down sections. No automatic rewrite changes catalog objects or migration behavior.",
             "Relation matching preserves explicit schemas and quoted identifier case; search_path, catalog-qualified foreign-key targets, and unsupported unquoted identifier spellings are not inferred.",
         ),
-        examples=(
-            RuleExample(
-                example_id="separate-new-table-primary-key",
+        examples={
+            "separate-new-table-primary-key": RuleExample(
                 title="The new table's primary key belongs in its definition",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_invite.sql",
-                        "CREATE TABLE invite (id UUID, email TEXT);\n"
-                        "ALTER TABLE invite ADD CONSTRAINT invite_pkey PRIMARY KEY (id);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_invite.sql"),
+                files={
+                    "supabase/migrations/001_invite.sql": "CREATE TABLE invite (id UUID, email TEXT);\n"
+                    "ALTER TABLE invite ADD CONSTRAINT invite_pkey PRIMARY KEY (id);\n"
+                },
+                focus_path="supabase/migrations/001_invite.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="inline-constraints-and-partial-index",
+            "inline-constraints-and-partial-index": RuleExample(
                 title="Inline constraints and a separate partial expression index",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_invite.sql",
-                        "CREATE TABLE invite (id UUID PRIMARY KEY, email TEXT, accepted_at TIMESTAMPTZ);\n"
-                        "CREATE UNIQUE INDEX invite_open_email ON invite (LOWER(email)) WHERE accepted_at IS NULL;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_invite.sql"),
+                files={
+                    "supabase/migrations/001_invite.sql": "CREATE TABLE invite (id UUID PRIMARY KEY, email TEXT, accepted_at TIMESTAMPTZ);\n"
+                    "CREATE UNIQUE INDEX invite_open_email ON invite (LOWER(email)) WHERE accepted_at IS NULL;\n"
+                },
+                focus_path="supabase/migrations/001_invite.sql",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

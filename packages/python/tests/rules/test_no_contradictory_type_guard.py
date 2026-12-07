@@ -169,9 +169,9 @@ def test_labeled_cases(case: EvaluationCase) -> None:
     assert all(finding.severity is Severity.ERROR for finding in findings)
 
 
-@pytest.mark.parametrize("example", NoContradictoryTypeGuard.public_examples())
+@pytest.mark.parametrize("example", tuple(NoContradictoryTypeGuard.public_examples().values()))
 def test_public_examples(example: RuleExample) -> None:
-    assert len(_check(example.focus_file.source)) == example.expected_count
+    assert len(_check(example.focus_source)) == example.expected_count
 
 
 def test_metadata_suppression_and_test_paths() -> None:

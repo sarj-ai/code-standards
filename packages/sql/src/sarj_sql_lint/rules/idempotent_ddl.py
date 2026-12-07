@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -10,7 +9,6 @@ from sarj_sql_lint.rule_base import (
     POSTGRES_IDENTIFIER_PART,
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -175,70 +173,50 @@ class IdempotentDdl(Rule):
             "Analysis stops at COPY FROM STDIN because raw data framing and commands after its terminator are not modeled.",
             "Safe fixes add only supported PostgreSQL existence guards to parseable authored DDL. They intentionally make an existing or absent object a no-op on replay; dumps, generator-owned files, unsupported syntax and other dialects remain unchanged.",
         ),
-        examples=(
-            RuleExample(
-                example_id="unguarded-table-creation",
+        examples={
+            "unguarded-table-creation": RuleExample(
                 title="Table creation that fails on replay",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.sql("migrations/001_orders.sql", "CREATE TABLE orders (id BIGINT PRIMARY KEY);\n"),),
-                fixed_files=(
-                    ExampleFile.sql(
-                        "migrations/001_orders.sql", "CREATE TABLE IF NOT EXISTS orders (id BIGINT PRIMARY KEY);\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/001_orders.sql"),
+                files={"migrations/001_orders.sql": "CREATE TABLE orders (id BIGINT PRIMARY KEY);\n"},
+                fixed_files={
+                    "migrations/001_orders.sql": "CREATE TABLE IF NOT EXISTS orders (id BIGINT PRIMARY KEY);\n"
+                },
+                focus_path="migrations/001_orders.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="guarded-table-creation",
+            "guarded-table-creation": RuleExample(
                 title="Replay-safe table creation",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/001_orders.sql", "CREATE TABLE IF NOT EXISTS orders (id BIGINT PRIMARY KEY);\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/001_orders.sql"),
+                files={"migrations/001_orders.sql": "CREATE TABLE IF NOT EXISTS orders (id BIGINT PRIMARY KEY);\n"},
+                focus_path="migrations/001_orders.sql",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="unguarded-index-creation",
+            "unguarded-index-creation": RuleExample(
                 title="An index creation that fails when replayed",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/001_orders.sql", "CREATE INDEX CONCURRENTLY orders_total ON orders (total);\n"
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.sql(
-                        "migrations/001_orders.sql",
-                        "CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_total ON orders (total);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/001_orders.sql"),
+                files={"migrations/001_orders.sql": "CREATE INDEX CONCURRENTLY orders_total ON orders (total);\n"},
+                fixed_files={
+                    "migrations/001_orders.sql": "CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_total ON orders (total);\n"
+                },
+                focus_path="migrations/001_orders.sql",
                 expected_count=1,
                 public=True,
                 scenario="index-existence",
             ),
-            RuleExample(
-                example_id="guarded-index-creation",
+            "guarded-index-creation": RuleExample(
                 title="A replay-safe concurrent index creation",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/001_orders.sql",
-                        "CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_total ON orders (total);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/001_orders.sql"),
+                files={
+                    "migrations/001_orders.sql": "CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_total ON orders (total);\n"
+                },
+                focus_path="migrations/001_orders.sql",
                 expected_count=0,
                 public=True,
                 scenario="index-existence",
             ),
-        ),
+        },
     )
     description = documentation.summary
 

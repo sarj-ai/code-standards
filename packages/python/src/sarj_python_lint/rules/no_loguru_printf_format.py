@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 from string import Formatter
 from typing import TYPE_CHECKING, ClassVar, final, override
@@ -9,7 +8,6 @@ from typing import TYPE_CHECKING, ClassVar, final, override
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -55,55 +53,40 @@ class NoLoguruPrintfFormat(Rule):
             "Visible namespace or logger mutations invalidate import proof. Interprocedural effects and runtime monkeypatches are not resolved.",
             "Argument types and printf arity are not generally inferred. Only the explicitly proven primitive subset is fixed; other findings require formatting/structured-field review.",
         ),
-        examples=(
-            RuleExample(
-                example_id="safe-autofix-subset",
+        examples={
+            "safe-autofix-subset": RuleExample(
                 title="Exact primitive arguments have an unambiguous brace format",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "from loguru import logger\nlogger.error('Request %s failed with status %d', 'marker', 503)\n",
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "from loguru import logger\nlogger.error('Request {!s} failed with status {:d}', 'marker', 503)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "from loguru import logger\nlogger.error('Request %s failed with status %d', 'marker', 503)\n"
+                },
+                fixed_files={
+                    "app/service.py": "from loguru import logger\nlogger.error('Request {!s} failed with status {:d}', 'marker', 503)\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
             ),
-            RuleExample(
-                example_id="printf-values-ignored",
+            "printf-values-ignored": RuleExample(
                 title="Loguru leaves printf placeholders unchanged",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        'from loguru import logger\nlogger.error("Request %s failed with status %d", "request-marker", 503)\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": 'from loguru import logger\nlogger.error("Request %s failed with status %d", "request-marker", 503)\n'
+                },
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="brace-values-rendered",
+            "brace-values-rendered": RuleExample(
                 title="Brace fields render positional diagnostic values",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        'from loguru import logger\nlogger.error("Request {} failed with status {}", "request-marker", 503)\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": 'from loguru import logger\nlogger.error("Request {} failed with status {}", "request-marker", 503)\n'
+                },
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

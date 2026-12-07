@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -47,36 +45,28 @@ class NoRedundantAttributeUnpacking(Rule):
             "Conditional/loop/context-manager aliases can normalize branch results or preserve resource scopes and are excluded. Renamed attributes, mixed receivers, nested unpacking, calls, module/class bindings, generated source and malformed source are excluded.",
             "This is an organization style policy. A retained snapshot can be meaningful when the aggregate changes; preserve that contract with an explained exact-code exception. No autofix or claim of behavioral equivalence is made.",
         ),
-        examples=(
-            RuleExample(
-                example_id="repeated-attribute-names",
+        examples={
+            "repeated-attribute-names": RuleExample(
                 title="Keep the named result aggregate",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_save.py",
-                        "def test_save(seeded):\n    scenario, current = seeded.scenario, seeded.current\n    assert scenario.id == current.id\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_save.py"),
+                files={
+                    "tests/test_save.py": "def test_save(seeded):\n    scenario, current = seeded.scenario, seeded.current\n    assert scenario.id == current.id\n"
+                },
+                focus_path="tests/test_save.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="direct-attribute-use",
+            "direct-attribute-use": RuleExample(
                 title="Read names on their owner",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_save.py",
-                        "def test_save(seeded):\n    assert seeded.scenario.id == seeded.current.id\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_save.py"),
+                files={
+                    "tests/test_save.py": "def test_save(seeded):\n    assert seeded.scenario.id == seeded.current.id\n"
+                },
+                focus_path="tests/test_save.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

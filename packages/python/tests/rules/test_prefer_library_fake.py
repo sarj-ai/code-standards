@@ -22,10 +22,9 @@ def _check(source: str, path: str = TEST_PATH) -> list[Diagnostic]:
 _PUBLIC_EXAMPLES = PreferLibraryFake.public_examples()
 
 
-@pytest.mark.parametrize("example", _PUBLIC_EXAMPLES, ids=tuple(e.example_id for e in _PUBLIC_EXAMPLES))
+@pytest.mark.parametrize("example", tuple(_PUBLIC_EXAMPLES.values()), ids=tuple(_PUBLIC_EXAMPLES))
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(PreferLibraryFake().check(Path(focus.path), focus.source)) == example.expected_count
+    assert len(PreferLibraryFake().check(Path(example.focus_path), example.focus_source)) == example.expected_count
 
 
 @pytest.mark.parametrize("name", ["FakeRedistributor", "FakeRobotoFontLoader"])
@@ -41,7 +40,7 @@ class {name}:
 
 
 # The public Before example is the canonical shape this rule exists for.
-_FAKE_S3 = _PUBLIC_EXAMPLES[0].focus_file.source
+_FAKE_S3 = next(iter(_PUBLIC_EXAMPLES.values())).focus_source
 
 
 def _stateful_redis(name: str = "FakeRedisClient") -> str:

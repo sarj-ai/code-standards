@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import sys
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -50,36 +48,28 @@ class PreferExplicitClassContract(Rule):
             "A public class with no base, fresh constructor state and two public operations is also reported, final or not, when an abstract or Protocol method in the same module names it in a parameter or return annotation.",
             "No base class or final decorator is added automatically because real consumers, subclassing and framework registration must be reviewed.",
         ),
-        examples=(
-            RuleExample(
-                example_id="undeclared-domain",
+        examples={
+            "undeclared-domain": RuleExample(
                 title="The contract is implicit",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "from httpx import AsyncClient\nclass Execution:\n    def __init__(self, client: AsyncClient, state):\n        self.client = client\n        self.state = state\n        self.cancelled = False\n    def run(self):\n        return self.client.send(self.state)\n    def cancel(self):\n        self.state = None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "from httpx import AsyncClient\nclass Execution:\n    def __init__(self, client: AsyncClient, state):\n        self.client = client\n        self.state = state\n        self.cancelled = False\n    def run(self):\n        return self.client.send(self.state)\n    def cancel(self):\n        self.state = None\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="declared-domain",
+            "declared-domain": RuleExample(
                 title="The contract is explicit",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "from httpx import AsyncClient\nfrom typing import Protocol\nclass ExecutionPort(Protocol):\n    def run(self): ...\n    def cancel(self): ...\nclass Execution(ExecutionPort):\n    def __init__(self, client: AsyncClient, state):\n        self.client = client\n        self.state = state\n        self.cancelled = False\n    def run(self):\n        return self.client.send(self.state)\n    def cancel(self):\n        self.state = None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "from httpx import AsyncClient\nfrom typing import Protocol\nclass ExecutionPort(Protocol):\n    def run(self): ...\n    def cancel(self): ...\nclass Execution(ExecutionPort):\n    def __init__(self, client: AsyncClient, state):\n        self.client = client\n        self.state = state\n        self.cancelled = False\n    def run(self):\n        return self.client.send(self.state)\n    def cancel(self):\n        self.state = None\n"
+                },
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

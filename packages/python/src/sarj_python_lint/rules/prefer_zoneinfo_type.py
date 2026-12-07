@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -99,44 +97,40 @@ class PreferZoneinfoType(Rule):
             "Only a `try` whose body is the single discarded call `ZoneInfo(value)`, with a handler that catches `ZoneInfoNotFoundError` and raises, is reported. `value` must be a parameter of the enclosing function or a `self` attribute.",
             "A `try` that returns or keeps the zone, or whose handler falls back instead of raising, is a conversion and is not reported. There is no automatic fix because the stored and serialised type changes.",
         ),
-        examples=(
-            RuleExample(
-                example_id="string-timezone-validator",
+        examples={
+            "string-timezone-validator": RuleExample(
                 title="A str alias validated by constructing ZoneInfo",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/schedule.py", _REJECT),),
-                focus_path=PurePosixPath("app/schedule.py"),
+                files={"app/schedule.py": _REJECT},
+                focus_path="app/schedule.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="zoneinfo-field",
+            "zoneinfo-field": RuleExample(
                 title="The field is typed ZoneInfo",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/schedule.py", _ACCEPT),),
-                focus_path=PurePosixPath("app/schedule.py"),
+                files={"app/schedule.py": _ACCEPT},
+                focus_path="app/schedule.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="field-validator-timezone",
+            "field-validator-timezone": RuleExample(
                 title="A Pydantic field validator checks a str field as a timezone",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/settings.py", _FIELD_VALIDATOR),),
-                focus_path=PurePosixPath("app/settings.py"),
+                files={"app/settings.py": _FIELD_VALIDATOR},
+                focus_path="app/settings.py",
                 expected_count=1,
                 public=False,
             ),
-            RuleExample(
-                example_id="timezone-fallback",
+            "timezone-fallback": RuleExample(
                 title="Converting with a fallback zone keeps the ZoneInfo",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/zones.py", _FALLBACK),),
-                focus_path=PurePosixPath("app/zones.py"),
+                files={"app/zones.py": _FALLBACK},
+                focus_path="app/zones.py",
                 expected_count=0,
                 public=False,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

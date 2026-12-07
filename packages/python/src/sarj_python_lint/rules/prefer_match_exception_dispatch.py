@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -109,61 +107,53 @@ class PreferMatchExceptionDispatch(Rule):
             "This is an advisory, not a safe automatic rewrite: imported bindings and custom instance checks cannot be proven from syntax, and guarded cases must preserve overlap and fallthrough.",
             "Generated files and projects proven to support Python before 3.10 are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="refined-provider-error-classifier",
+        examples={
+            "refined-provider-error-classifier": RuleExample(
                 scenario="refined-exception-dispatch",
                 title="Repeated type checks hide an ordered provider error classifier",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/errors.py",
-                        "from providers import APIConnectionError, APIStatusError, APITimeoutError\n\n"
-                        "def category(error: BaseException) -> str:\n"
-                        "    if isinstance(error, TimeoutError | APITimeoutError):\n"
-                        "        return 'timeout'\n"
-                        "    if isinstance(error, APIStatusError):\n"
-                        "        if error.status_code == 429:\n"
-                        "            return 'rate_limit'\n"
-                        "        if error.status_code >= 500:\n"
-                        "            return 'provider_5xx'\n"
-                        "    if isinstance(error, APIConnectionError):\n"
-                        "        return 'connection'\n"
-                        "    return 'unknown'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/errors.py"),
+                files={
+                    "app/errors.py": "from providers import APIConnectionError, APIStatusError, APITimeoutError\n\n"
+                    "def category(error: BaseException) -> str:\n"
+                    "    if isinstance(error, TimeoutError | APITimeoutError):\n"
+                    "        return 'timeout'\n"
+                    "    if isinstance(error, APIStatusError):\n"
+                    "        if error.status_code == 429:\n"
+                    "            return 'rate_limit'\n"
+                    "        if error.status_code >= 500:\n"
+                    "            return 'provider_5xx'\n"
+                    "    if isinstance(error, APIConnectionError):\n"
+                    "        return 'connection'\n"
+                    "    return 'unknown'\n"
+                },
+                focus_path="app/errors.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="guarded-provider-error-cases",
+            "guarded-provider-error-cases": RuleExample(
                 scenario="refined-exception-dispatch",
                 title="Guarded class cases retain refinement fallthrough",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/errors.py",
-                        "from providers import APIConnectionError, APIStatusError, APITimeoutError\n\n"
-                        "def category(error: BaseException) -> str:\n"
-                        "    match error:\n"
-                        "        case TimeoutError() | APITimeoutError():\n"
-                        "            return 'timeout'\n"
-                        "        case APIStatusError() if error.status_code == 429:\n"
-                        "            return 'rate_limit'\n"
-                        "        case APIStatusError() if error.status_code >= 500:\n"
-                        "            return 'provider_5xx'\n"
-                        "        case APIConnectionError():\n"
-                        "            return 'connection'\n"
-                        "        case _:\n"
-                        "            return 'unknown'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/errors.py"),
+                files={
+                    "app/errors.py": "from providers import APIConnectionError, APIStatusError, APITimeoutError\n\n"
+                    "def category(error: BaseException) -> str:\n"
+                    "    match error:\n"
+                    "        case TimeoutError() | APITimeoutError():\n"
+                    "            return 'timeout'\n"
+                    "        case APIStatusError() if error.status_code == 429:\n"
+                    "            return 'rate_limit'\n"
+                    "        case APIStatusError() if error.status_code >= 500:\n"
+                    "            return 'provider_5xx'\n"
+                    "        case APIConnectionError():\n"
+                    "            return 'connection'\n"
+                    "        case _:\n"
+                    "            return 'unknown'\n"
+                },
+                focus_path="app/errors.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

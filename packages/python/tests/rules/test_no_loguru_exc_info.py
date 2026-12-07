@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 import pytest
-from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, RuleProblem
+from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, RuleProblem, problem_key, relative_path
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
@@ -12,10 +12,10 @@ from sarj_python_lint.rules.no_loguru_exc_info import NoLoguruExcInfo
 
 
 PROBLEM = RuleProblem(
-    key="no-loguru-exc-info",
+    key=problem_key("no-loguru-exc-info"),
     summary="Loguru stores exc_info=True as a field instead of attaching the exception.",
     harm="Failure logs appear to request a traceback but lose the exception and its stack.",
-    languages=frozenset({Language.PYTHON}),
+    languages=(Language.PYTHON,),
     bad_examples=('from loguru import logger\nlogger.warning("failed", exc_info=True)\n',),
     good_examples=('from loguru import logger\nlogger.opt(exception=True).warning("failed")\n',),
     exclusions=("Standard logging, unknown receivers, explicit exception capture, intentional template fields.",),
@@ -29,7 +29,7 @@ def _case(case_id: str, source: str, *, matches: bool = False) -> EvaluationCase
         Language.PYTHON,
         source,
         ExpectedOutcome.MATCH if matches else ExpectedOutcome.NO_MATCH,
-        path=PurePosixPath("app/service.py"),
+        path=relative_path("app/service.py"),
     )
 
 

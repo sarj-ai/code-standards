@@ -1,12 +1,12 @@
 import ast
 import asyncio
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from textwrap import dedent
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock  # ruff: ignore[banned-api] — regression tests exercise AsyncMock assertion semantics
 
 import pytest
-from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
+from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, relative_path
 
 from sarj_python_lint.__main__ import main
 from sarj_python_lint.rules.async_mock_call_without_await_assertion import AsyncMockCallWithoutAwaitAssertion
@@ -24,9 +24,9 @@ def _check(source: str, path: str = "tests/test_delivery.py") -> list[Diagnostic
     return AsyncMockCallWithoutAwaitAssertion().check(Path(path), dedent(source))
 
 
-@pytest.mark.parametrize("example", AsyncMockCallWithoutAwaitAssertion.public_examples())
+@pytest.mark.parametrize("example", tuple(AsyncMockCallWithoutAwaitAssertion.public_examples().values()))
 def test_public_examples(example: RuleExample) -> None:
-    assert len(_check(example.focus_file.source, str(example.focus_path))) == example.expected_count
+    assert len(_check(example.focus_source, str(example.focus_path))) == example.expected_count
 
 
 @pytest.mark.parametrize(
@@ -434,7 +434,7 @@ def test_replaced_call_or_await_state_is_not_inferred(state: str) -> None:
 def _assertion_case(case_id: str, body: str, expected: ExpectedOutcome) -> EvaluationCase:
     source = "from unittest.mock import AsyncMock, call\nasync def test_delivery():\n    send = AsyncMock()\n"
     source += "\n".join(f"    {line}" for line in body.splitlines()) + "\n"
-    return EvaluationCase(case_id, Language.PYTHON, source, expected, PurePosixPath("tests/test_delivery.py"))
+    return EvaluationCase(case_id, Language.PYTHON, source, expected, relative_path("tests/test_delivery.py"))
 
 
 ASYNC_CALL_STATE_CASES = (

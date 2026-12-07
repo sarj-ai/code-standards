@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -57,60 +55,44 @@ class NoDunderAll(Rule):
                 "underscore-name exports, ordering, and dynamic or conditional export behavior."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="duplicated-export-list",
+        examples={
+            "duplicated-export-list": RuleExample(
                 title="Do not repeat an explicit re-export list",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "diagnostics/__init__.py",
-                        'from .models import Diagnostic as Diagnostic\n\n__all__ = ["Diagnostic"]\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("diagnostics/__init__.py"),
+                files={
+                    "diagnostics/__init__.py": 'from .models import Diagnostic as Diagnostic\n\n__all__ = ["Diagnostic"]\n'
+                },
+                focus_path="diagnostics/__init__.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="explicit-re-export",
+            "explicit-re-export": RuleExample(
                 title="Make the re-export explicit in the import",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "diagnostics/__init__.py",
-                        "from .models import Diagnostic as Diagnostic\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("diagnostics/__init__.py"),
+                files={"diagnostics/__init__.py": "from .models import Diagnostic as Diagnostic\n"},
+                focus_path="diagnostics/__init__.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="normalized-module-export-binding",
+            "normalized-module-export-binding": RuleExample(
                 title="Compatibility identifiers bind the native module export name",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/service.py", '__ａｌｌ__ = ["value"]\nvalue = 1\n'),),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": '__ａｌｌ__ = ["value"]\nvalue = 1\n'},
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
                 scenario="normalized-module-name",
             ),
-            RuleExample(
-                example_id="normalized-local-binding",
+            "normalized-local-binding": RuleExample(
                 title="A local binding is outside the module export contract",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py", 'def values():\n    __ａｌｌ__ = ["value"]\n    return __all__\n'
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": 'def values():\n    __ａｌｌ__ = ["value"]\n    return __all__\n'},
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
                 scenario="normalized-module-name",
             ),
-        ),
+        },
     )
     description = documentation.summary
 

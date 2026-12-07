@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Fix,
     Rule,
@@ -89,37 +87,34 @@ class NoRaisingProtocolMethod(Rule):
                 "choice, so the message recommends it only when every method of the class raises."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="raising-protocol-method",
+        examples={
+            "raising-protocol-method": RuleExample(
                 title="A Protocol method raises NotImplementedError",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python(_PATH, _BAD),),
-                focus_path=PurePosixPath(_PATH),
+                files={_PATH: _BAD},
+                focus_path=_PATH,
                 expected_count=1,
-                fixed_files=(ExampleFile.python(_PATH, _FIXED),),
+                fixed_files={_PATH: _FIXED},
                 public=True,
             ),
-            RuleExample(
-                example_id="all-methods-raise",
+            "all-methods-raise": RuleExample(
                 title="Every Protocol method raises NotImplementedError",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python(_PATH, _ALL_RAISING),),
-                focus_path=PurePosixPath(_PATH),
+                files={_PATH: _ALL_RAISING},
+                focus_path=_PATH,
                 expected_count=2,
-                fixed_files=(ExampleFile.python(_PATH, _ALL_RAISING_FIXED),),
+                fixed_files={_PATH: _ALL_RAISING_FIXED},
                 public=False,
             ),
-            RuleExample(
-                example_id="abstract-base-class",
+            "abstract-base-class": RuleExample(
                 title="Implementations inherit an ABC with abstract methods",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python(_PATH, _ABC),),
-                focus_path=PurePosixPath(_PATH),
+                files={_PATH: _ABC},
+                focus_path=_PATH,
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

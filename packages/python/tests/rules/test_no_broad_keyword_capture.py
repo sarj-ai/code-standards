@@ -697,11 +697,11 @@ def test_unknown_keyword_reproduction() -> None:
 
 @pytest.mark.parametrize(
     "example",
-    NoBroadKeywordCapture.public_examples(),
-    ids=[example.example_id for example in NoBroadKeywordCapture.public_examples()],
+    tuple(NoBroadKeywordCapture.public_examples().values()),
+    ids=tuple(NoBroadKeywordCapture.public_examples()),
 )
 def test_public_examples(example: RuleExample) -> None:
-    assert len(_check(example.focus_file.source)) == example.expected_count
+    assert len(_check(example.focus_source)) == example.expected_count
 
 
 def test_broad_overloads_remain_warnings() -> None:

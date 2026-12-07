@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -292,77 +290,61 @@ class ComplexPostgresQueryRequiresArchitectureReview(Rule):
             "The rule does not infer optimizer behavior, materialization, performance, data-model quality, or datastore placement.",
             "SQL parsing and static query recovery abstain on recursion limits; deeply nested source can withhold native recovery for the file.",
         ),
-        examples=(
-            RuleExample(
-                example_id="multi-join-root-discovery",
+        examples={
+            "multi-join-root-discovery": RuleExample(
                 title="A read repeatedly discovers a derived root through multiple joins",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/call_store.py",
-                        'import psycopg\ncursor.execute("SELECT call.id FROM simulated_batch '
-                        "JOIN batch_call ON batch_call.batch_id = simulated_batch.batch_id "
-                        "JOIN call ON call.batch_call_id = batch_call.id "
-                        "JOIN campaign_call ON campaign_call.call_id = call.id "
-                        'JOIN campaign ON campaign.id = campaign_call.campaign_id WHERE simulated_batch.batch_id = %s")\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/call_store.py"),
+                files={
+                    "app/call_store.py": 'import psycopg\ncursor.execute("SELECT call.id FROM simulated_batch '
+                    "JOIN batch_call ON batch_call.batch_id = simulated_batch.batch_id "
+                    "JOIN call ON call.batch_call_id = batch_call.id "
+                    "JOIN campaign_call ON campaign_call.call_id = call.id "
+                    'JOIN campaign ON campaign.id = campaign_call.campaign_id WHERE simulated_batch.batch_id = %s")\n'
+                },
+                focus_path="app/call_store.py",
                 expected_count=1,
                 public=True,
                 scenario="multi-join-review",
             ),
-            RuleExample(
-                example_id="stored-root-lookup",
+            "stored-root-lookup": RuleExample(
                 title="A read uses a root resolved and stored by its owning write workflow",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/call_store.py",
-                        'import psycopg\ncursor.execute("SELECT root_call_id FROM canary_run WHERE id = %s")\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/call_store.py"),
+                files={
+                    "app/call_store.py": 'import psycopg\ncursor.execute("SELECT root_call_id FROM canary_run WHERE id = %s")\n'
+                },
+                focus_path="app/call_store.py",
                 expected_count=0,
                 public=True,
                 scenario="multi-join-review",
             ),
-            RuleExample(
-                example_id="ranked-queue-claim",
+            "ranked-queue-claim": RuleExample(
                 title="A queue claim hides ranking inside nested derived relations",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/call_store.py",
-                        "import psycopg\n\n"
-                        'cursor.execute("SELECT due.id FROM call AS due JOIN '
-                        "(SELECT * FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY id) AS rank FROM call) ranked "
-                        'WHERE rank <= %s) picked ON picked.id = due.id FOR UPDATE OF due SKIP LOCKED")\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/call_store.py"),
+                files={
+                    "app/call_store.py": "import psycopg\n\n"
+                    'cursor.execute("SELECT due.id FROM call AS due JOIN '
+                    "(SELECT * FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY id) AS rank FROM call) ranked "
+                    'WHERE rank <= %s) picked ON picked.id = due.id FOR UPDATE OF due SKIP LOCKED")\n'
+                },
+                focus_path="app/call_store.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="named-queue-stages",
+            "named-queue-stages": RuleExample(
                 title="A queue claim exposes ranking as named stages",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/call_store.py",
-                        "import psycopg\n\n"
-                        'cursor.execute("WITH ranked AS (SELECT id, ROW_NUMBER() OVER (ORDER BY id) AS rank FROM call), '
-                        "picked AS (SELECT id FROM ranked WHERE rank <= %s) "
-                        "SELECT due.id FROM call AS due JOIN picked ON picked.id = due.id "
-                        'FOR UPDATE OF due SKIP LOCKED")\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/call_store.py"),
+                files={
+                    "app/call_store.py": "import psycopg\n\n"
+                    'cursor.execute("WITH ranked AS (SELECT id, ROW_NUMBER() OVER (ORDER BY id) AS rank FROM call), '
+                    "picked AS (SELECT id FROM ranked WHERE rank <= %s) "
+                    "SELECT due.id FROM call AS due JOIN picked ON picked.id = due.id "
+                    'FOR UPDATE OF due SKIP LOCKED")\n'
+                },
+                focus_path="app/call_store.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, TypedDict, TypeGuard
 
 import pytest
-from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, RuleProblem
+from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, RuleProblem, problem_key
 
 from sarj_python_lint.__main__ import analyze, main
 from sarj_python_lint.rule_base import Severity
@@ -30,10 +30,10 @@ def _source(record: str = "TypedDict", *, field: str = "text: str", check: str |
 _TYPED = _source()
 _NAMED = _source("NamedTuple")
 _PROBLEM = RuleProblem(
-    key="shallow-record-guard",
+    key=problem_key("shallow-record-guard"),
     summary="A container-only predicate promises a local record's required shape without checking it.",
     harm="An empty dict or tuple passes the guard and then fails a required-key or named-attribute consumer.",
-    languages=frozenset({Language.PYTHON}),
+    languages=(Language.PYTHON,),
     bad_examples=(_TYPED, _NAMED),
     good_examples=(_TYPED.replace("TypeGuard[Payload]", "TypeGuard[dict[object, object]]"),),
     exclusions=("Optional-only, inherited, decorated, opaque, escaped, overloaded and constrained-input contracts.",),
@@ -214,10 +214,10 @@ def test_deep_or_wide_annotations_abstain_without_recursive_analysis() -> None:
         assert NoShallowRecordTypeGuard().check(Path("app/guards.py"), source) == []
 
 
-@pytest.mark.parametrize("example", NoShallowRecordTypeGuard.public_examples())
+@pytest.mark.parametrize("example", tuple(NoShallowRecordTypeGuard.public_examples().values()))
 def test_published_examples(example: RuleExample) -> None:
-    source = example.files[0].source
-    assert len(NoShallowRecordTypeGuard().check(Path(str(example.focus_path)), source)) == example.expected_count
+    source = example.focus_source
+    assert len(NoShallowRecordTypeGuard().check(Path(example.focus_path), source)) == example.expected_count
 
 
 @pytest.mark.parametrize("symbol", ["TypedDict", "NamedTuple", "Required", "NotRequired", "ReadOnly", "TypeGuard"])

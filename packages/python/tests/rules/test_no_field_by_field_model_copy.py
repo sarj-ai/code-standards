@@ -1,4 +1,4 @@
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from sarj_rule_contracts.examples import verify_native_rule
@@ -6,6 +6,10 @@ from sarj_rule_contracts.examples import verify_native_rule
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Diagnostic, Severity
 from sarj_python_lint.rules.no_field_by_field_model_copy import NoFieldByFieldModelCopy
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 _RULE = "no-field-by-field-model-copy"

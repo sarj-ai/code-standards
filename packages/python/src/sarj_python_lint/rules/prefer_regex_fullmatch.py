@@ -2,14 +2,12 @@ from __future__ import annotations
 
 import ast
 from collections import Counter
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, ClassVar, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -48,75 +46,58 @@ class PreferRegexFullmatch(Rule):
             "Only imported standard-library re functions and unique, unconditional module or same-function compile bindings are resolved. Rebinding, import shadowing, escaped regex objects or modules, explicit match positions, tests, and generated files are excluded.",
             "Binding checks are deliberately file-wide, so unrelated same-named locals can suppress findings. Dynamic monkeypatching and interprocedural changes are not inferred.",
         ),
-        examples=(
-            RuleExample(
-                example_id="anchored-rejection",
+        examples={
+            "anchored-rejection": RuleExample(
                 title="An end anchor permits a final newline",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/validation.py", _BAD),),
-                focus_path=PurePosixPath("app/validation.py"),
+                files={"app/validation.py": _BAD},
+                focus_path="app/validation.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="whole-value-rejection",
+            "whole-value-rejection": RuleExample(
                 title="Validate the entire value",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/validation.py", _GOOD),),
-                focus_path=PurePosixPath("app/validation.py"),
+                files={"app/validation.py": _GOOD},
+                focus_path="app/validation.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="native-match-name",
+            "native-match-name": RuleExample(
                 scenario="native-symbol-binding",
                 title="Normalized match still permits a final newline",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/validation.py",
-                        "import re\n\ndef validate(value):\n    if not re.ｍａｔｃｈ(r'^a$', value):\n        raise ValueError('invalid')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/validation.py"),
+                files={
+                    "app/validation.py": "import re\n\ndef validate(value):\n    if not re.ｍａｔｃｈ(r'^a$', value):\n        raise ValueError('invalid')\n"
+                },
+                focus_path="app/validation.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="native-strict-end",
+            "native-strict-end": RuleExample(
                 scenario="native-symbol-binding",
                 title="A strict end anchor rejects the final newline",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/validation.py",
-                        "import re\n\ndef validate(value):\n    if not re.ｍａｔｃｈ(r'^a\\Z', value):\n        raise ValueError('invalid')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/validation.py"),
+                files={
+                    "app/validation.py": "import re\n\ndef validate(value):\n    if not re.ｍａｔｃｈ(r'^a\\Z', value):\n        raise ValueError('invalid')\n"
+                },
+                focus_path="app/validation.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="safe-autofix",
+            "safe-autofix": RuleExample(
                 title="A literal validation uses a strict end anchor on the existing matcher",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/validation.py",
-                        "import re\ndef valid():\n    return re.match(r'^[a-z]+$', 'sample') is not None\n",
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/validation.py",
-                        "import re\ndef valid():\n    return re.match(r'^[a-z]+\\Z', 'sample') is not None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/validation.py"),
+                files={
+                    "app/validation.py": "import re\ndef valid():\n    return re.match(r'^[a-z]+$', 'sample') is not None\n"
+                },
+                fixed_files={
+                    "app/validation.py": "import re\ndef valid():\n    return re.match(r'^[a-z]+\\Z', 'sample') is not None\n"
+                },
+                focus_path="app/validation.py",
                 expected_count=1,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

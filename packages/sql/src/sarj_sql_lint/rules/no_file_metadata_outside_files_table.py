@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -10,7 +9,6 @@ from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -108,36 +106,28 @@ class NoFileMetadataOutsideFilesTable(Rule):
             ),
             "Columns added by separate ALTER TABLE statements are counted per statement.",
         ),
-        examples=(
-            RuleExample(
-                example_id="file-columns-on-other-table",
+        examples={
+            "file-columns-on-other-table": RuleExample(
                 title="Two file metadata columns added to a business table",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/20260101000000_invoice_pdf.sql",
-                        "-- migrate:up\nALTER TABLE invoice ADD COLUMN storage_key TEXT, ADD COLUMN mime_type TEXT;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/20260101000000_invoice_pdf.sql"),
+                files={
+                    "migrations/20260101000000_invoice_pdf.sql": "-- migrate:up\nALTER TABLE invoice ADD COLUMN storage_key TEXT, ADD COLUMN mime_type TEXT;\n"
+                },
+                focus_path="migrations/20260101000000_invoice_pdf.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="file-reference-column",
+            "file-reference-column": RuleExample(
                 title="Business table references the shared files table",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/20260101000000_invoice_pdf.sql",
-                        "-- migrate:up\nALTER TABLE invoice ADD COLUMN file_id BIGINT REFERENCES files (id);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/20260101000000_invoice_pdf.sql"),
+                files={
+                    "migrations/20260101000000_invoice_pdf.sql": "-- migrate:up\nALTER TABLE invoice ADD COLUMN file_id BIGINT REFERENCES files (id);\n"
+                },
+                focus_path="migrations/20260101000000_invoice_pdf.sql",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

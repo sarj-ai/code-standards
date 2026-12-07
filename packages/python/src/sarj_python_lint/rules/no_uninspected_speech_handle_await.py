@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final, Self, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -76,26 +74,24 @@ class NoUninspectedSpeechHandleAwait(Rule):
             ),
             "Handles stored on self, passed to callbacks or returned are not followed. Tests and generated files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="speech-awaited-unchecked",
+        examples={
+            "speech-awaited-unchecked": RuleExample(
                 title="The function continues without reading the failure",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("jobs/speech.py", "import livekit\n\n" + _BAD),),
-                focus_path=PurePosixPath("jobs/speech.py"),
+                files={"jobs/speech.py": "import livekit\n\n" + _BAD},
+                focus_path="jobs/speech.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="speech-awaited-checked",
+            "speech-awaited-checked": RuleExample(
                 title="The function checks the exception first",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("jobs/speech.py", "import livekit\n\n" + _GOOD),),
-                focus_path=PurePosixPath("jobs/speech.py"),
+                files={"jobs/speech.py": "import livekit\n\n" + _GOOD},
+                focus_path="jobs/speech.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

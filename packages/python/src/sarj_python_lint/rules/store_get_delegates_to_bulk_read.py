@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -137,88 +135,72 @@ class StoreGetDelegatesToBulkRead(Rule):
             "Rebound or duplicate class members and visible instance member writes, including source-proven literal builtin setattr/delattr, defer advisory pairs; receiver __class__ writes defer the whole API. Same-file ancestor mutation discovery stops at 64 classes; opaque calls and imported constructor effects are not inferred. Unknown or rewriting class/method decorators defer body equivalence; supported abc and typing markers must retain their declaration-time binding.",
         ),
         aliases=("get-delegates-to-get-many",),
-        examples=(
-            RuleExample(
-                example_id="duplicate-singleton-query",
+        examples={
+            "duplicate-singleton-query": RuleExample(
                 title="Do not maintain a second singleton query path",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/user_store.py",
-                        "class UserStore:\n"
-                        "    async def get(self, user_id: UserId) -> User | None:\n"
-                        "        return await self.fetchrow('SELECT * FROM users WHERE id = %s', user_id)\n\n"
-                        "    async def get_many(self, user_ids: list[UserId]) -> list[User]:\n"
-                        "        return await self.fetch('SELECT * FROM users WHERE id = ANY(%s)', user_ids)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/user_store.py"),
+                files={
+                    "app/user_store.py": "class UserStore:\n"
+                    "    async def get(self, user_id: UserId) -> User | None:\n"
+                    "        return await self.fetchrow('SELECT * FROM users WHERE id = %s', user_id)\n\n"
+                    "    async def get_many(self, user_ids: list[UserId]) -> list[User]:\n"
+                    "        return await self.fetch('SELECT * FROM users WHERE id = ANY(%s)', user_ids)\n"
+                },
+                focus_path="app/user_store.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="singleton-delegates",
+            "singleton-delegates": RuleExample(
                 title="Delegate the singleton read to the bulk implementation",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/user_store.py",
-                        "class UserStore:\n"
-                        "    async def get(self, user_id: UserId) -> User | None:\n"
-                        "        rows = await self.get_by_ids([user_id])\n"
-                        "        return rows.get(user_id)\n\n"
-                        "    async def get_by_ids(self, user_ids: list[UserId]) -> dict[UserId, User]:\n"
-                        "        return await self.query_many(user_ids)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/user_store.py"),
+                files={
+                    "app/user_store.py": "class UserStore:\n"
+                    "    async def get(self, user_id: UserId) -> User | None:\n"
+                    "        rows = await self.get_by_ids([user_id])\n"
+                    "        return rows.get(user_id)\n\n"
+                    "    async def get_by_ids(self, user_ids: list[UserId]) -> dict[UserId, User]:\n"
+                    "        return await self.query_many(user_ids)\n"
+                },
+                focus_path="app/user_store.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="duplicate-singleton-write",
+            "duplicate-singleton-write": RuleExample(
                 scenario="write",
                 title="Do not maintain a second singleton mutation path",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/task_store.py",
-                        "class TaskStore:\n"
-                        "    async def set_to_failed(self, task_id: str) -> Task:\n"
-                        "        return await self._update_status(task_id, TaskStatus.FAILED)\n\n"
-                        "    async def set_many_to_status(\n"
-                        "        self, task_ids: Collection[str], status: TaskStatus\n"
-                        "    ) -> list[Task]:\n"
-                        "        return await self._update_many(task_ids, status)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/task_store.py"),
+                files={
+                    "app/task_store.py": "class TaskStore:\n"
+                    "    async def set_to_failed(self, task_id: str) -> Task:\n"
+                    "        return await self._update_status(task_id, TaskStatus.FAILED)\n\n"
+                    "    async def set_many_to_status(\n"
+                    "        self, task_ids: Collection[str], status: TaskStatus\n"
+                    "    ) -> list[Task]:\n"
+                    "        return await self._update_many(task_ids, status)\n"
+                },
+                focus_path="app/task_store.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="singleton-write-delegates",
+            "singleton-write-delegates": RuleExample(
                 scenario="write",
                 title="Route singleton mutations through the bulk primitive",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/task_store.py",
-                        "class TaskStore:\n"
-                        "    async def set_to_failed(self, task_id: str) -> Task:\n"
-                        "        rows = await self.set_many_to_status([task_id], TaskStatus.FAILED)\n"
-                        "        return rows[0]\n\n"
-                        "    async def set_many_to_status(\n"
-                        "        self, task_ids: Collection[str], status: TaskStatus\n"
-                        "    ) -> list[Task]:\n"
-                        "        return await self._update_many(task_ids, status)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/task_store.py"),
+                files={
+                    "app/task_store.py": "class TaskStore:\n"
+                    "    async def set_to_failed(self, task_id: str) -> Task:\n"
+                    "        rows = await self.set_many_to_status([task_id], TaskStatus.FAILED)\n"
+                    "        return rows[0]\n\n"
+                    "    async def set_many_to_status(\n"
+                    "        self, task_ids: Collection[str], status: TaskStatus\n"
+                    "    ) -> list[Task]:\n"
+                    "        return await self._update_many(task_ids, status)\n"
+                },
+                focus_path="app/task_store.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

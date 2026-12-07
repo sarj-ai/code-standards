@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -56,72 +54,51 @@ class PreferPreciseObjectContract(Rule):
             "Return proof covers every reachable result and follows isolated assignments. Dynamic keys, opaque results and forwarding alone do not establish an application contract. Functions passed as callbacks, existing raw validation boundaries and framework contracts retain their unchecked signatures.",
             "Safe fixes narrow only a bare builtin object return annotation to builtin str for a closed private nested synchronous helper returning one exact string literal, with every call used directly as an if test and all containing return contracts explicit.",
         ),
-        examples=(
-            RuleExample(
-                example_id="owned-record",
+        examples={
+            "owned-record": RuleExample(
                 title="The producer erases a known record shape",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app.py",
-                        "def receipt() -> dict[str, object]:\n    return {'accepted': True, 'id': 'call'}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app.py"),
+                files={"app.py": "def receipt() -> dict[str, object]:\n    return {'accepted': True, 'id': 'call'}\n"},
+                focus_path="app.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="opaque-input",
+            "opaque-input": RuleExample(
                 title="The parser checks an unknown input",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app.py",
-                        "def parse(raw: object) -> str:\n    if not isinstance(raw, str):\n        raise TypeError\n    return raw\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app.py"),
+                files={
+                    "app.py": "def parse(raw: object) -> str:\n    if not isinstance(raw, str):\n        raise TypeError\n    return raw\n"
+                },
+                focus_path="app.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="safe-autofix-subset",
+            "safe-autofix-subset": RuleExample(
                 title="Existing source proof permits a narrow convergent fix",
                 outcome=ExampleOutcome.MATCH,
                 scenario="private-literal-truthiness",
-                files=(
-                    ExampleFile.python(
-                        "app/contracts.py",
-                        "def ready() -> bool:\n    def _value() -> object:\n        return 'ready'\n    if _value():\n        return True\n    return False\n",
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/contracts.py",
-                        "def ready() -> bool:\n    def _value() -> str:\n        return 'ready'\n    if _value():\n        return True\n    return False\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/contracts.py"),
+                files={
+                    "app/contracts.py": "def ready() -> bool:\n    def _value() -> object:\n        return 'ready'\n    if _value():\n        return True\n    return False\n"
+                },
+                fixed_files={
+                    "app/contracts.py": "def ready() -> bool:\n    def _value() -> str:\n        return 'ready'\n    if _value():\n        return True\n    return False\n"
+                },
+                focus_path="app/contracts.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="safe-autofix-result",
+            "safe-autofix-result": RuleExample(
                 title="The proven private literal return already has its precise type",
                 outcome=ExampleOutcome.NO_MATCH,
                 scenario="private-literal-truthiness",
-                files=(
-                    ExampleFile.python(
-                        "app/contracts.py",
-                        "def ready() -> bool:\n    def _value() -> str:\n        return 'ready'\n    if _value():\n        return True\n    return False\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/contracts.py"),
+                files={
+                    "app/contracts.py": "def ready() -> bool:\n    def _value() -> str:\n        return 'ready'\n    if _value():\n        return True\n    return False\n"
+                },
+                focus_path="app/contracts.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

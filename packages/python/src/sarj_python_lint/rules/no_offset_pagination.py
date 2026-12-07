@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -66,66 +64,46 @@ class NoOffsetPagination(Rule):
             "Generated files, migrations, docstrings, comments, quoted identifiers, and BigQuery `WITH OFFSET AS` array indexing are excluded.",
             "ORM pagination APIs are outside this embedded-SQL rule.",
         ),
-        examples=(
-            RuleExample(
-                example_id="offset-page-query",
+        examples={
+            "offset-page-query": RuleExample(
                 title="Page selected with an offset",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/task_store.py",
-                        'QUERY = "SELECT id FROM task ORDER BY id LIMIT :limit OFFSET :offset"\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/task_store.py"),
+                files={"app/task_store.py": 'QUERY = "SELECT id FROM task ORDER BY id LIMIT :limit OFFSET :offset"\n'},
+                focus_path="app/task_store.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="keyset-page-query",
+            "keyset-page-query": RuleExample(
                 title="Page selected with a stable composite cursor",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/task_store.py",
-                        'QUERY = "SELECT id FROM task WHERE (created_at, id) < (:cursor_created_at, :cursor_id) ORDER BY created_at DESC, id DESC LIMIT :limit"\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/task_store.py"),
+                files={
+                    "app/task_store.py": 'QUERY = "SELECT id FROM task WHERE (created_at, id) < (:cursor_created_at, :cursor_id) ORDER BY created_at DESC, id DESC LIMIT :limit"\n'
+                },
+                focus_path="app/task_store.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="concatenated-dynamic-offset",
+            "concatenated-dynamic-offset": RuleExample(
                 title="Concatenation retains a dynamic offset",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/task_store.py",
-                        "QUERY = 'SELECT id FROM task ORDER BY id ' + f'LIMIT 10 OFFSET {offset}'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/task_store.py"),
+                files={
+                    "app/task_store.py": "QUERY = 'SELECT id FROM task ORDER BY id ' + f'LIMIT 10 OFFSET {offset}'\n"
+                },
+                focus_path="app/task_store.py",
                 expected_count=1,
                 scenario="concatenated-sql",
                 public=True,
             ),
-            RuleExample(
-                example_id="concatenated-static-offset",
+            "concatenated-static-offset": RuleExample(
                 title="A dynamic limit does not make the offset dynamic",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/task_store.py",
-                        "QUERY = f'SELECT id FROM task LIMIT {limit} ' + 'OFFSET 2'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/task_store.py"),
+                files={"app/task_store.py": "QUERY = f'SELECT id FROM task LIMIT {limit} ' + 'OFFSET 2'\n"},
+                focus_path="app/task_store.py",
                 expected_count=0,
                 scenario="concatenated-sql",
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

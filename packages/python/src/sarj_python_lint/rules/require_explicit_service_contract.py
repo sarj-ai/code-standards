@@ -3,13 +3,11 @@ from __future__ import annotations
 import ast
 from collections import defaultdict, deque
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -71,168 +69,140 @@ class RequireExplicitServiceContract(ProjectRule):
             "First-party wrapper source may be generated, but must belong to the owning distribution or a declared workspace dependency. Unknown third-party wrappers, conditional or decorated lifecycle/helper dispatch, mere construction or cleanup without callback dispatch, mutated or escaped clients, and non-HTTP values abstain.",
             "Method signatures are checked by the type checker. This explicit-contract policy has no automatic rewrite; preserve required framework boundaries with a reasoned exact-code exception.",
         ),
-        examples=(
-            RuleExample(
-                example_id="single-operation-service-without-contract",
+        examples={
+            "single-operation-service-without-contract": RuleExample(
                 title="One service operation still needs its contract",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "class OrchestratorService:\n"
-                        "    def __init__(self, worker: Worker) -> None:\n"
-                        "        self.worker = worker\n"
-                        "    def run(self) -> None:\n"
-                        "        self.worker.run()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "class OrchestratorService:\n"
+                    "    def __init__(self, worker: Worker) -> None:\n"
+                    "        self.worker = worker\n"
+                    "    def run(self) -> None:\n"
+                    "        self.worker.run()\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="retained-first-party-store-without-contract",
+            "retained-first-party-store-without-contract": RuleExample(
                 scenario="first-party-boundary",
                 title="Retaining a first-party store makes a final class a service",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python("app/__init__.py", "# package\n"),
-                    ExampleFile.python("app/stores/__init__.py", "# package\n"),
-                    ExampleFile.python("app/stores/task_store.py", "class TaskStore: ...\n"),
-                    ExampleFile.python(
-                        "app/audio_cache.py",
-                        "from typing import final\n"
-                        "from app.stores.task_store import TaskStore\n"
-                        "@final\n"
-                        "class AudioCache:\n"
-                        "    def __init__(self, tasks: TaskStore) -> None:\n"
-                        "        self._tasks = tasks\n"
-                        "    async def preload(self, text: str) -> None:\n"
-                        "        await self._tasks.create(text)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/audio_cache.py"),
+                files={
+                    "app/__init__.py": "# package\n",
+                    "app/stores/__init__.py": "# package\n",
+                    "app/stores/task_store.py": "class TaskStore: ...\n",
+                    "app/audio_cache.py": "from typing import final\n"
+                    "from app.stores.task_store import TaskStore\n"
+                    "@final\n"
+                    "class AudioCache:\n"
+                    "    def __init__(self, tasks: TaskStore) -> None:\n"
+                    "        self._tasks = tasks\n"
+                    "    async def preload(self, text: str) -> None:\n"
+                    "        await self._tasks.create(text)\n",
+                },
+                focus_path="app/audio_cache.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="retained-first-party-store-with-contract",
+            "retained-first-party-store-with-contract": RuleExample(
                 scenario="first-party-boundary",
                 title="The store-backed service implements its ABC",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python("app/__init__.py", "# package\n"),
-                    ExampleFile.python("app/stores/__init__.py", "# package\n"),
-                    ExampleFile.python("app/stores/task_store.py", "class TaskStore: ...\n"),
-                    ExampleFile.python(
-                        "app/audio_cache.py",
-                        "from abc import ABC, abstractmethod\n"
-                        "from typing import final\n"
-                        "from app.stores.task_store import TaskStore\n"
-                        "class AudioPreloader(ABC):\n"
-                        "    @abstractmethod\n"
-                        "    async def preload(self, text: str) -> None: ...\n"
-                        "@final\n"
-                        "class AudioCache(AudioPreloader):\n"
-                        "    def __init__(self, tasks: TaskStore) -> None:\n"
-                        "        self._tasks = tasks\n"
-                        "    async def preload(self, text: str) -> None:\n"
-                        "        await self._tasks.create(text)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/audio_cache.py"),
+                files={
+                    "app/__init__.py": "# package\n",
+                    "app/stores/__init__.py": "# package\n",
+                    "app/stores/task_store.py": "class TaskStore: ...\n",
+                    "app/audio_cache.py": "from abc import ABC, abstractmethod\n"
+                    "from typing import final\n"
+                    "from app.stores.task_store import TaskStore\n"
+                    "class AudioPreloader(ABC):\n"
+                    "    @abstractmethod\n"
+                    "    async def preload(self, text: str) -> None: ...\n"
+                    "@final\n"
+                    "class AudioCache(AudioPreloader):\n"
+                    "    def __init__(self, tasks: TaskStore) -> None:\n"
+                    "        self._tasks = tasks\n"
+                    "    async def preload(self, text: str) -> None:\n"
+                    "        await self._tasks.create(text)\n",
+                },
+                focus_path="app/audio_cache.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="retained-executor-callback-without-contract",
+            "retained-executor-callback-without-contract": RuleExample(
                 scenario="executor-dispatch",
                 title="Dispatching injected work establishes a service boundary",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/batching.py",
-                        "import asyncio\n"
-                        "from collections.abc import Callable\n"
-                        "class Batcher:\n"
-                        "    def __init__(self, operation: Callable[[], None]) -> None:\n"
-                        "        self.operation = operation\n"
-                        "    async def run(self) -> None:\n"
-                        "        await asyncio.get_running_loop().run_in_executor(None, self.operation)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/batching.py"),
+                files={
+                    "app/batching.py": "import asyncio\n"
+                    "from collections.abc import Callable\n"
+                    "class Batcher:\n"
+                    "    def __init__(self, operation: Callable[[], None]) -> None:\n"
+                    "        self.operation = operation\n"
+                    "    async def run(self) -> None:\n"
+                    "        await asyncio.get_running_loop().run_in_executor(None, self.operation)\n"
+                },
+                focus_path="app/batching.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="retained-executor-callback-with-contract",
+            "retained-executor-callback-with-contract": RuleExample(
                 scenario="executor-dispatch",
                 title="The dispatcher declares its public operation",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/batching.py",
-                        "import asyncio\n"
-                        "from collections.abc import Callable\n"
-                        "from typing import Protocol\n"
-                        "class Operations(Protocol):\n"
-                        "    async def run(self) -> None: ...\n"
-                        "class Batcher(Operations):\n"
-                        "    def __init__(self, operation: Callable[[], None]) -> None:\n"
-                        "        self.operation = operation\n"
-                        "    async def run(self) -> None:\n"
-                        "        await asyncio.get_running_loop().run_in_executor(None, self.operation)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/batching.py"),
+                files={
+                    "app/batching.py": "import asyncio\n"
+                    "from collections.abc import Callable\n"
+                    "from typing import Protocol\n"
+                    "class Operations(Protocol):\n"
+                    "    async def run(self) -> None: ...\n"
+                    "class Batcher(Operations):\n"
+                    "    def __init__(self, operation: Callable[[], None]) -> None:\n"
+                    "        self.operation = operation\n"
+                    "    async def run(self) -> None:\n"
+                    "        await asyncio.get_running_loop().run_in_executor(None, self.operation)\n"
+                },
+                focus_path="app/batching.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="explicit-single-operation-contract",
+            "explicit-single-operation-contract": RuleExample(
                 title="The service declares its operation",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "from abc import ABC, abstractmethod\n"
-                        "class Runner(ABC):\n"
-                        "    @abstractmethod\n"
-                        "    def run(self) -> None: ...\n"
-                        "class OrchestratorService(Runner):\n"
-                        "    def __init__(self, worker: Worker) -> None:\n"
-                        "        self.worker = worker\n"
-                        "    def run(self) -> None:\n"
-                        "        self.worker.run()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "from abc import ABC, abstractmethod\n"
+                    "class Runner(ABC):\n"
+                    "    @abstractmethod\n"
+                    "    def run(self) -> None: ...\n"
+                    "class OrchestratorService(Runner):\n"
+                    "    def __init__(self, worker: Worker) -> None:\n"
+                    "        self.worker = worker\n"
+                    "    def run(self) -> None:\n"
+                    "        self.worker.run()\n"
+                },
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="explicit-protocol-contract",
+            "explicit-protocol-contract": RuleExample(
                 title="A focused Protocol already supplies the service contract",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "from typing import Protocol\n"
-                        "class _Runner(Protocol):\n"
-                        "    def run(self) -> None: ...\n"
-                        "class OrchestratorService(_Runner):\n"
-                        "    def __init__(self, worker: Worker) -> None:\n"
-                        "        self.worker = worker\n"
-                        "    def run(self) -> None:\n"
-                        "        self.worker.run()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "from typing import Protocol\n"
+                    "class _Runner(Protocol):\n"
+                    "    def run(self) -> None: ...\n"
+                    "class OrchestratorService(_Runner):\n"
+                    "    def __init__(self, worker: Worker) -> None:\n"
+                    "        self.worker = worker\n"
+                    "    def run(self) -> None:\n"
+                    "        self.worker.run()\n"
+                },
+                focus_path="app/service.py",
                 expected_count=0,
                 public=False,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

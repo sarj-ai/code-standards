@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -78,36 +76,28 @@ class NoRawConnectionInTests(Rule):
             "Import-proven Psycopg connection/pool flows, including constructor-injected members, aliases and dynamic query arguments, are followed. SQL-shaped literals in execute/query/fetch-like calls and execute_test_query probes are also checked across drivers, including concatenation, f-strings and import-proven SQL/text constructors.",
             "Opaque non-Psycopg builders and interprocedural receiver flows are not inferred. Raw connection acquisition keeps its existing fixture/support exclusions when no SQL execution is found in that scope.",
         ),
-        examples=(
-            RuleExample(
-                example_id="test-probe-executes-sql",
+        examples={
+            "test-probe-executes-sql": RuleExample(
                 title="An injected test probe still bypasses the owning store",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/fixtures/probe.py",
-                        "from psycopg_pool import AsyncConnectionPool\n\nclass Probe:\n    def __init__(self, pool: AsyncConnectionPool):\n        self._pool = pool\n\n    async def seed(self):\n        async with self._pool.connection() as conn:\n            await conn.execute('INSERT INTO jobs (id) VALUES (%s)', (job_id,))\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/fixtures/probe.py"),
+                files={
+                    "tests/fixtures/probe.py": "from psycopg_pool import AsyncConnectionPool\n\nclass Probe:\n    def __init__(self, pool: AsyncConnectionPool):\n        self._pool = pool\n\n    async def seed(self):\n        async with self._pool.connection() as conn:\n            await conn.execute('INSERT INTO jobs (id) VALUES (%s)', (job_id,))\n"
+                },
+                focus_path="tests/fixtures/probe.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="test-uses-store-boundary",
+            "test-uses-store-boundary": RuleExample(
                 title="A test reads through the owning store API",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_orders.py",
-                        "async def load_rows(store: OrderStore):\n    return await store.list_orders()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_orders.py"),
+                files={
+                    "tests/test_orders.py": "async def load_rows(store: OrderStore):\n    return await store.list_orders()\n"
+                },
+                focus_path="tests/test_orders.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

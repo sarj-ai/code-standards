@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections import Counter
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_iac_lint._hcl import call_arguments, strip_outer_parentheses, tokens
@@ -9,7 +8,6 @@ from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -55,50 +53,42 @@ class UnstableSortedInstanceIdentity(Rule):
             "Resolves direct same-module local aliases and requires a declared list(string) input without validation.",
             "Skips lifecycle blocks, override modules, plain list order, input-only changes and provider-specific replacements.",
         ),
-        examples=(
-            RuleExample(
-                example_id="sorted-count-replacement",
+        examples={
+            "sorted-count-replacement": RuleExample(
                 title="Appending an earlier-sorting member replaces the instances at shifted indices",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        _EXAMPLE_INPUT + 'resource "terraform_data" "member" {\n'
-                        "  count            = length(sort(var.member_ids))\n"
-                        "  triggers_replace = sort(var.member_ids)[count.index]\n"
-                        "}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": _EXAMPLE_INPUT + 'resource "terraform_data" "member" {\n'
+                    "  count            = length(sort(var.member_ids))\n"
+                    "  triggers_replace = sort(var.member_ids)[count.index]\n"
+                    "}\n"
+                },
+                focus_path="main.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="keyed-instance-moves",
+            "keyed-instance-moves": RuleExample(
                 title="Stable member keys retain the existing instances",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        _EXAMPLE_INPUT + 'resource "terraform_data" "member" {\n'
-                        "  for_each         = toset(var.member_ids)\n"
-                        "  triggers_replace = each.key\n"
-                        "}\n\n"
-                        "moved {\n"
-                        "  from = terraform_data.member[0]\n"
-                        '  to   = terraform_data.member["api"]\n'
-                        "}\n\n"
-                        "moved {\n"
-                        "  from = terraform_data.member[1]\n"
-                        '  to   = terraform_data.member["worker"]\n'
-                        "}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": _EXAMPLE_INPUT + 'resource "terraform_data" "member" {\n'
+                    "  for_each         = toset(var.member_ids)\n"
+                    "  triggers_replace = each.key\n"
+                    "}\n\n"
+                    "moved {\n"
+                    "  from = terraform_data.member[0]\n"
+                    '  to   = terraform_data.member["api"]\n'
+                    "}\n\n"
+                    "moved {\n"
+                    "  from = terraform_data.member[1]\n"
+                    '  to   = terraform_data.member["worker"]\n'
+                    "}\n"
+                },
+                focus_path="main.tf",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 import re
 from types import MappingProxyType
 from typing import TYPE_CHECKING
@@ -21,6 +20,7 @@ from sarj_standards.libs.rules import RuleEngine, RuleSelector, RuleSpec
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
+    from pathlib import Path
 
 
 _CODE = re.compile(r"SARJ(?P<number>[0-9]{3})")
@@ -222,10 +222,9 @@ def _python_implementation(module: str, class_name: str, slug: str, code: str, *
     )
     return f"""from __future__ import annotations
 
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
-from {module}.rule_base import AutofixPolicy, Diagnostic, ExampleFile, ExampleOutcome, Rule, RuleCategory, RuleDocumentation, RuleExample, {level}
+from {module}.rule_base import AutofixPolicy, Diagnostic, ExampleOutcome, Rule, RuleCategory, RuleDocumentation, RuleExample, {level}
 
 if TYPE_CHECKING:
     {context_import}
@@ -243,10 +242,10 @@ class {class_name}(Rule):
         category=RuleCategory.{category.upper()},
         autofix=AutofixPolicy.NONE,
         limitations=("TODO: document the applicability boundary.",),
-        examples=(
-            RuleExample(example_id="rejects-antipattern", title="Reject the anti-pattern", outcome=ExampleOutcome.MATCH, files=(ExampleFile.{example_factory}("case.{suffix}", "TODO invalid example\\n"),), focus_path=PurePosixPath("case.{suffix}"), expected_count=1, public=True),
-            RuleExample(example_id="accepts-alternative", title="Accept the preferred alternative", outcome=ExampleOutcome.NO_MATCH, files=(ExampleFile.{example_factory}("case.{suffix}", "TODO valid example\\n"),), focus_path=PurePosixPath("case.{suffix}"), expected_count=0, public=True),
-        ),
+        examples={{
+            "rejects-antipattern": RuleExample(title="Reject the anti-pattern", outcome=ExampleOutcome.MATCH, files={{"case.{suffix}": "TODO invalid example\\n"}}, focus_path="case.{suffix}", expected_count=1, public=True),
+            "accepts-alternative": RuleExample(title="Accept the preferred alternative", outcome=ExampleOutcome.NO_MATCH, files={{"case.{suffix}": "TODO valid example\\n"}}, focus_path="case.{suffix}", expected_count=0, public=True),
+        }},
     )
     description = documentation.summary
 
@@ -335,11 +334,11 @@ it("executes the documented examples", async () => {{
 def _text_implementation(name: str, slug: str, code: str, category: str, summary: str) -> str:
     return f"""from __future__ import annotations
 
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import final, override
 
 from sarj_standards.libs.linting.text_rule_base import Finding, Rule, RuleMeta
-from sarj_standards.libs.rules import DefaultLevel, ExampleFile, ExpectedOutcome, Language, RuleCategory, RuleExample
+from sarj_standards.libs.rules import DefaultLevel, ExpectedOutcome, Language, RuleCategory, RuleExample
 
 
 @final
@@ -354,10 +353,10 @@ class {name}(Rule):
         category=RuleCategory.{category.upper()},
         languages=frozenset({{Language.CONFIG}}),
         file_patterns=("**/*.yml",),
-        examples=(
-            RuleExample(example_id="rejects-antipattern", title="Reject the anti-pattern", outcome=ExpectedOutcome.MATCH, files=(ExampleFile(path=PurePosixPath("case.yml"), source="TODO invalid example\\n"),), focus_path=PurePosixPath("case.yml"), expected_count=1, public=True),
-            RuleExample(example_id="accepts-alternative", title="Accept the alternative", outcome=ExpectedOutcome.NO_MATCH, files=(ExampleFile(path=PurePosixPath("case.yml"), source="TODO valid example\\n"),), focus_path=PurePosixPath("case.yml"), expected_count=0, public=True),
-        ),
+        examples={{
+            "rejects-antipattern": RuleExample(title="Reject the anti-pattern", outcome=ExpectedOutcome.MATCH, files={{"case.yml": "TODO invalid example\\n"}}, focus_path="case.yml", expected_count=1, public=True),
+            "accepts-alternative": RuleExample(title="Accept the alternative", outcome=ExpectedOutcome.NO_MATCH, files={{"case.yml": "TODO valid example\\n"}}, focus_path="case.yml", expected_count=0, public=True),
+        }},
     )
 
     @override

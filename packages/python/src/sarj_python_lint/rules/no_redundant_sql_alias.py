@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 from string import ascii_lowercase, ascii_uppercase
 from typing import TYPE_CHECKING, final, override
@@ -10,7 +9,6 @@ from sarj_python_lint._closed_sql_literal import literal_query, owned_literal
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -62,47 +60,43 @@ class NoRedundantSqlAlias(Rule):
             "Autofix only removes qualified bare-column self-aliases over one to eight equally wide VALUES rows of unsigned integer literals with explicit known unique labels, directly returned through a fresh default Psycopg Connection in a closed source-owned function. Already unaliased qualified columns remain unchanged. Table aliases, external relations, comments, configured connections, query composition and other consumers remain manual. Original token spelling, output names, values, row order and SQL clauses are preserved.",
             "The finding is emitted once per SQL expression even when it contains several redundant aliases. It does not infer that different relation names belong to the same model.",
         ),
-        examples=(
-            RuleExample(
-                example_id="safe-autofix",
+        examples={
+            "safe-autofix": RuleExample(
                 title="Remove a self-alias from a closed literal result column",
                 outcome=ExampleOutcome.MATCH,
                 scenario="owned-literal-self-alias",
-                files=(ExampleFile.python("app/literal_rows.py", _SAFE),),
-                fixed_files=(ExampleFile.python("app/literal_rows.py", _FIXED),),
-                focus_path=PurePosixPath("app/literal_rows.py"),
+                files={"app/literal_rows.py": _SAFE},
+                fixed_files={"app/literal_rows.py": _FIXED},
+                focus_path="app/literal_rows.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="fixed-owned-literal",
+            "fixed-owned-literal": RuleExample(
                 title="A closed literal column keeps its implicit output name",
                 outcome=ExampleOutcome.NO_MATCH,
                 scenario="owned-literal-self-alias",
-                files=(ExampleFile.python("app/literal_rows.py", _FIXED),),
-                focus_path=PurePosixPath("app/literal_rows.py"),
+                files={"app/literal_rows.py": _FIXED},
+                focus_path="app/literal_rows.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="self-aliases",
+            "self-aliases": RuleExample(
                 title="Aliases repeat the existing names",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/call_store.py", _BAD),),
-                focus_path=PurePosixPath("app/call_store.py"),
+                files={"app/call_store.py": _BAD},
+                focus_path="app/call_store.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="direct-names",
+            "direct-names": RuleExample(
                 title="Use the existing relation and column names",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/call_store.py", _GOOD),),
-                focus_path=PurePosixPath("app/call_store.py"),
+                files={"app/call_store.py": _GOOD},
+                focus_path="app/call_store.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -31,14 +31,14 @@ def test_fixture_contract_severity_survives_normal_policy_and_cli(
 ) -> None:
     documentation = PreferPytestFixtureContract.documentation
     assert documentation is not None
-    example = next(case for case in documentation.examples if case.example_id == example_id)
+    example = documentation.examples[example_id]
     (tmp_path / "pyproject.toml").write_text(
         "[project]\nname = 'fixture-contract-policy-example'\nversion = '1.0'\nrequires-python = '>=3.14'\n"
     )
-    for file in example.files:
-        path = tmp_path / file.path
+    for file_path, file_source in example.files.items():
+        path = tmp_path / file_path
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(file.source)
+        path.write_text(file_source)
     target = tmp_path / example.focus_path
     selector = "python:prefer-pytest-fixture-contract"
 

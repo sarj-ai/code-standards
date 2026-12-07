@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -15,7 +14,6 @@ from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -93,26 +91,24 @@ class PreferTimestampRangePredicate(Rule):
                 "relations, uncertain index definitions and intervening statements that may change the schema abstain."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="cast-of-indexed-timestamp",
+        examples={
+            "cast-of-indexed-timestamp": RuleExample(
                 title="A day filter casts the indexed timestamp",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.sql(_EXAMPLE_PATH, _EXAMPLE_SCHEMA + _EXAMPLE_CAST),),
-                focus_path=PurePosixPath(_EXAMPLE_PATH),
+                files={_EXAMPLE_PATH: _EXAMPLE_SCHEMA + _EXAMPLE_CAST},
+                focus_path=_EXAMPLE_PATH,
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="half-open-timestamp-range",
+            "half-open-timestamp-range": RuleExample(
                 title="A day filter compares the original timestamp",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.sql(_EXAMPLE_PATH, _EXAMPLE_SCHEMA + _EXAMPLE_RANGE),),
-                focus_path=PurePosixPath(_EXAMPLE_PATH),
+                files={_EXAMPLE_PATH: _EXAMPLE_SCHEMA + _EXAMPLE_RANGE},
+                focus_path=_EXAMPLE_PATH,
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

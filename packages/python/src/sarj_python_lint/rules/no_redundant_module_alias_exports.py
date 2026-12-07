@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -60,99 +58,74 @@ class NoRedundantModuleAliasExports(Rule):
             "Generated source, malformed source, and stub files (`.pyi`) are outside this rule's scope.",
             "No autofix is offered because the intended compatibility surface and identity requirements need review.",
         ),
-        examples=(
-            RuleExample(
-                example_id="public-alias-for-private-helper",
+        examples={
+            "public-alias-for-private-helper": RuleExample(
                 title="Define a public helper under its public name",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "pagination.py",
-                        "def _encode_cursor(value: str) -> str:\n"
-                        "    return value\n\n\n"
-                        "encode_phone_number_cursor = _encode_cursor\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("pagination.py"),
+                files={
+                    "pagination.py": "def _encode_cursor(value: str) -> str:\n"
+                    "    return value\n\n\n"
+                    "encode_phone_number_cursor = _encode_cursor\n"
+                },
+                focus_path="pagination.py",
                 expected_count=1,
                 public=True,
                 scenario="public-private-alias",
             ),
-            RuleExample(
-                example_id="public-helper-definition",
+            "public-helper-definition": RuleExample(
                 title="Give the implementation its intended public name",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "pagination.py",
-                        "def encode_phone_number_cursor(value: str) -> str:\n    return value\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("pagination.py"),
+                files={"pagination.py": "def encode_phone_number_cursor(value: str) -> str:\n    return value\n"},
+                focus_path="pagination.py",
                 expected_count=0,
                 public=True,
                 scenario="public-private-alias",
             ),
-            RuleExample(
-                example_id="current-module-replacement",
+            "current-module-replacement": RuleExample(
                 title="Do not replace a compatibility module at runtime",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "legacy/settings.py",
-                        "import sys\n\n"
-                        "from canonical import settings as _canonical\n\n\n"
-                        "sys.modules[__name__] = _canonical\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("legacy/settings.py"),
+                files={
+                    "legacy/settings.py": "import sys\n\n"
+                    "from canonical import settings as _canonical\n\n\n"
+                    "sys.modules[__name__] = _canonical\n"
+                },
+                focus_path="legacy/settings.py",
                 expected_count=1,
                 public=True,
                 scenario="module-replacement",
             ),
-            RuleExample(
-                example_id="explicit-compatibility-exports",
+            "explicit-compatibility-exports": RuleExample(
                 title="Expose the supported compatibility surface explicitly",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "legacy/settings.py",
-                        "from canonical.settings import (\n    Settings as Settings,\n    load as load,\n)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("legacy/settings.py"),
+                files={
+                    "legacy/settings.py": "from canonical.settings import (\n    Settings as Settings,\n    load as load,\n)\n"
+                },
+                focus_path="legacy/settings.py",
                 expected_count=0,
                 public=True,
                 scenario="module-replacement",
             ),
-            RuleExample(
-                example_id="native-parenthesized-alias-matching",
+            "native-parenthesized-alias-matching": RuleExample(
                 title="Native syntax preserves the existing ownership contract",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/pagination.py",
-                        "def _encode_cursor(value: str) -> str:\n    return value\n\n\nencode_phone_number_cursor = (_encode_cursor)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/pagination.py"),
+                files={
+                    "app/pagination.py": "def _encode_cursor(value: str) -> str:\n    return value\n\n\nencode_phone_number_cursor = (_encode_cursor)\n"
+                },
+                focus_path="app/pagination.py",
                 expected_count=1,
                 public=True,
                 scenario="native-parenthesized-alias",
             ),
-            RuleExample(
-                example_id="native-parenthesized-alias-nonmatching",
+            "native-parenthesized-alias-nonmatching": RuleExample(
                 title="Existing semantic ownership exclusions remain valid",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python("app/pagination.py", '__version__ = "value"\npublic_version = (__version__)\n'),
-                ),
-                focus_path=PurePosixPath("app/pagination.py"),
+                files={"app/pagination.py": '__version__ = "value"\npublic_version = (__version__)\n'},
+                focus_path="app/pagination.py",
                 expected_count=0,
                 public=True,
                 scenario="native-parenthesized-alias",
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

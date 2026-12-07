@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -86,49 +84,41 @@ class NoValidationErrorTextInLog(Rule):
                 "files are excluded."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="logs-error-text",
+        examples={
+            "logs-error-text": RuleExample(
                 title="A rejected payload reaches the log through the error text",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/webhooks.py",
-                        "import logging\n\nfrom pydantic import BaseModel, ValidationError\n\n"
-                        "logger = logging.getLogger(__name__)\n\n\n"
-                        "class Event(BaseModel):\n    customer_email: str\n\n\n"
-                        "def parse(payload: dict[str, object]) -> Event | None:\n"
-                        "    try:\n        return Event.model_validate(payload)\n"
-                        "    except ValidationError as exc:\n"
-                        "        logger.warning('invalid event: %s', exc)\n        return None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/webhooks.py"),
+                files={
+                    "app/webhooks.py": "import logging\n\nfrom pydantic import BaseModel, ValidationError\n\n"
+                    "logger = logging.getLogger(__name__)\n\n\n"
+                    "class Event(BaseModel):\n    customer_email: str\n\n\n"
+                    "def parse(payload: dict[str, object]) -> Event | None:\n"
+                    "    try:\n        return Event.model_validate(payload)\n"
+                    "    except ValidationError as exc:\n"
+                    "        logger.warning('invalid event: %s', exc)\n        return None\n"
+                },
+                focus_path="app/webhooks.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="logs-error-locations",
+            "logs-error-locations": RuleExample(
                 title="The log keeps the failing locations without the input",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/webhooks.py",
-                        "import logging\n\nfrom pydantic import BaseModel, ValidationError\n\n"
-                        "logger = logging.getLogger(__name__)\n\n\n"
-                        "class Event(BaseModel):\n    customer_email: str\n\n\n"
-                        "def parse(payload: dict[str, object]) -> Event | None:\n"
-                        "    try:\n        return Event.model_validate(payload)\n"
-                        "    except ValidationError as exc:\n"
-                        "        logger.warning('invalid event: %s', [error['loc'] for error in exc.errors()])\n"
-                        "        return None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/webhooks.py"),
+                files={
+                    "app/webhooks.py": "import logging\n\nfrom pydantic import BaseModel, ValidationError\n\n"
+                    "logger = logging.getLogger(__name__)\n\n\n"
+                    "class Event(BaseModel):\n    customer_email: str\n\n\n"
+                    "def parse(payload: dict[str, object]) -> Event | None:\n"
+                    "    try:\n        return Event.model_validate(payload)\n"
+                    "    except ValidationError as exc:\n"
+                    "        logger.warning('invalid event: %s', [error['loc'] for error in exc.errors()])\n"
+                    "        return None\n"
+                },
+                focus_path="app/webhooks.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

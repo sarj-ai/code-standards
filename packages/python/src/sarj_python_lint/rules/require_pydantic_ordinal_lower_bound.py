@@ -3,7 +3,6 @@ from __future__ import annotations
 import ast
 from collections import Counter
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, ClassVar, final, override
 
@@ -11,7 +10,6 @@ from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     DiagnosticSeverity,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -120,66 +118,50 @@ class RequirePydanticOrdinalLowerBound(Rule):
             "Unknown named aliases, indirect model subclasses, nested container constraints, tests, and generated files are out of scope.",
             "ERROR requires one direct BaseModel base, no class decorators or keywords, and an inert field/docstring/pass body. Descriptors, methods, configuration, mixed bases and computed field values retain WARNING because class-creation effects can change validation.",
         ),
-        examples=(
-            RuleExample(
-                example_id="ordinal-prose-only",
+        examples={
+            "ordinal-prose-only": RuleExample(
                 title="An unqualified ordinal origin lacks a lower bound",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "api.py",
-                        "from pydantic import BaseModel, Field\n\nclass CallDetail(BaseModel):\n    retry_attempt_number: int = Field(default=1, description='Which dial this call is within its retry group (1 for the first attempt).')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("api.py"),
+                files={
+                    "api.py": "from pydantic import BaseModel, Field\n\nclass CallDetail(BaseModel):\n    retry_attempt_number: int = Field(default=1, description='Which dial this call is within its retry group (1 for the first attempt).')\n"
+                },
+                focus_path="api.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="ordinal-bound-encoded",
+            "ordinal-bound-encoded": RuleExample(
                 title="An ordinal minimum is enforced",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "api.py",
-                        "from pydantic import BaseModel, Field, PositiveInt\n\nclass CallDetail(BaseModel):\n    retry_attempt_number: PositiveInt = Field(default=1, description='Which dial this call is within its retry group (1 for the first attempt).')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("api.py"),
+                files={
+                    "api.py": "from pydantic import BaseModel, Field, PositiveInt\n\nclass CallDetail(BaseModel):\n    retry_attempt_number: PositiveInt = Field(default=1, description='Which dial this call is within its retry group (1 for the first attempt).')\n"
+                },
+                focus_path="api.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="escaped-ordinal-description",
+            "escaped-ordinal-description": RuleExample(
                 title="Escaped description values preserve the ordinal minimum contract",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        'from pydantic import BaseModel, Field\nclass Page(BaseModel):\n    page_number: int = Field(default=1, description="1 for the \\x66irst page")\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": 'from pydantic import BaseModel, Field\nclass Page(BaseModel):\n    page_number: int = Field(default=1, description="1 for the \\x66irst page")\n'
+                },
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
                 scenario="decoded-description",
             ),
-            RuleExample(
-                example_id="escaped-bounded-description",
+            "escaped-bounded-description": RuleExample(
                 title="The same decoded ordinal description has an enforced lower bound",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        'from pydantic import BaseModel, Field\nclass Page(BaseModel):\n    page_number: int = Field(default=1, ge=1, description="1 for the \\x66irst page")\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": 'from pydantic import BaseModel, Field\nclass Page(BaseModel):\n    page_number: int = Field(default=1, ge=1, description="1 for the \\x66irst page")\n'
+                },
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
                 scenario="decoded-description",
             ),
-        ),
+        },
     )
     description = documentation.summary
 

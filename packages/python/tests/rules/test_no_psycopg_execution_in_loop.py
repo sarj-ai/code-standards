@@ -239,7 +239,7 @@ def test_malformed_source_and_generated_source_are_excluded() -> None:
     assert (
         rule.check(
             Path("app/user_store.py"),
-            "# @generated\n" + NoPsycopgExecutionInLoop.public_examples()[0].focus_file.source,
+            "# @generated\n" + next(iter(NoPsycopgExecutionInLoop.public_examples().values())).focus_source,
         )
         == []
     )

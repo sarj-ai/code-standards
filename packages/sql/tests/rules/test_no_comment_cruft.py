@@ -347,8 +347,8 @@ def test_preserves_explicit_rollback_instructions(source: str) -> None:
 
 
 def test_public_examples_execute(rule: NoCommentCruft) -> None:
-    examples = NoCommentCruft.public_examples()
-    findings = [rule.check(Path(example.focus_file.path), example.focus_file.source) for example in examples]
+    examples = NoCommentCruft.public_examples().values()
+    findings = [rule.check(Path(example.focus_path), example.focus_source) for example in examples]
     assert [len(items) for items in findings] == [1, 0, 2, 0, 1, 0]
 
 
@@ -572,15 +572,15 @@ def test_rule_reports_cruft_and_narration_under_one_code(rule: NoCommentCruft) -
 
 
 def test_rule_preserves_operational_constraints_and_test_narration(rule: NoCommentCruft) -> None:
-    examples = {example.example_id: example.focus_file.source for example in NoCommentCruft.public_examples()}
-    assert rule.check(Path("migrations/001.sql"), examples["rollback-constraint"]) == []
-    assert rule.check(Path("tests/migrations/001.sql"), examples["ddl-narration"]) == []
+    examples = NoCommentCruft.public_examples()
+    assert rule.check(Path("migrations/001.sql"), examples["rollback-constraint"].focus_source) == []
+    assert rule.check(Path("tests/migrations/001.sql"), examples["ddl-narration"].focus_source) == []
 
 
 @pytest.mark.parametrize("name", ["testing", "__tests__", "gen"])
 def test_cruft_and_narration_keep_distinct_path_guards(name: str) -> None:
     path = f"{name}/migrations/001.sql"
-    narration = next(e.focus_file.source for e in NoCommentCruft.public_examples() if e.example_id == "ddl-narration")
+    narration = NoCommentCruft.public_examples()["ddl-narration"].focus_source
     assert len(_check("-- ===== legacy =====\nSELECT 1;\n", path)) == 1
     assert _narration(narration, path) == []
 

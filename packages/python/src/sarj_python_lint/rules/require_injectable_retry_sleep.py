@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -61,41 +59,33 @@ class RequireInjectableRetrySleep(Rule):
             "Any sleep= argument other than a wall-clock sleep imported from asyncio, anyio, trio, time, tenacity, or tenacity.nap counts as a seam; the rule does not prove that tests replace it.",
             "The backoff library has no sleep parameter, so its decorators are not inspected. Test modules, test directories, conftest.py, test-support paths, and generated files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="retry-backoff-without-sleep",
+        examples={
+            "retry-backoff-without-sleep": RuleExample(
                 title="A module-level retry decorator backs off on the wall clock",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/retry.py",
-                        "from tenacity import retry, stop_after_attempt, wait_exponential\n\n"
-                        "client_retry = retry(stop=stop_after_attempt(4), wait=wait_exponential(multiplier=2))\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/retry.py"),
+                files={
+                    "app/retry.py": "from tenacity import retry, stop_after_attempt, wait_exponential\n\n"
+                    "client_retry = retry(stop=stop_after_attempt(4), wait=wait_exponential(multiplier=2))\n"
+                },
+                focus_path="app/retry.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="retry-backoff-with-injected-sleep",
+            "retry-backoff-with-injected-sleep": RuleExample(
                 title="A retry factory passes an injected sleep",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/retry.py",
-                        "from collections.abc import Awaitable, Callable\n\n"
-                        "from tenacity import AsyncRetrying, stop_after_attempt, wait_exponential\n\n\n"
-                        "def client_retrying(sleep: Callable[[float], Awaitable[None]]) -> AsyncRetrying:\n"
-                        "    return AsyncRetrying(sleep=sleep, stop=stop_after_attempt(4), "
-                        "wait=wait_exponential(multiplier=2))\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/retry.py"),
+                files={
+                    "app/retry.py": "from collections.abc import Awaitable, Callable\n\n"
+                    "from tenacity import AsyncRetrying, stop_after_attempt, wait_exponential\n\n\n"
+                    "def client_retrying(sleep: Callable[[float], Awaitable[None]]) -> AsyncRetrying:\n"
+                    "    return AsyncRetrying(sleep=sleep, stop=stop_after_attempt(4), "
+                    "wait=wait_exponential(multiplier=2))\n"
+                },
+                focus_path="app/retry.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

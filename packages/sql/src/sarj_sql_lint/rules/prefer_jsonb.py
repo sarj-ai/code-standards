@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -8,7 +7,6 @@ from sarj_sql_lint._postgres_ctas import mask_copy_input
 from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -63,85 +61,60 @@ class PreferJsonb(Rule):
             "Column declarations include optional COLUMN keywords, JSON arrays, and exact quoted or pg_catalog-qualified built-ins. Case-sensitive quoted custom types and other schemas remain excluded.",
             "Query and data-migration casts are excluded because an external or legacy JSON column may require them.",
         ),
-        examples=(
-            RuleExample(
-                example_id="safe-empty-default-under-jsonb-boundary",
+        examples={
+            "safe-empty-default-under-jsonb-boundary": RuleExample(
                 title="The existing JSONB default already owns document normalization",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/001_defaults.sql",
-                        "CREATE TABLE IF NOT EXISTS document (metadata pg_catalog.jsonb DEFAULT ('{}'::pg_catalog.json)::pg_catalog.jsonb);\n",
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.sql(
-                        "migrations/001_defaults.sql",
-                        "CREATE TABLE IF NOT EXISTS document (metadata pg_catalog.jsonb DEFAULT ('{}'::pg_catalog.jsonb)::pg_catalog.jsonb);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/001_defaults.sql"),
+                files={
+                    "migrations/001_defaults.sql": "CREATE TABLE IF NOT EXISTS document (metadata pg_catalog.jsonb DEFAULT ('{}'::pg_catalog.json)::pg_catalog.jsonb);\n"
+                },
+                fixed_files={
+                    "migrations/001_defaults.sql": "CREATE TABLE IF NOT EXISTS document (metadata pg_catalog.jsonb DEFAULT ('{}'::pg_catalog.jsonb)::pg_catalog.jsonb);\n"
+                },
+                focus_path="migrations/001_defaults.sql",
                 expected_count=1,
             ),
-            RuleExample(
-                example_id="alter-json-type-with-using",
+            "alter-json-type-with-using": RuleExample(
                 title="An ALTER USING conversion still declares a plain JSON type",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_boundary.sql",
-                        "ALTER TABLE document ALTER COLUMN metadata TYPE json USING metadata::json;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_boundary.sql"),
+                files={
+                    "supabase/migrations/001_boundary.sql": "ALTER TABLE document ALTER COLUMN metadata TYPE json USING metadata::json;\n"
+                },
+                focus_path="supabase/migrations/001_boundary.sql",
                 expected_count=2,
                 public=True,
                 scenario="semantic-boundary",
             ),
-            RuleExample(
-                example_id="alter-jsonb-type-with-using",
+            "alter-jsonb-type-with-using": RuleExample(
                 title="The target type and conversion both use JSONB",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_boundary.sql",
-                        "ALTER TABLE document ALTER COLUMN metadata TYPE jsonb USING metadata::jsonb;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_boundary.sql"),
+                files={
+                    "supabase/migrations/001_boundary.sql": "ALTER TABLE document ALTER COLUMN metadata TYPE jsonb USING metadata::jsonb;\n"
+                },
+                focus_path="supabase/migrations/001_boundary.sql",
                 expected_count=0,
                 public=True,
                 scenario="semantic-boundary",
             ),
-            RuleExample(
-                example_id="json-column",
+            "json-column": RuleExample(
                 title="Plain JSON column",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_documents.sql",
-                        "CREATE TABLE document (metadata JSON NOT NULL);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_documents.sql"),
+                files={"supabase/migrations/001_documents.sql": "CREATE TABLE document (metadata JSON NOT NULL);\n"},
+                focus_path="supabase/migrations/001_documents.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="jsonb-column",
+            "jsonb-column": RuleExample(
                 title="Indexable JSONB column",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_documents.sql",
-                        "CREATE TABLE document (metadata JSONB NOT NULL DEFAULT '{}'::jsonb);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_documents.sql"),
+                files={
+                    "supabase/migrations/001_documents.sql": "CREATE TABLE document (metadata JSONB NOT NULL DEFAULT '{}'::jsonb);\n"
+                },
+                focus_path="supabase/migrations/001_documents.sql",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

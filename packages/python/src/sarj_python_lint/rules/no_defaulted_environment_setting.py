@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -65,74 +63,58 @@ class NoDefaultedEnvironmentSetting(ProjectRule):
             "Other environment-isolating settings, such as resource-name prefixes, have no stable name and are not checked.",
             "Source-proven Annotated Field metadata and assignment defaults are merged in order; literal Ellipsis and the proven unshadowed bare builtin Ellipsis are equivalent required markers. Field Ellipsis retains an earlier default, bare Ellipsis resets it and default_factory=None clears an earlier factory. Only literal input aliases are followed; private fields, model_config, ClassVar/Final metadata and opaque Annotated metadata are excluded. Namespace mutation/escape, ambiguous imports and bounded metadata overflow abstain.",
         ),
-        examples=(
-            RuleExample(
-                example_id="annotated-defaulted-environment",
+        examples={
+            "annotated-defaulted-environment": RuleExample(
                 scenario="annotated-environment",
                 title="Annotated metadata still supplies a deployment default",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service/settings.py",
-                        "from typing import Annotated\nfrom pydantic import Field\n"
-                        "from pydantic_settings import BaseSettings\nclass Settings(BaseSettings):\n"
-                        "    deployment: Annotated[str, Field(default='prod', alias='ENVIRONMENT')]\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service/settings.py"),
+                files={
+                    "service/settings.py": "from typing import Annotated\nfrom pydantic import Field\n"
+                    "from pydantic_settings import BaseSettings\nclass Settings(BaseSettings):\n"
+                    "    deployment: Annotated[str, Field(default='prod', alias='ENVIRONMENT')]\n"
+                },
+                focus_path="service/settings.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="annotated-required-environment",
+            "annotated-required-environment": RuleExample(
                 scenario="annotated-environment",
                 title="Annotated metadata can leave the input required",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service/settings.py",
-                        "from typing import Annotated\nfrom pydantic import Field\n"
-                        "from pydantic_settings import BaseSettings\nclass Settings(BaseSettings):\n"
-                        "    deployment: Annotated[str, Field(alias='ENVIRONMENT')]\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service/settings.py"),
+                files={
+                    "service/settings.py": "from typing import Annotated\nfrom pydantic import Field\n"
+                    "from pydantic_settings import BaseSettings\nclass Settings(BaseSettings):\n"
+                    "    deployment: Annotated[str, Field(alias='ENVIRONMENT')]\n"
+                },
+                focus_path="service/settings.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="defaulted-environment",
+            "defaulted-environment": RuleExample(
                 title="A defaulted environment pretends to be local",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service/settings.py",
-                        "from pydantic import Field\nfrom pydantic_settings import BaseSettings\n\n"
-                        "class Settings(BaseSettings):\n"
-                        "    environment: str = Field(default='local', alias='ENVIRONMENT')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service/settings.py"),
+                files={
+                    "service/settings.py": "from pydantic import Field\nfrom pydantic_settings import BaseSettings\n\n"
+                    "class Settings(BaseSettings):\n"
+                    "    environment: str = Field(default='local', alias='ENVIRONMENT')\n"
+                },
+                focus_path="service/settings.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="required-environment",
+            "required-environment": RuleExample(
                 title="A required environment fails at startup when missing",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service/settings.py",
-                        "from pydantic import Field\nfrom pydantic_settings import BaseSettings\n\n"
-                        "class Settings(BaseSettings):\n"
-                        "    environment: str = Field(alias='ENVIRONMENT')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service/settings.py"),
+                files={
+                    "service/settings.py": "from pydantic import Field\nfrom pydantic_settings import BaseSettings\n\n"
+                    "class Settings(BaseSettings):\n"
+                    "    environment: str = Field(alias='ENVIRONMENT')\n"
+                },
+                focus_path="service/settings.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -10,7 +9,6 @@ from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -59,51 +57,43 @@ class ConditionalResourcePresence(Rule):
             "Covers authored .tf and .tf.json; generated headers, fixtures and other HCL dialects are excluded. Review justification does not require adding a Terraform comment.",
             "Safe fixes cover native HCL single-line count expressions whose conditions are Boolean literals and whose branches are homogeneous bounded scalar literals. The selected result must be a nonnegative integer. The count attribute, labels, indices and every other parsed attribute remain unchanged. Symbolic/default/date decisions, for_each, JSON, comments, unknown functions and mixed branch types are refused.",
         ),
-        examples=(
-            RuleExample(
-                example_id="literal-count",
+        examples={
+            "literal-count": RuleExample(
                 scenario="literal-count",
                 title="Fold a literal gate while retaining indexed instances",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.iac("main.tf", 'resource "example_service" "this" {\n  count = true ? 1 : 0\n}\n'),),
-                fixed_files=(ExampleFile.iac("main.tf", 'resource "example_service" "this" {\n  count = 1\n}\n'),),
-                focus_path=PurePosixPath("main.tf"),
+                files={"main.tf": 'resource "example_service" "this" {\n  count = true ? 1 : 0\n}\n'},
+                fixed_files={"main.tf": 'resource "example_service" "this" {\n  count = 1\n}\n'},
+                focus_path="main.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="stable-count-addresses",
+            "stable-count-addresses": RuleExample(
                 scenario="literal-count",
                 title="The count attribute preserves instance addresses",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.iac("main.tf", 'resource "example_service" "this" {\n  count = 1\n}\n'),),
-                focus_path=PurePosixPath("main.tf"),
+                files={"main.tf": 'resource "example_service" "this" {\n  count = 1\n}\n'},
+                focus_path="main.tf",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="temporary-provisioning-switch",
+            "temporary-provisioning-switch": RuleExample(
                 title="A migration switch retains two provisioning paths",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf", 'resource "example_service" "this" {\n  count = var.use_new ? 1 : 0\n}\n'
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={"main.tf": 'resource "example_service" "this" {\n  count = var.use_new ? 1 : 0\n}\n'},
+                focus_path="main.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="stable-provisioning",
+            "stable-provisioning": RuleExample(
                 title="The desired resource is declared directly",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.iac("main.tf", 'resource "example_service" "this" {}\n'),),
-                focus_path=PurePosixPath("main.tf"),
+                files={"main.tf": 'resource "example_service" "this" {}\n'},
+                focus_path="main.tf",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

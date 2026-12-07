@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -53,31 +51,26 @@ class NoAsyncFunctionCache(Rule):
             "Indirect wrapping calls and opaque runtime or interprocedural mutations are not resolved. Test code is checked because coroutine reuse fails there too.",
             "No automatic rewrite is offered because cache lifetime, cancellation, and concurrency require an explicit design decision.",
         ),
-        examples=(
-            RuleExample(
-                example_id="cached-coroutine-function",
+        examples={
+            "cached-coroutine-function": RuleExample(
                 title="A standard cache retains an exhausted coroutine",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/cache.py",
-                        "from functools import cache\n\n@cache\nasync def load() -> int:\n    return 1\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/cache.py"),
+                files={
+                    "app/cache.py": "from functools import cache\n\n@cache\nasync def load() -> int:\n    return 1\n"
+                },
+                focus_path="app/cache.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="fresh-coroutine-function",
+            "fresh-coroutine-function": RuleExample(
                 title="Each call creates a fresh coroutine",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/cache.py", "async def load() -> int:\n    return 1\n"),),
-                focus_path=PurePosixPath("app/cache.py"),
+                files={"app/cache.py": "async def load() -> int:\n    return 1\n"},
+                focus_path="app/cache.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -248,7 +248,7 @@ def test_json_sentinel_repairs_keep_rule_selection_and_file_exclusions(tmp_path:
 
 
 def test_private_json_metadata_example_is_the_exact_fixed_source() -> None:
-    example = next(item for item in _RULE.documentation.examples if item.example_id == "repeated-json-start-sentinel")
-    source = example.files[0].source
+    example = _RULE.documentation.examples["repeated-json-start-sentinel"]
+    source = example.focus_source
     fixed = fix_source(Path("cloudbuild.json"), source, rule_ids=["cloudbuild-contract"])
-    assert fixed == example.fixed_files[0].source
+    assert fixed == example.fixed_files[example.focus_path]

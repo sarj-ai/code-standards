@@ -81,16 +81,12 @@ def application_logging_uses(path: Path, source: str, *, root: Path) -> tuple[Ap
     if context.tree is None:
         msg = f"selected Python source could not be parsed: {path}"
         raise ValueError(msg)
-    return _LoggingProvenance(context).uses()
+    return _LoggingProvenance(context, context.tree).uses()
 
 
 class _LoggingProvenance:
-    def __init__(self, context: PythonFileContext) -> None:
+    def __init__(self, context: PythonFileContext, tree: ast.Module) -> None:
         self.context = context
-        tree = context.tree
-        if tree is None:
-            msg = "logging provenance requires a parsed Python syntax tree"
-            raise ValueError(msg)
         self.tree = tree
         self.parents = context.parents
         self.imports = context.imports

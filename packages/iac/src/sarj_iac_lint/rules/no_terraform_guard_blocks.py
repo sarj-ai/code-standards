@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_iac_lint._hcl import ParsedDocument, document_result
@@ -8,7 +7,6 @@ from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -63,115 +61,88 @@ class NoTerraformGuardBlocks(Rule):
             "Covers .tf and .tf.json variable validation blocks, including cross-variable conditions. Other HCL dialects are excluded. Native Terraform validation remains a separate required control.",
             "A check block receives one diagnostic even when it contains multiple assertions or nested data sources.",
         ),
-        examples=(
-            RuleExample(
-                example_id="variable-validation",
+        examples={
+            "variable-validation": RuleExample(
                 title="Move custom input policy out of variable declarations",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'variable "replicas" {\n  type = number\n  validation {\n    condition = var.replicas > 0\n    error_message = "Require a positive replica count."\n  }\n}\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'variable "replicas" {\n  type = number\n  validation {\n    condition = var.replicas > 0\n    error_message = "Require a positive replica count."\n  }\n}\n'
+                },
+                focus_path="main.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="resource-precondition",
+            "resource-precondition": RuleExample(
                 scenario="resource-lifecycle",
                 title="Review resource preconditions with their existing enforcement owner",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'resource "example_service" "app" {\n  lifecycle {\n    precondition {\n      condition = var.ready\n      error_message = "Require readiness."\n    }\n  }\n}\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'resource "example_service" "app" {\n  lifecycle {\n    precondition {\n      condition = var.ready\n      error_message = "Require readiness."\n    }\n  }\n}\n'
+                },
+                focus_path="main.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="data-postcondition",
+            "data-postcondition": RuleExample(
                 scenario="data-lifecycle",
                 title="Move data-source postconditions to their owning policy",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'data "example_image" "selected" {\n  lifecycle {\n    postcondition {\n      condition = self.approved\n      error_message = "Require an approved image."\n    }\n  }\n}\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'data "example_image" "selected" {\n  lifecycle {\n    postcondition {\n      condition = self.approved\n      error_message = "Require an approved image."\n    }\n  }\n}\n'
+                },
+                focus_path="main.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="check-block",
+            "check-block": RuleExample(
                 scenario="deployment-check",
                 title="Keep deployment assertions outside infrastructure declarations",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'check "ready" {\n  assert {\n    condition = var.ready\n    error_message = "Require readiness."\n  }\n}\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'check "ready" {\n  assert {\n    condition = var.ready\n    error_message = "Require readiness."\n  }\n}\n'
+                },
+                focus_path="main.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="ordinary-declaration",
+            "ordinary-declaration": RuleExample(
                 title="Keep typed declarations and native lifecycle protection",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'variable "replicas" { type = number }\nresource "example_service" "app" {\n  count = var.enabled ? 1 : 0\n  replicas = var.replicas\n  deletion_protection = true\n  lifecycle { prevent_destroy = true }\n}\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'variable "replicas" { type = number }\nresource "example_service" "app" {\n  count = var.enabled ? 1 : 0\n  replicas = var.replicas\n  deletion_protection = true\n  lifecycle { prevent_destroy = true }\n}\n'
+                },
+                focus_path="main.tf",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="resource-protection",
+            "resource-protection": RuleExample(
                 scenario="resource-lifecycle",
                 title="Keep native resource lifecycle protection",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf", 'resource "example_service" "app" {\n  lifecycle { prevent_destroy = true }\n}\n'
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={"main.tf": 'resource "example_service" "app" {\n  lifecycle { prevent_destroy = true }\n}\n'},
+                focus_path="main.tf",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="data-selection",
+            "data-selection": RuleExample(
                 scenario="data-lifecycle",
                 title="Read the selected image without an embedded policy block",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.iac("main.tf", 'data "example_image" "selected" { name = var.image }\n'),),
-                focus_path=PurePosixPath("main.tf"),
+                files={"main.tf": 'data "example_image" "selected" { name = var.image }\n'},
+                focus_path="main.tf",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="ordinary-output",
+            "ordinary-output": RuleExample(
                 scenario="deployment-check",
                 title="Declare an output without a deployment assertion",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.iac("main.tf", 'output "ready" { value = var.ready }\n'),),
-                focus_path=PurePosixPath("main.tf"),
+                files={"main.tf": 'output "ready" { value = var.ready }\n'},
+                focus_path="main.tf",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

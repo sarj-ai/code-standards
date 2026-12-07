@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -53,50 +51,42 @@ class NoNestedPydanticFieldValidator(Rule):
             "Intentional reusable validators with check_fields=False are excluded; Pydantic v1 validator syntax is supported.",
             "Test and generated files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="validator-nested-in-config",
+        examples={
+            "validator-nested-in-config": RuleExample(
                 title="Nested Config silently does not validate Settings.language",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from pydantic import BaseModel, field_validator\n\n"
-                        "class Settings(BaseModel):\n"
-                        "    language: str\n"
-                        "    class Config:\n"
-                        "        extra = 'forbid'\n"
-                        "        @field_validator('language')\n"
-                        "        @classmethod\n"
-                        "        def normalize(cls, value):\n"
-                        "            return value.lower()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from pydantic import BaseModel, field_validator\n\n"
+                    "class Settings(BaseModel):\n"
+                    "    language: str\n"
+                    "    class Config:\n"
+                    "        extra = 'forbid'\n"
+                    "        @field_validator('language')\n"
+                    "        @classmethod\n"
+                    "        def normalize(cls, value):\n"
+                    "            return value.lower()\n"
+                },
+                focus_path="app/models.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="validator-owned-by-model",
+            "validator-owned-by-model": RuleExample(
                 title="Validator belongs to the model",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from pydantic import BaseModel, field_validator\n\n"
-                        "class Settings(BaseModel):\n"
-                        "    language: str\n"
-                        "    @field_validator('language')\n"
-                        "    @classmethod\n"
-                        "    def normalize(cls, value):\n"
-                        "        return value.lower()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from pydantic import BaseModel, field_validator\n\n"
+                    "class Settings(BaseModel):\n"
+                    "    language: str\n"
+                    "    @field_validator('language')\n"
+                    "    @classmethod\n"
+                    "    def normalize(cls, value):\n"
+                    "        return value.lower()\n"
+                },
+                focus_path="app/models.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

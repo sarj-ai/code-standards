@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -91,26 +89,24 @@ class NoWallClockInEventIdentity(Rule):
             "In dedup keys a clock read truncated to a date, through .date(), a date-only strftime or f-string format, or date.today(), is accepted as a deliberate once-per-day bucket.",
             "Clock reads reached through helper functions are not followed. Tests, test support and generated files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="clock-in-serializer",
+        examples={
+            "clock-in-serializer": RuleExample(
                 title="Serializing the event stamps the current time",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/events.py", _UNSTABLE),),
-                focus_path=PurePosixPath("app/events.py"),
+                files={"app/events.py": _UNSTABLE},
+                focus_path="app/events.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="occurrence-time-in-serializer",
+            "occurrence-time-in-serializer": RuleExample(
                 title="Serializing the event reports when it happened",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/events.py", _STABLE),),
-                focus_path=PurePosixPath("app/events.py"),
+                files={"app/events.py": _STABLE},
+                focus_path="app/events.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

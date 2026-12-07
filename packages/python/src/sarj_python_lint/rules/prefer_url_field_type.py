@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -54,26 +52,24 @@ class PreferUrlFieldType(ProjectRule):
             "Dataclasses, NamedTuples and TypedDicts are not checked because nothing validates them.",
             "There is no autofix. Pydantic adds a trailing slash to a bare host, so an f-string join of a base URL can produce a double slash; the value is a Url object, so equality with str and + concatenation change; type checkers reject str arguments at constructor calls. Under strict model config a Python str input is still accepted.",
         ),
-        examples=(
-            RuleExample(
-                example_id="str-url-field",
+        examples={
+            "str-url-field": RuleExample(
                 title="A URL field accepts any text",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/models.py", _BAD),),
-                focus_path=PurePosixPath("app/models.py"),
+                files={"app/models.py": _BAD},
+                focus_path="app/models.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="typed-url-field",
+            "typed-url-field": RuleExample(
                 title="A relative status path has a named path type",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/models.py", _GOOD),),
-                focus_path=PurePosixPath("app/models.py"),
+                files={"app/models.py": _GOOD},
+                focus_path="app/models.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -10,7 +10,7 @@ from sarj_standards.libs.adoption import lifecycle, manifest
 from sarj_standards.libs.diagnostics import Completion, Severity, TrustMode, baseline
 from sarj_standards.libs.linting import shell_format, textlint
 from sarj_standards.libs.linting.external import analyze_external
-from sarj_standards.libs.rules import EvaluationCase, ExpectedOutcome, Language, RuleProblem
+from sarj_standards.libs.rules import EvaluationCase, ExpectedOutcome, Language, RuleProblem, problem_key
 
 
 if TYPE_CHECKING:
@@ -18,10 +18,10 @@ if TYPE_CHECKING:
 
 
 PROBLEM = RuleProblem(
-    key="shell-formatting",
+    key=problem_key("shell-formatting"),
     summary="Shell sources need one deterministic formatter in check and fix.",
     harm="Local editor settings and unformatted changed files produce inconsistent CI reviews.",
-    languages=frozenset({Language.SHELL}),
+    languages=(Language.SHELL,),
     bad_examples=("if true; then\necho ok\nfi\n",),
     good_examples=("if true; then\n  echo ok\nfi\n",),
     exclusions=("Generated Gradle launchers",),
@@ -29,20 +29,20 @@ PROBLEM = RuleProblem(
 
 
 POSITION_PROBLEM = RuleProblem(
-    key="shell-format-physical-position",
+    key=problem_key("shell-format-physical-position"),
     summary="Formatter diagnostics must point to the first changed physical shell line.",
     harm="Literal separators and trailing blank lines produce misleading CI source locations.",
-    languages=frozenset({Language.SHELL}),
+    languages=(Language.SHELL,),
     bad_examples=("# comment\u2028data\nprintf  '%s'   ok\n", "printf ok\n\n"),
     good_examples=("# comment\u2028data\nprintf '%s' ok\n", "printf ok\n"),
 )
 
 
 BYTE_LOSS_PROBLEM = RuleProblem(
-    key="shell-native-format-byte-loss",
+    key=problem_key("shell-native-format-byte-loss"),
     summary="A native formatting fix must not remove literal shell control bytes.",
     harm="Removing a vertical tab changes an argument; replacing a form feed can activate comment data.",
-    languages=frozenset({Language.SHELL}),
+    languages=(Language.SHELL,),
     bad_examples=("printf '%s' before\vafter\n", "# comment\fprintf '%s' accidental\n"),
     good_examples=("printf '%b' 'before\\vafter'\n", "printf '%b' 'before\\fafter'\n"),
 )

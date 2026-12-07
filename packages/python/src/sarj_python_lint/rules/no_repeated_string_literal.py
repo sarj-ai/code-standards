@@ -2,14 +2,12 @@ from __future__ import annotations
 
 import ast
 from collections import defaultdict
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -71,71 +69,56 @@ class NoRepeatedStringLiteral(Rule):
             "Cross-scope findings require credible SQL or an absolute route; identifier-like strings require an existing unique module constant.",
             "Prose, documentation scaffolding, annotations, tests, migrations, examples, generated files, match patterns, and f-string fragments are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="repeated-sql-across-functions",
+        examples={
+            "repeated-sql-across-functions": RuleExample(
                 title="SQL literal is copied across functions",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "queries.py",
-                        'def load(cursor):\n    cursor.execute("SELECT id, name, created_at FROM organization")\n\ndef refresh(cursor):\n    cursor.execute("SELECT id, name, created_at FROM organization")\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("queries.py"),
+                files={
+                    "queries.py": 'def load(cursor):\n    cursor.execute("SELECT id, name, created_at FROM organization")\n\ndef refresh(cursor):\n    cursor.execute("SELECT id, name, created_at FROM organization")\n'
+                },
+                focus_path="queries.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="shared-sql-module-constant",
+            "shared-sql-module-constant": RuleExample(
                 title="Functions reuse one SQL constant",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "queries.py",
-                        '_SELECT_ORGANIZATIONS = "SELECT id, name, created_at FROM organization"\n\ndef load(cursor):\n    cursor.execute(_SELECT_ORGANIZATIONS)\n\ndef refresh(cursor):\n    cursor.execute(_SELECT_ORGANIZATIONS)\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("queries.py"),
+                files={
+                    "queries.py": '_SELECT_ORGANIZATIONS = "SELECT id, name, created_at FROM organization"\n\ndef load(cursor):\n    cursor.execute(_SELECT_ORGANIZATIONS)\n\ndef refresh(cursor):\n    cursor.execute(_SELECT_ORGANIZATIONS)\n'
+                },
+                focus_path="queries.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="safe-autofix-subset",
+            "safe-autofix-subset": RuleExample(
                 title="Length-only copies reuse an existing local shared binding",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/queries.py",
-                        "def length_contracts():\n"
-                        "    query = 'SELECT id, name, created_at FROM organization'\n"
-                        "    def _canonical():\n"
-                        "        return len(query)\n"
-                        "    def _first():\n"
-                        "        return len('SELECT id, name, created_at FROM organization')\n"
-                        "    def _second():\n"
-                        "        return len('SELECT id, name, created_at FROM organization')\n"
-                        "    return (_canonical(), _first(), _second())\n",
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/queries.py",
-                        "def length_contracts():\n"
-                        "    query = 'SELECT id, name, created_at FROM organization'\n"
-                        "    def _canonical():\n"
-                        "        return len(query)\n"
-                        "    def _first():\n"
-                        "        return len(query)\n"
-                        "    def _second():\n"
-                        "        return len(query)\n"
-                        "    return (_canonical(), _first(), _second())\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/queries.py"),
+                files={
+                    "app/queries.py": "def length_contracts():\n"
+                    "    query = 'SELECT id, name, created_at FROM organization'\n"
+                    "    def _canonical():\n"
+                    "        return len(query)\n"
+                    "    def _first():\n"
+                    "        return len('SELECT id, name, created_at FROM organization')\n"
+                    "    def _second():\n"
+                    "        return len('SELECT id, name, created_at FROM organization')\n"
+                    "    return (_canonical(), _first(), _second())\n"
+                },
+                fixed_files={
+                    "app/queries.py": "def length_contracts():\n"
+                    "    query = 'SELECT id, name, created_at FROM organization'\n"
+                    "    def _canonical():\n"
+                    "        return len(query)\n"
+                    "    def _first():\n"
+                    "        return len(query)\n"
+                    "    def _second():\n"
+                    "        return len(query)\n"
+                    "    return (_canonical(), _first(), _second())\n"
+                },
+                focus_path="app/queries.py",
                 expected_count=2,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -42,26 +40,24 @@ class PreferRuntimeValidation(Rule):
             "Shadowed or mutated imports, dynamic namespaces, wildcard imports, generated/vendor files and unresolved imported application aliases abstain. Boolean predicates and TypeIs are outside this policy; existing guard correctness rules still check unsafe narrowing.",
             "No automatic rewrite: validated values, boolean predicates and rejecting parsers have different APIs and error behavior. Runtime validation must actually inspect or construct the accepted value.",
         ),
-        examples=(
-            RuleExample(
-                example_id="type-guard-assertion",
+        examples={
+            "type-guard-assertion": RuleExample(
                 title="A claimed narrowing is not a schema validator",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/records.py", _BAD),),
-                focus_path=PurePosixPath("app/records.py"),
+                files={"app/records.py": _BAD},
+                focus_path="app/records.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="validated-result",
+            "validated-result": RuleExample(
                 title="Return a validated domain value",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/records.py", _GOOD),),
-                focus_path=PurePosixPath("app/records.py"),
+                files={"app/records.py": _GOOD},
+                focus_path="app/records.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

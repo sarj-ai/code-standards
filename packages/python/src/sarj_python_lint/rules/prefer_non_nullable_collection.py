@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -58,38 +56,30 @@ class PreferNonNullableCollection(Rule):
             "Only undecorated module functions and constructors without a non-object base are checked for nullable list parameters defaulted to None.",
             "The warning requires a syntax-proven `items or []` normalization, either as the only read or as the first assignment; tests, generated code, ambiguous imports, guards, and conditional expressions are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="collapsed-nullable-list",
+        examples={
+            "collapsed-nullable-list": RuleExample(
                 title="Nullable list is immediately collapsed to an empty list",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/resolver.py",
-                        "def resolve(candidates: list[str] | None = None) -> list[str]:\n    return candidates or []\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/resolver.py"),
+                files={
+                    "app/resolver.py": "def resolve(candidates: list[str] | None = None) -> list[str]:\n    return candidates or []\n"
+                },
+                focus_path="app/resolver.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="immutable-empty-input",
+            "immutable-empty-input": RuleExample(
                 title="Immutable empty default keeps omission non-nullable",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/resolver.py",
-                        "from collections.abc import Sequence\n\n"
-                        "def resolve(candidates: Sequence[str] = ()) -> list[str]:\n"
-                        "    return list(candidates)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/resolver.py"),
+                files={
+                    "app/resolver.py": "from collections.abc import Sequence\n\n"
+                    "def resolve(candidates: Sequence[str] = ()) -> list[str]:\n"
+                    "    return list(candidates)\n"
+                },
+                focus_path="app/resolver.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

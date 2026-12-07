@@ -4,14 +4,12 @@ from abc import ABC, abstractmethod
 import ast
 from dataclasses import dataclass, field
 from enum import StrEnum
-from pathlib import Path
 import re
 from typing import TYPE_CHECKING, ClassVar, Final, final
 
 from sarj_rule_contracts import (
     AutofixPolicy as AutofixPolicy,
     DiagnosticSeverity as DiagnosticSeverity,
-    ExampleFile as ExampleFile,
     ExampleOutcome as ExampleOutcome,
     NativeRuleSpec as NativeRuleSpec,
     RuleCategory as RuleCategory,
@@ -27,6 +25,7 @@ from sarj_python_lint.suppression_policy import PROTECTED_SUPPRESSION_CODES
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
+    from pathlib import Path
 
     from sarj_python_lint._analysis_session import AnalysisSession
     from sarj_python_lint._file_context import PythonFileContext
@@ -198,9 +197,9 @@ class Rule(ABC):
         )
 
     @classmethod
-    def public_examples(cls) -> tuple[RuleExample, ...]:
+    def public_examples(cls) -> Mapping[str, RuleExample]:
         spec = cls.native_spec()
-        return () if spec is None else spec.public_examples
+        return {} if spec is None else spec.public_examples
 
 
 class ProjectRule(Rule, ABC):

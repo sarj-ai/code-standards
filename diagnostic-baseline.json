@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "provenance": {
-    "bundleVersion": "9.292.0",
+    "bundleVersion": "9.293.0",
     "consumerBaseSha": "245c49b80106a00586a4fb690546ad66dd0833b5",
-    "catalogDigest": "e699975ce77ad16b316783e3a6403745fb973851ed3a08a7092066d913bf94ea"
+    "catalogDigest": "e5854215ee4c514b663f2fa8ac87a1e4d7ec32460b04077dc3a3994f4b608d02"
   },
   "diagnostics": [
     {
@@ -1775,90 +1775,6 @@
       "source": "sarj-python-lint",
       "ruleId": "inline-single-use-local",
       "path": "packages/standards/src/sarj_standards/libs/staged_git.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "3735ef0c39bf2c3f2ec7512eeb59c778b7b36d2b0ee6a17758fa369dfd16e8e9",
-      "source": "sarj-python-lint",
-      "ruleId": "no-custom-control-flow-exception",
-      "path": "packages/contracts/src/sarj_rule_contracts/contracts.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "6268eb4909d47b7c5c4873f9840c0f41254adcdc7bd0d112c9ba9ad02741b017",
-      "source": "sarj-python-lint",
-      "ruleId": "no-custom-control-flow-exception",
-      "path": "packages/contracts/src/sarj_rule_contracts/contracts.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "808897c10a9043eff55bfbed374d2401c295e89180116cb41ab4528d41376c77",
-      "source": "sarj-python-lint",
-      "ruleId": "no-custom-control-flow-exception",
-      "path": "packages/contracts/src/sarj_rule_contracts/contracts.py",
-      "count": 3
-    },
-    {
-      "fingerprint": "8a2c57c59077e26aea57d53ff456e0cee5401c119bd0f9617f298696713ba1c7",
-      "source": "sarj-python-lint",
-      "ruleId": "no-custom-control-flow-exception",
-      "path": "packages/contracts/src/sarj_rule_contracts/contracts.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "8abdf7ddd19d80226492a10c82483a3b557092e96290cc7159060255dab95552",
-      "source": "sarj-python-lint",
-      "ruleId": "no-custom-control-flow-exception",
-      "path": "packages/contracts/src/sarj_rule_contracts/contracts.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "b6d13b32e99753b5ecf2b817c661eae3042d35be438196a93c19294d55a3acda",
-      "source": "sarj-python-lint",
-      "ruleId": "no-custom-control-flow-exception",
-      "path": "packages/contracts/src/sarj_rule_contracts/contracts.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "b8ae223dd6091f922a36421b936458c050eac043518f1ac6bdccaabf5dfd8e89",
-      "source": "sarj-python-lint",
-      "ruleId": "no-custom-control-flow-exception",
-      "path": "packages/contracts/src/sarj_rule_contracts/contracts.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "c0578e050d8854f6cfccdbc68b080c4db439e93a8b7d2058d5f05733759e2ca6",
-      "source": "sarj-python-lint",
-      "ruleId": "no-custom-control-flow-exception",
-      "path": "packages/contracts/src/sarj_rule_contracts/contracts.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "e5cc7e705c14ce85cf674ca0e326621fd8c52b7777ddd6ebf6ed89dc1d09a704",
-      "source": "sarj-python-lint",
-      "ruleId": "no-custom-control-flow-exception",
-      "path": "packages/contracts/src/sarj_rule_contracts/contracts.py",
-      "count": 2
-    },
-    {
-      "fingerprint": "f076da8fa9f032c128c9ab3ad80e7cf5213032b8c071cc8004cc2e9331f0972e",
-      "source": "sarj-python-lint",
-      "ruleId": "no-custom-control-flow-exception",
-      "path": "packages/contracts/src/sarj_rule_contracts/contracts.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "f1a0207677bb1d5ff3cbd9a0335b52c8e5e5402d07cafc172766e9fcb0b1dd73",
-      "source": "sarj-python-lint",
-      "ruleId": "no-custom-control-flow-exception",
-      "path": "packages/contracts/src/sarj_rule_contracts/contracts.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "2cd464d4e218ea2fb9f3a069da1f77bb1139a29003edd692f323b4e30d54c8f3",
-      "source": "sarj-python-lint",
-      "ruleId": "no-custom-control-flow-exception",
-      "path": "packages/python/src/sarj_python_lint/application_logging.py",
       "count": 1
     },
     {
@@ -3945,7 +3861,21 @@
       "source": "sarj-python-lint",
       "ruleId": "prefer-explicit-value-model-construction",
       "path": "packages/contracts/src/sarj_rule_contracts/contracts.py",
-      "count": 10
+      "count": 6
+    },
+    {
+      "fingerprint": "0aa570710c1530fb0cd63dd25be6d23ac55dbafba684918c5ab1a84630649d79",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-typed-settings-field",
+      "path": "packages/contracts/src/sarj_rule_contracts/contracts.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "8204339b5afcbf5176c4e56f70a730a96979d06094865b2422baeab496a0578f",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-unique-collection-type",
+      "path": "packages/contracts/src/sarj_rule_contracts/contracts.py",
+      "count": 3
     },
     {
       "fingerprint": "61b882352096ab4f4948cfffe783f809799c695a42b7cae6042f23643a35e75d",
@@ -4669,13 +4599,6 @@
       "count": 1
     },
     {
-      "fingerprint": "0aa570710c1530fb0cd63dd25be6d23ac55dbafba684918c5ab1a84630649d79",
-      "source": "sarj-python-lint",
-      "ruleId": "prefer-typed-settings-field",
-      "path": "packages/contracts/src/sarj_rule_contracts/contracts.py",
-      "count": 1
-    },
-    {
       "fingerprint": "219e2bd2ed968085a19dfbb20017f8f5d2b3d19bd019c574a4c48e672871ec49",
       "source": "sarj-python-lint",
       "ruleId": "prefer-typed-settings-field",
@@ -5213,13 +5136,6 @@
       "ruleId": "prefer-typed-settings-field",
       "path": "packages/standards/tests/test_source_schema_reuse.py",
       "count": 1
-    },
-    {
-      "fingerprint": "8204339b5afcbf5176c4e56f70a730a96979d06094865b2422baeab496a0578f",
-      "source": "sarj-python-lint",
-      "ruleId": "prefer-unique-collection-type",
-      "path": "packages/contracts/src/sarj_rule_contracts/contracts.py",
-      "count": 3
     },
     {
       "fingerprint": "150108ce429a46cf5c23e2b03e9201cfd817aa6749f6ffb116232afef18b47a2",

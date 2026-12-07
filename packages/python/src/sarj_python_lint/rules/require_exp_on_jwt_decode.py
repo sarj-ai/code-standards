@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -55,65 +53,46 @@ class RequireExpOnJwtDecode(Rule):
             "A verifier that enforces its own lifetime from `iat` instead still needs an exact suppression with that reason.",
             "Tests and generated files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="exp-optional",
+        examples={
+            "exp-optional": RuleExample(
                 title="A token without exp is accepted",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "auth.py",
-                        "import jwt\n\n\ndef claims(token: str, key: str) -> dict[str, object]:\n"
-                        "    return jwt.decode(token, key, algorithms=['HS256'])\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("auth.py"),
+                files={
+                    "auth.py": "import jwt\n\n\ndef claims(token: str, key: str) -> dict[str, object]:\n"
+                    "    return jwt.decode(token, key, algorithms=['HS256'])\n"
+                },
+                focus_path="auth.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="exp-required",
+            "exp-required": RuleExample(
                 title="The verifier requires exp",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "auth.py",
-                        "import jwt\n\n\ndef claims(token: str, key: str) -> dict[str, object]:\n"
-                        "    return jwt.decode(token, key, algorithms=['HS256'], options={'require': ['exp']})\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("auth.py"),
+                files={
+                    "auth.py": "import jwt\n\n\ndef claims(token: str, key: str) -> dict[str, object]:\n"
+                    "    return jwt.decode(token, key, algorithms=['HS256'], options={'require': ['exp']})\n"
+                },
+                focus_path="auth.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="safe-autofix-subset",
+            "safe-autofix-subset": RuleExample(
                 title="A proven subset has a convergent automatic fix",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        (
-                            "import jwt\n"
-                            "def claims(token, key):\n"
-                            "    return jwt.decode(token, key, algorithms=['HS256'])\n"
-                        ),
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        (
-                            "import jwt\n"
-                            "def claims(token, key):\n"
-                            "    return jwt.decode(token, key, algorithms=['HS256'], options={'require': ['exp']})\n"
-                        ),
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "import jwt\n"
+                    "def claims(token, key):\n"
+                    "    return jwt.decode(token, key, algorithms=['HS256'])\n"
+                },
+                fixed_files={
+                    "app/service.py": "import jwt\n"
+                    "def claims(token, key):\n"
+                    "    return jwt.decode(token, key, algorithms=['HS256'], options={'require': ['exp']})\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

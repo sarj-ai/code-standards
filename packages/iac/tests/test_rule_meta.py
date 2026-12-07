@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 import warnings
 
 import pytest
+from sarj_rule_contracts import relative_path
 
-from sarj_iac_lint.rule_base import ExampleFile, ExampleOutcome, Rule, RuleExample
+from sarj_iac_lint.rule_base import ExampleOutcome, Rule, RuleExample
 from sarj_iac_lint.rules import REGISTRY
 
 
@@ -50,7 +50,7 @@ def test_authored_rule_documentation_contract_is_valid_warning_first() -> None:
         assert spec.rule_id == rule_id
         assert spec.code == REGISTRY[rule_id].code
         assert spec.summary == REGISTRY[rule_id].description
-        assert {example.outcome for example in spec.public_examples} == {"match", "no-match"}
+        assert {example.outcome for example in spec.public_examples.values()} == {"match", "no-match"}
 
     missing = sorted(set(REGISTRY) - set(documented))
     if missing:
@@ -62,23 +62,22 @@ def test_authored_rule_documentation_contract_is_valid_warning_first() -> None:
 
 def test_rule_examples_are_private_by_default_path_aware_and_multi_file() -> None:
     example = RuleExample(
-        example_id="module-and-root",
         title="Multi-file IaC fixture",
         outcome=ExampleOutcome.NO_MATCH,
-        files=(
-            ExampleFile.iac("modules/storage/main.tf", 'resource "null_resource" "module" {}\n'),
-            ExampleFile.iac("main.tf", 'module "storage" { source = "./modules/storage" }\n'),
-        ),
-        focus_path=PurePosixPath("main.tf"),
+        files={
+            "modules/storage/main.tf": 'resource "null_resource" "module" {}\n',
+            "main.tf": 'module "storage" { source = "./modules/storage" }\n',
+        },
+        focus_path="main.tf",
         expected_count=0,
     )
 
     assert example.public is False
-    assert example.focus_file.path == PurePosixPath("main.tf")
+    assert example.focus_path == "main.tf"
     assert len(example.files) == 2
 
 
 @pytest.mark.parametrize("path", ["/private/main.tf", "../outside.tf", "modules/../../outside.tf"])
 def test_rule_example_files_reject_unsafe_paths(path: str) -> None:
     with pytest.raises(ValueError, match="safe relative paths"):
-        ExampleFile.iac(path, 'resource "null_resource" "example" {}\n')
+        relative_path(path)

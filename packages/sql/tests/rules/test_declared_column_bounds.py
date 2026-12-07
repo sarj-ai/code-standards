@@ -20,11 +20,11 @@ def _check(source: str, path: Path = _PATH) -> list[Diagnostic]:
 
 @pytest.mark.parametrize(
     "example",
-    DeclaredColumnBounds.public_examples(),
-    ids=tuple(item.example_id for item in DeclaredColumnBounds.public_examples()),
+    tuple(DeclaredColumnBounds.public_examples().values()),
+    ids=tuple(DeclaredColumnBounds.public_examples()),
 )
 def test_documented_examples(example: RuleExample) -> None:
-    assert len(_check(example.focus_file.source, Path(example.focus_file.path))) == example.expected_count
+    assert len(_check(example.focus_source, Path(example.focus_path))) == example.expected_count
 
 
 def test_reports_declared_retry_count_and_interval_ranges_with_correct_locations() -> None:

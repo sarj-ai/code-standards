@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -9,7 +8,6 @@ from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -98,26 +96,24 @@ class StableRetryIdempotencyKey(ProjectRule):
             ),
             "Indirect requests, dynamic policies and endpoint-specific deduplication guarantees require review.",
         ),
-        examples=(
-            RuleExample(
-                example_id="uuid-regenerated-inside-attempt",
+        examples={
+            "uuid-regenerated-inside-attempt": RuleExample(
                 title="The write sends a different idempotency key on each attempt",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/operations.py", _BAD),),
-                focus_path=PurePosixPath("app/operations.py"),
+                files={"app/operations.py": _BAD},
+                focus_path="app/operations.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="uuid-created-before-retry",
+            "uuid-created-before-retry": RuleExample(
                 title="The caller allocates a key shared by every attempt",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/operations.py", _GOOD),),
-                focus_path=PurePosixPath("app/operations.py"),
+                files={"app/operations.py": _GOOD},
+                focus_path="app/operations.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

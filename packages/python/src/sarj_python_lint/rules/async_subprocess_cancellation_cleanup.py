@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -57,26 +55,24 @@ class AsyncSubprocessCancellationCleanup(Rule):
             "Visible os child-reaper imports/calls and SIGCHLD ownership exclude the file using the existing subprocess ownership proof. Native API replacement, frame/module introspection, code mutation and bound attribute setters invalidate provenance.",
             "Cross-function lifecycle, fields, dynamic mutation, arbitrary exit paths and generated files are not analyzed. Choosing termination, escalation, process groups and pipe handling requires the application's ownership policy; no automatic rewrite is provided.",
         ),
-        examples=(
-            RuleExample(
-                example_id="async-wait-without-cancellation-cleanup",
+        examples={
+            "async-wait-without-cancellation-cleanup": RuleExample(
                 title="Cancelling communication can leave the owned child running",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/processes.py", _BAD),),
-                focus_path=PurePosixPath("app/processes.py"),
+                files={"app/processes.py": _BAD},
+                focus_path="app/processes.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="async-child-cancellation-cleanup",
+            "async-child-cancellation-cleanup": RuleExample(
                 title="Settle the owned child before propagating cancellation",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/processes.py", _GOOD),),
-                focus_path=PurePosixPath("app/processes.py"),
+                files={"app/processes.py": _GOOD},
+                focus_path="app/processes.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

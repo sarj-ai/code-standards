@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -117,38 +115,36 @@ class NoRecordingStore(ProjectRule):
                 "rewrite."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="recording-persistence",
+        examples={
+            "recording-persistence": RuleExample(
                 title="A recording class replaces the PostgreSQL store",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python("app/__init__.py", '"""Application."""\n'),
-                    ExampleFile.python("app/contract.py", _CONTRACT),
-                    ExampleFile.python("app/psql.py", _PSQL),
-                    ExampleFile.python("tests/__init__.py", '"""Tests."""\n'),
-                    ExampleFile.python("tests/task_store.py", _BAD),
-                ),
-                focus_path=PurePosixPath("tests/task_store.py"),
+                files={
+                    "app/__init__.py": '"""Application."""\n',
+                    "app/contract.py": _CONTRACT,
+                    "app/psql.py": _PSQL,
+                    "tests/__init__.py": '"""Tests."""\n',
+                    "tests/task_store.py": _BAD,
+                },
+                focus_path="tests/task_store.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="injected-spy",
+            "injected-spy": RuleExample(
                 title="The test spies on the real store",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python("app/__init__.py", '"""Application."""\n'),
-                    ExampleFile.python("app/contract.py", _CONTRACT),
-                    ExampleFile.python("app/psql.py", _PSQL),
-                    ExampleFile.python("tests/__init__.py", '"""Tests."""\n'),
-                    ExampleFile.python("tests/test_task_store.py", _GOOD),
-                ),
-                focus_path=PurePosixPath("tests/test_task_store.py"),
+                files={
+                    "app/__init__.py": '"""Application."""\n',
+                    "app/contract.py": _CONTRACT,
+                    "app/psql.py": _PSQL,
+                    "tests/__init__.py": '"""Tests."""\n',
+                    "tests/test_task_store.py": _GOOD,
+                },
+                focus_path="tests/test_task_store.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

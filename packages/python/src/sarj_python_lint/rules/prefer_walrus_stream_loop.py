@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, Literal, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -46,108 +44,77 @@ class PreferWalrusStreamLoop(Rule):
             "Tests, generated files, comments attached to or separating the matched statements, blank lines, type comments, rewrites over 100 columns, loop or guard `else` clauses, and empty rewritten bodies are excluded.",
             "The producer receiver is not resolved; calls and awaited calls are accepted when the surrounding loop shape is otherwise exact.",
         ),
-        examples=(
-            RuleExample(
-                example_id="explicit-stream-break",
+        examples={
+            "explicit-stream-break": RuleExample(
                 title="Stream loop assigns and then breaks",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/stream.py",
-                        "while True:\n"
-                        "    chunk = stream.read(8192)\n"
-                        "    if not chunk:\n"
-                        "        break\n"
-                        "    process(chunk)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/stream.py"),
+                files={
+                    "app/stream.py": "while True:\n"
+                    "    chunk = stream.read(8192)\n"
+                    "    if not chunk:\n"
+                    "        break\n"
+                    "    process(chunk)\n"
+                },
+                focus_path="app/stream.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="conditional-stream-binding",
+            "conditional-stream-binding": RuleExample(
                 title="Stream loop binds in its condition",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/stream.py",
-                        "while (chunk := stream.read(8192)):\n    process(chunk)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/stream.py"),
+                files={"app/stream.py": "while (chunk := stream.read(8192)):\n    process(chunk)\n"},
+                focus_path="app/stream.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="explicit-none-sentinel-break",
+            "explicit-none-sentinel-break": RuleExample(
                 title="Producer loop preserves a None sentinel",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/messages.py",
-                        "while True:\n"
-                        "    message = receive()\n"
-                        "    if message is None:\n"
-                        "        break\n"
-                        "    consume(message)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/messages.py"),
+                files={
+                    "app/messages.py": "while True:\n"
+                    "    message = receive()\n"
+                    "    if message is None:\n"
+                    "        break\n"
+                    "    consume(message)\n"
+                },
+                focus_path="app/messages.py",
                 expected_count=1,
                 scenario="none-sentinel",
                 public=True,
             ),
-            RuleExample(
-                example_id="conditional-none-sentinel-binding",
+            "conditional-none-sentinel-binding": RuleExample(
                 title="Named-expression loop keeps accepting falsy messages",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/messages.py",
-                        "while (message := receive()) is not None:\n    consume(message)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/messages.py"),
+                files={"app/messages.py": "while (message := receive()) is not None:\n    consume(message)\n"},
+                focus_path="app/messages.py",
                 expected_count=0,
                 scenario="none-sentinel",
                 public=True,
             ),
-            RuleExample(
-                example_id="safe-autofix-subset",
+            "safe-autofix-subset": RuleExample(
                 title="A proven subset has a convergent automatic fix",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        (
-                            "def consume(read):\n"
-                            "    result = []\n"
-                            "    while True:\n"
-                            "        chunk = read()\n"
-                            "        if chunk is None:\n"
-                            "            break\n"
-                            "        result.append(chunk)\n"
-                            "    return result\n"
-                        ),
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        (
-                            "def consume(read):\n"
-                            "    result = []\n"
-                            "    while (chunk := read()) is not None:\n"
-                            "        result.append(chunk)\n"
-                            "    return result\n"
-                        ),
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "def consume(read):\n"
+                    "    result = []\n"
+                    "    while True:\n"
+                    "        chunk = read()\n"
+                    "        if chunk is None:\n"
+                    "            break\n"
+                    "        result.append(chunk)\n"
+                    "    return result\n"
+                },
+                fixed_files={
+                    "app/service.py": "def consume(read):\n"
+                    "    result = []\n"
+                    "    while (chunk := read()) is not None:\n"
+                    "        result.append(chunk)\n"
+                    "    return result\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

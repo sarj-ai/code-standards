@@ -29,11 +29,11 @@ def test_error_policy_blocks_and_allows_exact_exception(rule_id: RuleId, tmp_pat
     rule = REGISTRY[rule_id]
     assert rule.documentation is not None
     assert rule.documentation.default_level is Severity.ERROR
-    example = next(item for item in rule.public_examples() if item.expected_count)
-    for item in example.files:
-        path = tmp_path / item.path
+    example = next(item for item in rule.public_examples().values() if item.expected_count)
+    for item_path, item_source in example.files.items():
+        path = tmp_path / item_path
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(item.source)
+        path.write_text(item_source)
     focus = tmp_path / example.focus_path
     findings = analyze([rule_id], [focus])
     assert len(findings) == example.expected_count

@@ -3,13 +3,11 @@ from __future__ import annotations
 import ast
 from collections import defaultdict
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Literal, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -114,26 +112,24 @@ class PreferCoordinatedStateOwner(Rule):
             "The rule does not prove atomic updates, equal key sets, reachable paths, cross-module ownership or runtime value types. Calls can raise and async callbacks can interleave. Explicit await/yield or implicit async-comprehension suspension inside an operation, or any intervening statement, prevents a group. Helper-mediated coordination and independently removed entries remain unsupported. Mirrored indexes or protocol-mandated stores can legitimately match; use a reasoned exact-code suppression after review.",
             "No automatic owner migration is safe: construction timing, identity, serializers, callback capture, exceptions and cancellation require scoped review. Existing model-union and task-cancellation rules retain their own contracts. This advisory never authorizes deleting state or cleanup.",
         ),
-        examples=(
-            RuleExample(
-                example_id="coordinated-playback-bookkeeping",
+        examples={
+            "coordinated-playback-bookkeeping": RuleExample(
                 title="Observer and playback entries repeat paired bookkeeping",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("playback.py", _BAD),),
-                focus_path=PurePosixPath("playback.py"),
+                files={"playback.py": _BAD},
+                focus_path="playback.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="one-typed-playback-owner",
+            "one-typed-playback-owner": RuleExample(
                 title="One typed entry retains both task identities",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("playback.py", _GOOD),),
-                focus_path=PurePosixPath("playback.py"),
+                files={"playback.py": _GOOD},
+                focus_path="playback.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

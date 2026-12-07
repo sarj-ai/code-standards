@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from pathlib import PurePosixPath
 import re
 from types import MappingProxyType
 from typing import TYPE_CHECKING, final, override
@@ -14,7 +13,6 @@ from sarj_iac_lint._hcl import (
 from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -100,92 +98,76 @@ class NoRedundantVariableValidation(Rule):
             ),
             "Detection covers .tf and .tf.json. Generated paths, fixtures and testdata are excluded. Safe block removal is limited to native .tf syntax.",
         ),
-        examples=(
-            RuleExample(
-                example_id="declared-string-conversion",
+        examples={
+            "declared-string-conversion": RuleExample(
                 title="String conversion repeats the declared string type",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "variables.tf",
-                        'variable "region" {\n'
-                        "  type = string\n"
-                        "  validation {\n"
-                        "    condition     = can(tostring(var.region))\n"
-                        '    error_message = "Region must be a string."\n'
-                        "  }\n"
-                        "}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("variables.tf"),
-                fixed_files=(ExampleFile.iac("variables.tf", 'variable "region" {\n  type = string\n\n\n\n\n}\n'),),
+                files={
+                    "variables.tf": 'variable "region" {\n'
+                    "  type = string\n"
+                    "  validation {\n"
+                    "    condition     = can(tostring(var.region))\n"
+                    '    error_message = "Region must be a string."\n'
+                    "  }\n"
+                    "}\n"
+                },
+                focus_path="variables.tf",
+                fixed_files={"variables.tf": 'variable "region" {\n  type = string\n\n\n\n\n}\n'},
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="string-domain-format",
+            "string-domain-format": RuleExample(
                 title="String validation enforces a narrower domain format",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "variables.tf",
-                        'variable "region" {\n'
-                        "  type = string\n"
-                        "  validation {\n"
-                        '    condition     = can(regex("^[a-z]+-[a-z]+[0-9]+$", var.region))\n'
-                        '    error_message = "Region must use the provider region format."\n'
-                        "  }\n"
-                        "}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("variables.tf"),
+                files={
+                    "variables.tf": 'variable "region" {\n'
+                    "  type = string\n"
+                    "  validation {\n"
+                    '    condition     = can(regex("^[a-z]+-[a-z]+[0-9]+$", var.region))\n'
+                    '    error_message = "Region must use the provider region format."\n'
+                    "  }\n"
+                    "}\n"
+                },
+                focus_path="variables.tf",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="non-nullable-boolean-domain",
+            "non-nullable-boolean-domain": RuleExample(
                 title="Boolean enumeration repeats a non-nullable boolean type",
                 outcome=ExampleOutcome.MATCH,
                 scenario="nullability",
-                files=(
-                    ExampleFile.iac(
-                        "variables.tf",
-                        'variable "enabled" {\n'
-                        "  type     = bool\n"
-                        "  nullable = false\n"
-                        "  validation {\n"
-                        "    condition     = contains([true, false], var.enabled)\n"
-                        '    error_message = "Enabled must be true or false."\n'
-                        "  }\n"
-                        "}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("variables.tf"),
+                files={
+                    "variables.tf": 'variable "enabled" {\n'
+                    "  type     = bool\n"
+                    "  nullable = false\n"
+                    "  validation {\n"
+                    "    condition     = contains([true, false], var.enabled)\n"
+                    '    error_message = "Enabled must be true or false."\n'
+                    "  }\n"
+                    "}\n"
+                },
+                focus_path="variables.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="nullable-boolean-null-guard",
+            "nullable-boolean-null-guard": RuleExample(
                 title="Boolean enumeration rejects an otherwise permitted null",
                 outcome=ExampleOutcome.NO_MATCH,
                 scenario="nullability",
-                files=(
-                    ExampleFile.iac(
-                        "variables.tf",
-                        'variable "enabled" {\n'
-                        "  type = bool\n"
-                        "  validation {\n"
-                        "    condition     = contains([true, false], var.enabled)\n"
-                        '    error_message = "Enabled must not be null."\n'
-                        "  }\n"
-                        "}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("variables.tf"),
+                files={
+                    "variables.tf": 'variable "enabled" {\n'
+                    "  type = bool\n"
+                    "  validation {\n"
+                    "    condition     = contains([true, false], var.enabled)\n"
+                    '    error_message = "Enabled must not be null."\n'
+                    "  }\n"
+                    "}\n"
+                },
+                focus_path="variables.tf",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

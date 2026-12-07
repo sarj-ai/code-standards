@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -55,31 +53,26 @@ class NoHttpExceptionInServices(Rule):
                 "and `except HTTPException` handlers are not reported."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="service-raises-http-exception",
+        examples={
+            "service-raises-http-exception": RuleExample(
                 title="A service raises an HTTP error",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/services/orders.py",
-                        f"{_SERVICE}        raise HTTPException(status_code=409, detail='order_shipped')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/services/orders.py"),
+                files={
+                    "app/services/orders.py": f"{_SERVICE}        raise HTTPException(status_code=409, detail='order_shipped')\n"
+                },
+                focus_path="app/services/orders.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="service-raises-domain-exception",
+            "service-raises-domain-exception": RuleExample(
                 title="A service raises a domain exception",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/services/orders.py", f"{_DOMAIN}        raise OrderShippedError\n"),),
-                focus_path=PurePosixPath("app/services/orders.py"),
+                files={"app/services/orders.py": f"{_DOMAIN}        raise OrderShippedError\n"},
+                focus_path="app/services/orders.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

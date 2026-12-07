@@ -23,11 +23,11 @@ def _check(source: str, path: Path = _PATH) -> list[Diagnostic]:
 
 @pytest.mark.parametrize(
     "example",
-    PreferConstrainedStatus.public_examples(),
-    ids=tuple(item.example_id for item in PreferConstrainedStatus.public_examples()),
+    tuple(PreferConstrainedStatus.public_examples().values()),
+    ids=tuple(PreferConstrainedStatus.public_examples()),
 )
 def test_documented_examples(example: RuleExample) -> None:
-    assert len(_check(example.focus_file.source, Path(example.focus_file.path))) == example.expected_count
+    assert len(_check(example.focus_source, Path(example.focus_path))) == example.expected_count
 
 
 @pytest.mark.parametrize(

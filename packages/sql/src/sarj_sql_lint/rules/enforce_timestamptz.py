@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from functools import lru_cache
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -14,7 +13,6 @@ from sarj_sql_lint._postgres_ctas import mask_copy_input
 from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -115,75 +113,56 @@ class EnforceTimestamptz(Rule):
             "Autofix only replaces an existing canonical timezone(INTERVAL '00:00', naive ISO literal cast) or equivalent AT TIME ZONE interval expression with the same validated literal and explicit +00 timestamptz cast. A pre-existing SELECT alias or canonical timestamptz column DEFAULT must preserve its output name/type. Session-zone conversions, text timezone names, unaliased results, dynamic values, precision modifiers and comments inside the expression remain manual.",
             "Complete parseable PostgreSQL statements distinguish identifier positions from type keywords, including exact lower-case quoted built-ins and pg_catalog qualification. Custom schemas and quoted mixed-case type names are not inferred. Fragments and unsupported procedural syntax retain unquoted lexical detection.",
         ),
-        examples=(
-            RuleExample(
-                example_id="safe-fixed-offset-literal",
+        examples={
+            "safe-fixed-offset-literal": RuleExample(
                 title="An existing fixed offset and output label preserve the instant contract",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/queries/literal.sql",
-                        "SELECT pg_catalog.timezone(INTERVAL '00:00', CAST('2000-01-01 00:00:00' AS pg_catalog.timestamp)) AS instant;\n",
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.sql(
-                        "supabase/queries/literal.sql",
-                        "SELECT CAST('2000-01-01 00:00:00+00' AS pg_catalog.timestamptz) AS instant;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/queries/literal.sql"),
+                files={
+                    "supabase/queries/literal.sql": "SELECT pg_catalog.timezone(INTERVAL '00:00', CAST('2000-01-01 00:00:00' AS pg_catalog.timestamp)) AS instant;\n"
+                },
+                fixed_files={
+                    "supabase/queries/literal.sql": "SELECT CAST('2000-01-01 00:00:00+00' AS pg_catalog.timestamptz) AS instant;\n"
+                },
+                focus_path="supabase/queries/literal.sql",
                 expected_count=1,
             ),
-            RuleExample(
-                example_id="naive-created-at",
+            "naive-created-at": RuleExample(
                 title="Naive timestamp column",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_orders.sql",
-                        "CREATE TABLE orders (created_at TIMESTAMP NOT NULL);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_orders.sql"),
+                files={"supabase/migrations/001_orders.sql": "CREATE TABLE orders (created_at TIMESTAMP NOT NULL);\n"},
+                focus_path="supabase/migrations/001_orders.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="timestamp-column-reference",
+            "timestamp-column-reference": RuleExample(
                 title="A column identifier does not declare a naive type",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.sql("supabase/queries/events.sql", "SELECT timestamp FROM events;\n"),),
-                focus_path=PurePosixPath("supabase/queries/events.sql"),
+                files={"supabase/queries/events.sql": "SELECT timestamp FROM events;\n"},
+                focus_path="supabase/queries/events.sql",
                 expected_count=0,
                 scenario="identifier-type",
                 public=True,
             ),
-            RuleExample(
-                example_id="timestamp-column-and-naive-cast",
+            "timestamp-column-and-naive-cast": RuleExample(
                 title="A column identifier does not hide a naive cast",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.sql("supabase/queries/events.sql", "SELECT timestamp::TIMESTAMP FROM events;\n"),),
-                focus_path=PurePosixPath("supabase/queries/events.sql"),
+                files={"supabase/queries/events.sql": "SELECT timestamp::TIMESTAMP FROM events;\n"},
+                focus_path="supabase/queries/events.sql",
                 expected_count=1,
                 scenario="identifier-type",
                 public=True,
             ),
-            RuleExample(
-                example_id="zoned-created-at",
+            "zoned-created-at": RuleExample(
                 title="Timestamp with time-zone semantics",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_orders.sql",
-                        "CREATE TABLE orders (created_at TIMESTAMPTZ NOT NULL);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_orders.sql"),
+                files={
+                    "supabase/migrations/001_orders.sql": "CREATE TABLE orders (created_at TIMESTAMPTZ NOT NULL);\n"
+                },
+                focus_path="supabase/migrations/001_orders.sql",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
 
     description = documentation.summary

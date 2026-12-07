@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -10,7 +9,6 @@ from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -74,38 +72,30 @@ class NoLiteralIdentityInAllowlist(Rule):
                 "they declare an audience rather than reference one."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="literal-email",
+        examples={
+            "literal-email": RuleExample(
                 title="An allowlist spells out a service account email",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'module "api" {\n  source          = "./api"\n'
-                        '  allowed_callers = ["caller@${var.project}.iam.gserviceaccount.com"]\n}\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'module "api" {\n  source          = "./api"\n'
+                    '  allowed_callers = ["caller@${var.project}.iam.gserviceaccount.com"]\n}\n'
+                },
+                focus_path="main.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="resource-reference",
+            "resource-reference": RuleExample(
                 title="An allowlist references the service account",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'module "api" {\n  source          = "./api"\n'
-                        "  allowed_callers = [google_service_account.caller.email]\n}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'module "api" {\n  source          = "./api"\n'
+                    "  allowed_callers = [google_service_account.caller.email]\n}\n"
+                },
+                focus_path="main.tf",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

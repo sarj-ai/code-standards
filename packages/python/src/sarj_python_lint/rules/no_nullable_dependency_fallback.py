@@ -3,13 +3,11 @@ from __future__ import annotations
 import ast
 from collections import Counter
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -74,38 +72,30 @@ class NoNullableDependencyFallback(Rule):
             "Callable use through a local assignment, annotation or None guard requires at most one body binding for that name and a call after the binding statement completes. Rebinding, deletion, imports, definitions, pattern or exception captures, global/nonlocal declarations and nested-scope bindings conservatively exclude that inference; direct inline calls remain independent. Settings provenance also excludes enclosing bindings and names written by a function declaring them global, while read-only global declarations remain valid.",
             "No autofix: removing explicit None acceptance changes the callable contract, and moving a fallback can change initialization timing or error handling.",
         ),
-        examples=(
-            RuleExample(
-                example_id="nullable-factory",
+        examples={
+            "nullable-factory": RuleExample(
                 title="Omission silently selects an implementation",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "def run(factory: Factory | None = None):\n    return (factory or DefaultFactory)()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "def run(factory: Factory | None = None):\n    return (factory or DefaultFactory)()\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="concrete-factory",
+            "concrete-factory": RuleExample(
                 title="The caller supplies a factory and can disable notifications",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "def run(factory: Factory):\n    return factory()\n\n"
-                        "def notify(sender: Sender | None, message: str):\n"
-                        "    if sender is not None:\n        sender.send(message)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "def run(factory: Factory):\n    return factory()\n\n"
+                    "def notify(sender: Sender | None, message: str):\n"
+                    "    if sender is not None:\n        sender.send(message)\n"
+                },
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

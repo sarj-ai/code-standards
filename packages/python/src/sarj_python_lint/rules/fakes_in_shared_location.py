@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -67,54 +65,42 @@ class FakesInSharedLocation(Rule):
             "Only top-level classes in test files with an explicit Fake, Stub, Mock, InMemory, Recording, or Scripted prefix are classified as doubles.",
             "conftest.py and conventional shared-support paths are already shared locations and are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="local-fake-service",
+        examples={
+            "local-fake-service": RuleExample(
                 title="A test module privately defines a named fake",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_checkout.py",
-                        "class FakePaymentGateway:\n    async def charge(self, amount: int) -> None:\n        pass\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_checkout.py"),
+                files={
+                    "tests/test_checkout.py": "class FakePaymentGateway:\n    async def charge(self, amount: int) -> None:\n        pass\n"
+                },
+                focus_path="tests/test_checkout.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="scenario-local-fake",
+            "scenario-local-fake": RuleExample(
                 title="A nested double is visibly coupled to one scenario",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_checkout.py",
-                        "def test_decline_retries_once():\n"
-                        "    class FakePaymentGateway:\n"
-                        "        async def charge(self, amount: int) -> None:\n"
-                        "            raise Declined()\n"
-                        "    assert retries(FakePaymentGateway()) == 1\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_checkout.py"),
+                files={
+                    "tests/test_checkout.py": "def test_decline_retries_once():\n"
+                    "    class FakePaymentGateway:\n"
+                    "        async def charge(self, amount: int) -> None:\n"
+                    "            raise Declined()\n"
+                    "    assert retries(FakePaymentGateway()) == 1\n"
+                },
+                focus_path="tests/test_checkout.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="shared-fake-service",
+            "shared-fake-service": RuleExample(
                 title="A shared support module owns the fake",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/fakes/payment.py",
-                        "class FakePaymentGateway:\n    async def charge(self, amount: int) -> None:\n        pass\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/fakes/payment.py"),
+                files={
+                    "tests/fakes/payment.py": "class FakePaymentGateway:\n    async def charge(self, amount: int) -> None:\n        pass\n"
+                },
+                focus_path="tests/fakes/payment.py",
                 expected_count=0,
                 public=False,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

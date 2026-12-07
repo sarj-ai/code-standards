@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -11,10 +11,10 @@ from sarj_standards.libs.linting.shell_ast import ShellSyntaxError
 from sarj_standards.libs.rules.contracts import (
     DefaultLevel,
     EvaluationCase,
-    ExampleFile,
     ExpectedOutcome,
     Language,
     RuleExample,
+    relative_path,
 )
 
 
@@ -44,98 +44,98 @@ SHELL_IAC_EVALUATION_CASES = (
         Language.CONFIG,
         "cat <<'DOC'\ngrep resource main.tf\nDOC\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("tests/policy.test.sh"),
+        relative_path("tests/policy.test.sh"),
     ),
     EvaluationCase(
         "longer-variable-is-not-tainted",
         Language.CONFIG,
         'source=$(cat main.tf)\ntest "$source_metadata" = ok\n',
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("tests/policy.test.sh"),
+        relative_path("tests/policy.test.sh"),
     ),
     EvaluationCase(
         "grep-pattern-looks-like-terraform-path",
         Language.CONFIG,
         "grep -q main.tf audit.log\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("tests/policy.test.sh"),
+        relative_path("tests/policy.test.sh"),
     ),
     EvaluationCase(
         "rg-pattern-looks-like-terraform-path",
         Language.CONFIG,
         "rg main.tf audit.log\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("tests/policy.test.sh"),
+        relative_path("tests/policy.test.sh"),
     ),
     EvaluationCase(
         "sed-expression-looks-like-terraform-path",
         Language.CONFIG,
         "sed -e main.tf audit.log\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("tests/policy.test.sh"),
+        relative_path("tests/policy.test.sh"),
     ),
     EvaluationCase(
         "awk-program-looks-like-terraform-path",
         Language.CONFIG,
         "awk main.tf audit.log\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("tests/policy.test.sh"),
+        relative_path("tests/policy.test.sh"),
     ),
     EvaluationCase(
         "pipeline-prints-terraform-filename",
         Language.CONFIG,
         "printf main.tf | grep -q main\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("tests/policy.test.sh"),
+        relative_path("tests/policy.test.sh"),
     ),
     EvaluationCase(
         "terraform-path-variable-input",
         Language.CONFIG,
         'source_path=iac/main.tf\ngrep -q resource "$source_path"\n',
         ExpectedOutcome.MATCH,
-        PurePosixPath("tests/policy.test.sh"),
+        relative_path("tests/policy.test.sh"),
     ),
     EvaluationCase(
         "continued-terraform-input",
         Language.CONFIG,
         "grep -q resource \\\n  iac/main.tf\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath("tests/policy.test.sh"),
+        relative_path("tests/policy.test.sh"),
     ),
     EvaluationCase(
         "terraform-path-variable-content-flow",
         Language.CONFIG,
         'source_path=iac/main.tf\nsource_text="$(cat "$source_path")"\n[[ "$source_text" == *resource* ]]\n',
         ExpectedOutcome.MATCH,
-        PurePosixPath("tests/policy.test.sh"),
+        relative_path("tests/policy.test.sh"),
     ),
     EvaluationCase(
         "direct-command-substitution-in-double-bracket",
         Language.CONFIG,
         "[[ $(cat iac/main.tf) == *resource* ]]\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath("tests/policy.test.sh"),
+        relative_path("tests/policy.test.sh"),
     ),
     EvaluationCase(
         "direct-command-substitution-in-test",
         Language.CONFIG,
         'test -n "$(cat iac/main.tf)"\n',
         ExpectedOutcome.MATCH,
-        PurePosixPath("tests/policy.test.sh"),
+        relative_path("tests/policy.test.sh"),
     ),
     EvaluationCase(
         "unrelated-command-substitution-with-iac-looking-pattern",
         Language.CONFIG,
         "[[ $(cat audit.log) == *main.tf* ]]\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("tests/policy.test.sh"),
+        relative_path("tests/policy.test.sh"),
     ),
     EvaluationCase(
         "structured-plan-command-substitution",
         Language.CONFIG,
         'test -n "$(terraform show -json plan.out)"\n',
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("tests/policy.test.sh"),
+        relative_path("tests/policy.test.sh"),
     ),
 )
 
@@ -145,56 +145,56 @@ MARKDOWN_HIDDEN_COMMENT_CASES = (
         Language.MARKDOWN,
         "<!--\n## Legacy setup\nUse the retired command.\n-->\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath("README.md"),
+        relative_path("README.md"),
     ),
     EvaluationCase(
         "hidden-heading-single-line",
         Language.MARKDOWN,
         "<!-- ## Legacy setup -->\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath("README.md"),
+        relative_path("README.md"),
     ),
     EvaluationCase(
         "ordinary-hidden-template-instruction",
         Language.MARKDOWN,
         "<!-- Explain why this change is needed. -->\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".github/pull_request_template.md"),
+        relative_path(".github/pull_request_template.md"),
     ),
     EvaluationCase(
         "heading-example-in-fence",
         Language.MARKDOWN,
         "```markdown\n<!-- ## Legacy setup -->\n```\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("README.md"),
+        relative_path("README.md"),
     ),
     EvaluationCase(
         "heading-example-in-indented-code",
         Language.MARKDOWN,
         "    <!-- ## Legacy setup -->\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("README.md"),
+        relative_path("README.md"),
     ),
     EvaluationCase(
         "unclosed-html-comment",
         Language.MARKDOWN,
         "<!--\n## Legacy setup\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("README.md"),
+        relative_path("README.md"),
     ),
     EvaluationCase(
         "protected-external-constraint",
         Language.MARKDOWN,
         "<!--\n## Compatibility workaround\nRequired by https://vendor.example/spec.\n-->\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("README.md"),
+        relative_path("README.md"),
     ),
     EvaluationCase(
         "markdownlint-directive",
         Language.MARKDOWN,
         "<!-- markdownlint-disable MD025\n# Generated title\n-->\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("README.md"),
+        relative_path("README.md"),
     ),
 )
 
@@ -204,105 +204,105 @@ EXACT_CONFIG_RESTATEMENT_CASES = (
         Language.CONFIG,
         "# Retry count is 3\nretry_count = 3\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath("config.toml"),
+        relative_path("config.toml"),
     ),
     EvaluationCase(
         "yaml-exact-restatement",
         Language.CONFIG,
         "# Deploy environment equals production\ndeploy-environment: production\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath("config.yaml"),
+        relative_path("config.yaml"),
     ),
     EvaluationCase(
         "quoted-scalar-restatement",
         Language.CONFIG,
         '# Environment is production\nenvironment = "production"\n',
         ExpectedOutcome.MATCH,
-        PurePosixPath("config.toml"),
+        relative_path("config.toml"),
     ),
     EvaluationCase(
         "rationale-adds-information",
         Language.CONFIG,
         "# Keep three retries because the upstream API is eventually consistent.\nretry_count = 3\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("config.toml"),
+        relative_path("config.toml"),
     ),
     EvaluationCase(
         "value-does-not-match",
         Language.CONFIG,
         "# Retry count is 5\nretry_count = 3\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("config.toml"),
+        relative_path("config.toml"),
     ),
     EvaluationCase(
         "comment-has-extra-fact",
         Language.CONFIG,
         "# Retry count is 3 for transient failures\nretry_count = 3\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("config.toml"),
+        relative_path("config.toml"),
     ),
     EvaluationCase(
         "blank-line-breaks-attachment",
         Language.CONFIG,
         "# Retry count is 3\n\nretry_count = 3\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("config.toml"),
+        relative_path("config.toml"),
     ),
     EvaluationCase(
         "collection-value-is-out-of-scope",
         Language.CONFIG,
         "# Ports are 80 443\nports: [80, 443]\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("config.yaml"),
+        relative_path("config.yaml"),
     ),
     EvaluationCase(
         "yaml-block-scalar-is-out-of-scope",
         Language.CONFIG,
         "# Script is echo ready\nscript: |\n  echo ready\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("config.yaml"),
+        relative_path("config.yaml"),
     ),
     EvaluationCase(
         "case-sensitive-value-differs",
         Language.CONFIG,
         '# Storage class is STANDARD\nstorage_class = "standard"\n',
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("config.toml"),
+        relative_path("config.toml"),
     ),
     EvaluationCase(
         "internal-string-whitespace-differs",
         Language.CONFIG,
         '# Banner is hello world\nbanner = "hello  world"\n',
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("config.toml"),
+        relative_path("config.toml"),
     ),
     EvaluationCase(
         "toml-basic-multiline-string-payload",
         Language.CONFIG,
         'template = """\n# Retry count is 3\nretry_count = 3\n"""\n',
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("config.toml"),
+        relative_path("config.toml"),
     ),
     EvaluationCase(
         "toml-literal-multiline-string-payload",
         Language.CONFIG,
         "template = '''\n# Retry count is 3\nretry_count = 3\n'''\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("config.toml"),
+        relative_path("config.toml"),
     ),
     EvaluationCase(
         "malformed-toml-document",
         Language.CONFIG,
         "# Retry count is 3\nretry_count = 3\nbroken = [\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("config.toml"),
+        relative_path("config.toml"),
     ),
     EvaluationCase(
         "malformed-yaml-document",
         Language.CONFIG,
         "# Retry count is 3\nretry_count: 3\nbroken: [\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("config.yaml"),
+        relative_path("config.yaml"),
     ),
 )
 
@@ -312,91 +312,91 @@ COMMAND_ARGUMENT_CASES = (
         Language.MARKDOWN,
         '```bash\nscripts/update.sh "$ARGUMENTS"\n```\n',
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".claude/commands/update.md"),
+        relative_path(".claude/commands/update.md"),
     ),
     EvaluationCase(
         "comment-heredoc-does-not-hide-following-command",
         Language.MARKDOWN,
         "```bash\n# Example: cat <<'DOC'\nscripts/run.sh $ARGUMENTS\n```\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath(".claude/commands/run.md"),
+        relative_path(".claude/commands/run.md"),
     ),
     EvaluationCase(
         "unquoted-heredoc-still-expands-arguments",
         Language.MARKDOWN,
         "```bash\ncat <<DOC\n$ARGUMENTS\nDOC\n```\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath(".claude/commands/run.md"),
+        relative_path(".claude/commands/run.md"),
     ),
     EvaluationCase(
         "quoted-argument-before-semicolon",
         Language.MARKDOWN,
         '```bash\nscripts/run.sh "$ARGUMENTS";\n```\n',
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".claude/commands/run.md"),
+        relative_path(".claude/commands/run.md"),
     ),
     EvaluationCase(
         "shell-comment-is-not-interpolation",
         Language.MARKDOWN,
         "```bash\n# Pass $ARGUMENTS to the wrapper.\n```\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".claude/commands/run.md"),
+        relative_path(".claude/commands/run.md"),
     ),
     EvaluationCase(
         "quoted-heredoc-is-not-interpolation",
         Language.MARKDOWN,
         "```bash\ncat <<'DOC'\n$ARGUMENTS\nDOC\n```\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".claude/commands/run.md"),
+        relative_path(".claude/commands/run.md"),
     ),
     EvaluationCase(
         "unquoted-shell-argument",
         Language.MARKDOWN,
         "```bash\nscripts/config-diff.sh $ARGUMENTS\n```\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath(".claude/commands/config-diff.md"),
+        relative_path(".claude/commands/config-diff.md"),
     ),
     EvaluationCase(
         "sql-query-interpolation",
         Language.MARKDOWN,
         "```sql\nSELECT id FROM account WHERE id = '$ARGUMENTS';\n```\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath(".claude/commands/account.md"),
+        relative_path(".claude/commands/account.md"),
     ),
     EvaluationCase(
         "sql-inside-wrapper-string",
         Language.MARKDOWN,
         "```bash\nscripts/db.sh \"SELECT id FROM account WHERE id = '$ARGUMENTS';\"\n```\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath(".claude/commands/account.md"),
+        relative_path(".claude/commands/account.md"),
     ),
     EvaluationCase(
         "log-query-interpolation",
         Language.MARKDOWN,
         '```logql\n{job="worker"} |= "$ARGUMENTS"\n```\n',
         ExpectedOutcome.MATCH,
-        PurePosixPath(".claude/commands/trace.md"),
+        relative_path(".claude/commands/trace.md"),
     ),
     EvaluationCase(
         "quoted-wrapper-argument",
         Language.MARKDOWN,
         '```bash\nscripts/logs.sh "$ARGUMENTS" 1000\n```\n',
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".claude/commands/logs.md"),
+        relative_path(".claude/commands/logs.md"),
     ),
     EvaluationCase(
         "argument-in-prose",
         Language.MARKDOWN,
         "Run this command for **$ARGUMENTS**.\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".claude/commands/help.md"),
+        relative_path(".claude/commands/help.md"),
     ),
     EvaluationCase(
         "non-command-document",
         Language.MARKDOWN,
         "```bash\nscripts/config-diff.sh $ARGUMENTS\n```\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("docs/command-authoring.md"),
+        relative_path("docs/command-authoring.md"),
     ),
 )
 
@@ -406,42 +406,42 @@ SECRET_PERMISSION_CASES = (
         Language.CONFIG,
         '{"permissions":{"allow":["Bash(gcloud secrets versions access:*)"]}}\n',
         ExpectedOutcome.MATCH,
-        PurePosixPath(".claude/settings.json"),
+        relative_path(".claude/settings.json"),
     ),
     EvaluationCase(
         "aws-wildcard-secret-read",
         Language.CONFIG,
         '{"permissions":{"allow":["Bash(aws secretsmanager get-secret-value:*)"]}}\n',
         ExpectedOutcome.MATCH,
-        PurePosixPath(".claude/settings.local.json"),
+        relative_path(".claude/settings.local.json"),
     ),
     EvaluationCase(
         "project-secret-wrapper",
         Language.CONFIG,
         '{"permissions":{"allow":["Bash(make pull-development-secrets)"]}}\n',
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".claude/settings.json"),
+        relative_path(".claude/settings.json"),
     ),
     EvaluationCase(
         "unrelated-gcloud-read",
         Language.CONFIG,
         '{"permissions":{"allow":["Bash(gcloud logging read:*)"]}}\n',
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".claude/settings.json"),
+        relative_path(".claude/settings.json"),
     ),
     EvaluationCase(
         "non-claude-json",
         Language.CONFIG,
         '{"permissions":{"allow":["Bash(gcloud secrets versions access:*)"]}}\n',
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("config/settings.json"),
+        relative_path("config/settings.json"),
     ),
     EvaluationCase(
         "invalid-settings-json",
         Language.CONFIG,
         "{not json}\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".claude/settings.json"),
+        relative_path(".claude/settings.json"),
     ),
 )
 
@@ -451,315 +451,315 @@ WORKFLOW_EMBEDDED_PROGRAM_CASES = (
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: |\n          if make probe; then\n            make test\n          fi\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "shell-single-if-else-gate",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: |\n          if make probe; then\n            make test\n          else\n            make test-fallback\n          fi\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "shell-if-elif-program",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: |\n          if make probe; then\n            make test\n          elif make fallback-probe; then\n            make test-fallback\n          fi\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "shell-repeated-if-program",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: |\n          if make probe-api; then make test-api; fi\n          if make probe-worker; then make test-worker; fi\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "shell-nested-if-program",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: |\n          if make probe; then\n            if make nested-probe; then make test; fi\n          fi\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "shell-loop-program",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: |\n          for item in api worker; do\n            make test-package PACKAGE=$item\n          done\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "shell-case-program",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: |\n          case $MODE in\n            fast) make test-fast ;;\n          esac\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "shell-function-program",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: |\n          retry() {\n            make probe\n          }\n          retry\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "python-inline-program",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: python3 -c 'import json; print(json.dumps({}))'\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "absolute-python-inline-program",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: /usr/bin/python3 -c 'print(1)'\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "node-inline-program",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: node -e 'process.stdout.write(`ok`)'\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "shell-inline-program",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: bash -c 'if make probe; then make test; fi'\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "php-inline-program",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: php -r 'echo json_encode([]);'\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "interpreter-heredoc-program",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: |\n          python3 - <<'PY'\n          print('ok')\n          PY\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "combined-bash-inline-program",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: bash -lc 'make test'\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "combined-python-inline-program",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: python3 -Bc 'print(1)'\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "attached-node-inline-program",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: node -pe'process.version'\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "workflow-if-expression",
         Language.CONFIG,
         "jobs:\n  test:\n    if: github.ref == 'refs/heads/main'\n    steps:\n      - run: make test\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "manual-wrapper-workflow",
         Language.CONFIG,
         "on: workflow_dispatch\njobs:\n  capture:\n    steps:\n      - run: ./scripts/capture.sh\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".github/workflows/capture.yml"),
+        relative_path(".github/workflows/capture.yml"),
     ),
     EvaluationCase(
         "interpreter-script-argument",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: python3 scripts/check.py -c strict\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "interpreter-script-stdin",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: |\n          python3 scripts/check.py <<'DATA'\n          input\n          DATA\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "bash-errexit-script",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: bash -e scripts/check.sh\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "node-check-script",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: node -c scripts/check.js\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "data-heredoc-control-word",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: |\n          cat > report.txt <<'DATA'\n          if this is data\n          DATA\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "numeric-data-heredoc",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: |\n          cat <<123\n          if this is data\n          123\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "dashed-data-heredoc",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: |\n          cat <<'END-DATA'\n          for this is data\n          END-DATA\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "dynamic-looking-data-heredoc",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: |\n          cat <<'$END'\n          while this is data\n          $END\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "multiple-data-heredocs-before-program",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: |\n          cat <<ONE <<'TWO'\n          if this is data\n          ONE\n          for this is also data\n          TWO\n          while make probe; do make test; done\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "tab-stripped-data-heredoc",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: |\n          cat <<-'DATA'\n\tif this is data\n\tDATA\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "escaped-data-heredoc",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: |\n          cat <<END\\-DATA\n          case this is data\n          END-DATA\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "quoted-heredoc-operator-before-program",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: |\n          echo '<<DATA'\n          if make probe; then make test; elif make fallback-probe; then make test-fallback; fi\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "here-string-before-program",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: |\n          cat <<< 'if this is data'\n          while make probe; do make test; done\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "ordinary-multiline-orchestration",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: |\n          make lint\n          make test\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "simple-shell-guard",
         Language.CONFIG,
         'jobs:\n  test:\n    steps:\n      - run: test -n "$TOKEN" || exit 1\n',
         ExpectedOutcome.MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "quoted-control-flow-word",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: echo 'if this were procedural'\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "control-word-executable-path",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: ./if --check\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "nested-control-word-executable-path",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: tools/for --check\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "commented-control-flow-word",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: |\n          # if this were procedural\n          make test\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "multiline-jq-program",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: |\n          jq '\n            .items |\n            select(.active)\n          ' report.json\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "external-action",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - uses: actions/checkout@v7\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "reusable-workflow-job",
         Language.CONFIG,
         "jobs:\n  test:\n    uses: ./.github/workflows/reusable.yml\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "malformed-workflow",
         Language.CONFIG,
         "jobs: [unterminated\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
     EvaluationCase(
         "non-workflow-yaml",
         Language.CONFIG,
         "steps:\n  - run: |\n      if make probe; then make test; fi\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("config/pipeline.yml"),
+        relative_path("config/pipeline.yml"),
     ),
     EvaluationCase(
         "nested-non-workflow-yaml",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - run: if make probe; then make test; fi\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".github/workflows/archive/ci.yml"),
+        relative_path(".github/workflows/archive/ci.yml"),
     ),
     EvaluationCase(
         "action-command-input",
         Language.CONFIG,
         "jobs:\n  test:\n    steps:\n      - uses: vendor/action@v1\n        with:\n          command: if make probe\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath(".github/workflows/ci.yml"),
+        relative_path(".github/workflows/ci.yml"),
     ),
 )
 
@@ -1650,7 +1650,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         assert spec.file_patterns
         assert spec.autofix == ("safe" if rule_id in safe_rules else "none")
         assert spec.message_ids == ()
-        assert {example.outcome for example in meta.public_examples} == {"match", "no-match"}
+        assert {example.outcome for example in meta.public_examples.values()} == {"match", "no-match"}
 
 
 def test_text_rule_blocking_flags_match_source_severity() -> None:
@@ -1677,37 +1677,35 @@ def test_historical_text_aliases_are_documentation_only() -> None:
 
 
 def test_rule_examples_are_private_by_default_and_path_safe() -> None:
-    source = ExampleFile(path=PurePosixPath("config.toml"), source="enabled = true\n")
     example = RuleExample(
-        example_id="private-config",
         title="Private config fixture",
         outcome=ExpectedOutcome.NO_MATCH,
-        files=(source,),
-        focus_path=source.path,
+        files={"config.toml": "enabled = true\n"},
+        focus_path="config.toml",
         expected_count=0,
     )
 
     assert example.public is False
     with pytest.raises(ValueError, match="safe relative paths"):
-        ExampleFile(path=PurePosixPath("../private.toml"), source="enabled = true\n")
+        relative_path("../private.toml")
 
 
 @pytest.mark.parametrize("selected_only", [False, True], ids=["all-rules", "selected-rule"])
 def test_public_rule_examples_execute_against_the_real_checker(tmp_path: Path, *, selected_only: bool) -> None:
     for rule_id, meta in textlint.REGISTRY.items():
-        for example in meta.public_examples:
-            root = tmp_path / rule_id / example.example_id
+        for example_id, example in meta.public_examples.items():
+            root = tmp_path / rule_id / example_id
             paths: list[str] = []
-            for example_file in example.files:
-                path = root / example_file.path
+            for name, source in example.files.items():
+                path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(example_file.source, encoding="utf-8")
+                path.write_text(source, encoding="utf-8")
                 paths.append(str(path))
 
             findings = textlint.check_paths(paths, root=root, rule_ids=frozenset({rule_id}) if selected_only else None)
             codes = [finding.code for finding in findings]
             expected = [meta.code] * example.expected_count
-            assert codes == expected, f"{rule_id}:{example.example_id}"
+            assert codes == expected, f"{rule_id}:{example_id}"
 
 
 def test_flags_commented_out_yaml(tmp_path: Path) -> None:
@@ -2948,11 +2946,11 @@ def test_bug_hunt_name_requires_complete_filename_tokens(tmp_path: Path, filenam
 )
 def test_utf8_signatures_preserve_text_rule_outcomes(tmp_path: Path, rule_id: RuleId) -> None:
     rule = textlint.REGISTRY[rule_id]
-    for example in rule.examples:
-        for file in example.files:
-            path = tmp_path / file.path
+    for example in rule.examples.values():
+        for file_path, file_source in example.files.items():
+            path = tmp_path / file_path
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(file.source, encoding="utf-8-sig")
+            path.write_text(file_source, encoding="utf-8-sig")
         findings = textlint.check_paths(
             [str(tmp_path / example.focus_path)], root=tmp_path, rule_ids=frozenset({rule_id})
         )
@@ -3032,12 +3030,8 @@ def test_utf8_signature_keeps_embedded_config_characters(tmp_path: Path) -> None
 
 @pytest.mark.parametrize("identifier", ["mise-program-use-site", "mise-inert-command-data"])
 def test_public_mise_examples_bind_findings_to_native_execution_fields(tmp_path: Path, identifier: str) -> None:
-    example = next(
-        example
-        for example in textlint.REGISTRY["workflow-embedded-program"].examples
-        if example.example_id == identifier
-    )
-    source = example.files[0].source
+    example = textlint.REGISTRY["workflow-embedded-program"].examples[identifier]
+    source = example.focus_source
     path = tmp_path / "mise.toml"
     path.write_text(source)
     findings = textlint.check_paths([str(path)], root=tmp_path, rule_ids=frozenset({"workflow-embedded-program"}))

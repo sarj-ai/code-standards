@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -70,100 +68,76 @@ class PreferInjectedDependencyOverMonkeypatch(Rule):
             "A nested function that captures a monkeypatch handle from an outer scope is not inferred.",
             "Instance ownership, collaborator contracts, and active consumer lookups are not inferred; justified scoped patches need a local suppression.",
         ),
-        examples=(
-            RuleExample(
-                example_id="patched-constructor-failure",
+        examples={
+            "patched-constructor-failure": RuleExample(
                 title="Avoid replacing the SDK constructor lookup",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_adapter.py",
-                        "import pytest\nfrom unittest.mock import patch\ndef test_constructor_failure():\n    with patch('transport.Client', side_effect=ConnectionError):\n        with pytest.raises(AdapterUnavailable):\n            open_adapter()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_adapter.py"),
+                files={
+                    "tests/test_adapter.py": "import pytest\nfrom unittest.mock import patch\ndef test_constructor_failure():\n    with patch('transport.Client', side_effect=ConnectionError):\n        with pytest.raises(AdapterUnavailable):\n            open_adapter()\n"
+                },
+                focus_path="tests/test_adapter.py",
                 expected_count=1,
                 public=True,
                 scenario="constructor-failure",
             ),
-            RuleExample(
-                example_id="injected-constructor-failure",
+            "injected-constructor-failure": RuleExample(
                 title="Inject a factory to exercise constructor failure",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_adapter.py",
-                        "import pytest\ndef unavailable_client():\n    raise ConnectionError\ndef test_constructor_failure():\n    with pytest.raises(AdapterUnavailable):\n        open_adapter(client_factory=unavailable_client)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_adapter.py"),
+                files={
+                    "tests/test_adapter.py": "import pytest\ndef unavailable_client():\n    raise ConnectionError\ndef test_constructor_failure():\n    with pytest.raises(AdapterUnavailable):\n        open_adapter(client_factory=unavailable_client)\n"
+                },
+                focus_path="tests/test_adapter.py",
                 expected_count=0,
                 public=True,
                 scenario="constructor-failure",
             ),
-            RuleExample(
-                example_id="patched-first-party-collaborator",
+            "patched-first-party-collaborator": RuleExample(
                 title="Test replaces an application collaborator",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_checkout.py",
-                        "def test_checkout(monkeypatch):\n"
-                        "    monkeypatch.setattr(checkout, 'charge_card', lambda _card: True)\n"
-                        "    assert checkout.run() == 'paid'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_checkout.py"),
+                files={
+                    "tests/test_checkout.py": "def test_checkout(monkeypatch):\n"
+                    "    monkeypatch.setattr(checkout, 'charge_card', lambda _card: True)\n"
+                    "    assert checkout.run() == 'paid'\n"
+                },
+                focus_path="tests/test_checkout.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="injected-recording-collaborator",
+            "injected-recording-collaborator": RuleExample(
                 title="Test injects a purpose-built collaborator",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_checkout.py",
-                        "def test_checkout(recording_gateway):\n"
-                        "    service = CheckoutService(payment_gateway=recording_gateway)\n"
-                        "    assert service.run() == 'paid'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_checkout.py"),
+                files={
+                    "tests/test_checkout.py": "def test_checkout(recording_gateway):\n"
+                    "    service = CheckoutService(payment_gateway=recording_gateway)\n"
+                    "    assert service.run() == 'paid'\n"
+                },
+                focus_path="tests/test_checkout.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="native-monkeypatch-factory",
+            "native-monkeypatch-factory": RuleExample(
                 scenario="native-symbol-binding",
                 title="A normalized pytest factory replaces a dependency",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_service.py",
-                        "import pytest\ndef test_service():\n    patcher = pytest.ＭｏｎｋｅｙＰａｔｃｈ()\n    patcher.setattr(service, 'clock', fake)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_service.py"),
+                files={
+                    "tests/test_service.py": "import pytest\ndef test_service():\n    patcher = pytest.ＭｏｎｋｅｙＰａｔｃｈ()\n    patcher.setattr(service, 'clock', fake)\n"
+                },
+                focus_path="tests/test_service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="native-process-state",
+            "native-process-state": RuleExample(
                 scenario="native-symbol-binding",
                 title="Process environment operations remain excluded",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_service.py",
-                        "import pytest\ndef test_service():\n    patcher = pytest.ＭｏｎｋｅｙＰａｔｃｈ()\n    patcher.setenv('MODE', 'test')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_service.py"),
+                files={
+                    "tests/test_service.py": "import pytest\ndef test_service():\n    patcher = pytest.ＭｏｎｋｅｙＰａｔｃｈ()\n    patcher.setenv('MODE', 'test')\n"
+                },
+                focus_path="tests/test_service.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

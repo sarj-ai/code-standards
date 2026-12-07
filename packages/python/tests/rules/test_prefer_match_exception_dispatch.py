@@ -46,9 +46,9 @@ def provider_error_category(error: BaseException) -> str:
 _EXAMPLES = PreferMatchExceptionDispatch.public_examples()
 
 
-@pytest.mark.parametrize("example", _EXAMPLES, ids=tuple(example.example_id for example in _EXAMPLES))
+@pytest.mark.parametrize("example", tuple(_EXAMPLES.values()), ids=tuple(_EXAMPLES))
 def test_documentation_examples(example: RuleExample) -> None:
-    assert len(_check(example.focus_file.source, str(example.focus_path))) == example.expected_count
+    assert len(_check(example.focus_source, str(example.focus_path))) == example.expected_count
 
 
 def test_flags_exact_provider_error_classifier_as_warning() -> None:

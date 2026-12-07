@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -81,26 +79,24 @@ class PreferUniqueCollectionType(Rule):
             "For identity checks, returning the collection or projecting it into a returned list preserves its order.",
             "Changing a collection type can affect order, callers and how invalid external input is rejected.",
         ),
-        examples=(
-            RuleExample(
-                example_id="duplicate-method-approval",
+        examples={
+            "duplicate-method-approval": RuleExample(
                 title="A sequence admits duplicate method approval names",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/approvals.py", _BAD),),
-                focus_path=PurePosixPath("app/approvals.py"),
+                files={"app/approvals.py": _BAD},
+                focus_path="app/approvals.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="approvals-by-method-name",
+            "approvals-by-method-name": RuleExample(
                 title="Each method name keys one approval",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/approvals.py", _GOOD),),
-                focus_path=PurePosixPath("app/approvals.py"),
+                files={"app/approvals.py": _GOOD},
+                focus_path="app/approvals.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

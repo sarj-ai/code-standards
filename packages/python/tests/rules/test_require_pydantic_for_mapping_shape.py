@@ -42,8 +42,8 @@ def test_documented_examples() -> None:
 def test_public_oidc_example_reports_errors() -> None:
     spec = RequirePydanticForMappingShape.native_spec()
     assert spec is not None
-    example = next(example for example in spec.examples if example.example_id == "oidc-claims-mapping")
-    findings = _check(example.focus_file.source)
+    example = spec.examples["oidc-claims-mapping"]
+    findings = _check(example.focus_source)
     assert example.public
     assert [(finding.severity, finding.message) for finding in findings] == [
         (Severity.ERROR, "Parse this decoded record once with a named Pydantic model before reading its fields."),

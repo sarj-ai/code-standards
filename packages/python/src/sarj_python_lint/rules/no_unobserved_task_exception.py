@@ -4,13 +4,11 @@ import ast
 from collections import defaultdict
 from dataclasses import dataclass
 from enum import Enum, auto
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -118,26 +116,24 @@ class NoUnobservedTaskException(Rule):
             "A coroutine resolved in the file whose whole body is one try statement with a non-re-raising except Exception or BaseException handler observes its own failures. Lifespan tasks reported by cancel-owned-task-without-join are left to that rule.",
             "Observation is not flow-sensitive: an observation of any binding of the same name, attribute or container counts for every task stored there.",
         ),
-        examples=(
-            RuleExample(
-                example_id="cancelled-without-observation",
+        examples={
+            "cancelled-without-observation": RuleExample(
                 title="A stored task is only cancelled, so its failure is never retrieved",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/recorder.py", _BAD),),
-                focus_path=PurePosixPath("app/recorder.py"),
+                files={"app/recorder.py": _BAD},
+                focus_path="app/recorder.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="owner-gathers-task",
+            "owner-gathers-task": RuleExample(
                 title="The owner gathers the task when it stops",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/recorder.py", _GOOD),),
-                focus_path=PurePosixPath("app/recorder.py"),
+                files={"app/recorder.py": _GOOD},
+                focus_path="app/recorder.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

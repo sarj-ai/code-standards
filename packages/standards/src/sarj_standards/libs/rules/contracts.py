@@ -3,8 +3,6 @@ from sarj_rule_contracts import (
     CatalogRule as CatalogRule,
     DefaultLevel as DefaultLevel,
     EvaluationCase as EvaluationCase,
-    ExampleDependency as ExampleDependency,
-    ExampleFile as ExampleFile,
     ExpectedOutcome as ExpectedOutcome,
     Finding as Finding,
     Language as Language,
@@ -19,4 +17,7 @@ from sarj_rule_contracts import (
     RuleSelector as RuleSelector,
     RuleSpec as RuleSpec,
     RuleStatus as RuleStatus,
+    https_url as https_url,
+    problem_key as problem_key,
+    relative_path as relative_path,
 )

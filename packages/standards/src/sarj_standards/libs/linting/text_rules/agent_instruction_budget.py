@@ -1,18 +1,21 @@
 from __future__ import annotations
 
-from pathlib import Path, PurePosixPath
-from typing import final, override
+from typing import TYPE_CHECKING, final, override
 
 from sarj_standards.libs.linting.text_rule_base import Finding, Rule, RuleMeta
-from sarj_standards.libs.rules import DefaultLevel, ExampleFile, ExpectedOutcome, Language, RuleCategory, RuleExample
+from sarj_standards.libs.rules import DefaultLevel, ExpectedOutcome, Language, RuleCategory, RuleExample
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 _WORDS = 1_000
 _NAMES = frozenset({"AGENTS.md", "CLAUDE.md", "SKILL.md"})
 
 
-def _example(source: str) -> tuple[ExampleFile, ...]:
-    return (ExampleFile(path=PurePosixPath("AGENTS.md"), source=source),)
+def _example(source: str) -> dict[str, str]:
+    return {"AGENTS.md": source}
 
 
 @final
@@ -27,26 +30,24 @@ class AgentInstructionBudget(Rule):
         category=RuleCategory.MAINTAINABILITY,
         languages=frozenset({Language.MARKDOWN}),
         file_patterns=("**/AGENTS.md", "**/CLAUDE.md", "**/SKILL.md"),
-        examples=(
-            RuleExample(
-                example_id="oversized-instructions",
+        examples={
+            "oversized-instructions": RuleExample(
                 title="Instructions over the word budget are rejected",
                 outcome=ExpectedOutcome.MATCH,
                 files=_example("word " * (_WORDS + 1)),
-                focus_path=PurePosixPath("AGENTS.md"),
+                focus_path="AGENTS.md",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="concise-instructions",
+            "concise-instructions": RuleExample(
                 title="Concise instructions remain within budget",
                 outcome=ExpectedOutcome.NO_MATCH,
                 files=_example("# Rules\n\nRun `make verify` before review.\n"),
-                focus_path=PurePosixPath("AGENTS.md"),
+                focus_path="AGENTS.md",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
         limitations=(
             "Counts whitespace-separated words in the whole file, like `wc -w`, including front matter and code fences; other Markdown is out of scope. Under `.agents/skills` and `.claude/skills` only `<skill>/SKILL.md` is checked, and not when the skill directory has a `LICENSE` or `source.json` vendoring marker; exclude other installed skills with `[exclude] paths`.",
         ),

@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, Field, RootModel, ValidationError, model_validator
 import pytest
-from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, RuleProblem
+from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, RuleProblem, problem_key, relative_path
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze, check_source, main
@@ -28,12 +28,12 @@ _BASE = (
 )
 
 _PROBLEM = RuleProblem(
-    key="literal-tag-dependent-required-payload",
+    key=problem_key("literal-tag-dependent-required-payload"),
     summary="A direct after validator proves a tag-dependent field requirement missing from the model type.",
     harm="Consumers must repeat None guards and static checking admits a payload state rejected by the model validator.",
-    languages=frozenset({Language.PYTHON}),
+    languages=(Language.PYTHON,),
     bad_examples=(_BASE,),
-    good_examples=(PreferDiscriminatedModelUnion.public_examples()[1].focus_file.source,),
+    good_examples=(tuple(PreferDiscriminatedModelUnion.public_examples().values())[1].focus_source,),
     exclusions=(
         "Independent nullable fields, open or computed tags, inherited models and opaque validators remain excluded.",
         "Optional fields in other variants remain legal unless an explicit invariant excludes them.",
@@ -64,11 +64,7 @@ _PARTIAL_DOMAIN_MODEL = _CONSTRUCTOR_MODEL.replace("'completed']", "'completed',
 
 
 def test_constructor_finding_lists_each_correlated_payload() -> None:
-    source = next(
-        example.focus_file.source
-        for example in PreferDiscriminatedModelUnion.public_examples()
-        if example.example_id == "producer-dependent-payload"
-    )
+    source = PreferDiscriminatedModelUnion.public_examples()["producer-dependent-payload"].focus_source
     [finding] = _check(source)
     assert finding.line == 3
     assert finding.severity is Severity.ERROR
@@ -560,7 +556,7 @@ def test_labeled_domain_states(label: str, source: str, *, matches: bool) -> Non
         Language.PYTHON,
         source,
         ExpectedOutcome.MATCH if matches else ExpectedOutcome.NO_MATCH,
-        PurePosixPath("app/models.py"),
+        relative_path("app/models.py"),
     )
     findings = _check(case.source)
     assert len(findings) == int(case.expected is ExpectedOutcome.MATCH)
@@ -911,7 +907,7 @@ def test_nearby_type_rules_keep_one_deterministic_model_review() -> None:
         findings = check_source(rules, Path("app/models.py"), _BASE)
         assert [finding.code for finding in findings] == ["SARJ510"]
         assert check_source(rules, Path("app/models.py"), _BASE) == findings
-        replacement = PreferDiscriminatedModelUnion.public_examples()[1].focus_file.source
+        replacement = tuple(PreferDiscriminatedModelUnion.public_examples().values())[1].focus_source
         assert check_source(rules, Path("app/models.py"), replacement) == []
 
 

@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -46,26 +44,24 @@ class NoPerCallHttpClient(Rule):
             "Functions decorated with functools.cache, functools.lru_cache or async_lru.alru_cache run once per key, so their clients are not per call and are skipped.",
             "SARJ549 owns clients built in __init__ and SARJ577 owns clients hidden in returned objects.",
         ),
-        examples=(
-            RuleExample(
-                example_id="per-call-client",
+        examples={
+            "per-call-client": RuleExample(
                 title="Do not open a client for one request",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/refresher.py", _BAD),),
-                focus_path=PurePosixPath("app/refresher.py"),
+                files={"app/refresher.py": _BAD},
+                focus_path="app/refresher.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="injected-client",
+            "injected-client": RuleExample(
                 title="Inject a client owned by the composition root",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/refresher.py", _GOOD),),
-                focus_path=PurePosixPath("app/refresher.py"),
+                files={"app/refresher.py": _GOOD},
+                focus_path="app/refresher.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

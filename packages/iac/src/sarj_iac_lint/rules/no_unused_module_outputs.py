@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_iac_lint.module_outputs import unused_module_outputs
@@ -8,7 +7,6 @@ from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -19,7 +17,7 @@ from sarj_iac_lint.rule_base import (
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
-    from pathlib import Path
+    from pathlib import Path, PurePosixPath
 
     from sarj_iac_lint.module_outputs import UnusedModuleOutput
 
@@ -51,43 +49,32 @@ class NoUnusedModuleOutputs(Rule):
             "Unresolved local modules, malformed HCL/JSON, missing source or stale external contracts fail analysis instead of proving non-use.",
             "This required error cannot be baselined or suppressed with sarj-noqa; no automatic deletion is provided.",
         ),
-        examples=(
-            RuleExample(
-                example_id="unused-child-output",
+        examples={
+            "unused-child-output": RuleExample(
                 title="Remove an unconsumed child export",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac(
-                        ".sarj-standards.toml",
-                        '[iac.no-unused-module-outputs]\ninternal_modules = ["child"]\n',
-                    ),
-                    ExampleFile.iac("main.tf", 'module "child" { source = "./child" }\n'),
-                    ExampleFile.iac("child/outputs.tf", 'output "unused" { value = true }\n'),
-                ),
-                focus_path=PurePosixPath("child/outputs.tf"),
+                files={
+                    ".sarj-standards.toml": '[iac.no-unused-module-outputs]\ninternal_modules = ["child"]\n',
+                    "main.tf": 'module "child" { source = "./child" }\n',
+                    "child/outputs.tf": 'output "unused" { value = true }\n',
+                },
+                focus_path="child/outputs.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="root-reexport",
+            "root-reexport": RuleExample(
                 title="Keep a child output consumed by a root contract",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.iac(
-                        ".sarj-standards.toml",
-                        '[iac.no-unused-module-outputs]\ninternal_modules = ["child"]\n',
-                    ),
-                    ExampleFile.iac(
-                        "main.tf",
-                        'module "child" { source = "./child" }\noutput "public" { value = module.child.used }\n',
-                    ),
-                    ExampleFile.iac("child/outputs.tf", 'output "used" { value = true }\n'),
-                ),
-                focus_path=PurePosixPath("child/outputs.tf"),
+                files={
+                    ".sarj-standards.toml": '[iac.no-unused-module-outputs]\ninternal_modules = ["child"]\n',
+                    "main.tf": 'module "child" { source = "./child" }\noutput "public" { value = module.child.used }\n',
+                    "child/outputs.tf": 'output "used" { value = true }\n',
+                },
+                focus_path="child/outputs.tf",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

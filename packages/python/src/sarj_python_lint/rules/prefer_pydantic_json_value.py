@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import ast
 from functools import lru_cache
-from pathlib import PurePosixPath
 import tomllib
 from typing import TYPE_CHECKING, ClassVar, NotRequired, TypedDict, TypeGuard, final, override
 
@@ -12,7 +11,6 @@ from packaging.version import Version
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -71,72 +69,53 @@ class PreferPydanticJsonValue(Rule):
             "Generic, imported, narrower, extended, mutually recursive, ambiguous, generated, and vendored aliases are excluded.",
             "ERROR requires a declared Pydantic floor of at least 2.5 and private annotation-only uses in undecorated, non-escaping module functions. Public aliases, runtime schemas/metadata/introspection, dynamic namespaces and older supported Pydantic targets retain WARNING.",
         ),
-        examples=(
-            RuleExample(
-                example_id="home-grown-json-value",
+        examples={
+            "home-grown-json-value": RuleExample(
                 title="Use Pydantic's canonical recursive JSON value",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile(
-                        path=PurePosixPath("pyproject.toml"),
-                        source='[project]\nname = "app"\nversion = "0.1.0"\ndependencies = ["pydantic>=2.5"]\n',
-                    ),
-                    ExampleFile.python(
-                        "src/app/types.py",
-                        "type _JsonValue = str | int | float | bool | None | list[_JsonValue] | dict[str, _JsonValue]\n"
-                        "def _accept(value: _JsonValue) -> None:\n    pass\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("src/app/types.py"),
+                files={
+                    "pyproject.toml": '[project]\nname = "app"\nversion = "0.1.0"\ndependencies = ["pydantic>=2.5"]\n',
+                    "src/app/types.py": "type _JsonValue = str | int | float | bool | None | list[_JsonValue] | dict[str, _JsonValue]\n"
+                    "def _accept(value: _JsonValue) -> None:\n    pass\n",
+                },
+                focus_path="src/app/types.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="canonical-pydantic-json-value",
+            "canonical-pydantic-json-value": RuleExample(
                 title="The Pydantic alias is already canonical",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("src/app/types.py", "from pydantic import JsonValue\nvalue: JsonValue\n"),),
-                focus_path=PurePosixPath("src/app/types.py"),
+                files={"src/app/types.py": "from pydantic import JsonValue\nvalue: JsonValue\n"},
+                focus_path="src/app/types.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="native-unicode-recursive-alias",
+            "native-unicode-recursive-alias": RuleExample(
                 title="Native Unicode alias names preserve the recursive JSON domain",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile(
-                        path=PurePosixPath("pyproject.toml"),
-                        source='[project]\nname = "app"\nversion = "0.1.0"\ndependencies = ["pydantic>=2.5"]\n',
-                    ),
-                    ExampleFile.python(
-                        "src/app/types.py",
-                        "type _数据 = str | int | float | bool | None | list[_数据] | dict[str, _数据]\n"
-                        "def _accept(value: _数据) -> None:\n    pass\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("src/app/types.py"),
+                files={
+                    "pyproject.toml": '[project]\nname = "app"\nversion = "0.1.0"\ndependencies = ["pydantic>=2.5"]\n',
+                    "src/app/types.py": "type _数据 = str | int | float | bool | None | list[_数据] | dict[str, _数据]\n"
+                    "def _accept(value: _数据) -> None:\n    pass\n",
+                },
+                focus_path="src/app/types.py",
                 expected_count=1,
                 public=True,
                 scenario="unicode-explicit-alias",
             ),
-            RuleExample(
-                example_id="native-unicode-canonical-alias",
+            "native-unicode-canonical-alias": RuleExample(
                 title="Import the canonical JSON value using a native Unicode binding",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile(
-                        path=PurePosixPath("pyproject.toml"),
-                        source='[project]\nname = "app"\nversion = "0.1.0"\ndependencies = ["pydantic>=2"]\n',
-                    ),
-                    ExampleFile.python("src/app/types.py", "from pydantic import JsonValue as 数据\nvalue: 数据\n"),
-                ),
-                focus_path=PurePosixPath("src/app/types.py"),
+                files={
+                    "pyproject.toml": '[project]\nname = "app"\nversion = "0.1.0"\ndependencies = ["pydantic>=2"]\n',
+                    "src/app/types.py": "from pydantic import JsonValue as 数据\nvalue: 数据\n",
+                },
+                focus_path="src/app/types.py",
                 expected_count=0,
                 public=True,
                 scenario="unicode-explicit-alias",
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -3,14 +3,12 @@ from __future__ import annotations
 import ast
 from enum import Enum, auto
 from itertools import chain
-from pathlib import PurePosixPath
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -105,145 +103,106 @@ class AsyncMockCallWithoutAwaitAssertion(Rule):
             "Compound negation and custom expression semantics remain unresolved; no variable values or fixture graphs are inferred.",
             "Custom assertion helpers and intentional scheduling contracts may require a reasoned local suppression.",
         ),
-        examples=(
-            RuleExample(
-                example_id="vacuous-await-length",
+        examples={
+            "vacuous-await-length": RuleExample(
                 scenario="await-length-evidence",
                 title="An empty await history still has nonnegative length",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_delivery.py",
-                        "from unittest.mock import AsyncMock\nasync def test_delivery():\n    send = AsyncMock()\n    await deliver(send)\n    send.assert_called_once()\n    assert len(send.await_args_list) >= 0\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_delivery.py"),
+                files={
+                    "tests/test_delivery.py": "from unittest.mock import AsyncMock\nasync def test_delivery():\n    send = AsyncMock()\n    await deliver(send)\n    send.assert_called_once()\n    assert len(send.await_args_list) >= 0\n"
+                },
+                focus_path="tests/test_delivery.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="positive-await-length",
+            "positive-await-length": RuleExample(
                 scenario="await-length-evidence",
                 title="A positive await-history length distinguishes a dropped coroutine",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_delivery.py",
-                        "from unittest.mock import AsyncMock\nasync def test_delivery():\n    send = AsyncMock()\n    await deliver(send)\n    send.assert_called_once()\n    assert len(send.await_args_list) == 1\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_delivery.py"),
+                files={
+                    "tests/test_delivery.py": "from unittest.mock import AsyncMock\nasync def test_delivery():\n    send = AsyncMock()\n    await deliver(send)\n    send.assert_called_once()\n    assert len(send.await_args_list) == 1\n"
+                },
+                focus_path="tests/test_delivery.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="spaced-positive-called-state",
+            "spaced-positive-called-state": RuleExample(
                 scenario="called-attribute-spacing",
                 title="A spaced positive call state still needs await evidence",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_delivery.py",
-                        "from unittest.mock import AsyncMock\nasync def test_delivery():\n    send = AsyncMock()\n    pending = send()\n    pending.close()\n    assert send. called\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_delivery.py"),
+                files={
+                    "tests/test_delivery.py": "from unittest.mock import AsyncMock\nasync def test_delivery():\n    send = AsyncMock()\n    pending = send()\n    pending.close()\n    assert send. called\n"
+                },
+                focus_path="tests/test_delivery.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="spaced-called-with-await-evidence",
+            "spaced-called-with-await-evidence": RuleExample(
                 scenario="called-attribute-spacing",
                 title="Await evidence covers the same spaced call state",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_delivery.py",
-                        "from unittest.mock import AsyncMock\nasync def test_delivery():\n    send = AsyncMock()\n    await send()\n    assert send. called\n    send.assert_awaited_once()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_delivery.py"),
+                files={
+                    "tests/test_delivery.py": "from unittest.mock import AsyncMock\nasync def test_delivery():\n    send = AsyncMock()\n    await send()\n    assert send. called\n    send.assert_awaited_once()\n"
+                },
+                focus_path="tests/test_delivery.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="call-only-async-mock",
+            "call-only-async-mock": RuleExample(
                 title="A call assertion does not prove awaiting",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_delivery.py",
-                        "from unittest.mock import AsyncMock\n\nasync def test_delivery():\n    send = AsyncMock()\n    await deliver(send)\n    send.assert_called_once_with('item')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_delivery.py"),
+                files={
+                    "tests/test_delivery.py": "from unittest.mock import AsyncMock\n\nasync def test_delivery():\n    send = AsyncMock()\n    await deliver(send)\n    send.assert_called_once_with('item')\n"
+                },
+                focus_path="tests/test_delivery.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="call-and-await-async-mock",
+            "call-and-await-async-mock": RuleExample(
                 title="Call and await assertions protect different contracts",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_delivery.py",
-                        "from unittest.mock import AsyncMock\n\nasync def test_delivery():\n    send = AsyncMock()\n    await deliver(send)\n    send.assert_called_once_with('item')\n    send.assert_awaited_once_with('item')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_delivery.py"),
+                files={
+                    "tests/test_delivery.py": "from unittest.mock import AsyncMock\n\nasync def test_delivery():\n    send = AsyncMock()\n    await deliver(send)\n    send.assert_called_once_with('item')\n    send.assert_awaited_once_with('item')\n"
+                },
+                focus_path="tests/test_delivery.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="vacuous-await-count",
+            "vacuous-await-count": RuleExample(
                 scenario="await-expectation-boundaries",
                 title="A nonnegative await count does not prove execution",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_delivery.py",
-                        "from unittest.mock import AsyncMock\n\nasync def test_delivery():\n    send = AsyncMock()\n    await deliver(send)\n    assert send.call_count == 1\n    assert send.await_count >= 0\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_delivery.py"),
+                files={
+                    "tests/test_delivery.py": "from unittest.mock import AsyncMock\n\nasync def test_delivery():\n    send = AsyncMock()\n    await deliver(send)\n    assert send.call_count == 1\n    assert send.await_count >= 0\n"
+                },
+                focus_path="tests/test_delivery.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="dynamic-expected-awaits",
+            "dynamic-expected-awaits": RuleExample(
                 scenario="await-expectation-boundaries",
                 title="Unresolved await expectations retain their acceptance",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_delivery.py",
-                        "from unittest.mock import AsyncMock\n\nasync def test_delivery(expected):\n    send = AsyncMock()\n    await deliver(send)\n    send.assert_called_once()\n    send.assert_has_awaits(expected)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_delivery.py"),
+                files={
+                    "tests/test_delivery.py": "from unittest.mock import AsyncMock\n\nasync def test_delivery(expected):\n    send = AsyncMock()\n    await deliver(send)\n    send.assert_called_once()\n    send.assert_has_awaits(expected)\n"
+                },
+                focus_path="tests/test_delivery.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="safe-autofix",
+            "safe-autofix": RuleExample(
                 title="An exact awaited call retains both call and await evidence",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_delivery.py",
-                        "from unittest.mock import AsyncMock\nasync def test_delivery():\n    send = AsyncMock()\n    await send()\n    send.assert_called_once()\n",
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "tests/test_delivery.py",
-                        "from unittest.mock import AsyncMock\nasync def test_delivery():\n    send = AsyncMock()\n    await send()\n    send.assert_called_once()\n    send.assert_awaited_once()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_delivery.py"),
+                files={
+                    "tests/test_delivery.py": "from unittest.mock import AsyncMock\nasync def test_delivery():\n    send = AsyncMock()\n    await send()\n    send.assert_called_once()\n"
+                },
+                fixed_files={
+                    "tests/test_delivery.py": "from unittest.mock import AsyncMock\nasync def test_delivery():\n    send = AsyncMock()\n    await send()\n    send.assert_called_once()\n    send.assert_awaited_once()\n"
+                },
+                focus_path="tests/test_delivery.py",
                 expected_count=1,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

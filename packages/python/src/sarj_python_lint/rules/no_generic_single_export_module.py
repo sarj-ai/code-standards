@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -57,26 +55,24 @@ class NoGenericSingleExportModule(Rule):
             "An absent `__all__`, or one static entry matching that definition, must prove the public surface.",
             "Generated and test paths are excluded; semantic role and framework filenames are outside the stem set.",
         ),
-        examples=(
-            RuleExample(
-                example_id="generic-single-export-module",
+        examples={
+            "generic-single-export-module": RuleExample(
                 title="Generic module contains one public definition",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("utils.py", "def snake_case_text(value: str) -> str: ...\n"),),
-                focus_path=PurePosixPath("utils.py"),
+                files={"utils.py": "def snake_case_text(value: str) -> str: ...\n"},
+                focus_path="utils.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="specific-single-export-module",
+            "specific-single-export-module": RuleExample(
                 title="Specific module contains one public definition",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("text_case.py", "def snake_case_text(value: str) -> str: ...\n"),),
-                focus_path=PurePosixPath("text_case.py"),
+                files={"text_case.py": "def snake_case_text(value: str) -> str: ...\n"},
+                focus_path="text_case.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

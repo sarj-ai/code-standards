@@ -79,11 +79,11 @@ def _check_fixture(rule: str, prefix: str, expected: int, tmp_path: Path, *, crl
         assert spec is not None
         example = next(
             example
-            for example in spec.examples
-            if str(example.outcome) == "match" and str(example.focus_path).endswith(".tf")
+            for example in spec.examples.values()
+            if str(example.outcome) == "match" and example.focus_path.endswith(".tf")
         )
-        files = {str(file.path): file.source for file in example.files}
-        focus = str(example.focus_path)
+        files = dict(example.files)
+        focus = example.focus_path
     paths: list[Path] = []
     for name, raw_source in files.items():
         source = (prefix if name == focus else "") + raw_source

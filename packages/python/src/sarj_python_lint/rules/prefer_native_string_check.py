@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -56,66 +54,50 @@ class PreferNativeStringCheck(Rule):
             "Scoped import aliases and unescaped unconditional module or local adapter bindings are recognized, including independent functions reusing a name. Conditional, reassigned, indirect or class/comprehension/parameter/global/nonlocal cached bindings are excluded, as are shadowed symbols, wildcard imports and imports with visible mutation or escape.",
             "String assertion messages and deferred expressions are excluded. The JSON branch excludes lambdas, comprehensions, function/class headers and cached encoded values; proven pytest.raises(ValidationError) contexts and try bodies catching ValidationError are preserved. Broader catches and contextlib.suppress are not inferred. This advisory does not prove equivalent behavior: intentional validation or byte-decoding contracts need a local reasoned suppression; there is no autofix.",
         ),
-        examples=(
-            RuleExample(
-                example_id="adapter-for-string-check",
+        examples={
+            "adapter-for-string-check": RuleExample(
                 title="A string assertion unnecessarily constructs a schema validator",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_receipt.py",
-                        'from pydantic import TypeAdapter\ndef test_receipt():\n    assert TypeAdapter(str).validate_python(receipt["id"]) == "abc"\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_receipt.py"),
+                files={
+                    "tests/test_receipt.py": 'from pydantic import TypeAdapter\ndef test_receipt():\n    assert TypeAdapter(str).validate_python(receipt["id"]) == "abc"\n'
+                },
+                focus_path="tests/test_receipt.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="native-string-assertion",
+            "native-string-assertion": RuleExample(
                 title="A native assertion rejects unexpected types and narrows the value",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_receipt.py",
-                        'def test_receipt():\n    value = receipt["id"]\n    assert isinstance(value, str)\n    assert value == "abc"\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_receipt.py"),
+                files={
+                    "tests/test_receipt.py": 'def test_receipt():\n    value = receipt["id"]\n    assert isinstance(value, str)\n    assert value == "abc"\n'
+                },
+                focus_path="tests/test_receipt.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="generic-json-after-encoding",
+            "generic-json-after-encoding": RuleExample(
                 scenario="json-output",
                 title="A generic validator wraps an already encoded response mapping",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/responses.py",
-                        "from pydantic import TypeAdapter, JsonValue\nfrom fastapi.encoders import jsonable_encoder\ndef response_content(body):\n    return TypeAdapter(dict[str, JsonValue]).validate_python(jsonable_encoder({'body': body}, custom_encoder={bytes: lambda value: value.decode('utf-8', errors='replace')}))\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/responses.py"),
+                files={
+                    "app/responses.py": "from pydantic import TypeAdapter, JsonValue\nfrom fastapi.encoders import jsonable_encoder\ndef response_content(body):\n    return TypeAdapter(dict[str, JsonValue]).validate_python(jsonable_encoder({'body': body}, custom_encoder={bytes: lambda value: value.decode('utf-8', errors='replace')}))\n"
+                },
+                focus_path="app/responses.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="response-serialization-boundary",
+            "response-serialization-boundary": RuleExample(
                 scenario="json-output",
                 title="The response owns encoded content without annotation-only validation",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/responses.py",
-                        "from fastapi.encoders import jsonable_encoder\nfrom fastapi.responses import JSONResponse\ndef response(body) -> JSONResponse:\n    return JSONResponse(content=jsonable_encoder({'body': body}))\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/responses.py"),
+                files={
+                    "app/responses.py": "from fastapi.encoders import jsonable_encoder\nfrom fastapi.responses import JSONResponse\ndef response(body) -> JSONResponse:\n    return JSONResponse(content=jsonable_encoder({'body': body}))\n"
+                },
+                focus_path="app/responses.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

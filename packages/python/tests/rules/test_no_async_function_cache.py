@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import asyncio
 from functools import cache, cached_property, lru_cache
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, RuleProblem
+from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, RuleProblem, problem_key, relative_path
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
@@ -18,10 +18,10 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
 PROBLEM = RuleProblem(
-    key="no-async-function-cache",
+    key=problem_key("no-async-function-cache"),
     summary="Standard library caches retain coroutine objects rather than awaited results.",
     harm="A repeated cache hit returns an exhausted coroutine and raises RuntimeError on await.",
-    languages=frozenset({Language.PYTHON}),
+    languages=(Language.PYTHON,),
     bad_examples=("from functools import cache\n@cache\nasync def load():\n    return 1\n",),
     good_examples=("async def load():\n    return 1\n",),
     exclusions=("Unknown decorators, async generators, disabled or dynamic cache sizes, generated code.",),
@@ -35,7 +35,7 @@ def _case(case_id: str, source: str, *, matches: bool = False, path: str = "app/
         Language.PYTHON,
         source,
         ExpectedOutcome.MATCH if matches else ExpectedOutcome.NO_MATCH,
-        path=PurePosixPath(path),
+        path=relative_path(path),
     )
 
 

@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -83,26 +81,24 @@ class NoChainedLoggerBind(Rule):
             "Bound loggers kept in variables, `**` unpacking, list, dict and comprehension literals, bind calls whose values are all constants (the sink-routing idiom, such as `bind(audit=True)`), and messages that already use placeholders are accepted. A name that holds a list, or `dict(...)`, is not recognized as structured. `bind().bind()` and `opt().bind()` chains are not followed.",
             "Tests and generated files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="bind-for-one-call",
+        examples={
+            "bind-for-one-call": RuleExample(
                 title="Values are bound for a single log call",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("jobs/report.py", _REJECTED),),
-                focus_path=PurePosixPath("jobs/report.py"),
+                files={"jobs/report.py": _REJECTED},
+                focus_path="jobs/report.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="values-in-message",
+            "values-in-message": RuleExample(
                 title="Values are part of the message",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("jobs/report.py", _ACCEPTED),),
-                focus_path=PurePosixPath("jobs/report.py"),
+                files={"jobs/report.py": _ACCEPTED},
+                focus_path="jobs/report.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

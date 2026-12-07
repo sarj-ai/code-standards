@@ -1,15 +1,12 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Mapping
-from pathlib import Path, PurePosixPath
 import re
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -23,6 +20,9 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from pathlib import Path
+
     from sarj_python_lint._file_context import PythonFileContext
 
 
@@ -78,75 +78,56 @@ class PreferWalrusRegexMatch(Rule):
             "The receiver must resolve to an imported `re` or `regex` module, a unique compile binding, or a parameter annotated as its Pattern type.",
             "Tests, generated files, comments or blank lines between statements, rewrites over 100 columns, rebindings, and later result uses are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="assigned-regex-result",
+        examples={
+            "assigned-regex-result": RuleExample(
                 title="Regex result is assigned before its condition",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/parser.py",
-                        "import re\n\n"
-                        "def first_number(text: str) -> str | None:\n"
-                        '    match = re.search(r"\\d+", text)\n'
-                        "    if match:\n"
-                        "        return match.group(0)\n"
-                        "    return None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/parser.py"),
+                files={
+                    "app/parser.py": "import re\n\n"
+                    "def first_number(text: str) -> str | None:\n"
+                    '    match = re.search(r"\\d+", text)\n'
+                    "    if match:\n"
+                    "        return match.group(0)\n"
+                    "    return None\n"
+                },
+                focus_path="app/parser.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="conditional-regex-binding",
+            "conditional-regex-binding": RuleExample(
                 title="Regex result is bound in its condition",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/parser.py",
-                        "import re\n\n"
-                        "def first_number(text: str) -> str | None:\n"
-                        '    if (match := re.search(r"\\d+", text)):\n'
-                        "        return match.group(0)\n"
-                        "    return None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/parser.py"),
+                files={
+                    "app/parser.py": "import re\n\n"
+                    "def first_number(text: str) -> str | None:\n"
+                    '    if (match := re.search(r"\\d+", text)):\n'
+                    "        return match.group(0)\n"
+                    "    return None\n"
+                },
+                focus_path="app/parser.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="safe-autofix-subset",
+            "safe-autofix-subset": RuleExample(
                 title="A proven subset has a convergent automatic fix",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        (
-                            "import re\n"
-                            "def parse(text):\n"
-                            "    found = re.search('x', text)\n"
-                            "    if found:\n"
-                            "        return found.group(0)\n"
-                        ),
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        (
-                            "import re\n"
-                            "def parse(text):\n"
-                            "    if (found := re.search('x', text)):\n"
-                            "        return found.group(0)\n"
-                        ),
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "import re\n"
+                    "def parse(text):\n"
+                    "    found = re.search('x', text)\n"
+                    "    if found:\n"
+                    "        return found.group(0)\n"
+                },
+                fixed_files={
+                    "app/service.py": "import re\n"
+                    "def parse(text):\n"
+                    "    if (found := re.search('x', text)):\n"
+                    "        return found.group(0)\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

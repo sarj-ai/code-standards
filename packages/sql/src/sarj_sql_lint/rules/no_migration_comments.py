@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -9,7 +8,6 @@ from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -86,100 +84,86 @@ class NoMigrationComments(Rule):
             "Empty block comments between adjacent string literals remain manual to preserve PostgreSQL string-continuation boundaries. Empty comments elsewhere remain eligible with quoted data.",
             "Safe fixes preserve physical newlines and refuse COPY input, dollar-quoted data and procedural sources. Direct source-string fixes refuse a visible BOM prefix; file fixes preserve the original UTF-8 BOM through the shared file adapter. Generated migrations remain model-owned. No constraint is invented from prose.",
         ),
-        examples=(
-            RuleExample(
-                example_id="empty-comment",
+        examples={
+            "empty-comment": RuleExample(
                 scenario="empty-comment",
                 title="Remove an empty comment while keeping SQL tokens separate",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.sql("migrations/001.sql", "SELECT 1/**/AS value;\n"),),
-                fixed_files=(ExampleFile.sql("migrations/001.sql", "SELECT 1    AS value;\n"),),
-                focus_path=PurePosixPath("migrations/001.sql"),
+                files={"migrations/001.sql": "SELECT 1/**/AS value;\n"},
+                fixed_files={"migrations/001.sql": "SELECT 1    AS value;\n"},
+                focus_path="migrations/001.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="empty-comment-fixed",
+            "empty-comment-fixed": RuleExample(
                 scenario="empty-comment",
                 title="Whitespace preserves the executable SQL after the comment is removed",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.sql("migrations/001.sql", "SELECT 1    AS value;\n"),),
-                focus_path=PurePosixPath("migrations/001.sql"),
+                files={"migrations/001.sql": "SELECT 1    AS value;\n"},
+                focus_path="migrations/001.sql",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="empty-comment-with-string",
+            "empty-comment-with-string": RuleExample(
                 scenario="empty-comment-with-string",
                 title="Remove an empty comment beside string data",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.sql("migrations/001.sql", "SELECT 'payload' AS label, 1/**/AS value;\n"),),
-                fixed_files=(ExampleFile.sql("migrations/001.sql", "SELECT 'payload' AS label, 1    AS value;\n"),),
-                focus_path=PurePosixPath("migrations/001.sql"),
+                files={"migrations/001.sql": "SELECT 'payload' AS label, 1/**/AS value;\n"},
+                fixed_files={"migrations/001.sql": "SELECT 'payload' AS label, 1    AS value;\n"},
+                focus_path="migrations/001.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="empty-comment-with-string-fixed",
+            "empty-comment-with-string-fixed": RuleExample(
                 scenario="empty-comment-with-string",
                 title="String data and SQL tokens remain unchanged",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.sql("migrations/001.sql", "SELECT 'payload' AS label, 1    AS value;\n"),),
-                focus_path=PurePosixPath("migrations/001.sql"),
+                files={"migrations/001.sql": "SELECT 'payload' AS label, 1    AS value;\n"},
+                focus_path="migrations/001.sql",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="inert-disabled-statement",
+            "inert-disabled-statement": RuleExample(
                 scenario="inert-comment",
                 title="Remove a proven disabled statement without changing executable SQL",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.sql("migrations/001.sql", "-- DROP TABLE legacy;\nSELECT 1;\n"),),
-                fixed_files=(ExampleFile.sql("migrations/001.sql", "\nSELECT 1;\n"),),
-                focus_path=PurePosixPath("migrations/001.sql"),
+                files={"migrations/001.sql": "-- DROP TABLE legacy;\nSELECT 1;\n"},
+                fixed_files={"migrations/001.sql": "\nSELECT 1;\n"},
+                focus_path="migrations/001.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="inert-disabled-statement-fixed",
+            "inert-disabled-statement-fixed": RuleExample(
                 scenario="inert-comment",
                 title="Executable SQL remains after removing the inert comment",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.sql("migrations/001.sql", "\nSELECT 1;\n"),),
-                focus_path=PurePosixPath("migrations/001.sql"),
+                files={"migrations/001.sql": "\nSELECT 1;\n"},
+                focus_path="migrations/001.sql",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="comment-only-range",
+            "comment-only-range": RuleExample(
                 title="A comment cannot enforce a column range",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/001.sql",
-                        "CREATE TABLE IF NOT EXISTS settings (retries INTEGER); -- retries must be positive\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/001.sql"),
+                files={
+                    "migrations/001.sql": "CREATE TABLE IF NOT EXISTS settings (retries INTEGER); -- retries must be positive\n"
+                },
+                focus_path="migrations/001.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="enforced-range",
+            "enforced-range": RuleExample(
                 title="SQL enforces the bound while runner directives remain executable",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/001.sql",
-                        "-- migrate:up\nCREATE TABLE IF NOT EXISTS settings (retries INTEGER CHECK (retries > 0));\n"
-                        "-- migrate:down\nDROP TABLE IF EXISTS settings;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/001.sql"),
+                files={
+                    "migrations/001.sql": "-- migrate:up\nCREATE TABLE IF NOT EXISTS settings (retries INTEGER CHECK (retries > 0));\n"
+                    "-- migrate:down\nDROP TABLE IF EXISTS settings;\n"
+                },
+                focus_path="migrations/001.sql",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

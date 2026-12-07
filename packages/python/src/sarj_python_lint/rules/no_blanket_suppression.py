@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 import re
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, final, override
@@ -9,7 +8,6 @@ from sarj_python_lint.rule_base import (
     AutofixPolicy,
     ColumnEncoding,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -80,26 +78,24 @@ class NoBlanketSuppression(Rule):
             "Directive examples inside strings and unrelated Pyright feature flags are excluded. Source-generated markers cannot waive accountability; use explicit whole-path exclusions for generated/vendor code. Consumer type-checker configuration remains outside this source rule.",
             "The full Standards gate protects this rule and the existing suppression-accountability checks from inline waivers, rule exclusions and diagnostic baselines. Explicitly selected partial checks remain scoped.",
         ),
-        examples=(
-            RuleExample(
-                example_id="blanket-type-ignore",
+        examples={
+            "blanket-type-ignore": RuleExample(
                 title="An unscoped ignore hides every diagnostic on the line",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/adapter.py", _BAD),),
-                focus_path=PurePosixPath("app/adapter.py"),
+                files={"app/adapter.py": _BAD},
+                focus_path="app/adapter.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="exact-local-exception",
+            "exact-local-exception": RuleExample(
                 title="A named diagnostic retains the dependency boundary explanation",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/adapter.py", _GOOD),),
-                focus_path=PurePosixPath("app/adapter.py"),
+                files={"app/adapter.py": _GOOD},
+                focus_path="app/adapter.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

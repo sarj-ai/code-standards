@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, ClassVar, override
 
 from sarj_python_lint.rule_base import (
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -55,36 +53,26 @@ class NamedRecordAtBoundaries(Rule):
             ),
             "An explicit unique local mapping type alias preserves a named open/pinned mapping contract. Type aliases do not add required-key validation; stricter Any-value typing remains owned by SARJ447.",
         ),
-        examples=(
-            RuleExample(
-                example_id="untyped-dictionary-boundary",
+        examples={
+            "untyped-dictionary-boundary": RuleExample(
                 title="Public API returns an unnamed record",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service.py",
-                        "def build_payload(call) -> dict[str, object]:\n    return {'id': call.id}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service.py"),
+                files={"service.py": "def build_payload(call) -> dict[str, object]:\n    return {'id': call.id}\n"},
+                focus_path="service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="typed-boundary-model",
+            "typed-boundary-model": RuleExample(
                 title="TypedDict names the returned record",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service.py",
-                        "from typing import TypedDict\n\nclass CallPayload(TypedDict):\n    id: str\n\ndef build_payload(call) -> CallPayload:\n    return {'id': call.id}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service.py"),
+                files={
+                    "service.py": "from typing import TypedDict\n\nclass CallPayload(TypedDict):\n    id: str\n\ndef build_payload(call) -> CallPayload:\n    return {'id': call.id}\n"
+                },
+                focus_path="service.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

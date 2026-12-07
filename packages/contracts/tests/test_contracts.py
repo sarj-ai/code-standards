@@ -1,14 +1,11 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from pathlib import PurePosixPath
 
 import pytest
 
 from sarj_rule_contracts import (
     DefaultLevel,
-    ExampleDependency,
-    ExampleFile,
     ExpectedOutcome,
     Language,
     RuleCategory,
@@ -18,15 +15,15 @@ from sarj_rule_contracts import (
     RuleId,
     RuleSelector,
     RuleSpec,
+    relative_path,
 )
 
 
 def _example(outcome: ExpectedOutcome, *, public: bool = False) -> RuleExample:
     return RuleExample(
-        example_id=outcome.value,
         outcome=outcome,
-        files=(ExampleFile.python("app.py", "value = 1\n"),),
-        focus_path=PurePosixPath("app.py"),
+        files={"app.py": "value = 1\n"},
+        focus_path="app.py",
         expected_count=int(outcome is ExpectedOutcome.MATCH),
         title="An executable example",
         public=public,
@@ -40,21 +37,21 @@ def _documentation(*examples: RuleExample) -> RuleDocumentation:
         remediation="Preserve the value.",
         category=RuleCategory.CORRECTNESS,
         default_level=DefaultLevel.WARNING,
-        examples=examples,
+        examples={example.outcome.value: example for example in examples},
     )
 
 
 @pytest.mark.parametrize("path", ["/absolute.py", "../escape.py", "folder/../escape.py", "folder\\escape.py"])
 def test_example_paths_cannot_escape_the_fixture(path: str) -> None:
     with pytest.raises(ValueError, match="safe relative paths"):
-        ExampleFile.python(path, "value = 1\n")
+        relative_path(path)
 
 
 def test_private_examples_do_not_require_a_public_pair() -> None:
     documentation = _documentation(_example(ExpectedOutcome.MATCH))
 
-    assert documentation.examples[0].public is False
-    assert documentation.examples[0].focus_file.source == "value = 1\n"
+    assert documentation.examples["match"].public is False
+    assert documentation.examples["match"].focus_source == "value = 1\n"
 
 
 def test_public_scenarios_require_both_outcomes() -> None:
@@ -64,13 +61,6 @@ def test_public_scenarios_require_both_outcomes() -> None:
     with pytest.raises(ValueError, match="both matching and non-matching"):
         _documentation(rejected)
     assert len(_documentation(accepted, rejected).examples) == 2
-
-
-def test_matching_and_clean_cases_have_consistent_expected_counts() -> None:
-    with pytest.raises(ValueError, match="at least one"):
-        replace(_example(ExpectedOutcome.MATCH), expected_count=0)
-    with pytest.raises(ValueError, match="zero diagnostics"):
-        replace(_example(ExpectedOutcome.NO_MATCH), expected_count=1)
 
 
 def test_catalog_spec_preserves_native_documentation_contract() -> None:
@@ -96,22 +86,10 @@ def test_catalog_spec_preserves_native_documentation_contract() -> None:
         replace(spec, summary="")
 
 
-def test_example_dependency_rejects_paths_and_version_ranges() -> None:
-    for module, version in (("../zod", "4.6.5"), ("zod", "^4.6.5"), ("zod", "")):
-        with pytest.raises(ValueError, match="example dependency"):
-            ExampleDependency(module, version)
-    assert ExampleDependency("zod", "4.6.5").version == "4.6.5"
-
-
 def test_example_setup_keeps_empty_options_distinct_from_default_options() -> None:
     example = _example(ExpectedOutcome.NO_MATCH)
     assert example.rule_options_json is None
     assert replace(example, rule_options_json="[]").rule_options_json == "[]"
-    with pytest.raises(ValueError, match="options must be a JSON array"):
-        replace(example, rule_options_json="{}")
-    dependency = ExampleDependency("zod", "4.6.5")
-    with pytest.raises(ValueError, match="dependencies must have unique modules"):
-        replace(example, installed_dependencies=(dependency, dependency))
 
 
 def test_eslint_engine_is_an_input_alias_for_oxlint() -> None:

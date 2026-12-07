@@ -11,7 +11,7 @@ from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 from sarj_standards.libs.linting.read_tracking import record_read
 from sarj_standards.libs.linting.text_rule_base import Finding, Rule, RuleMeta
 from sarj_standards.libs.linting.text_rules._slack_payload import payload_markup_uses, references_github_environment
-from sarj_standards.libs.rules import DefaultLevel, ExampleFile, ExpectedOutcome, Language, RuleCategory, RuleExample
+from sarj_standards.libs.rules import DefaultLevel, ExpectedOutcome, Language, RuleCategory, RuleExample
 from sarj_standards.libs.yaml_boundary import mapping_items, parse_yaml_documents, scalar_text as _text, sequence_items
 
 
@@ -26,7 +26,7 @@ _TRIGGER_PROFILE = _PR_TRIGGERS | {"push", "workflow_dispatch"}
 _EVENT_GUARD = re.compile(r"github\.event_name\s*(==|!=)\s*'([^']*)'", re.IGNORECASE | re.ASCII)
 
 
-def _example(markup: str) -> tuple[ExampleFile, ...]:
+def _example(markup: str) -> dict[str, str]:
     workflow = (
         "name: Notify\non: pull_request\njobs:\n  notify:\n    runs-on: ubuntu-latest\n    steps:\n"
         "      - id: payload\n        env:\n          TITLE: ${{ github.event.pull_request.title }}\n"
@@ -42,10 +42,7 @@ def _example(markup: str) -> tuple[ExampleFile, ...]:
         f'text: {{type: "{markup}", text: $title}}' + "}]}')\n"
         'printf \'payload=%s\\n\' "$payload" >>"$GITHUB_OUTPUT"\n'
     )
-    return (
-        ExampleFile(path=PurePosixPath(".github/workflows/notify.yml"), source=workflow),
-        ExampleFile(path=PurePosixPath("scripts/slack_payload.sh"), source=builder),
-    )
+    return {".github/workflows/notify.yml": workflow, "scripts/slack_payload.sh": builder}
 
 
 def _fields(node: Node | None) -> dict[str, Node]:
@@ -156,26 +153,24 @@ class SlackEventTextInMrkdwn(Rule):
             "Checks Block Kit section text and section fields. Header text only accepts plain_text and is not a mrkdwn sink. JSON serialization alone is not a Slack escape. This concerns reserved entity/link/mention controls; it does not claim to sanitize every formatting delimiter.",
             "An external builder must be a literal argument-free bash/sh invocation, bounded to the same checkout. Only selected workflows are analyzed; selecting a builder alone does not discover its callers.",
         ),
-        examples=(
-            RuleExample(
-                example_id="raw-event-markup",
+        examples={
+            "raw-event-markup": RuleExample(
                 title="A PR title reaches Slack markup unchanged",
                 outcome=ExpectedOutcome.MATCH,
                 files=_example("mrkdwn"),
-                focus_path=PurePosixPath(".github/workflows/notify.yml"),
+                focus_path=".github/workflows/notify.yml",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="plain-event-text",
+            "plain-event-text": RuleExample(
                 title="A PR title remains plain text",
                 outcome=ExpectedOutcome.NO_MATCH,
                 files=_example("plain_text"),
-                focus_path=PurePosixPath(".github/workflows/notify.yml"),
+                focus_path=".github/workflows/notify.yml",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
 
     @override

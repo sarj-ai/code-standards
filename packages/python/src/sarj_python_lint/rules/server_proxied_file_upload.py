@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -29,14 +27,13 @@ _UPLOAD_TYPES = frozenset(
 _FILE_MARKERS = frozenset({"fastapi.File", "fastapi.param_functions.File", "fastapi.params.File"})
 
 
-def _example(*, example_id: str, title: str, source: str, matches: bool, public: bool = True) -> RuleExample:
+def _example(*, title: str, source: str, outcome: ExampleOutcome, public: bool = True) -> RuleExample:
     return RuleExample(
-        example_id=example_id,
         title=title,
-        outcome=ExampleOutcome.MATCH if matches else ExampleOutcome.NO_MATCH,
-        files=(ExampleFile.python("app/routes.py", source),),
-        focus_path=PurePosixPath("app/routes.py"),
-        expected_count=1 if matches else 0,
+        outcome=outcome,
+        files={"app/routes.py": source},
+        focus_path="app/routes.py",
+        expected_count=int(outcome is ExampleOutcome.MATCH),
         public=public,
     )
 
@@ -75,9 +72,8 @@ class ServerProxiedFileUpload(Rule):
             "Small fixed-size inputs that must be proxied can keep a reviewed suppression with the reason.",
             "Tests and generated code are excluded.",
         ),
-        examples=(
-            _example(
-                example_id="upload-file-parameter",
+        examples={
+            "upload-file-parameter": _example(
                 title="A route receives an `UploadFile`",
                 source=(
                     "from fastapi import APIRouter, UploadFile\n"
@@ -85,10 +81,9 @@ class ServerProxiedFileUpload(Rule):
                     "@router.post('/documents')\n"
                     "async def upload(file: UploadFile) -> Document: ...\n"
                 ),
-                matches=True,
+                outcome=ExampleOutcome.MATCH,
             ),
-            _example(
-                example_id="annotated-file-bytes",
+            "annotated-file-bytes": _example(
                 title="A route receives bytes declared with `File()`",
                 source=(
                     "from typing import Annotated\n"
@@ -97,11 +92,10 @@ class ServerProxiedFileUpload(Rule):
                     "@router.post('/avatars')\n"
                     "def avatar(content: Annotated[bytes, File()]) -> Avatar: ...\n"
                 ),
-                matches=True,
+                outcome=ExampleOutcome.MATCH,
                 public=False,
             ),
-            _example(
-                example_id="signed-upload-url",
+            "signed-upload-url": _example(
                 title="A route returns a pre-signed upload URL and later accepts only its id",
                 source=(
                     "from fastapi import APIRouter\n"
@@ -112,20 +106,19 @@ class ServerProxiedFileUpload(Rule):
                     "@router.post('/documents')\n"
                     "def create_document(request: DocumentFromUpload) -> Document: ...\n"
                 ),
-                matches=False,
+                outcome=ExampleOutcome.NO_MATCH,
             ),
-            _example(
-                example_id="helper-outside-route",
+            "helper-outside-route": _example(
                 title="A helper that is not a route may handle an `UploadFile`",
                 source=(
                     "from fastapi import UploadFile\n"
                     "async def read_upload(file: UploadFile) -> bytes:\n"
                     "    return await file.read()\n"
                 ),
-                matches=False,
+                outcome=ExampleOutcome.NO_MATCH,
                 public=False,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

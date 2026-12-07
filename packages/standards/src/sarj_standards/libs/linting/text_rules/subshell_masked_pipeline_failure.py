@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
 from sarj_standards.libs.linting.shell_ast import parse_shell
 from sarj_standards.libs.linting.text_rule_base import Finding, Rule, RuleMeta
-from sarj_standards.libs.rules import DefaultLevel, ExampleFile, ExpectedOutcome, Language, RuleCategory, RuleExample
+from sarj_standards.libs.rules import DefaultLevel, ExpectedOutcome, Language, RuleCategory, RuleExample
 
 
 if TYPE_CHECKING:
@@ -21,7 +20,7 @@ _SET_FLAG = re.compile(r"([+-])([eEux]*)(o?)")
 _NAMED_OPTIONS = frozenset({"errexit", "errtrace", "nounset", "pipefail", "xtrace"})
 _STATUS = re.compile(r"[1-9][0-9]{0,2}")
 _MAX_EXIT_STATUS = 255
-_EXAMPLE_PATH = PurePosixPath("build-worker.sh")
+_EXAMPLE_PATH = "build-worker.sh"
 _EXAMPLE = """#!/usr/bin/env bash
 set -eo pipefail
 
@@ -69,26 +68,24 @@ class SubshellMaskedPipelineFailure(Rule):
             ),
         ),
         references=("https://www.gnu.org/software/bash/manual/html_node/Pipelines.html",),
-        examples=(
-            RuleExample(
-                example_id="masked-worker-status",
+        examples={
+            "masked-worker-status": RuleExample(
                 title="A subshell reset hides the worker failure",
                 outcome=ExpectedOutcome.MATCH,
-                files=(ExampleFile(path=_EXAMPLE_PATH, source=_EXAMPLE),),
+                files={_EXAMPLE_PATH: _EXAMPLE},
                 focus_path=_EXAMPLE_PATH,
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="scoped-pipefail",
+            "scoped-pipefail": RuleExample(
                 title="The subshell propagates the worker failure",
                 outcome=ExpectedOutcome.NO_MATCH,
-                files=(ExampleFile(path=_EXAMPLE_PATH, source=_EXAMPLE.replace("set +o pipefail", "set -o pipefail")),),
+                files={_EXAMPLE_PATH: _EXAMPLE.replace("set +o pipefail", "set -o pipefail")},
                 focus_path=_EXAMPLE_PATH,
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
 
     @override

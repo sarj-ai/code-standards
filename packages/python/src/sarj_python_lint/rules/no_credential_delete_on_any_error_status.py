@@ -3,14 +3,12 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 from http import HTTPStatus
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -107,26 +105,24 @@ class NoCredentialDeleteOnAnyErrorStatus(Rule):
             ),
             "Tests and generated files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="delete-on-any-error",
+        examples={
+            "delete-on-any-error": RuleExample(
                 title="The credential is deleted for every error response",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("auth/refresh.py", _REJECTED),),
-                focus_path=PurePosixPath("auth/refresh.py"),
+                files={"auth/refresh.py": _REJECTED},
+                focus_path="auth/refresh.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="delete-on-permanent-rejection",
+            "delete-on-permanent-rejection": RuleExample(
                 title="The credential is deleted only for a permanent rejection",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("auth/refresh.py", _ACCEPTED),),
-                focus_path=PurePosixPath("auth/refresh.py"),
+                files={"auth/refresh.py": _ACCEPTED},
+                focus_path="auth/refresh.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

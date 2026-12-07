@@ -1,13 +1,11 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -40,58 +38,49 @@ class CanonicalTerraformDeclarations(Rule):
             "Promoted separately after the warning release through maintain rules promote-error. Source, registry and generated lifecycle metadata must agree before qualification.",
             "Core check/fix and staged checks can move native HCL declaration blocks into existing selected canonical files in the same module. The per-file IaC fixer cannot establish a complete module and refuses movement. JSON, missing/unselected destinations, guards, comments/directives, overrides, duplicate interfaces and source-reading functions require review. Core verifies the entire module structure and stale source/index/directory preconditions, then applies all files through its existing rollback transaction.",
         ),
-        examples=(
-            RuleExample(
-                example_id="misplaced-input",
+        examples={
+            "misplaced-input": RuleExample(
                 title="Keep the interface visible in its owning module",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "service.tf",
-                        'variable "region" { type = string }\nresource "terraform_data" "this" { input = var.region }\n',
-                    ),
-                    ExampleFile.iac("variables.tf", 'variable "project" { type = string }\n'),
-                ),
-                fixed_files=(
-                    ExampleFile.iac("service.tf", 'resource "terraform_data" "this" { input = var.region }\n'),
-                    ExampleFile.iac(
-                        "variables.tf", 'variable "project" { type = string }\n\nvariable "region" { type = string }\n'
-                    ),
-                ),
-                focus_path=PurePosixPath("service.tf"),
+                files={
+                    "service.tf": 'variable "region" { type = string }\nresource "terraform_data" "this" { input = var.region }\n',
+                    "variables.tf": 'variable "project" { type = string }\n',
+                },
+                fixed_files={
+                    "service.tf": 'resource "terraform_data" "this" { input = var.region }\n',
+                    "variables.tf": 'variable "project" { type = string }\n\nvariable "region" { type = string }\n',
+                },
+                focus_path="service.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="canonical-input",
+            "canonical-input": RuleExample(
                 title="A module owns its input file",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.iac("variables.tf", 'variable "region" { type = string }\n'),),
-                focus_path=PurePosixPath("variables.tf"),
+                files={"variables.tf": 'variable "region" { type = string }\n'},
+                focus_path="variables.tf",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="misplaced-json-output",
+            "misplaced-json-output": RuleExample(
                 scenario="json",
                 title="JSON declarations belong to the same owning module",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.iac("service.tf.json", '{"output":{"endpoint":{"value":"${var.endpoint}"}}}\n'),),
-                focus_path=PurePosixPath("service.tf.json"),
+                files={"service.tf.json": '{"output":{"endpoint":{"value":"${var.endpoint}"}}}\n'},
+                focus_path="service.tf.json",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="canonical-json-output",
+            "canonical-json-output": RuleExample(
                 scenario="json",
                 title="A module owns its JSON output file",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.iac("outputs.tf.json", '{"output":{"endpoint":{"value":"${var.endpoint}"}}}\n'),),
-                focus_path=PurePosixPath("outputs.tf.json"),
+                files={"outputs.tf.json": '{"output":{"endpoint":{"value":"${var.endpoint}"}}}\n'},
+                focus_path="outputs.tf.json",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

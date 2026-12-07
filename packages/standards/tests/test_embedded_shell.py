@@ -9,7 +9,7 @@ from sarj_standards.libs.diagnostics import Completion, TrustMode
 from sarj_standards.libs.linting import devops_source, devops_tools, embedded_shell, shell_format
 from sarj_standards.libs.linting.devops_programs import execution_blocks
 from sarj_standards.libs.linting.external import analyze_external
-from sarj_standards.libs.rules import EvaluationCase, ExpectedOutcome, Language, RuleProblem
+from sarj_standards.libs.rules import EvaluationCase, ExpectedOutcome, Language, RuleProblem, problem_key
 
 
 if TYPE_CHECKING:
@@ -17,10 +17,10 @@ if TYPE_CHECKING:
 
 
 PROBLEM = RuleProblem(
-    key="embedded-shell-coverage",
+    key=problem_key("embedded-shell-coverage"),
     summary="Executable CI shell fields need the same upstream analyzers as standalone scripts.",
     harm="Shell defects in inline CI programs evade the shared policy or receive duplicate workflow findings.",
-    languages=frozenset({Language.SHELL}),
+    languages=(Language.SHELL,),
     bad_examples=("echo $value\n",),
     good_examples=('echo "$value"\n',),
     exclusions=("Non-shell interpreters", "Hadolint-owned Docker shell semantics"),
@@ -169,10 +169,10 @@ def test_cloudbuild_script_shebang_controls_native_coverage(tmp_path: Path, sheb
 
 
 ARGV_PROBLEM = RuleProblem(
-    key="embedded-shell-unproven-argv",
+    key=problem_key("embedded-shell-unproven-argv"),
     summary="Unproven supported-shell argv must produce a visible coverage failure.",
     harm="Skipping unknown shell invocations presents incomplete analysis as clean coverage.",
-    languages=frozenset({Language.SHELL}),
+    languages=(Language.SHELL,),
     bad_examples=("bash -Z -c 'printf unsafe'", "bash -c"),
     good_examples=("bash -c 'printf safe'", "python3 -c 'print(1)'"),
 )

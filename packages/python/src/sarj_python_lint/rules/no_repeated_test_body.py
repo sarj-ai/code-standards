@@ -3,7 +3,6 @@ from __future__ import annotations
 import ast
 from collections import Counter, defaultdict
 import copy
-from pathlib import PurePosixPath
 import re
 import textwrap
 import tokenize
@@ -12,7 +11,6 @@ from typing import TYPE_CHECKING, ClassVar, NamedTuple, override
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -107,66 +105,50 @@ class NoRepeatedTestBody(Rule):
             "Two-test groups with varying literals require corroborating behavior names; long scenario prose and distinct API resources remain separate contracts.",
             "Differing direct string needles in asserted membership comparisons preserve distinct contracts.",
         ),
-        examples=(
-            RuleExample(
-                example_id="short-literal-cases",
+        examples={
+            "short-literal-cases": RuleExample(
                 title="Consecutive short cases repeat the same call and assertion",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_parser.py",
-                        'def test_parse_one():\n    result = parse("a")\n    assert result == 1\n\ndef test_parse_two():\n    result = parse("b")\n    assert result == 2\n\ndef test_parse_three():\n    result = parse("c")\n    assert result == 3\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_parser.py"),
+                files={
+                    "tests/test_parser.py": 'def test_parse_one():\n    result = parse("a")\n    assert result == 1\n\ndef test_parse_two():\n    result = parse("b")\n    assert result == 2\n\ndef test_parse_three():\n    result = parse("c")\n    assert result == 3\n'
+                },
+                focus_path="tests/test_parser.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="parameterized-cases",
+            "parameterized-cases": RuleExample(
                 title="One named case table exposes the changing inputs",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_permissions.py",
-                        'import pytest\n\n@pytest.mark.parametrize("role", ["admin", "editor"], ids=["admin", "editor"])\ndef test_can_delete(role):\n    user = make_user(role)\n    allowed = can_delete(user)\n    assert allowed\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_permissions.py"),
+                files={
+                    "tests/test_permissions.py": 'import pytest\n\n@pytest.mark.parametrize("role", ["admin", "editor"], ids=["admin", "editor"])\ndef test_can_delete(role):\n    user = make_user(role)\n    allowed = can_delete(user)\n    assert allowed\n'
+                },
+                focus_path="tests/test_permissions.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="verbatim-copy",
+            "verbatim-copy": RuleExample(
                 scenario="distinct-behavior",
                 title="A copied test never received its intended edit",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_jobs.py",
-                        "def test_starts_job():\n    job = build_job()\n    job.run()\n    assert job.done\n\ndef test_stops_job():\n    job = build_job()\n    job.run()\n    assert job.done\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_jobs.py"),
+                files={
+                    "tests/test_jobs.py": "def test_starts_job():\n    job = build_job()\n    job.run()\n    assert job.done\n\ndef test_stops_job():\n    job = build_job()\n    job.run()\n    assert job.done\n"
+                },
+                focus_path="tests/test_jobs.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="distinct-behaviors",
+            "distinct-behaviors": RuleExample(
                 scenario="distinct-behavior",
                 title="Sibling tests preserve distinct API contracts",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_api.py",
-                        'def test_delete_environment():\n    response = client.delete("/api/environments/3/")\n    result = response.json()\n    assert result["ok"]\n\ndef test_delete_schedule():\n    response = client.delete("/api/schedules/3/")\n    result = response.json()\n    assert result["ok"]\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_api.py"),
+                files={
+                    "tests/test_api.py": 'def test_delete_environment():\n    response = client.delete("/api/environments/3/")\n    result = response.json()\n    assert result["ok"]\n\ndef test_delete_schedule():\n    response = client.delete("/api/schedules/3/")\n    result = response.json()\n    assert result["ok"]\n'
+                },
+                focus_path="tests/test_api.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

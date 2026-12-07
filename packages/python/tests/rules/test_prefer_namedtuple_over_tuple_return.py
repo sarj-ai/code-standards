@@ -17,11 +17,11 @@ def _check(source: str, path: str = "python/app/profile.py") -> list[Diagnostic]
 
 @pytest.mark.parametrize(
     "example",
-    PreferNamedtupleOverTupleReturn.public_examples(),
-    ids=[example.example_id for example in PreferNamedtupleOverTupleReturn.public_examples()],
+    tuple(PreferNamedtupleOverTupleReturn.public_examples().values()),
+    ids=tuple(PreferNamedtupleOverTupleReturn.public_examples()),
 )
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    assert len(_check(example.focus_file.source, str(example.focus_file.path))) == example.expected_count
+    assert len(_check(example.focus_source, str(example.focus_path))) == example.expected_count
 
 
 def test_rule_identity_keeps_compatibility_alias() -> None:

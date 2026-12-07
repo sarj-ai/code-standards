@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -19,6 +17,8 @@ from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_su
 
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from sarj_python_lint._file_context import PythonFileContext
 
 
@@ -78,35 +78,32 @@ class NoModelDumpRevalidate(Rule):
             ),
             "Tests and test support are skipped: a serialization round trip is what many tests assert. There is no automatic fix: whether the result keeps the source's type decides between model_copy and from_attributes.",
         ),
-        examples=(
-            RuleExample(
-                example_id="patch-merged-through-dict",
+        examples={
+            "patch-merged-through-dict": RuleExample(
                 title="Settings are merged through model_dump() and validated again",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python(_PATH, _BAD),),
-                focus_path=PurePosixPath(_PATH),
+                files={_PATH: _BAD},
+                focus_path=_PATH,
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="model-copy-update",
+            "model-copy-update": RuleExample(
                 title="The model is copied with an update",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python(_PATH, _GOOD),),
-                focus_path=PurePosixPath(_PATH),
+                files={_PATH: _GOOD},
+                focus_path=_PATH,
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="json-container",
+            "json-container": RuleExample(
                 title="A JSON-mode dump is wrapped in a JSON container",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/proofs.py", _JSON),),
-                focus_path=PurePosixPath("app/proofs.py"),
+                files={"app/proofs.py": _JSON},
+                focus_path="app/proofs.py",
                 expected_count=0,
                 public=False,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

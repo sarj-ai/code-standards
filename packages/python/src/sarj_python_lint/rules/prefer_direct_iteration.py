@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -40,35 +38,26 @@ class PreferDirectIteration(Rule):
             "Only synchronous for loops over range(len(sequence)) with a name target and a name or dotted attribute operand are checked. Operand types are not inferred; review custom indexing semantics before rewriting.",
             "Every index read in the body and else must be the exact sequence[index] read. Mutation, rebinding, index-capturing nested scopes, shadowed range/len, generated sources and stub files are excluded. There is no automatic fix.",
         ),
-        examples=(
-            RuleExample(
-                example_id="index-only-reads",
+        examples={
+            "index-only-reads": RuleExample(
                 title="The index only reads sequence items",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "iteration.py",
-                        "def run(files):\n    for index in range(len(files)):\n        consume(files[index])\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("iteration.py"),
+                files={
+                    "iteration.py": "def run(files):\n    for index in range(len(files)):\n        consume(files[index])\n"
+                },
+                focus_path="iteration.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="direct-values",
+            "direct-values": RuleExample(
                 title="Iterate values directly",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "iteration.py", "def run(files):\n    for item in files:\n        consume(item)\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("iteration.py"),
+                files={"iteration.py": "def run(files):\n    for item in files:\n        consume(item)\n"},
+                focus_path="iteration.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

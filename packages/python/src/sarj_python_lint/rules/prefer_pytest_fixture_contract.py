@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -56,53 +54,44 @@ class PreferPytestFixtureContract(ProjectRule):
             "Implementation-only operations, variant operation signatures, owner-relative Self, runtime identity checks, unknown escapes and nested captures retain their concrete annotation. Cross-module fixture consumers remain unknown; exported fixture findings require review.",
             "Generated files, unresolved or opaque decorated classes/functions, generic and ambiguous contracts, dynamic collection, inheritance beyond eight levels and automatic annotation rewrites are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="concrete-store-fixture",
+        examples={
+            "concrete-store-fixture": RuleExample(
                 title="The fixture exposes its storage implementation",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("tests/conftest.py", _SOURCE),),
-                focus_path=PurePosixPath("tests/conftest.py"),
+                files={"tests/conftest.py": _SOURCE},
+                focus_path="tests/conftest.py",
                 expected_count=1,
                 public=False,
             ),
-            RuleExample(
-                example_id="abstract-store-fixture",
+            "abstract-store-fixture": RuleExample(
                 title="The fixture constructs SQL storage and exposes its contract",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python("tests/conftest.py", _SOURCE.replace("store() -> SqlStore", "store() -> Store")),
-                ),
-                focus_path=PurePosixPath("tests/conftest.py"),
+                files={"tests/conftest.py": _SOURCE.replace("store() -> SqlStore", "store() -> Store")},
+                focus_path="tests/conftest.py",
                 expected_count=0,
                 public=False,
             ),
-            RuleExample(
-                example_id="concrete-injected-collaborator",
+            "concrete-injected-collaborator": RuleExample(
                 scenario="injected-collaborator",
                 title="A composition fixture exposes a concrete collaborator parameter",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("tests/conftest.py", _PARAMETER_SOURCE),),
-                focus_path=PurePosixPath("tests/conftest.py"),
+                files={"tests/conftest.py": _PARAMETER_SOURCE},
+                focus_path="tests/conftest.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="abstract-injected-collaborator",
+            "abstract-injected-collaborator": RuleExample(
                 scenario="injected-collaborator",
                 title="The composition fixture accepts the existing collaborator contract",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/conftest.py",
-                        _PARAMETER_SOURCE.replace("router(store: SqlStore)", "router(store: Store)"),
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/conftest.py"),
+                files={
+                    "tests/conftest.py": _PARAMETER_SOURCE.replace("router(store: SqlStore)", "router(store: Store)")
+                },
+                focus_path="tests/conftest.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from bisect import bisect_right
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
@@ -14,7 +13,6 @@ from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -102,62 +100,46 @@ class InvalidConcurrentDdl(Rule):
             "A parsed COPY FROM STDIN command ends analysis, preserving earlier findings while ignoring inline native input and all later commands.",
             "One finding per command combines all demonstrated restrictions. No automatic transaction or DDL rewrite is safe.",
         ),
-        examples=(
-            RuleExample(
-                example_id="transactional-concurrent-index",
+        examples={
+            "transactional-concurrent-index": RuleExample(
                 title="A concurrent index build cannot execute in the runner's transaction",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/001_index.sql",
-                        "-- migrate:up\nCREATE INDEX CONCURRENTLY account_email ON account(email);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/001_index.sql"),
+                files={
+                    "migrations/001_index.sql": "-- migrate:up\nCREATE INDEX CONCURRENTLY account_email ON account(email);\n"
+                },
+                focus_path="migrations/001_index.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="nontransactional-concurrent-index",
+            "nontransactional-concurrent-index": RuleExample(
                 title="The runner explicitly executes the concurrent index outside a transaction",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/001_index.sql",
-                        "-- migrate:up transaction:false\nCREATE INDEX CONCURRENTLY account_email ON account(email);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/001_index.sql"),
+                files={
+                    "migrations/001_index.sql": "-- migrate:up transaction:false\nCREATE INDEX CONCURRENTLY account_email ON account(email);\n"
+                },
+                focus_path="migrations/001_index.sql",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="unsupported-concurrent-drop-options",
+            "unsupported-concurrent-drop-options": RuleExample(
                 title="A concurrent index drop supports one target without CASCADE",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/002_remove.sql", "DROP INDEX CONCURRENTLY IF EXISTS account_a, account_b CASCADE;\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/002_remove.sql"),
+                files={
+                    "migrations/002_remove.sql": "DROP INDEX CONCURRENTLY IF EXISTS account_a, account_b CASCADE;\n"
+                },
+                focus_path="migrations/002_remove.sql",
                 expected_count=1,
                 public=False,
             ),
-            RuleExample(
-                example_id="incompatible-refresh-options",
+            "incompatible-refresh-options": RuleExample(
                 title="A concurrent refresh cannot leave the view unpopulated",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/003_refresh.sql", "REFRESH MATERIALIZED VIEW CONCURRENTLY summary WITH NO DATA;\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/003_refresh.sql"),
+                files={"migrations/003_refresh.sql": "REFRESH MATERIALIZED VIEW CONCURRENTLY summary WITH NO DATA;\n"},
+                focus_path="migrations/003_refresh.sql",
                 expected_count=1,
                 public=False,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

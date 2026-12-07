@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint._secret_names import is_secret_name
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -60,36 +58,24 @@ class PreferSecretFieldType(ProjectRule):
             "Masking covers validated values. Settings classes can also use hide_input_in_errors to mask raw inputs on validation errors.",
             "SARJ613 takes precedence over SARJ530 at the same field. An exact SARJ613 suppression lets SARJ530 report the field.",
         ),
-        examples=(
-            RuleExample(
-                example_id="plaintext-model-credential",
+        examples={
+            "plaintext-model-credential": RuleExample(
                 title="Worker settings expose their Omni and Slack API keys",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/settings.py",
-                        _WORKER_SETTINGS.format(type_import="", text_type="str"),
-                    ),
-                ),
-                focus_path=PurePosixPath("app/settings.py"),
+                files={"app/settings.py": _WORKER_SETTINGS.format(type_import="", text_type="str")},
+                focus_path="app/settings.py",
                 expected_count=2,
                 public=True,
             ),
-            RuleExample(
-                example_id="masked-settings-credential",
+            "masked-settings-credential": RuleExample(
                 title="Worker settings mask their Omni and Slack API keys",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/settings.py",
-                        _WORKER_SETTINGS.format(type_import=", SecretStr", text_type="SecretStr"),
-                    ),
-                ),
-                focus_path=PurePosixPath("app/settings.py"),
+                files={"app/settings.py": _WORKER_SETTINGS.format(type_import=", SecretStr", text_type="SecretStr")},
+                focus_path="app/settings.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

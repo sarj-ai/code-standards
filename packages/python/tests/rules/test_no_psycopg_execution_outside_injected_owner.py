@@ -23,10 +23,10 @@ def _check(source: str, path: str = "app/store.py"):
     return NoPsycopgExecutionOutsideInjectedOwner().check(Path(path), source)
 
 
-@pytest.mark.parametrize("example", NoPsycopgExecutionOutsideInjectedOwner.public_examples())
+@pytest.mark.parametrize("example", tuple(NoPsycopgExecutionOutsideInjectedOwner.public_examples().values()))
 def test_deep_annotation_preserves_injected_and_external_owner_examples(example: RuleExample) -> None:
     annotation = " | ".join(["str"] * 3001 + ["None"])
-    source = f"{example.focus_file.source}\nclass AnnotationCarrier:\n    payload: {annotation}\n"
+    source = f"{example.focus_source}\nclass AnnotationCarrier:\n    payload: {annotation}\n"
     assert len(_check(source, str(example.focus_path))) == example.expected_count
 
 
@@ -533,10 +533,9 @@ def run(dsn: str):
     assert [len(_check(source)) for source in sources] == [1, 1, 1]
 
 
-@pytest.mark.parametrize("example", NoPsycopgExecutionOutsideInjectedOwner.public_examples())
+@pytest.mark.parametrize("example", tuple(NoPsycopgExecutionOutsideInjectedOwner.public_examples().values()))
 def test_public_examples(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(_check(focus.source, str(focus.path))) == example.expected_count
+    assert len(_check(example.focus_source, str(example.focus_path))) == example.expected_count
 
 
 @pytest.mark.parametrize(

@@ -1,13 +1,11 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     ColumnEncoding,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -37,36 +35,28 @@ class NoInvalidArgumentNameSuppression(Rule):
         ),
         category=RuleCategory.MAINTAINABILITY,
         limitations=("Generated source is excluded.",),
-        examples=(
-            RuleExample(
-                example_id="camel-case-parameter-suppression",
+        examples={
+            "camel-case-parameter-suppression": RuleExample(
                 title="A wire parameter disables Python naming",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/routes.py",
-                        "def route(businessFunction: str):  # ruff: ignore[invalid-argument-name]\n    ...\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/routes.py"),
+                files={
+                    "app/routes.py": "def route(businessFunction: str):  # ruff: ignore[invalid-argument-name]\n    ...\n"
+                },
+                focus_path="app/routes.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="snake-case-wire-alias",
+            "snake-case-wire-alias": RuleExample(
                 title="A framework alias preserves external spelling",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/routes.py",
-                        "from fastapi import Query\ndef route(business_function: str = Query(alias='businessFunction')): ...\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/routes.py"),
+                files={
+                    "app/routes.py": "from fastapi import Query\ndef route(business_function: str = Query(alias='businessFunction')): ...\n"
+                },
+                focus_path="app/routes.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

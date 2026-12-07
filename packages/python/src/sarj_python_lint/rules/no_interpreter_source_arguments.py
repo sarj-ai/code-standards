@@ -3,14 +3,12 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 import io
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.interpreter_argv import classify_interpreter, is_python_executable, unwrap_command
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -61,66 +59,50 @@ class NoInterpreterSourceArguments(Rule):
             "Literal str/bytes input to subprocess.run/check_output is checked only for proven Python stdin invocations and compatible constant text/binary modes. Dynamic input, Popen.communicate, and asyncio stdin abstain.",
             "Generated/vendor sources are excluded; maintained tests are checked. Source-checker fixtures may use an exact reasoned suppression.",
         ),
-        examples=(
-            RuleExample(
-                example_id="interpreter-source-argument",
+        examples={
+            "interpreter-source-argument": RuleExample(
                 title="Process argv contains unchecked Python source",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tools/check.py",
-                        "import subprocess\nsubprocess.run(['python3', '-c', 'print(1)'], check=True)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tools/check.py"),
+                files={
+                    "tools/check.py": "import subprocess\nsubprocess.run(['python3', '-c', 'print(1)'], check=True)\n"
+                },
+                focus_path="tools/check.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="external-interpreter-module",
+            "external-interpreter-module": RuleExample(
                 title="Process argv invokes a checked module",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tools/check.py",
-                        "import subprocess\nsubprocess.run(['python3', '-m', 'tools.verify', '-c', 'strict'], check=True)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tools/check.py"),
+                files={
+                    "tools/check.py": "import subprocess\nsubprocess.run(['python3', '-m', 'tools.verify', '-c', 'strict'], check=True)\n"
+                },
+                focus_path="tools/check.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="literal-python-stdin",
+            "literal-python-stdin": RuleExample(
                 scenario="stdin",
                 title="Process stdin contains unchecked Python source",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tools/check.py",
-                        "import subprocess\nsubprocess.run(['python3', '-'], input='print(1)', text=True)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tools/check.py"),
+                files={
+                    "tools/check.py": "import subprocess\nsubprocess.run(['python3', '-'], input='print(1)', text=True)\n"
+                },
+                focus_path="tools/check.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="external-module-stdin-data",
+            "external-module-stdin-data": RuleExample(
                 scenario="stdin",
                 title="An external module receives stdin as data",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tools/check.py",
-                        "import subprocess\nsubprocess.run(['python3', '-m', 'tools.verify'], input='print(1)', text=True)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tools/check.py"),
+                files={
+                    "tools/check.py": "import subprocess\nsubprocess.run(['python3', '-m', 'tools.verify'], input='print(1)', text=True)\n"
+                },
+                focus_path="tools/check.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

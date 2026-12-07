@@ -3,7 +3,6 @@ from __future__ import annotations
 from bisect import bisect_left
 from itertools import islice
 from operator import itemgetter
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
@@ -11,7 +10,6 @@ from sarj_sql_lint._postgres_ctas import mask_copy_input
 from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -163,61 +161,48 @@ class InsertRequiresOnConflict(Rule):
             "Known PostgreSQL, MySQL, and SQLite upsert forms and a target-specific NOT EXISTS replay guard are recognized.",
             "Target aliases and OVERRIDING clauses preserve detection. Each INSERT owns its conflict policy, including data-modifying CTEs; neighboring writes do not supply another write policy.",
         ),
-        examples=(
-            RuleExample(
-                example_id="insert-without-replay-policy",
+        examples={
+            "insert-without-replay-policy": RuleExample(
                 title="Insert without declared replay behavior",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.sql("queries/create_plan.sql", "INSERT INTO plan (name) VALUES ('free');\n"),),
-                focus_path=PurePosixPath("queries/create_plan.sql"),
+                files={"queries/create_plan.sql": "INSERT INTO plan (name) VALUES ('free');\n"},
+                focus_path="queries/create_plan.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="insert-with-replay-policy",
+            "insert-with-replay-policy": RuleExample(
                 title="Upsert declares its conflict behavior",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "queries/create_plan.sql",
-                        "INSERT INTO plan (name) VALUES ('free') ON CONFLICT (name) DO NOTHING;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("queries/create_plan.sql"),
+                files={
+                    "queries/create_plan.sql": "INSERT INTO plan (name) VALUES ('free') ON CONFLICT (name) DO NOTHING;\n"
+                },
+                focus_path="queries/create_plan.sql",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="different-explicit-schema-cannot-prove-replay",
+            "different-explicit-schema-cannot-prove-replay": RuleExample(
                 title="A replay guard for a different explicit schema is insufficient",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "queries/create_plan.sql",
-                        "INSERT INTO live.plan SELECT id FROM pending WHERE NOT EXISTS (SELECT 1 FROM archive.plan WHERE id = pending.id);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("queries/create_plan.sql"),
+                files={
+                    "queries/create_plan.sql": "INSERT INTO live.plan SELECT id FROM pending WHERE NOT EXISTS (SELECT 1 FROM archive.plan WHERE id = pending.id);\n"
+                },
+                focus_path="queries/create_plan.sql",
                 expected_count=1,
                 public=True,
                 scenario="explicit-schema-replay",
             ),
-            RuleExample(
-                example_id="same-explicit-schema-proves-replay",
+            "same-explicit-schema-proves-replay": RuleExample(
                 title="A replay guard for the exact qualified target is retained",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "queries/create_plan.sql",
-                        "INSERT INTO live.plan SELECT id FROM pending WHERE NOT EXISTS (SELECT 1 FROM live.plan WHERE id = pending.id);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("queries/create_plan.sql"),
+                files={
+                    "queries/create_plan.sql": "INSERT INTO live.plan SELECT id FROM pending WHERE NOT EXISTS (SELECT 1 FROM live.plan WHERE id = pending.id);\n"
+                },
+                focus_path="queries/create_plan.sql",
                 expected_count=0,
                 public=True,
                 scenario="explicit-schema-replay",
             ),
-        ),
+        },
     )
     description = documentation.summary
 

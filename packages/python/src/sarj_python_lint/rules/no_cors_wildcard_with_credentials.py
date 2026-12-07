@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -39,38 +37,30 @@ class NoCorsWildcardWithCredentials(Rule):
             'The rule requires literal `True` for `allow_credentials` and either a direct `"*"` origin in a literal collection or an exact universal `allow_origin_regex` literal. Literal keyword dictionaries and their effective nested unpacks are inspected.',
             "Conditional origin collections are checked in each possible branch. Calls, comprehensions, nested non-string elements, dynamic keyword unpacks, computed credential flags, and variable origin collections are not resolved.",
         ),
-        examples=(
-            RuleExample(
-                example_id="credentialed-wildcard-origin",
+        examples={
+            "credentialed-wildcard-origin": RuleExample(
                 title="Credentials allowed for every origin",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/main.py",
-                        "from fastapi.middleware.cors import CORSMiddleware\n"
-                        'app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True)\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/main.py"),
+                files={
+                    "app/main.py": "from fastapi.middleware.cors import CORSMiddleware\n"
+                    'app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True)\n'
+                },
+                focus_path="app/main.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="credentialed-trusted-origin",
+            "credentialed-trusted-origin": RuleExample(
                 title="Credentials restricted to a trusted origin",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/main.py",
-                        "from fastapi.middleware.cors import CORSMiddleware\n"
-                        'app.add_middleware(\n    CORSMiddleware,\n    allow_origins=["https://app.example.com"],\n    allow_credentials=True,\n)\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/main.py"),
+                files={
+                    "app/main.py": "from fastapi.middleware.cors import CORSMiddleware\n"
+                    'app.add_middleware(\n    CORSMiddleware,\n    allow_origins=["https://app.example.com"],\n    allow_credentials=True,\n)\n'
+                },
+                focus_path="app/main.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

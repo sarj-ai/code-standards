@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from textwrap import dedent
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, RuleProblem
+from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, RuleProblem, problem_key, relative_path
 
 from sarj_python_lint.rules.no_conftest_test_module_import import NoConftestTestModuleImport
 
@@ -21,10 +21,12 @@ def _check(source: str, path: str = "tests/conftest.py"):
 _PUBLIC_EXAMPLES = NoConftestTestModuleImport.public_examples()
 
 
-@pytest.mark.parametrize("example", _PUBLIC_EXAMPLES, ids=tuple(item.example_id for item in _PUBLIC_EXAMPLES))
+@pytest.mark.parametrize("example", tuple(_PUBLIC_EXAMPLES.values()), ids=tuple(_PUBLIC_EXAMPLES))
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(NoConftestTestModuleImport().check(Path(focus.path), focus.source)) == example.expected_count
+    assert (
+        len(NoConftestTestModuleImport().check(Path(example.focus_path), example.focus_source))
+        == example.expected_count
+    )
 
 
 @pytest.mark.parametrize(
@@ -85,16 +87,16 @@ def test_allows_dedicated_support_modules_registered_as_pytest_plugins() -> None
 
 
 _PLUGIN_PROBLEM = RuleProblem(
-    key="literal-pytest-plugin-assignment-targets",
+    key=problem_key("literal-pytest-plugin-assignment-targets"),
     summary="Chained literal pytest_plugins assignments still register individual test modules.",
     harm="Test-module plugin imports create the same collection cycles and ordering coupling as direct imports.",
-    languages=frozenset({Language.PYTHON}),
+    languages=(Language.PYTHON,),
     bad_examples=('pytest_plugins = shared = ("tests.test_api",)\n',),
     good_examples=('pytest_plugins = shared = ("tests.support.api",)\n',),
     exclusions=("Dynamic values and targets that do not directly bind pytest_plugins remain excluded.",),
 )
 _PLUGIN_CASES = tuple(
-    EvaluationCase(label, Language.PYTHON, source, expected, PurePosixPath("tests/conftest.py"))
+    EvaluationCase(label, Language.PYTHON, source, expected, relative_path("tests/conftest.py"))
     for label, source, expected in (
         ("plugin-first", 'pytest_plugins = shared = ("tests.test_api",)\n', ExpectedOutcome.MATCH),
         ("plugin-last", 'shared = pytest_plugins = ["tests.test_api"]\n', ExpectedOutcome.MATCH),

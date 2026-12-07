@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from itertools import chain, combinations, islice, product
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -11,7 +10,6 @@ from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -64,99 +62,75 @@ class PreferConstrainedStatus(Rule):
             "Only irreducible dependent factors are reported. Independent flags and separate dependent groups remain separate even when a tautological expression connects them syntactically. Every accepted combination must survive a reviewed migration; the analysis does not prove a lifecycle or whole-table reachability.",
             "Tables exceeding 32 CHECKs or 512 CHECK expression nodes abstain. Connected groups exceeding six referenced columns abstain. No automatic schema rewrite is offered; DML, later ALTER statements, defaults, serialized interfaces and transition ordering require review.",
         ),
-        examples=(
-            RuleExample(
-                example_id="dependent-lifecycle-flags",
+        examples={
+            "dependent-lifecycle-flags": RuleExample(
                 title="A CHECK makes two required flags dependent",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_job.sql",
-                        "CREATE TABLE job (requested BOOLEAN NOT NULL, confirmed BOOLEAN NOT NULL, CHECK (NOT confirmed OR requested));\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_job.sql"),
+                files={
+                    "supabase/migrations/001_job.sql": "CREATE TABLE job (requested BOOLEAN NOT NULL, confirmed BOOLEAN NOT NULL, CHECK (NOT confirmed OR requested));\n"
+                },
+                focus_path="supabase/migrations/001_job.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="joint-lifecycle-constraints",
+            "joint-lifecycle-constraints": RuleExample(
                 scenario="joint-lifecycle",
                 title="Multiple CHECKs jointly restrict three lifecycle observations",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_job.sql",
-                        "CREATE TABLE job (requested BOOLEAN NOT NULL, confirmed BOOLEAN NOT NULL, archived BOOLEAN NOT NULL, "
-                        "CHECK (NOT confirmed OR requested), CHECK (NOT archived OR confirmed));\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_job.sql"),
+                files={
+                    "supabase/migrations/001_job.sql": "CREATE TABLE job (requested BOOLEAN NOT NULL, confirmed BOOLEAN NOT NULL, archived BOOLEAN NOT NULL, "
+                    "CHECK (NOT confirmed OR requested), CHECK (NOT archived OR confirmed));\n"
+                },
+                focus_path="supabase/migrations/001_job.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="explicit-joint-status-domain",
+            "explicit-joint-status-domain": RuleExample(
                 scenario="joint-lifecycle",
                 title="A reviewed status preserves all four outcomes allowed by the implication chain",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_job.sql",
-                        "CREATE TABLE job (status TEXT NOT NULL CHECK (status IN ('new', 'requested', 'confirmed', 'archived')));\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_job.sql"),
+                files={
+                    "supabase/migrations/001_job.sql": "CREATE TABLE job (status TEXT NOT NULL CHECK (status IN ('new', 'requested', 'confirmed', 'archived')));\n"
+                },
+                focus_path="supabase/migrations/001_job.sql",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="independent-axis-is-preserved",
+            "independent-axis-is-preserved": RuleExample(
                 scenario="independent-axis",
                 title="A tautological flag does not join the dependent lifecycle factor",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_job.sql",
-                        "CREATE TABLE job (requested BOOLEAN NOT NULL, confirmed BOOLEAN NOT NULL, muted BOOLEAN NOT NULL, "
-                        "CHECK ((NOT confirmed OR requested) AND (muted OR NOT muted)));\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_job.sql"),
+                files={
+                    "supabase/migrations/001_job.sql": "CREATE TABLE job (requested BOOLEAN NOT NULL, confirmed BOOLEAN NOT NULL, muted BOOLEAN NOT NULL, "
+                    "CHECK ((NOT confirmed OR requested) AND (muted OR NOT muted)));\n"
+                },
+                focus_path="supabase/migrations/001_job.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="explicit-status-preserves-independent-flag",
+            "explicit-status-preserves-independent-flag": RuleExample(
                 scenario="independent-axis",
                 title="A reviewed status models three outcomes while muted remains independent",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_job.sql",
-                        "CREATE TABLE job (status TEXT NOT NULL CHECK (status IN ('new', 'requested', 'confirmed')), "
-                        "muted BOOLEAN NOT NULL);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_job.sql"),
+                files={
+                    "supabase/migrations/001_job.sql": "CREATE TABLE job (status TEXT NOT NULL CHECK (status IN ('new', 'requested', 'confirmed')), "
+                    "muted BOOLEAN NOT NULL);\n"
+                },
+                focus_path="supabase/migrations/001_job.sql",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="independent-flags",
+            "independent-flags": RuleExample(
                 title="Unrelated flags retain their independent values",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_job.sql",
-                        "CREATE TABLE job (enabled BOOLEAN NOT NULL, archived BOOLEAN NOT NULL);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_job.sql"),
+                files={
+                    "supabase/migrations/001_job.sql": "CREATE TABLE job (enabled BOOLEAN NOT NULL, archived BOOLEAN NOT NULL);\n"
+                },
+                focus_path="supabase/migrations/001_job.sql",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from string import Formatter
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -51,67 +49,48 @@ class NoLoguruExcInfo(Rule):
             "Visible namespace or logger mutations invalidate import proof. Interprocedural effects and runtime monkeypatches are not resolved.",
             "An intentionally stored field can use a diagnostic-specific suppression. More complex logging context remains review-only.",
         ),
-        examples=(
-            RuleExample(
-                example_id="stdlib-argument-on-loguru",
+        examples={
+            "stdlib-argument-on-loguru": RuleExample(
                 title="A standard logging argument does not capture the exception",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        'from loguru import logger\ntry:\n    int("invalid")\nexcept ValueError:\n    logger.warning("failed", exc_info=True)\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": 'from loguru import logger\ntry:\n    int("invalid")\nexcept ValueError:\n    logger.warning("failed", exc_info=True)\n'
+                },
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="loguru-exception-option",
+            "loguru-exception-option": RuleExample(
                 title="Loguru captures the exception through opt",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        'from loguru import logger\ntry:\n    int("invalid")\nexcept ValueError:\n    logger.opt(exception=True).warning("failed")\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": 'from loguru import logger\ntry:\n    int("invalid")\nexcept ValueError:\n    logger.opt(exception=True).warning("failed")\n'
+                },
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="safe-autofix-subset",
+            "safe-autofix-subset": RuleExample(
                 title="A proven subset has a convergent automatic fix",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        (
-                            "from loguru import logger\n"
-                            "try:\n"
-                            "    action()\n"
-                            "except ValueError:\n"
-                            "    logger.warning('failed', exc_info=True)\n"
-                        ),
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        (
-                            "from loguru import logger\n"
-                            "try:\n"
-                            "    action()\n"
-                            "except ValueError:\n"
-                            "    logger.opt(exception=True).warning('failed')\n"
-                        ),
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "from loguru import logger\n"
+                    "try:\n"
+                    "    action()\n"
+                    "except ValueError:\n"
+                    "    logger.warning('failed', exc_info=True)\n"
+                },
+                fixed_files={
+                    "app/service.py": "from loguru import logger\n"
+                    "try:\n"
+                    "    action()\n"
+                    "except ValueError:\n"
+                    "    logger.opt(exception=True).warning('failed')\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

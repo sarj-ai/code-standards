@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -343,36 +341,28 @@ class UncontrolledRandomnessInTest(Rule):
             "Single draws, injected RNG objects, Hypothesis tests, and cryptographic randomness are excluded.",
             "Only a statically deterministic, unconditional seed before the repeated sample suppresses the finding; fixture, plugin, and interprocedural seeding are not inferred.",
         ),
-        examples=(
-            RuleExample(
-                example_id="seeded-random-sampling",
+        examples={
+            "seeded-random-sampling": RuleExample(
                 title="Make repeated random sampling reproducible",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_selector.py",
-                        "import random\n\ndef test_distribution():\n    rng = random.Random(17)\n    values = [rng.random() for _ in range(50)]\n    assert min(values) < 0.5\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_selector.py"),
+                files={
+                    "tests/test_selector.py": "import random\n\ndef test_distribution():\n    rng = random.Random(17)\n    values = [rng.random() for _ in range(50)]\n    assert min(values) < 0.5\n"
+                },
+                focus_path="tests/test_selector.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="unseeded-random-sampling",
+            "unseeded-random-sampling": RuleExample(
                 title="Do not repeat probabilistic trials without reproducibility",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_selector.py",
-                        "import random\n\ndef test_distribution():\n    values = [random.random() for _ in range(50)]\n    assert min(values) < 0.5\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_selector.py"),
+                files={
+                    "tests/test_selector.py": "import random\n\ndef test_distribution():\n    values = [random.random() for _ in range(50)]\n    assert min(values) < 0.5\n"
+                },
+                focus_path="tests/test_selector.py",
                 expected_count=1,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

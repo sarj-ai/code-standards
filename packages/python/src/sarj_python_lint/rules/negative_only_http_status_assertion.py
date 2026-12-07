@@ -2,14 +2,12 @@ from __future__ import annotations
 
 import ast
 from http import HTTPStatus
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -222,39 +220,31 @@ class NegativeOnlyHttpStatusAssertion(Rule):
             "Only Python `assert` statements in default test_* collection shapes are analyzed.",
             "The intended status cannot be inferred safely, so the rule has no autofix.",
         ),
-        examples=(
-            RuleExample(
-                example_id="exact-validation-status",
+        examples={
+            "exact-validation-status": RuleExample(
                 title="Assert the intended validation response",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_route.py",
-                        "def test_invalid_payload(client):\n"
-                        "    response = client.post('/items', json={})\n"
-                        "    assert response.status_code == 422\n"
-                        "    assert response.json()['detail']\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_route.py"),
+                files={
+                    "tests/test_route.py": "def test_invalid_payload(client):\n"
+                    "    response = client.post('/items', json={})\n"
+                    "    assert response.status_code == 422\n"
+                    "    assert response.json()['detail']\n"
+                },
+                focus_path="tests/test_route.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="negative-only-server-status",
+            "negative-only-server-status": RuleExample(
                 title="Do not accept every non-server-error response",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_route.py",
-                        "def test_invalid_payload(client):\n    response = client.post('/items', json={})\n    assert response.status_code != 500\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_route.py"),
+                files={
+                    "tests/test_route.py": "def test_invalid_payload(client):\n    response = client.post('/items', json={})\n    assert response.status_code != 500\n"
+                },
+                focus_path="tests/test_route.py",
                 expected_count=1,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

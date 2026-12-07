@@ -129,10 +129,10 @@ def test_severity_boundaries_and_cli_exit_status(
 def test_synthetic_library_documentation_scores() -> None:
     documentation = NoExcessiveCognitiveComplexity.documentation
     assert documentation is not None
-    examples = [example for example in documentation.examples if example.scenario == "library-check"]
+    examples = [example for example in documentation.examples.values() if example.scenario == "library-check"]
     expected_scores = [[28], [7]]
     for example, expected in zip(examples, expected_scores, strict=True):
-        source = example.files[0].source
+        source = example.focus_source
         functions = [
             node for node in ast.walk(ast.parse(source)) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
         ]
@@ -150,9 +150,9 @@ def test_library_examples_preserve_eligibility(
 ) -> None:
     documentation = NoExcessiveCognitiveComplexity.documentation
     assert documentation is not None
-    example = next(item for item in documentation.examples if item.example_id == example_id)
+    example = documentation.examples[example_id]
     path = tmp_path / "library_example.py"
-    path.write_text(example.focus_file.source + "\nresult = can_borrow(member, book)\n", encoding="utf-8")
+    path.write_text(example.focus_source + "\nresult = can_borrow(member, book)\n", encoding="utf-8")
     namespace = runpy.run_path(
         str(path),
         init_globals={

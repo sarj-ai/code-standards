@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from itertools import chain
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -58,35 +56,26 @@ class NoInjectedModuleLoader(Rule):
             "Conservatively skips shadowed or rebound names, wildcard-import files, reassigned loader attributes, conflicting conditional or relative imports, and exception or pattern captures of importer roots, symbols or assignment aliases. Identical repeated importer imports remain valid. A relevant-name capture in an unrelated local scope can cause a false negative because capture checks are file-wide.",
             "Assignment aliases require one module binding and precede use by line and column. Defaults use their enclosing evaluation scope: earlier statements in the nearest executing class body can shadow loaders; methods and nested classes do not close over class attributes. Enclosing function body bindings remain conservative exclusions, but a function's parameters do not shadow its own defaults. Relevant global declarations and walrus writes exclude sensitive importer names. Compound class statements can cause conservative omissions. Dynamic namespace mutation is not inferred. No autofix: changing arguments or import placement can alter API and initialization behavior.",
         ),
-        examples=(
-            RuleExample(
-                example_id="injected-loader",
+        examples={
+            "injected-loader": RuleExample(
                 title="Import machinery becomes a configurable parameter",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "import importlib\ndef run(*, loader=importlib.import_module):\n    return loader('plugin').create()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "import importlib\ndef run(*, loader=importlib.import_module):\n    return loader('plugin').create()\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="lazy-import",
+            "lazy-import": RuleExample(
                 title="Implementation owns its lazy import",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py", "def run():\n    from plugin import create\n    return create()\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": "def run():\n    from plugin import create\n    return create()\n"},
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 
@@ -212,8 +201,7 @@ def _loader_import_conflicts(
         imported = (statement.module, alias.name)
     else:
         imported = (alias.name if alias.asname else alias.name.partition(".")[0], None)
-    binding = context.module_imports.bindings.get(name)
-    if binding is not None:
+    if (binding := context.module_imports.bindings.get(name)) is not None:
         return imported != (binding.module, binding.symbol)
     return name == "__import__" and ".".join(part for part in imported if part is not None) not in _LOADER_TARGETS
 

@@ -4,7 +4,6 @@ import ast
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from http import HTTPStatus
-from pathlib import PurePosixPath
 import re
 from types import MappingProxyType
 from typing import TYPE_CHECKING, final, override
@@ -12,7 +11,6 @@ from typing import TYPE_CHECKING, final, override
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -229,70 +227,52 @@ class PreferSelfDocumentingConstant(Rule):
             "Only direct module and class constants with attached comments and proven numeric or HTTP-status shapes are analyzed.",
             "Generated code, directives, ambiguous comments, policy sentinels, non-HTTP protocols, vendor status codes, and values already carrying the fact are excluded; tests remain in scope.",
         ),
-        examples=(
-            RuleExample(
-                example_id="comment-only-constant-unit",
+        examples={
+            "comment-only-constant-unit": RuleExample(
                 title="Comment is the only source of the unit",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/settings.py",
-                        "# Request deadline in seconds.\nREQUEST_DEADLINE = 10\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/settings.py"),
+                files={"app/settings.py": "# Request deadline in seconds.\nREQUEST_DEADLINE = 10\n"},
+                focus_path="app/settings.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="unit-bearing-constant-name",
+            "unit-bearing-constant-name": RuleExample(
                 title="Constant name carries its unit",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/settings.py",
-                        "# The upstream gateway closes idle requests first.\nREQUEST_DEADLINE_SECONDS = 10\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/settings.py"),
+                files={
+                    "app/settings.py": "# The upstream gateway closes idle requests first.\nREQUEST_DEADLINE_SECONDS = 10\n"
+                },
+                focus_path="app/settings.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="bare-http-status-collection",
+            "bare-http-status-collection": RuleExample(
                 scenario="http-status",
                 title="HTTP status collection uses bare integers",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/retry.py",
-                        "# Retry HTTP responses 408 and 429.\nRETRYABLE_HTTP_STATUS_CODES = {408, 429}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/retry.py"),
+                files={
+                    "app/retry.py": "# Retry HTTP responses 408 and 429.\nRETRYABLE_HTTP_STATUS_CODES = {408, 429}\n"
+                },
+                focus_path="app/retry.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="named-http-status-collection",
+            "named-http-status-collection": RuleExample(
                 scenario="http-status",
                 title="HTTP status members carry protocol meaning",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/retry.py",
-                        "from http import HTTPStatus\n\n"
-                        "RETRYABLE_HTTP_STATUS_CODES = {\n"
-                        "    HTTPStatus.REQUEST_TIMEOUT,\n"
-                        "    HTTPStatus.TOO_MANY_REQUESTS,\n"
-                        "}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/retry.py"),
+                files={
+                    "app/retry.py": "from http import HTTPStatus\n\n"
+                    "RETRYABLE_HTTP_STATUS_CODES = {\n"
+                    "    HTTPStatus.REQUEST_TIMEOUT,\n"
+                    "    HTTPStatus.TOO_MANY_REQUESTS,\n"
+                    "}\n"
+                },
+                focus_path="app/retry.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

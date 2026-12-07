@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_iac_lint._hcl import literal_string, tokens
@@ -9,7 +8,6 @@ from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -49,66 +47,50 @@ class NoDuplicateDeploymentLiteral(Rule):
             "Expressions, templates, indirect aliases, cross-file repetitions, JSON HCL and unknown providers are not inferred. The Google global location sentinel is not a deployment input.",
             "No autofix: shared values and deliberately independent configuration need an author decision. This warning does not prove that literal infrastructure is invalid or authorize changing a security baseline.",
         ),
-        examples=(
-            RuleExample(
-                example_id="repeated-project",
+        examples={
+            "repeated-project": RuleExample(
                 title="Resources repeat one deployment project",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'resource "google_storage_bucket" "a" { project = "example-project" }\nresource "google_cloud_run_v2_job" "b" { project = "example-project" }\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'resource "google_storage_bucket" "a" { project = "example-project" }\nresource "google_cloud_run_v2_job" "b" { project = "example-project" }\n'
+                },
+                focus_path="main.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="shared-project-input",
+            "shared-project-input": RuleExample(
                 title="Resources use their shared deployment input",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'variable "project_id" { type = string }\nresource "google_storage_bucket" "a" { project = var.project_id }\nresource "google_cloud_run_v2_job" "b" { project = var.project_id }\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'variable "project_id" { type = string }\nresource "google_storage_bucket" "a" { project = var.project_id }\nresource "google_cloud_run_v2_job" "b" { project = var.project_id }\n'
+                },
+                focus_path="main.tf",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="repeated-cloudflare-account",
+            "repeated-cloudflare-account": RuleExample(
                 scenario="cloudflare-account",
                 title="Cloudflare resources repeat their deployment account",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'resource "cloudflare_r2_bucket" "a" { account_id = "example-account" }\nresource "cloudflare_r2_bucket" "b" { account_id = "example-account" }\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'resource "cloudflare_r2_bucket" "a" { account_id = "example-account" }\nresource "cloudflare_r2_bucket" "b" { account_id = "example-account" }\n'
+                },
+                focus_path="main.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="shared-cloudflare-account-input",
+            "shared-cloudflare-account-input": RuleExample(
                 scenario="cloudflare-account",
                 title="Cloudflare resources share their typed account input",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'variable "account_id" { type = string }\nresource "cloudflare_r2_bucket" "a" { account_id = var.account_id }\nresource "cloudflare_r2_bucket" "b" { account_id = var.account_id }\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'variable "account_id" { type = string }\nresource "cloudflare_r2_bucket" "a" { account_id = var.account_id }\nresource "cloudflare_r2_bucket" "b" { account_id = var.account_id }\n'
+                },
+                focus_path="main.tf",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

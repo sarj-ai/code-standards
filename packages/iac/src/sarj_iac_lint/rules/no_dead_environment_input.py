@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
@@ -29,7 +28,6 @@ from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -40,7 +38,7 @@ from sarj_iac_lint.terraform import is_terraform, is_terraform_override, terrafo
 
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterator
+    from collections.abc import Collection, Iterator, Mapping, Sequence
     from typing import Never
 
 
@@ -163,187 +161,154 @@ class NoDeadEnvironmentInput(Rule):
             "Numeric fixes additionally require a finite Decimal with absolute adjusted decimal exponent at most 308, a conservative Terraform 1.17-supported range. Larger and smaller magnitudes remain review-only, including valid values outside this proof boundary. Quoted numeric/boolean strings are always retained.",
             "Project fixes require all selected Terraform source to consist only of variables, locals, outputs and Terraform required_version declarations. Module calls, providers, resources, data, backends and unknown constructs can observe file contents outside the proven value flow and require manual remediation. Source-observation checks include unchanged files throughout the selected project.",
         ),
-        examples=(
-            RuleExample(
-                example_id="stale-auto-loaded-assignment",
+        examples={
+            "stale-auto-loaded-assignment": RuleExample(
                 title="Remove a tracked auto-loaded assignment Terraform cannot consume",
                 outcome=ExampleOutcome.MATCH,
                 scenario="auto-loaded-fix",
-                files=(
-                    ExampleFile.iac("variables.tf", 'variable "live" { type = bool }\n'),
-                    ExampleFile.iac("terraform.tfvars", "live = false\nretired = true\n"),
-                ),
-                fixed_files=(ExampleFile.iac("terraform.tfvars", "live = false\n"),),
-                focus_path=PurePosixPath("terraform.tfvars"),
+                files={
+                    "variables.tf": 'variable "live" { type = bool }\n',
+                    "terraform.tfvars": "live = false\nretired = true\n",
+                },
+                fixed_files={"terraform.tfvars": "live = false\n"},
+                focus_path="terraform.tfvars",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="declared-auto-loaded-assignment",
+            "declared-auto-loaded-assignment": RuleExample(
                 title="Keep a declared startup input",
                 outcome=ExampleOutcome.NO_MATCH,
                 scenario="auto-loaded-fix",
-                files=(
-                    ExampleFile.iac("variables.tf", 'variable "live" { type = bool }\n'),
-                    ExampleFile.iac("terraform.tfvars", "live = false\n"),
-                ),
-                focus_path=PurePosixPath("terraform.tfvars"),
+                files={"variables.tf": 'variable "live" { type = bool }\n', "terraform.tfvars": "live = false\n"},
+                focus_path="terraform.tfvars",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="json-orphaned-assignment",
+            "json-orphaned-assignment": RuleExample(
                 title="JSON variable files receive the same declaration checks",
                 outcome=ExampleOutcome.MATCH,
                 scenario="json-input",
-                files=(
-                    ExampleFile.iac("variables.tf", 'variable "region" {\n  type = string\n}\n'),
-                    ExampleFile.iac("dev.tfvars.json", '{"region":"west","ghost":true}\n'),
-                ),
-                focus_path=PurePosixPath("dev.tfvars.json"),
+                files={
+                    "variables.tf": 'variable "region" {\n  type = string\n}\n',
+                    "dev.tfvars.json": '{"region":"west","ghost":true}\n',
+                },
+                focus_path="dev.tfvars.json",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="json-input-varies",
+            "json-input-varies": RuleExample(
                 title="JSON scalar values retain environment differences",
                 outcome=ExampleOutcome.NO_MATCH,
                 scenario="json-input",
-                files=(
-                    ExampleFile.iac("variables.tf", 'variable "region" {\n  type = string\n}\n'),
-                    ExampleFile.iac("dev.tfvars.json", '{"region":"west"}\n'),
-                    ExampleFile.iac("prod.tfvars.json", '{"region":"east"}\n'),
-                ),
-                focus_path=PurePosixPath("dev.tfvars.json"),
+                files={
+                    "variables.tf": 'variable "region" {\n  type = string\n}\n',
+                    "dev.tfvars.json": '{"region":"west"}\n',
+                    "prod.tfvars.json": '{"region":"east"}\n',
+                },
+                focus_path="dev.tfvars.json",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="flag-constant-in-every-environment",
+            "flag-constant-in-every-environment": RuleExample(
                 title="Boolean assigned the same semantic value in every environment",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "variables.tf",
-                        'variable "pagerduty_enabled" {\n  type    = bool\n  default = true\n}\n',
-                    ),
-                    ExampleFile.iac("env/dev/terraform.tfvars", "pagerduty_enabled = false\n"),
-                    ExampleFile.iac("env/prod/terraform.tfvars", "pagerduty_enabled = false\n"),
-                ),
-                focus_path=PurePosixPath("env/dev/terraform.tfvars"),
+                files={
+                    "variables.tf": 'variable "pagerduty_enabled" {\n  type    = bool\n  default = true\n}\n',
+                    "env/dev/terraform.tfvars": "pagerduty_enabled = false\n",
+                    "env/prod/terraform.tfvars": "pagerduty_enabled = false\n",
+                },
+                focus_path="env/dev/terraform.tfvars",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="input-that-actually-varies",
+            "input-that-actually-varies": RuleExample(
                 title="Data input carrying a real per-environment difference",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.iac("variables.tf", 'variable "redis_tier" {\n  type = string\n}\n'),
-                    ExampleFile.iac("env/dev/terraform.tfvars", 'redis_tier = "BASIC"\n'),
-                    ExampleFile.iac("env/prod/terraform.tfvars", 'redis_tier = "STANDARD_HA"\n'),
-                ),
-                focus_path=PurePosixPath("env/dev/terraform.tfvars"),
+                files={
+                    "variables.tf": 'variable "redis_tier" {\n  type = string\n}\n',
+                    "env/dev/terraform.tfvars": 'redis_tier = "BASIC"\n',
+                    "env/prod/terraform.tfvars": 'redis_tier = "STANDARD_HA"\n',
+                },
+                focus_path="env/dev/terraform.tfvars",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="sensitive-value-repeated-across-environments",
+            "sensitive-value-repeated-across-environments": RuleExample(
                 title="Sensitive input repeated across environments",
                 outcome=ExampleOutcome.MATCH,
                 scenario="sensitive-shared-input",
-                files=(
-                    ExampleFile.iac(
-                        "variables.tf",
-                        'variable "api_token" {\n  type      = string\n  sensitive = true\n}\n',
-                    ),
-                    ExampleFile.iac("env/dev/terraform.tfvars", 'api_token = "same-placeholder"\n'),
-                    ExampleFile.iac("env/prod/terraform.tfvars", 'api_token = "same-placeholder"\n'),
-                ),
-                focus_path=PurePosixPath("env/dev/terraform.tfvars"),
+                files={
+                    "variables.tf": 'variable "api_token" {\n  type      = string\n  sensitive = true\n}\n',
+                    "env/dev/terraform.tfvars": 'api_token = "same-placeholder"\n',
+                    "env/prod/terraform.tfvars": 'api_token = "same-placeholder"\n',
+                },
+                focus_path="env/dev/terraform.tfvars",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="sensitive-input-that-varies-by-environment",
+            "sensitive-input-that-varies-by-environment": RuleExample(
                 title="Sensitive input carrying an actual environment decision",
                 outcome=ExampleOutcome.NO_MATCH,
                 scenario="sensitive-shared-input",
-                files=(
-                    ExampleFile.iac(
-                        "variables.tf",
-                        'variable "api_token" {\n  type      = string\n  sensitive = true\n}\n',
-                    ),
-                    ExampleFile.iac("env/dev/terraform.tfvars", 'api_token = "dev-placeholder"\n'),
-                    ExampleFile.iac("env/prod/terraform.tfvars", 'api_token = "prod-placeholder"\n'),
-                ),
-                focus_path=PurePosixPath("env/dev/terraform.tfvars"),
+                files={
+                    "variables.tf": 'variable "api_token" {\n  type      = string\n  sensitive = true\n}\n',
+                    "env/dev/terraform.tfvars": 'api_token = "dev-placeholder"\n',
+                    "env/prod/terraform.tfvars": 'api_token = "prod-placeholder"\n',
+                },
+                focus_path="env/dev/terraform.tfvars",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="assignment-equal-to-declared-default",
+            "assignment-equal-to-declared-default": RuleExample(
                 title="Assignment restating the variable's declared default",
                 outcome=ExampleOutcome.MATCH,
                 scenario="equals-default",
-                files=(
-                    ExampleFile.iac(
-                        "variables.tf",
-                        'variable "text_llm_enable_thinking" {\n  type    = bool\n  default = true\n}\n',
-                    ),
-                    ExampleFile.iac("env/dev/terraform.tfvars", "text_llm_enable_thinking = true\n"),
-                ),
-                focus_path=PurePosixPath("env/dev/terraform.tfvars"),
+                files={
+                    "variables.tf": 'variable "text_llm_enable_thinking" {\n  type    = bool\n  default = true\n}\n',
+                    "env/dev/terraform.tfvars": "text_llm_enable_thinking = true\n",
+                },
+                focus_path="env/dev/terraform.tfvars",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="default-is-an-active-environment-choice",
+            "default-is-an-active-environment-choice": RuleExample(
                 title="A sibling environment overrides the declared default",
                 outcome=ExampleOutcome.NO_MATCH,
                 scenario="equals-default",
-                files=(
-                    ExampleFile.iac(
-                        "variables.tf",
-                        'variable "text_llm_enable_thinking" {\n  type    = bool\n  default = true\n}\n',
-                    ),
-                    ExampleFile.iac("env/dev/terraform.tfvars", "text_llm_enable_thinking = true\n"),
-                    ExampleFile.iac("env/prod/terraform.tfvars", "text_llm_enable_thinking = false\n"),
-                ),
-                focus_path=PurePosixPath("env/dev/terraform.tfvars"),
+                files={
+                    "variables.tf": 'variable "text_llm_enable_thinking" {\n  type    = bool\n  default = true\n}\n',
+                    "env/dev/terraform.tfvars": "text_llm_enable_thinking = true\n",
+                    "env/prod/terraform.tfvars": "text_llm_enable_thinking = false\n",
+                },
+                focus_path="env/dev/terraform.tfvars",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="orphaned-assignment-after-variable-deletion",
+            "orphaned-assignment-after-variable-deletion": RuleExample(
                 title="Assignment surviving the deletion of its variable",
                 outcome=ExampleOutcome.MATCH,
                 scenario="orphaned-key",
-                files=(
-                    ExampleFile.iac("variables.tf", 'variable "region" {\n  type = string\n}\n'),
-                    ExampleFile.iac("env/dev/terraform.tfvars", 'region = "me-central2"\ngke_enabled = true\n'),
-                ),
-                focus_path=PurePosixPath("env/dev/terraform.tfvars"),
+                files={
+                    "variables.tf": 'variable "region" {\n  type = string\n}\n',
+                    "env/dev/terraform.tfvars": 'region = "me-central2"\ngke_enabled = true\n',
+                },
+                focus_path="env/dev/terraform.tfvars",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="declared-assignment",
+            "declared-assignment": RuleExample(
                 title="Every tfvars assignment has a parsed root declaration",
                 outcome=ExampleOutcome.NO_MATCH,
                 scenario="orphaned-key",
-                files=(
-                    ExampleFile.iac(
-                        "variables.tf",
-                        'variable "region" {\n  type = string\n}\nvariable "gke_enabled" {\n  type = bool\n}\n',
-                    ),
-                    ExampleFile.iac("env/dev/terraform.tfvars", 'region = "me-central2"\ngke_enabled = true\n'),
-                ),
-                focus_path=PurePosixPath("env/dev/terraform.tfvars"),
+                files={
+                    "variables.tf": 'variable "region" {\n  type = string\n}\nvariable "gke_enabled" {\n  type = bool\n}\n',
+                    "env/dev/terraform.tfvars": 'region = "me-central2"\ngke_enabled = true\n',
+                },
+                focus_path="env/dev/terraform.tfvars",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

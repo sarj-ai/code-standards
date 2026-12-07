@@ -2,17 +2,13 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 from urllib.parse import urlsplit
 
-from sarj_rule_contracts import DiagnosticSeverity
-
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Fix,
     ProjectRule,
@@ -31,6 +27,8 @@ from sarj_python_lint.rules._scalar_rewrites import ConstraintRewrite, constrain
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+    from sarj_rule_contracts import DiagnosticSeverity
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._declared_contracts import DeclaredClass
@@ -149,223 +147,162 @@ class PreferTypedSettingsField(ProjectRule):
             "Nonempty short identifier-like string defaults request a StrEnum for closed choices or a nominal string type for an open vocabulary. Empty strings, prose, URL handling and existing enum/NewType contracts remain distinct. A default does not prove that every possible value is in a finite enum.",
             "Field providers and annotations use lexical scope, including generic shadowing; Optional and Annotated forms retain their original optionality. Dynamic Field keyword expansions abstain. No automatic rewrite changes coercion, aliases, environment parsing, signed sentinels, NaN/infinity or serialized contracts.",
         ),
-        examples=(
-            RuleExample(
-                example_id="enum-default-erased",
+        examples={
+            "enum-default-erased": RuleExample(
                 title="A primitive annotation erases an enum default",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/settings.py", _EXAMPLE + "    mode: str = Field(default=Mode.CLOUD, alias='MODE')\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("app/settings.py"),
+                files={"app/settings.py": _EXAMPLE + "    mode: str = Field(default=Mode.CLOUD, alias='MODE')\n"},
+                focus_path="app/settings.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="enum-field-preserved",
+            "enum-field-preserved": RuleExample(
                 title="The field retains its domain type",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/settings.py", _EXAMPLE + "    mode: Mode = Field(default=Mode.CLOUD, alias='MODE')\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("app/settings.py"),
+                files={"app/settings.py": _EXAMPLE + "    mode: Mode = Field(default=Mode.CLOUD, alias='MODE')\n"},
+                focus_path="app/settings.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="unbounded-model-measurement",
+            "unbounded-model-measurement": RuleExample(
                 scenario="numeric-model-domain",
                 title="A measurement has no declared numeric domain",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from pydantic import BaseModel\nclass Audio(BaseModel):\n    duration_seconds: float\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from pydantic import BaseModel\nclass Audio(BaseModel):\n    duration_seconds: float\n"
+                },
+                focus_path="app/models.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="positive-model-measurement",
+            "positive-model-measurement": RuleExample(
                 scenario="numeric-model-domain",
                 title="The model declares a positive measurement",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from pydantic import BaseModel, PositiveFloat\nclass Audio(BaseModel):\n    duration_seconds: PositiveFloat\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from pydantic import BaseModel, PositiveFloat\nclass Audio(BaseModel):\n    duration_seconds: PositiveFloat\n"
+                },
+                focus_path="app/models.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="manual-positive-bound",
+            "manual-positive-bound": RuleExample(
                 scenario="manual-zero-bound",
                 title="A positive limit is spelled as a Field lower bound",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from typing import Annotated\nimport pydantic\nMAX_CALL_LIMIT = 10\nclass CallRequest(pydantic.BaseModel):\n"
-                        "    call_limit: Annotated[int, pydantic.Field(ge=1, le=MAX_CALL_LIMIT)] | None = None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from typing import Annotated\nimport pydantic\nMAX_CALL_LIMIT = 10\nclass CallRequest(pydantic.BaseModel):\n"
+                    "    call_limit: Annotated[int, pydantic.Field(ge=1, le=MAX_CALL_LIMIT)] | None = None\n"
+                },
+                focus_path="app/models.py",
                 expected_count=1,
                 public=True,
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from typing import Annotated\nimport pydantic\nMAX_CALL_LIMIT = 10\nclass CallRequest(pydantic.BaseModel):\n"
-                        "    call_limit: Annotated[pydantic.PositiveInt, pydantic.Field(le=MAX_CALL_LIMIT)] | None = None\n",
-                    ),
-                ),
+                fixed_files={
+                    "app/models.py": "from typing import Annotated\nimport pydantic\nMAX_CALL_LIMIT = 10\nclass CallRequest(pydantic.BaseModel):\n"
+                    "    call_limit: Annotated[pydantic.PositiveInt, pydantic.Field(le=MAX_CALL_LIMIT)] | None = None\n"
+                },
             ),
-            RuleExample(
-                example_id="standard-positive-bound",
+            "standard-positive-bound": RuleExample(
                 scenario="manual-zero-bound",
                 title="PositiveInt keeps the upper bound in Field",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from typing import Annotated\nimport pydantic\nMAX_CALL_LIMIT = 10\nclass CallRequest(pydantic.BaseModel):\n"
-                        "    call_limit: Annotated[pydantic.PositiveInt, pydantic.Field(le=MAX_CALL_LIMIT)] | None = None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from typing import Annotated\nimport pydantic\nMAX_CALL_LIMIT = 10\nclass CallRequest(pydantic.BaseModel):\n"
+                    "    call_limit: Annotated[pydantic.PositiveInt, pydantic.Field(le=MAX_CALL_LIMIT)] | None = None\n"
+                },
+                focus_path="app/models.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="alias-manual-zero-bound",
+            "alias-manual-zero-bound": RuleExample(
                 scenario="alias-zero-bound",
                 title="A count alias spells NonNegativeInt as a Field bound",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/types.py", _ALIAS_IMPORTS + "type Count = Annotated[int, pydantic.Field(ge=0)]\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("app/types.py"),
+                files={"app/types.py": _ALIAS_IMPORTS + "type Count = Annotated[int, pydantic.Field(ge=0)]\n"},
+                focus_path="app/types.py",
                 expected_count=1,
                 public=True,
-                fixed_files=(
-                    ExampleFile.python("app/types.py", _ALIAS_IMPORTS + "type Count = pydantic.NonNegativeInt\n"),
-                ),
+                fixed_files={"app/types.py": _ALIAS_IMPORTS + "type Count = pydantic.NonNegativeInt\n"},
             ),
-            RuleExample(
-                example_id="alias-standard-zero-bound",
+            "alias-standard-zero-bound": RuleExample(
                 scenario="alias-zero-bound",
                 title="The alias names the standard type",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/types.py", _ALIAS_IMPORTS + "type Count = pydantic.NonNegativeInt\n"),),
-                focus_path=PurePosixPath("app/types.py"),
+                files={"app/types.py": _ALIAS_IMPORTS + "type Count = pydantic.NonNegativeInt\n"},
+                focus_path="app/types.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="record-count-unbounded",
+            "record-count-unbounded": RuleExample(
                 scenario="record-count-domain",
                 title="A NamedTuple index has no declared domain",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/search.py",
-                        "from typing import NamedTuple\nclass ScoredDocument(NamedTuple):\n    document_index: int\n    score: float\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/search.py"),
+                files={
+                    "app/search.py": "from typing import NamedTuple\nclass ScoredDocument(NamedTuple):\n    document_index: int\n    score: float\n"
+                },
+                focus_path="app/search.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="record-count-declared",
+            "record-count-declared": RuleExample(
                 scenario="record-count-domain",
                 title="The index declares a nonnegative domain",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/search.py",
-                        "from typing import NamedTuple\nfrom pydantic import NonNegativeInt\n"
-                        "class ScoredDocument(NamedTuple):\n    document_index: NonNegativeInt\n    score: float\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/search.py"),
+                files={
+                    "app/search.py": "from typing import NamedTuple\nfrom pydantic import NonNegativeInt\n"
+                    "class ScoredDocument(NamedTuple):\n    document_index: NonNegativeInt\n    score: float\n"
+                },
+                focus_path="app/search.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="raw-token-default",
+            "raw-token-default": RuleExample(
                 scenario="token-default-domain",
                 title="A raw token default does not declare its domain",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/settings.py",
-                        "from pydantic_settings import BaseSettings\nclass Settings(BaseSettings):\n    voice: str = 'voice_a'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/settings.py"),
+                files={
+                    "app/settings.py": "from pydantic_settings import BaseSettings\nclass Settings(BaseSettings):\n    voice: str = 'voice_a'\n"
+                },
+                focus_path="app/settings.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="typed-token-default",
+            "typed-token-default": RuleExample(
                 scenario="token-default-domain",
                 title="A closed token default retains its enum domain",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/settings.py",
-                        "from enum import StrEnum\nfrom pydantic_settings import BaseSettings\nclass Voice(StrEnum):\n    MAIN = 'voice_a'\nclass Settings(BaseSettings):\n    voice: Voice = Voice.MAIN\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/settings.py"),
+                files={
+                    "app/settings.py": "from enum import StrEnum\nfrom pydantic_settings import BaseSettings\nclass Voice(StrEnum):\n    MAIN = 'voice_a'\nclass Settings(BaseSettings):\n    voice: Voice = Voice.MAIN\n"
+                },
+                focus_path="app/settings.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="raw-dataclass-token-default",
+            "raw-dataclass-token-default": RuleExample(
                 scenario="raw-dataclass-token-default",
                 title="A dataclass status default names a choice",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from dataclasses import dataclass\n@dataclass\nclass Session:\n    status: str = 'completed'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from dataclasses import dataclass\n@dataclass\nclass Session:\n    status: str = 'completed'\n"
+                },
+                focus_path="app/models.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="typed-dataclass-token-default",
+            "typed-dataclass-token-default": RuleExample(
                 scenario="raw-dataclass-token-default",
                 title="A dataclass status retains its named domain",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from dataclasses import dataclass\nfrom typing import Literal\n"
-                        "type Status = Literal['queued', 'completed']\n"
-                        "@dataclass\nclass Session:\n    status: Status = 'completed'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from dataclasses import dataclass\nfrom typing import Literal\n"
+                    "type Status = Literal['queued', 'completed']\n"
+                    "@dataclass\nclass Session:\n    status: Status = 'completed'\n"
+                },
+                focus_path="app/models.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

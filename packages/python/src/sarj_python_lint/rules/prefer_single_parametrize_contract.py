@@ -3,13 +3,11 @@ from __future__ import annotations
 import ast
 from itertools import product
 from math import prod
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -54,26 +52,24 @@ class PreferSingleParametrizeContract(Rule):
             "Single decorators, bytes, composite/unsupported values, duplicate or colliding default IDs, pytest.param, explicit IDs, marks, indirect/scope options, dynamic values, additional decorators, visible generation hooks, shadowed or patched pytest imports, generated files and unsupported/malformed forms abstain. Repository-specific collection plugins still require review; source-local analysis cannot certify their absence. No automatic fix changes collection or mark semantics.",
             "Existing upstream pytest-style rules own argument-name/value formatting. This rule only addresses a complete static stack, keeps Cartesian coverage and deliberately allows compact products; it does not revive the retired literal-table detector.",
         ),
-        examples=(
-            RuleExample(
-                example_id="rejects-antipattern",
+        examples={
+            "rejects-antipattern": RuleExample(
                 title="Reject the anti-pattern",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("tests/test_value.py", _BAD),),
-                focus_path=PurePosixPath("tests/test_value.py"),
+                files={"tests/test_value.py": _BAD},
+                focus_path="tests/test_value.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="accepts-alternative",
+            "accepts-alternative": RuleExample(
                 title="Accept the preferred alternative",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("tests/test_value.py", _GOOD),),
-                focus_path=PurePosixPath("tests/test_value.py"),
+                files={"tests/test_value.py": _GOOD},
+                focus_path="tests/test_value.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

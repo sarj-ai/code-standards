@@ -1,12 +1,10 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -54,39 +52,31 @@ class IacSourceCoupledTest(Rule):
             "Lambda bodies and unconsumed generators are not inferred. Comprehension targets and match captures cannot inherit stale outer source provenance; proven builtin all/any line-content checks remain in scope.",
             "Exact byte copies into proven temporary outputs and same-path byte preservation following a visible write_bytes of the compared named value remain unreported. Fixed-source byte equality and unproven or overwritten writes still require an exact representation-contract suppression.",
         ),
-        examples=(
-            RuleExample(
-                example_id="rendered-plan-contract",
+        examples={
+            "rendered-plan-contract": RuleExample(
                 title="Assert on structured Terraform plan behavior",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_policy.py",
-                        "import json\n\ndef test_policy(rendered_plan_json: str):\n"
-                        "    plan = json.loads(rendered_plan_json)\n"
-                        "    changes = plan['resource_changes']\n"
-                        "    assert changes[0]['change']['actions'] == ['create']\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_policy.py"),
+                files={
+                    "tests/test_policy.py": "import json\n\ndef test_policy(rendered_plan_json: str):\n"
+                    "    plan = json.loads(rendered_plan_json)\n"
+                    "    changes = plan['resource_changes']\n"
+                    "    assert changes[0]['change']['actions'] == ['create']\n"
+                },
+                focus_path="tests/test_policy.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="terraform-substring-contract",
+            "terraform-substring-contract": RuleExample(
                 title="Do not prove Terraform behavior with a substring",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_policy.py",
-                        "from pathlib import Path\n\ndef test_policy():\n    source = Path('main.tf').read_text()\n    assert 'prevent_destroy = true' in source\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_policy.py"),
+                files={
+                    "tests/test_policy.py": "from pathlib import Path\n\ndef test_policy():\n    source = Path('main.tf').read_text()\n    assert 'prevent_destroy = true' in source\n"
+                },
+                focus_path="tests/test_policy.py",
                 expected_count=1,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

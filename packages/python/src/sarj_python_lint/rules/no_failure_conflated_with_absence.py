@@ -3,13 +3,11 @@ from __future__ import annotations
 import ast
 from enum import Flag, auto
 from itertools import chain
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -56,7 +54,7 @@ _GOOGLE_TOKEN_VERIFIERS = ("google.oauth2.id_token.verify_oauth2_token", "google
 _OTHER_OWNERS = frozenset(
     {"builtins.Exception", "builtins.BaseException", "asyncio.CancelledError", "asyncio.exceptions.CancelledError"}
 )
-_EXAMPLE_PATH = PurePosixPath("app/scores.py")
+_EXAMPLE_PATH = "app/scores.py"
 _BAD = """\
 from pathlib import Path
 
@@ -111,26 +109,24 @@ class NoFailureConflatedWithAbsence(ProjectRule):
                 "tested for None. Input parsing, expected misses and unclassified domain exceptions abstain."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="failure-as-absence",
+        examples={
+            "failure-as-absence": RuleExample(
                 title="A failed read looks like a missing score",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python(_EXAMPLE_PATH, _BAD),),
+                files={_EXAMPLE_PATH: _BAD},
                 focus_path=_EXAMPLE_PATH,
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="distinct-read-outcomes",
+            "distinct-read-outcomes": RuleExample(
                 title="Missing scores and failed reads have distinct outcomes",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python(_EXAMPLE_PATH, _GOOD),),
+                files={_EXAMPLE_PATH: _GOOD},
                 focus_path=_EXAMPLE_PATH,
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

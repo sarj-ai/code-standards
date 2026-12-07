@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from sys import stdlib_module_names
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -47,26 +45,24 @@ class NoPerCallClient(Rule):
             "Generators, module-level functions and nested functions are treated as composition roots.",
             "Local class definitions and standard-library classes are outside the rule's scope, and SARJ620 owns HTTPX clients.",
         ),
-        examples=(
-            RuleExample(
-                example_id="per-call-client",
+        examples={
+            "per-call-client": RuleExample(
                 title="Construct and close a client in one method",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/service.py", _BAD),),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": _BAD},
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="injected-client",
+            "injected-client": RuleExample(
                 title="Inject a client owned by the composition root",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/service.py", _GOOD),),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": _GOOD},
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

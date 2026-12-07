@@ -56,8 +56,8 @@ def test_meaning_beyond_action_names_requires_manual_budget_repair(kind: str, ne
 def test_warning_diagnostic_refuses_the_otherwise_safe_shape() -> None:
     documentation = REGISTRY[_RULE].documentation
     assert documentation is not None
-    example = next(item for item in documentation.examples if item.example_id == "safe-autofix-subset")
-    source = example.focus_file.source
+    example = documentation.examples["safe-autofix-subset"]
+    source = example.focus_source
     finding = REGISTRY[_RULE]().check(_PATH, source)[0]
     assert finding.severity is Severity.ERROR
     assert CommentFixes(PythonFileContext(_PATH, source)).fixes(replace(finding, severity=Severity.WARNING)) == []
@@ -72,13 +72,13 @@ def test_off_severity_cannot_be_emitted_as_a_diagnostic() -> None:
 def test_original_error_fix_still_converges_beside_preserved_technical_prose() -> None:
     documentation = REGISTRY[_RULE].documentation
     assert documentation is not None
-    example = next(item for item in documentation.examples if item.example_id == "safe-autofix-subset")
+    example = documentation.examples["safe-autofix-subset"]
     warning = _paragraph("rationale").replace("def reasons():", "def guarded_reasons():")
-    source = example.focus_file.source + "\n" + warning
+    source = example.focus_source + "\n" + warning
     findings = REGISTRY[_RULE]().check(_BUDGETED_PATH, source)
     assert [finding.severity for finding in findings] == [Severity.ERROR, Severity.ERROR]
     fixed = fix_source(_BUDGETED_PATH, source, rule_ids=[_RULE])
-    assert fixed == example.fixed_files[0].source + "\n" + warning
+    assert fixed == example.fixed_files[example.focus_path] + "\n" + warning
     assert ast.dump(ast.parse(fixed), include_attributes=True) == ast.dump(ast.parse(source), include_attributes=True)
     assert (
         compile(  # sarj-noqa: SARJ557 -- Compile reviewed fixtures to validate compiler behavior and transformation equivalence.

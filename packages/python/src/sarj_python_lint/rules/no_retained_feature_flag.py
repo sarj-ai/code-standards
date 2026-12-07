@@ -3,7 +3,6 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 from enum import StrEnum
-from pathlib import PurePosixPath
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, final, override
 
@@ -11,7 +10,6 @@ from sarj_python_lint.feature_flag_options import MANIFEST_NAME
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -93,17 +91,13 @@ _MESSAGES: Final[Mapping[_Retention, str]] = MappingProxyType(
 _ADVICE: Final = "; resolve one snapshot per unit of work and pass it, or what it selects, as an argument."
 
 
-def _example(*, example_id: str, title: str, body: str, matches: bool, public: bool = True) -> RuleExample:
+def _example(*, title: str, body: str, outcome: ExampleOutcome, public: bool = True) -> RuleExample:
     return RuleExample(
-        example_id=example_id,
         title=title,
-        outcome=ExampleOutcome.MATCH if matches else ExampleOutcome.NO_MATCH,
-        files=(
-            ExampleFile(path=PurePosixPath(MANIFEST_NAME), source=_MANIFEST),
-            ExampleFile.python("app/checkout.py", _IMPORTS + body),
-        ),
-        focus_path=PurePosixPath("app/checkout.py"),
-        expected_count=1 if matches else 0,
+        outcome=outcome,
+        files={MANIFEST_NAME: _MANIFEST, "app/checkout.py": _IMPORTS + body},
+        focus_path="app/checkout.py",
+        expected_count=int(outcome is ExampleOutcome.MATCH),
         public=public,
     )
 
@@ -146,26 +140,23 @@ class NoRetainedFeatureFlag(Rule):
             ),
             "Instances of `unit_of_work_types` may hold a snapshot. Tests and generated code are excluded.",
         ),
-        examples=(
-            _example(
-                example_id="resolved-at-import",
+        examples={
+            "resolved-at-import": _example(
                 title="A module constant fixes the flag when the process starts",
                 body="CHECKOUT = Switch(NEW_CHECKOUT, on=new, off=old).for_(pinned_flags())\n",
-                matches=True,
+                outcome=ExampleOutcome.MATCH,
             ),
-            _example(
-                example_id="kept-on-a-service",
+            "kept-on-a-service": _example(
                 title="A long-lived service copies the flag value in its constructor",
                 body=(
                     "class CheckoutService:\n"
                     "    def __init__(self, flags: FlagSnapshot) -> None:\n"
                     "        self.use_new = flags.get(NEW_CHECKOUT)\n"
                 ),
-                matches=True,
+                outcome=ExampleOutcome.MATCH,
                 public=False,
             ),
-            _example(
-                example_id="memoised-read",
+            "memoised-read": _example(
                 title="A memoised function reuses its first answer",
                 body=(
                     "from functools import cache\n"
@@ -173,11 +164,10 @@ class NoRetainedFeatureFlag(Rule):
                     "def new_checkout() -> bool:\n"
                     "    return pinned_flags().get(NEW_CHECKOUT)\n"
                 ),
-                matches=True,
+                outcome=ExampleOutcome.MATCH,
                 public=False,
             ),
-            _example(
-                example_id="resolved-per-request",
+            "resolved-per-request": _example(
                 title="The handler resolves a snapshot and the service receives what it selects",
                 body=(
                     "CHECKOUT = Switch(NEW_CHECKOUT, on=new, off=old)\n"
@@ -188,20 +178,19 @@ class NoRetainedFeatureFlag(Rule):
                     "        flags = await self.source.evaluate(order.subject)\n"
                     "        return await charge(order, CHECKOUT.for_(flags))\n"
                 ),
-                matches=False,
+                outcome=ExampleOutcome.NO_MATCH,
             ),
-            _example(
-                example_id="unit-of-work-holder",
+            "unit-of-work-holder": _example(
                 title="A configured unit-of-work type may hold the snapshot",
                 body=(
                     "class RequestFlags:\n"
                     "    def __init__(self, flags: FlagSnapshot) -> None:\n"
                     "        self.snapshot = flags\n"
                 ),
-                matches=False,
+                outcome=ExampleOutcome.NO_MATCH,
                 public=False,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, ClassVar, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -99,81 +97,66 @@ class PreferImmutableModuleConstant(Rule):
             "Changing a list or set to an immutable type can affect consumers, serialization, and concrete API methods.",
             "Test, test-support, and generated files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="mutable-module-constant",
+        examples={
+            "mutable-module-constant": RuleExample(
                 title="Mutable collection exposed as a module constant",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("settings.py", 'ROLE_NAMES = ["admin", "member"]\n'),),
-                focus_path=PurePosixPath("settings.py"),
+                files={"settings.py": 'ROLE_NAMES = ["admin", "member"]\n'},
+                focus_path="settings.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="immutable-module-constant",
+            "immutable-module-constant": RuleExample(
                 title="Immutable tuple used for a module constant",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("settings.py", 'ROLE_NAMES = ("admin", "member")\n'),),
-                focus_path=PurePosixPath("settings.py"),
+                files={"settings.py": 'ROLE_NAMES = ("admin", "member")\n'},
+                focus_path="settings.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="mutable-module-mapping",
+            "mutable-module-mapping": RuleExample(
                 scenario="keyed-values",
                 title="Dictionary exposed as a module constant",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("settings.py", 'ROLE_LABELS = {"admin": "Administrator"}\n'),),
-                focus_path=PurePosixPath("settings.py"),
+                files={"settings.py": 'ROLE_LABELS = {"admin": "Administrator"}\n'},
+                focus_path="settings.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="immutable-module-mapping",
+            "immutable-module-mapping": RuleExample(
                 scenario="keyed-values",
                 title="Final dictionary binding used for keyed values",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "settings.py",
-                        'from typing import Final\n\nROLE_LABELS: Final[dict[str, str]] = {"admin": "Administrator"}\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("settings.py"),
+                files={
+                    "settings.py": 'from typing import Final\n\nROLE_LABELS: Final[dict[str, str]] = {"admin": "Administrator"}\n'
+                },
+                focus_path="settings.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="conditional-module-mapping",
+            "conditional-module-mapping": RuleExample(
                 scenario="conditional-factory",
                 title="Conditional dictionary factory needs constant intent",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "settings.py",
-                        'if voice_enabled:\n    TOOL_LABELS = dict.fromkeys(("call", "transfer"), "Voice")\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("settings.py"),
+                files={
+                    "settings.py": 'if voice_enabled:\n    TOOL_LABELS = dict.fromkeys(("call", "transfer"), "Voice")\n'
+                },
+                focus_path="settings.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="final-conditional-module-mapping",
+            "final-conditional-module-mapping": RuleExample(
                 scenario="conditional-factory",
                 title="Conditional dictionary factory declares a Final binding",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "settings.py",
-                        'from typing import Final\n\nif voice_enabled:\n    TOOL_LABELS: Final[dict[str, str]] = dict.fromkeys(("call", "transfer"), "Voice")\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("settings.py"),
+                files={
+                    "settings.py": 'from typing import Final\n\nif voice_enabled:\n    TOOL_LABELS: Final[dict[str, str]] = dict.fromkeys(("call", "transfer"), "Voice")\n'
+                },
+                focus_path="settings.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

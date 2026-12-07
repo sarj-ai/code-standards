@@ -2,14 +2,12 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -158,106 +156,82 @@ class NoAnalyticalAggregationInPostgresStore(Rule):
             "PostgreSQL LIKE, ILIKE, SIMILAR TO and regex match operators (~, ~*, and their NOT forms) are reported in recovered queries and in string arguments to import-proven psycopg.sql.SQL constructors, which is how search filters are usually composed. A prefix-anchored constant pattern is not exempt. Bitwise NOT (unary ~) and regex functions such as regexp_match are not reported.",
             "Dynamic SQL grammar, ORM expression trees, unknown wrappers, user-defined aggregates, and malformed SQL are not inferred. No automatic datastore migration is safe.",
         ),
-        examples=(
-            RuleExample(
-                example_id="postgres-reporting-rollup",
+        examples={
+            "postgres-reporting-rollup": RuleExample(
                 title="PostgreSQL computes a time-series reporting rollup",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/event_store.py",
-                        "import psycopg\n\n"
-                        "QUERY = \"SELECT DATE_TRUNC('day', occurred_at), COUNT(*), AVG(latency_ms) "
-                        'FROM event GROUP BY 1"\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/event_store.py"),
+                files={
+                    "app/event_store.py": "import psycopg\n\n"
+                    "QUERY = \"SELECT DATE_TRUNC('day', occurred_at), COUNT(*), AVG(latency_ms) "
+                    'FROM event GROUP BY 1"\n'
+                },
+                focus_path="app/event_store.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="temporary-table-distinct",
+            "temporary-table-distinct": RuleExample(
                 scenario="temporary-table",
                 title="A temporary PostgreSQL table still performs deduplication",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/event_store.py",
-                        "import psycopg\n\n"
-                        'QUERY = "CREATE TEMP TABLE report ON COMMIT DROP AS WITH rows AS '
-                        '(SELECT DISTINCT team_id FROM event) SELECT team_id FROM rows"\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/event_store.py"),
+                files={
+                    "app/event_store.py": "import psycopg\n\n"
+                    'QUERY = "CREATE TEMP TABLE report ON COMMIT DROP AS WITH rows AS '
+                    '(SELECT DISTINCT team_id FROM event) SELECT team_id FROM rows"\n'
+                },
+                focus_path="app/event_store.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="temporary-table-operational-read",
+            "temporary-table-operational-read": RuleExample(
                 scenario="temporary-table",
                 title="A temporary PostgreSQL table can materialize an operational row lookup",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/event_store.py",
-                        "import psycopg\n\n"
-                        'QUERY = "CREATE TEMP TABLE report ON COMMIT DROP AS WITH rows AS '
-                        '(SELECT team_id FROM event WHERE id = %s) SELECT team_id FROM rows"\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/event_store.py"),
+                files={
+                    "app/event_store.py": "import psycopg\n\n"
+                    'QUERY = "CREATE TEMP TABLE report ON COMMIT DROP AS WITH rows AS '
+                    '(SELECT team_id FROM event WHERE id = %s) SELECT team_id FROM rows"\n'
+                },
+                focus_path="app/event_store.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="postgres-ilike-search",
+            "postgres-ilike-search": RuleExample(
                 scenario="pattern-matching",
                 title="A PostgreSQL store composes a substring search filter",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/document_store.py",
-                        "from psycopg.sql import SQL\n\n"
-                        "def title_filter(conditions: list[SQL]) -> None:\n"
-                        '    conditions.append(SQL("d.title ILIKE %s"))\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/document_store.py"),
+                files={
+                    "app/document_store.py": "from psycopg.sql import SQL\n\n"
+                    "def title_filter(conditions: list[SQL]) -> None:\n"
+                    '    conditions.append(SQL("d.title ILIKE %s"))\n'
+                },
+                focus_path="app/document_store.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="postgres-exact-filter",
+            "postgres-exact-filter": RuleExample(
                 scenario="pattern-matching",
                 title="A PostgreSQL store filters on an exact indexed value",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/document_store.py",
-                        "from psycopg.sql import SQL\n\n"
-                        "def title_filter(conditions: list[SQL]) -> None:\n"
-                        '    conditions.append(SQL("d.title = %s"))\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/document_store.py"),
+                files={
+                    "app/document_store.py": "from psycopg.sql import SQL\n\n"
+                    "def title_filter(conditions: list[SQL]) -> None:\n"
+                    '    conditions.append(SQL("d.title = %s"))\n'
+                },
+                focus_path="app/document_store.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="operational-existence-lookup",
+            "operational-existence-lookup": RuleExample(
                 title="PostgreSQL performs an operational existence lookup",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/account_store.py",
-                        'import psycopg\n\nQUERY = "SELECT EXISTS(SELECT 1 FROM ledger WHERE account_id = %s)"\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/account_store.py"),
+                files={
+                    "app/account_store.py": 'import psycopg\n\nQUERY = "SELECT EXISTS(SELECT 1 FROM ledger WHERE account_id = %s)"\n'
+                },
+                focus_path="app/account_store.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

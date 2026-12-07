@@ -17,10 +17,9 @@ def _check(source: str, path: Path = Path("supabase/migrations/001.sql")) -> lis
     return NoApplicationSchemaCheck().check(path, source)
 
 
-@pytest.mark.parametrize("example", _PUBLIC_EXAMPLES, ids=tuple(item.example_id for item in _PUBLIC_EXAMPLES))
+@pytest.mark.parametrize("example", tuple(_PUBLIC_EXAMPLES.values()), ids=tuple(_PUBLIC_EXAMPLES))
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(_check(focus.source, Path(focus.path))) == example.expected_count
+    assert len(_check(example.focus_source, Path(example.focus_path))) == example.expected_count
 
 
 @pytest.mark.parametrize("function", ["JSON_TYPEOF", "JSONB_TYPEOF", "JSON_ARRAY_LENGTH", "JSONB_ARRAY_LENGTH"])

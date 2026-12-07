@@ -80,8 +80,8 @@ def test_generated_marker_cannot_waive_explanation_but_malformed_source_abstains
 
 
 def test_public_examples_execute() -> None:
-    examples = NoVagueSuppressionDescription.public_examples()
-    assert [len(_check(example.focus_file.source)) for example in examples] == [1, 0, 1, 0]
+    examples = NoVagueSuppressionDescription.public_examples().values()
+    assert [len(_check(example.focus_source)) for example in examples] == [1, 0, 1, 0]
 
 
 def test_reports_as_error_and_quotes_the_reason() -> None:

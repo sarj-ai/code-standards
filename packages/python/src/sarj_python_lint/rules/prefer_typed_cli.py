@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -46,50 +44,42 @@ class PreferTypedCli(Rule):
             "Stable local import and application aliases are followed. Shadowed or mutated imports, wildcard imports, dynamic namespaces and generated/vendor files abstain. Imported command functions, dynamic registrations and composite erased types require separate type checking.",
             "No automatic rewrite: positional/option compatibility and conversion behavior require review. This policy does not claim every argparse or Click program is incorrectly validated.",
         ),
-        examples=(
-            RuleExample(
-                example_id="raw-argv",
+        examples={
+            "raw-argv": RuleExample(
                 title="Positional strings hide the CLI contract",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/cli.py", _BAD),),
-                focus_path=PurePosixPath("app/cli.py"),
+                files={"app/cli.py": _BAD},
+                focus_path="app/cli.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="typed-typer",
+            "typed-typer": RuleExample(
                 title="The command declares each argument",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/cli.py", _GOOD),),
-                focus_path=PurePosixPath("app/cli.py"),
+                files={"app/cli.py": _GOOD},
+                focus_path="app/cli.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="untyped-typer",
+            "untyped-typer": RuleExample(
                 scenario="command-annotations",
                 title="Typer still needs parameter annotations",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/cli.py", "import typer\ndef main(service):\n    deploy(service)\ntyper.run(main)\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("app/cli.py"),
+                files={"app/cli.py": "import typer\ndef main(service):\n    deploy(service)\ntyper.run(main)\n"},
+                focus_path="app/cli.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="annotated-typer",
+            "annotated-typer": RuleExample(
                 scenario="command-annotations",
                 title="Typer parses the declared parameter type",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/cli.py", _GOOD),),
-                focus_path=PurePosixPath("app/cli.py"),
+                files={"app/cli.py": _GOOD},
+                focus_path="app/cli.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

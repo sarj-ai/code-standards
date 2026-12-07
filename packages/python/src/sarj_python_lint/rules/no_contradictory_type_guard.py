@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -87,80 +85,64 @@ class NoContradictoryTypeGuard(Rule):
             "Repeated top-level function definition names abstain because overloads can constrain the public input more narrowly than the implementation input.",
             "Generated files are excluded; maintained tests remain checked. No autofix guesses a domain or changes false-branch behavior.",
         ),
-        examples=(
-            RuleExample(
-                example_id="wrong-primitive-promise",
+        examples={
+            "wrong-primitive-promise": RuleExample(
                 title="An integer test does not prove a string",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/guards.py", _BAD),),
-                focus_path=PurePosixPath("app/guards.py"),
+                files={"app/guards.py": _BAD},
+                focus_path="app/guards.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="consistent-primitive-promise",
+            "consistent-primitive-promise": RuleExample(
                 title="Recognize the primitive promised to callers",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/guards.py", _GOOD),),
-                focus_path=PurePosixPath("app/guards.py"),
+                files={"app/guards.py": _GOOD},
+                focus_path="app/guards.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="constant-true-claims-text",
+            "constant-true-claims-text": RuleExample(
                 scenario="constant-predicate",
                 title="A constant result does not prove a primitive type",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/guards.py",
-                        "from typing import TypeGuard\ndef is_text(value: object) -> TypeGuard[str]:\n    return True\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/guards.py"),
+                files={
+                    "app/guards.py": "from typing import TypeGuard\ndef is_text(value: object) -> TypeGuard[str]:\n    return True\n"
+                },
+                focus_path="app/guards.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="constant-false-is-legal-partial-guard",
+            "constant-false-is-legal-partial-guard": RuleExample(
                 scenario="constant-predicate",
                 title="TypeGuard can intentionally recognize no inputs",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/guards.py",
-                        "from typing import TypeGuard\ndef is_text(value: object) -> TypeGuard[str]:\n    return False\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/guards.py"),
+                files={
+                    "app/guards.py": "from typing import TypeGuard\ndef is_text(value: object) -> TypeGuard[str]:\n    return False\n"
+                },
+                focus_path="app/guards.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="constant-true-claims-class",
+            "constant-true-claims-class": RuleExample(
                 scenario="class-predicate",
                 title="An unconditional result does not identify a user",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/guards.py", _CONSTANT_CLASS_GUARD),),
-                focus_path=PurePosixPath("app/guards.py"),
+                files={"app/guards.py": _CONSTANT_CLASS_GUARD},
+                focus_path="app/guards.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="runtime-test-identifies-class",
+            "runtime-test-identifies-class": RuleExample(
                 scenario="class-predicate",
                 title="Check the value's class before narrowing",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/guards.py", _CONSTANT_CLASS_GUARD.replace("return True", "return isinstance(value, User)")
-                    ),
-                ),
-                focus_path=PurePosixPath("app/guards.py"),
+                files={"app/guards.py": _CONSTANT_CLASS_GUARD.replace("return True", "return isinstance(value, User)")},
+                focus_path="app/guards.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

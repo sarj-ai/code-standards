@@ -29,10 +29,10 @@ _NEIGHBORS = (
 def test_method_grafting_error_enters_blocking_baseline(
     rule_id: RuleId, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    example: RuleExample = REGISTRY[rule_id].public_examples()[0]
+    example: RuleExample = next(iter(REGISTRY[rule_id].public_examples().values()))
     target = tmp_path / example.focus_path
     target.parent.mkdir(parents=True)
-    target.write_text(example.focus_file.source)
+    target.write_text(example.focus_source)
     baseline = tmp_path / "baseline.json"
     command = ["check", "--rule", rule_id]
 
@@ -45,10 +45,10 @@ def test_method_grafting_error_enters_blocking_baseline(
 
 @pytest.mark.parametrize("rule_id", _RULES)
 def test_new_rules_do_not_duplicate_neighbor_findings(rule_id: RuleId, tmp_path: Path) -> None:
-    example = REGISTRY[rule_id].public_examples()[0]
+    example = next(iter(REGISTRY[rule_id].public_examples().values()))
     target = tmp_path / example.focus_path
     target.parent.mkdir(parents=True)
-    target.write_text(example.focus_file.source)
+    target.write_text(example.focus_source)
 
     findings = analyze([rule_id, *_NEIGHBORS], [target])
 

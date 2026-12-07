@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, override
 
 from sarj_python_lint._secret_names import identifier_tokens, is_secret_name
 from sarj_python_lint.rule_base import (
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -104,31 +102,26 @@ class NoSecretInLog(Rule):
             "Earlier inner bindings are not merged: a safe outer binding hides earlier bindings, including nonconflicting fields. Opaque runtime effects remain unresolved.",
             "Logger recognition and secret classification are lexical; general aliases, arbitrary calls, dynamic containers, and interprocedural dataflow are not inspected.",
         ),
-        examples=(
-            RuleExample(
-                example_id="secret-logging-keyword",
+        examples={
+            "secret-logging-keyword": RuleExample(
                 title="Raw token passed to a logger",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("service.py", "logger.info('request', token=token)\n"),),
-                focus_path=PurePosixPath("service.py"),
+                files={"service.py": "logger.info('request', token=token)\n"},
+                focus_path="service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="redacted-logging-keyword",
+            "redacted-logging-keyword": RuleExample(
                 title="Only non-sensitive authentication metadata is logged",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service.py",
-                        "logger.info('request authenticated', auth_method='bearer', credential_present=token is not None)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service.py"),
+                files={
+                    "service.py": "logger.info('request authenticated', auth_method='bearer', credential_present=token is not None)\n"
+                },
+                focus_path="service.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

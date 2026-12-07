@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -49,46 +47,42 @@ class NoPerCallTypeAdapter(Rule):
             "Reports an import-proven pydantic TypeAdapter call or RootModel subscription whose nearest enclosing scope, through comprehensions, is a function or lambda, unless that function is decorated with functools.cache, lru_cache or cached_property. RootModel subscriptions in annotations or class bases are skipped.",
             "Test and test-support paths are skipped. See https://docs.pydantic.dev/latest/concepts/performance/#typeadapter-instantiated-once .",
         ),
-        examples=(
-            RuleExample(
-                example_id="per-call-adapter",
+        examples={
+            "per-call-adapter": RuleExample(
                 title="Do not build an adapter on every call",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/parse.py", _BAD),),
-                focus_path=PurePosixPath("app/parse.py"),
+                files={"app/parse.py": _BAD},
+                focus_path="app/parse.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="module-adapter",
+            "module-adapter": RuleExample(
                 title="Reuse a module-level adapter",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/parse.py", _GOOD),),
-                focus_path=PurePosixPath("app/parse.py"),
+                files={"app/parse.py": _GOOD},
+                focus_path="app/parse.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="per-call-root-model",
+            "per-call-root-model": RuleExample(
                 scenario="root-model",
                 title="Parametrize a root model on every call",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/parse.py", _BAD_ROOT_MODEL),),
-                focus_path=PurePosixPath("app/parse.py"),
+                files={"app/parse.py": _BAD_ROOT_MODEL},
+                focus_path="app/parse.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="module-root-model",
+            "module-root-model": RuleExample(
                 scenario="root-model",
                 title="Reuse a module-level root model subclass",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/parse.py", _GOOD_ROOT_MODEL),),
-                focus_path=PurePosixPath("app/parse.py"),
+                files={"app/parse.py": _GOOD_ROOT_MODEL},
+                focus_path="app/parse.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

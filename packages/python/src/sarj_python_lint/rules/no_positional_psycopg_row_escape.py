@@ -4,13 +4,11 @@ import ast
 from collections import Counter
 from dataclasses import dataclass
 from enum import StrEnum
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -82,36 +80,28 @@ class NoPositionalPsycopgRowEscape(Rule):
             "Unknown, custom, inherited, or branch-dependent row factories are intentionally not inferred.",
             "Test, generated, and migration files are excluded; exceptional record contracts require an exact suppression.",
         ),
-        examples=(
-            RuleExample(
-                example_id="escaping-positional-record",
+        examples={
+            "escaping-positional-record": RuleExample(
                 title="A positional database record escapes unchanged",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/task_store.py",
-                        'import psycopg\n\nasync def load(dsn: str):\n    async with await psycopg.AsyncConnection.connect(dsn) as conn:\n        async with conn.cursor() as cursor:\n            await cursor.execute("SELECT id, state FROM task")\n            return await cursor.fetchone()\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/task_store.py"),
+                files={
+                    "app/task_store.py": 'import psycopg\n\nasync def load(dsn: str):\n    async with await psycopg.AsyncConnection.connect(dsn) as conn:\n        async with conn.cursor() as cursor:\n            await cursor.execute("SELECT id, state FROM task")\n            return await cursor.fetchone()\n'
+                },
+                focus_path="app/task_store.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="named-record-factory",
+            "named-record-factory": RuleExample(
                 title="A returned record has a named row contract",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/task_store.py",
-                        'from psycopg import AsyncConnection\nfrom psycopg.rows import class_row\nfrom pydantic import BaseModel\n\nclass TaskRow(BaseModel):\n    id: str\n    state: str\n\nasync def load(conn: AsyncConnection[tuple[object, ...]]):\n    async with conn.cursor(row_factory=class_row(TaskRow)) as cursor:\n        await cursor.execute("SELECT id, state FROM task")\n        return await cursor.fetchone()\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/task_store.py"),
+                files={
+                    "app/task_store.py": 'from psycopg import AsyncConnection\nfrom psycopg.rows import class_row\nfrom pydantic import BaseModel\n\nclass TaskRow(BaseModel):\n    id: str\n    state: str\n\nasync def load(conn: AsyncConnection[tuple[object, ...]]):\n    async with conn.cursor(row_factory=class_row(TaskRow)) as cursor:\n        await cursor.execute("SELECT id, state FROM task")\n        return await cursor.fetchone()\n'
+                },
+                focus_path="app/task_store.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

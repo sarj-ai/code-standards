@@ -452,14 +452,14 @@ def test_reasoned_noqa_preserves_suppressible_rule_selection(
     assert spec is not None
     example = next(
         item
-        for item in spec.examples
+        for item in spec.examples.values()
         if item.outcome == ExampleOutcome.MATCH and not str(item.focus_path).endswith(".json")
     )
     paths: list[Path] = []
-    for item in example.files:
-        path = tmp_path / str(item.path)
+    for item_path, item_source in example.files.items():
+        path = tmp_path / str(item_path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(item.source, encoding="utf-8")
+        path.write_text(item_source, encoding="utf-8")
         paths.append(path)
     focus = tmp_path / str(example.focus_path)
     original = analyze([rule_id], paths)

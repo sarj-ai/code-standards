@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -55,26 +53,24 @@ class NoWideInterface(Rule):
             "Direct Protocols count all such methods, and other classes count only methods decorated with abc.abstractmethod.",
             "Each counted X_many with a counted X reduces width by one, as does get_by_ids paired with get when get_many is absent.",
         ),
-        examples=(
-            RuleExample(
-                example_id="thirteen-abstract-operations",
+        examples={
+            "thirteen-abstract-operations": RuleExample(
                 title="An ABC declares thirteen operations",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python(_EXAMPLE_PATH, _example_source(_MAX_OPERATIONS + 1)),),
-                focus_path=PurePosixPath(_EXAMPLE_PATH),
+                files={_EXAMPLE_PATH: _example_source(_MAX_OPERATIONS + 1)},
+                focus_path=_EXAMPLE_PATH,
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="twelve-abstract-operations",
+            "twelve-abstract-operations": RuleExample(
                 title="An ABC declares twelve operations",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python(_EXAMPLE_PATH, _example_source(_MAX_OPERATIONS)),),
-                focus_path=PurePosixPath(_EXAMPLE_PATH),
+                files={_EXAMPLE_PATH: _example_source(_MAX_OPERATIONS)},
+                focus_path=_EXAMPLE_PATH,
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

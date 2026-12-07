@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -67,103 +65,81 @@ class PreferExceptionPropagation(ProjectRule):
                 "dynamic bindings, generated and malformed files abstain."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="constant-cli-replacement",
+        examples={
+            "constant-cli-replacement": RuleExample(
                 scenario="constant-replacement",
                 title="A generic CLI replacement hides the original failure",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/send.py",
-                        "try:\n    send()\nexcept (OSError, ValueError):\n    message = 'Request failed'\n    raise SystemExit(message) from None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/send.py"),
+                files={
+                    "app/send.py": "try:\n    send()\nexcept (OSError, ValueError):\n    message = 'Request failed'\n    raise SystemExit(message) from None\n"
+                },
+                focus_path="app/send.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="unwrapped-failure",
+            "unwrapped-failure": RuleExample(
                 scenario="constant-replacement",
                 title="The original failure retains its type and context",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/send.py", "send()\n"),),
-                focus_path=PurePosixPath("app/send.py"),
+                files={"app/send.py": "send()\n"},
+                focus_path="app/send.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="message-only-wrapper",
+            "message-only-wrapper": RuleExample(
                 title="The wrapper only copies the original message",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/send.py",
-                        "try:\n    send()\nexcept Exception as error:\n    raise RuntimeError(str(error)) from error\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/send.py"),
+                files={
+                    "app/send.py": "try:\n    send()\nexcept Exception as error:\n    raise RuntimeError(str(error)) from error\n"
+                },
+                focus_path="app/send.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="propagate",
+            "propagate": RuleExample(
                 title="Let the original exception reach its owner",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/send.py", "send()\n"),),
-                focus_path=PurePosixPath("app/send.py"),
+                files={"app/send.py": "send()\n"},
+                focus_path="app/send.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="first-party-relabel",
+            "first-party-relabel": RuleExample(
                 scenario="first-party-relabel",
                 title="A field-less first-party class only relabels the caught error",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/embedding.py",
-                        "import numpy as np\nclass EmbedderError(Exception):\n    pass\n"
-                        "def vectors(raw: list[list[float]]) -> np.ndarray:\n    try:\n        return np.asarray(raw, dtype=np.float32)\n"
-                        "    except ValueError as error:\n        raise EmbedderError(str(error)) from error\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/embedding.py"),
+                files={
+                    "app/embedding.py": "import numpy as np\nclass EmbedderError(Exception):\n    pass\n"
+                    "def vectors(raw: list[list[float]]) -> np.ndarray:\n    try:\n        return np.asarray(raw, dtype=np.float32)\n"
+                    "    except ValueError as error:\n        raise EmbedderError(str(error)) from error\n"
+                },
+                focus_path="app/embedding.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="first-party-relabel-removed",
+            "first-party-relabel-removed": RuleExample(
                 scenario="first-party-relabel",
                 title="The conversion error reaches the caller unchanged",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/embedding.py",
-                        "import numpy as np\ndef vectors(raw: list[list[float]]) -> np.ndarray:\n"
-                        "    return np.asarray(raw, dtype=np.float32)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/embedding.py"),
+                files={
+                    "app/embedding.py": "import numpy as np\ndef vectors(raw: list[list[float]]) -> np.ndarray:\n"
+                    "    return np.asarray(raw, dtype=np.float32)\n"
+                },
+                focus_path="app/embedding.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="privacy-boundary",
+            "privacy-boundary": RuleExample(
                 title="A privacy boundary deliberately sanitizes the failure",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/send.py",
-                        "try:\n    send()\nexcept ProviderError:\n    raise TaskFailureError('Provider failed', retriable=True) from None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/send.py"),
+                files={
+                    "app/send.py": "try:\n    send()\nexcept ProviderError:\n    raise TaskFailureError('Provider failed', retriable=True) from None\n"
+                },
+                focus_path="app/send.py",
                 expected_count=0,
                 public=False,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

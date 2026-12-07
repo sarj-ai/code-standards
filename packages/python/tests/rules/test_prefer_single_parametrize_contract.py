@@ -13,8 +13,8 @@ def test_documented_examples() -> None:
     verify_native_rule(PreferSingleParametrizeContract, analyze)
 
 
-_BEFORE = PreferSingleParametrizeContract.public_examples()[0].focus_file.source
-_AFTER = PreferSingleParametrizeContract.public_examples()[1].focus_file.source
+_BEFORE = next(iter(PreferSingleParametrizeContract.public_examples().values())).focus_source
+_AFTER = tuple(PreferSingleParametrizeContract.public_examples().values())[1].focus_source
 
 
 @pytest.mark.parametrize(

@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -43,26 +41,24 @@ class PreferValidatedUuidComparison(Rule):
             "Single boundary parsing, direct comparisons of typed IDs, literal values on one side, arbitrary conversion helpers and UUID attribute comparisons are not inferred. Tests remain checked; generated sources are excluded.",
             "The comparison may itself be an intentional ingestion boundary, so this remains a review warning. No autofix removes validation or changes string/UUID equality behavior.",
         ),
-        examples=(
-            RuleExample(
-                example_id="late-reparsing",
+        examples={
+            "late-reparsing": RuleExample(
                 title="Both identifiers are reparsed at comparison time",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/router.py", _BAD),),
-                focus_path=PurePosixPath("app/router.py"),
+                files={"app/router.py": _BAD},
+                focus_path="app/router.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="typed-comparison",
+            "typed-comparison": RuleExample(
                 title="Compare the validated nominal identifiers",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/router.py", _GOOD),),
-                focus_path=PurePosixPath("app/router.py"),
+                files={"app/router.py": _GOOD},
+                focus_path="app/router.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

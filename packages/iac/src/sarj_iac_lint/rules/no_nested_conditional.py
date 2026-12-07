@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -9,7 +8,6 @@ from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -54,61 +52,45 @@ class NoNestedConditional(Rule):
             "An existing deployment-identity diagnostic takes precedence at the same attribute.",
             "This is a review advisory; no automatic extraction or deletion is safe for every expression.",
         ),
-        examples=(
-            RuleExample(
-                example_id="closed-literal-selection",
+        examples={
+            "closed-literal-selection": RuleExample(
                 title="A closed literal selection already determines the selected value",
                 outcome=ExampleOutcome.MATCH,
                 scenario="closed-literal-selection",
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'locals {\n  size = true ? "large" : false ? "medium" : "small"\n}\n',
-                    ),
-                ),
-                fixed_files=(ExampleFile.iac("main.tf", 'locals {\n  size = "large"\n}\n'),),
-                focus_path=PurePosixPath("main.tf"),
+                files={"main.tf": 'locals {\n  size = true ? "large" : false ? "medium" : "small"\n}\n'},
+                fixed_files={"main.tf": 'locals {\n  size = "large"\n}\n'},
+                focus_path="main.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="selected-literal-value",
+            "selected-literal-value": RuleExample(
                 title="The selected literal is already explicit",
                 outcome=ExampleOutcome.NO_MATCH,
                 scenario="closed-literal-selection",
-                files=(ExampleFile.iac("main.tf", 'locals {\n  size = "large"\n}\n'),),
-                focus_path=PurePosixPath("main.tf"),
+                files={"main.tf": 'locals {\n  size = "large"\n}\n'},
+                focus_path="main.tf",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="nested-selection",
+            "nested-selection": RuleExample(
                 title="A nested selection hides the selected configuration",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf", 'locals {\n  size = var.primary ? "large" : var.secondary ? "medium" : "small"\n}\n'
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={"main.tf": 'locals {\n  size = var.primary ? "large" : var.secondary ? "medium" : "small"\n}\n'},
+                focus_path="main.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="explicit-selected-value",
+            "explicit-selected-value": RuleExample(
                 title="The caller supplies the selected value",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'variable "size" { type = string }\nmodule "service" {\n  source = "./service"\n  size = var.size\n}\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'variable "size" { type = string }\nmodule "service" {\n  source = "./service"\n  size = var.size\n}\n'
+                },
+                focus_path="main.tf",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

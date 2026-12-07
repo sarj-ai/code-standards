@@ -2,14 +2,12 @@ from __future__ import annotations
 
 import ast
 from itertools import pairwise
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, ClassVar, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -63,73 +61,57 @@ class NoFixedSleepBeforeAssert(Rule):
             "A duration is fixed only when built from numeric literals and UPPER_CASE constants; durations read from other names or from calls are not reported.",
             "Sleeps inside loops are treated as polling, and time.sleep in an async test is left to Ruff ASYNC251.",
         ),
-        examples=(
-            RuleExample(
-                example_id="test-sleeps-then-asserts",
+        examples={
+            "test-sleeps-then-asserts": RuleExample(
                 title="A test waits a guessed interval before asserting",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_monitor.py",
-                        "import asyncio\n\n\nasync def test_reports_silence(monitor):\n    monitor.start()\n"
-                        "    await asyncio.sleep(0.5)\n    assert monitor.reason == 'silence'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_monitor.py"),
+                files={
+                    "tests/test_monitor.py": "import asyncio\n\n\nasync def test_reports_silence(monitor):\n    monitor.start()\n"
+                    "    await asyncio.sleep(0.5)\n    assert monitor.reason == 'silence'\n"
+                },
+                focus_path="tests/test_monitor.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="test-awaits-signal-then-asserts",
+            "test-awaits-signal-then-asserts": RuleExample(
                 title="A test awaits the signal with a deadline before asserting",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_monitor.py",
-                        "import asyncio\n\n\nasync def test_reports_silence(monitor):\n    monitor.start()\n"
-                        "    await asyncio.wait_for(monitor.fired.wait(), timeout=5)\n"
-                        "    assert monitor.reason == 'silence'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_monitor.py"),
+                files={
+                    "tests/test_monitor.py": "import asyncio\n\n\nasync def test_reports_silence(monitor):\n    monitor.start()\n"
+                    "    await asyncio.wait_for(monitor.fired.wait(), timeout=5)\n"
+                    "    assert monitor.reason == 'silence'\n"
+                },
+                focus_path="tests/test_monitor.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="test-blocks-then-asserts",
+            "test-blocks-then-asserts": RuleExample(
                 title="A synchronous test blocks for a guessed interval before asserting",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_worker.py",
-                        "import time\n\n\ndef test_worker_drains_queue(worker, queue):\n    worker.start()\n"
-                        "    time.sleep(1)\n    assert queue.pending() == 0\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_worker.py"),
+                files={
+                    "tests/test_worker.py": "import time\n\n\ndef test_worker_drains_queue(worker, queue):\n    worker.start()\n"
+                    "    time.sleep(1)\n    assert queue.pending() == 0\n"
+                },
+                focus_path="tests/test_worker.py",
                 expected_count=1,
                 scenario="blocking-sleep",
                 public=True,
             ),
-            RuleExample(
-                example_id="test-polls-with-deadline-then-asserts",
+            "test-polls-with-deadline-then-asserts": RuleExample(
                 title="A synchronous test polls the condition with a deadline before asserting",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_worker.py",
-                        "import time\n\n\ndef test_worker_drains_queue(worker, queue):\n    worker.start()\n"
-                        "    deadline = time.monotonic() + 5\n"
-                        "    while queue.pending() and time.monotonic() < deadline:\n        time.sleep(0.01)\n"
-                        "    assert queue.pending() == 0\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_worker.py"),
+                files={
+                    "tests/test_worker.py": "import time\n\n\ndef test_worker_drains_queue(worker, queue):\n    worker.start()\n"
+                    "    deadline = time.monotonic() + 5\n"
+                    "    while queue.pending() and time.monotonic() < deadline:\n        time.sleep(0.01)\n"
+                    "    assert queue.pending() == 0\n"
+                },
+                focus_path="tests/test_worker.py",
                 expected_count=0,
                 scenario="blocking-sleep",
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 import pytest
-from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, RuleProblem
+from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, RuleProblem, problem_key, relative_path
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
@@ -13,10 +13,10 @@ from sarj_python_lint.rules.no_loguru_printf_format import NoLoguruPrintfFormat
 
 
 PROBLEM = RuleProblem(
-    key="no-loguru-printf-format",
+    key=problem_key("no-loguru-printf-format"),
     summary="Loguru leaves printf placeholders unchanged and ignores positional formatting values.",
     harm="Failure diagnostics lose request, provider and numeric values needed to investigate the operation.",
-    languages=frozenset({Language.PYTHON}),
+    languages=(Language.PYTHON,),
     bad_examples=('from loguru import logger\nlogger.error("Request %s failed", request_id)\n',),
     good_examples=('from loguru import logger\nlogger.error("Request {} failed", request_id)\n',),
     exclusions=("Standard logging, unknown receivers, brace templates, dynamic messages and expanded arguments.",),
@@ -30,7 +30,7 @@ def _case(case_id: str, source: str, *, matches: bool = False, path: str = "app/
         Language.PYTHON,
         source,
         ExpectedOutcome.MATCH if matches else ExpectedOutcome.NO_MATCH,
-        path=PurePosixPath(path),
+        path=relative_path(path),
     )
 
 

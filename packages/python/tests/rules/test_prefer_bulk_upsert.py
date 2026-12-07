@@ -398,14 +398,11 @@ def test_generated_sources_are_excluded(header: str) -> None:
 
 @pytest.mark.parametrize(
     "example",
-    PreferBulkUpsert.public_examples(),
-    ids=tuple(example.example_id for example in PreferBulkUpsert.public_examples()),
+    tuple(PreferBulkUpsert.public_examples().values()),
+    ids=tuple(PreferBulkUpsert.public_examples()),
 )
 def test_public_examples(example: RuleExample) -> None:
-    assert (
-        len(PreferBulkUpsert().check(Path(example.focus_file.path), example.focus_file.source))
-        == example.expected_count
-    )
+    assert len(PreferBulkUpsert().check(Path(example.focus_path), example.focus_source)) == example.expected_count
 
 
 def test_native_examples() -> None:

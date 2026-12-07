@@ -806,7 +806,6 @@ def test_large_irrelevant_file_stays_bounded() -> None:
     assert _check(source) == []
 
 
-@pytest.mark.parametrize("example", NoPositionalPsycopgRowEscape.public_examples())
+@pytest.mark.parametrize("example", tuple(NoPositionalPsycopgRowEscape.public_examples().values()))
 def test_public_examples(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(_check(focus.source, str(focus.path))) == example.expected_count
+    assert len(_check(example.focus_source, str(example.focus_path))) == example.expected_count

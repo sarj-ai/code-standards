@@ -1,13 +1,20 @@
 import pytest
 from sarj_rule_contracts import RuleId
 
-from sarj_standards.libs.rules.contracts import EvaluationCase, ExpectedOutcome, Finding, Language, RuleProblem
+from sarj_standards.libs.rules.contracts import (
+    EvaluationCase,
+    ExpectedOutcome,
+    Finding,
+    Language,
+    RuleProblem,
+    problem_key,
+)
 from sarj_standards.libs.rules.evaluation import evaluate
 
 
 def _problem() -> RuleProblem:
     return RuleProblem(
-        "public-policy", "Public policy", "Public harm", frozenset({Language.PYTHON}), ("pass\n",), ("return 1\n",)
+        problem_key("public-policy"), "Public policy", "Public harm", (Language.PYTHON,), ("pass\n",), ("return 1\n",)
     )
 
 

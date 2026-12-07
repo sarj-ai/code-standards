@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import ast
 import builtins
-from pathlib import PurePosixPath
 from types import MappingProxyType
 from typing import (
     TYPE_CHECKING,
@@ -14,7 +13,6 @@ from typing import (
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -60,14 +58,13 @@ class DuplicateAdjacentExceptionHandler(ProjectRule):
             "Handler types must be simple names or tuples of unshadowed builtin or statically resolved first-party Exception subclasses, with stable declarations/imports initialized before the enclosing module statement. Declarations after a callable's definition are unresolved and excluded.",
             "Dynamic or explicit builtin namespace access, unknown external exception classes, generated/vendor sources, different comments, and intervening handlers are excluded. Unseen external builtin mutations are not resolved.",
         ),
-        examples=(
-            *tuple(
-                RuleExample(
-                    example_id=name,
+        examples={
+            **{
+                name: RuleExample(
                     title=title,
                     outcome=outcome,
-                    files=(ExampleFile.python("app/service.py", source),),
-                    focus_path=PurePosixPath("app/service.py"),
+                    files={"app/service.py": source},
+                    focus_path="app/service.py",
                     expected_count=count,
                     public=True,
                 )
@@ -87,41 +84,30 @@ class DuplicateAdjacentExceptionHandler(ProjectRule):
                         0,
                     ),
                 )
-            ),
-            RuleExample(
-                example_id="safe-autofix-subset",
+            },
+            "safe-autofix-subset": RuleExample(
                 title="A proven subset has a convergent automatic fix",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        (
-                            "def translate(call):\n"
-                            "    try:\n"
-                            "        call()\n"
-                            "    except ValueError as error:\n"
-                            "        raise RuntimeError('invalid') from error\n"
-                            "    except TypeError as error:\n"
-                            "        raise RuntimeError('invalid') from error\n"
-                        ),
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        (
-                            "def translate(call):\n"
-                            "    try:\n"
-                            "        call()\n"
-                            "    except (ValueError, TypeError) as error:\n"
-                            "        raise RuntimeError('invalid') from error\n"
-                        ),
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "def translate(call):\n"
+                    "    try:\n"
+                    "        call()\n"
+                    "    except ValueError as error:\n"
+                    "        raise RuntimeError('invalid') from error\n"
+                    "    except TypeError as error:\n"
+                    "        raise RuntimeError('invalid') from error\n"
+                },
+                fixed_files={
+                    "app/service.py": "def translate(call):\n"
+                    "    try:\n"
+                    "        call()\n"
+                    "    except (ValueError, TypeError) as error:\n"
+                    "        raise RuntimeError('invalid') from error\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
             ),
-        ),
+        },
     )
     description = documentation.summary
 
