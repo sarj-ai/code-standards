@@ -76,7 +76,7 @@ class PreferSharedNonemptyStr(ProjectRule):
     id = "prefer-shared-nonempty-str"
     code = "SARJ645"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Use the shared non-empty string alias instead of a one-off min_length=1 constraint.",
         rationale="A non-empty string spelled as a one-off min_length=1 is the same domain written many ways. Copies drift (some later add a blank check, some do not) and readers cannot tell which fields share the rule.",
         remediation="Annotate with the project's shared NonEmptyStr alias. Where blank text must also be rejected, use a shared NonBlankStr alias that adds pattern=r'\\S' instead of stripping in a validator.",
@@ -132,7 +132,7 @@ class PreferSharedNonemptyStr(ProjectRule):
                     field.col_offset + 1,
                     self.code,
                     _message(contracts.project),
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
                 for name, field in contracts.model_fields(resolved).items()
                 if name not in validated
