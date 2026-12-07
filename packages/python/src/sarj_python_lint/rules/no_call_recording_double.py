@@ -47,7 +47,7 @@ class NoCallRecordingDouble(ProjectRule):
     id = "no-call-recording-double"
     code = "SARJ754"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Replace a test double that only records calls by a spec-checked mock.",
         rationale=(
             "A class whose methods only append their arguments to a list and return a fixed value re-implements "
@@ -133,7 +133,7 @@ class NoCallRecordingDouble(ProjectRule):
                     line=node.lineno,
                     col=node.col_offset + 1,
                     code=self.code,
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                     message=(
                         f"`{node.name}` only records calls to `{contract.symbol.name}`; use "
                         f"create_autospec({contract.symbol.name}, instance=True, spec_set=True) and assert on its calls."

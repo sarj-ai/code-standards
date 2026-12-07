@@ -4,6 +4,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_raising_protocol_method import NoRaisingProtocolMethod
 
 
@@ -42,7 +43,8 @@ def test_documented_examples() -> None:
     ],
 )
 def test_raising_protocol_methods(source: str, count: int) -> None:
-    assert len(NoRaisingProtocolMethod().check(Path("app/sink.py"), source)) == count
+    findings = NoRaisingProtocolMethod().check(Path("app/sink.py"), source)
+    assert [item.severity for item in findings] == [Severity.ERROR] * count
 
 
 def test_message_recommends_abc_only_when_every_method_raises() -> None:
