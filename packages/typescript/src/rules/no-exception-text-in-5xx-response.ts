@@ -14,8 +14,10 @@ import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable, staticPropertyName } from "../utils/static-string.js";
 import { serverActionErrorResults } from "./_server-action-error-results.js";
 import { getStaticValue } from "./_get-static-value.js";
+import { isHonoContext, isHonoThrownError } from "./_http-hono-bindings.js";
 
 const NAME = "no-exception-text-in-5xx-response";
+const HONO_RESPONSE_METHODS: ReadonlySet<string> = new Set(["body", "json", "text"]);
 
 type Variable = TsVariable;
 type Identifier = Node & { readonly type: "Identifier"; readonly name: string };
@@ -50,6 +52,7 @@ function insideTypeQuery(node: Node): boolean {
 function inertUse(parent: Node, value: Node): boolean {
   return (parent.type === "CatchClause" && parent.param === value) ||
     parent.type === "ImportSpecifier" ||
+    (parent.type === "NewExpression" && parent.callee === value) ||
     (parent.type === "MemberExpression" && parent.object === value) ||
     (parent.type === "BinaryExpression" && parent.operator === "instanceof" && parent.left === value) ||
     (parent.type === "UnaryExpression" && parent.operator === "typeof");
@@ -59,17 +62,17 @@ export default defineRule({
   meta: {
     type: "problem",
     docs: {
-      description: "Keep caught exception messages and stacks out of returned 5xx JSON responses and Server Action results.",
+      description: "Keep caught exception messages and stacks out of returned 5xx responses and Server Action results.",
       url: docsUrl(NAME),
     },
     schema: [],
     messages: {
-      exceptionText: "Caught exception text enters a returned 5xx JSON response. Return a generic public message and retain details in server-side logs.",
+      exceptionText: "Caught exception text enters a returned 5xx response. Return a generic public message and retain details in server-side logs.",
       serverActionExceptionText: "Caught exception text enters an exported Server Action result. Return a stable public error and retain details in server-side diagnostics.",
     },
   },
   createOnce(context) {
-    let candidates: { readonly node: ESTree.CallExpression; readonly errors: readonly Variable[] }[] = [];
+    let candidates: { readonly node: ESTree.CallExpression | ESTree.NewExpression; readonly errors: readonly Variable[] }[] = [];
     let changedErrors = new Set<Variable>();
     let aliasOrigin = new Map<Variable, Variable>();
     let stableBindings = new WeakMap<Variable, boolean>();
@@ -78,6 +81,7 @@ export default defineRule({
     // Only catch parameters and response factories can matter, so cheap name checks skip scope lookups.
     let catchNames = new Set<string>();
     let responseNames = new Set<string>();
+    let hasHonoImport = false;
 
     function valueReference(node: Identifier): boolean {
       referenceIdentifiers ??= new WeakSet(context.sourceCode.scopeManager?.scopes.flatMap((scope) => scope.references
@@ -111,9 +115,9 @@ export default defineRule({
       const variable = binding(value);
       const definition = variable?.defs.length === 1 ? variable.defs[0] : undefined;
       const clause = definition?.node;
-      return definition?.type === "CatchClause" && clause?.type === "CatchClause" && clause.param?.type === "Identifier" &&
-        variable != null && stable(variable)
-        ? variable : variable !== null && aliasOrigin.has(variable) ? variable : null;
+      if (variable === null || !stable(variable)) return null;
+      return definition?.type === "CatchClause" && clause?.type === "CatchClause" && clause.param?.type === "Identifier" ||
+        aliasOrigin.has(variable) || hasHonoImport && isHonoThrownError(variable, context.sourceCode) ? variable : null;
     }
 
     function responseFactory(node: Node): boolean {
@@ -139,11 +143,23 @@ export default defineRule({
       return fields;
     }
 
-    function serverError(node: Node): boolean {
+    function serverErrorOptions(node: Node): boolean {
       const field = properties(node)?.get("status");
-      const status = field === undefined ? undefined : unwrapExpression(field);
-      return status?.type === "Literal" && typeof status.value === "number" &&
+      return field !== undefined && serverErrorStatus(field);
+    }
+
+    function serverErrorStatus(node: Node): boolean {
+      const status = unwrapExpression(node);
+      return status.type === "Literal" && typeof status.value === "number" &&
         Number.isInteger(status.value) && status.value >= 500 && status.value <= 599;
+    }
+
+    function stringifiedError(call: ESTree.CallExpression): Variable | null {
+      const callee = unwrapExpression(call.callee);
+      const argument = call.arguments[0];
+      if (callee.type !== "Identifier" || callee.name !== "String" || call.arguments.length !== 1 || argument === undefined) return null;
+      const global = binding(callee);
+      return global === null || global.defs.length === 0 && stable(global) ? caughtValue(argument) : null;
     }
 
     function payloadErrors(node: Node): readonly Variable[] {
@@ -159,6 +175,10 @@ export default defineRule({
           return arrayErrors(value);
         case "TemplateLiteral":
           return value.expressions.flatMap(payloadErrors);
+        case "CallExpression": {
+          const error = stringifiedError(value);
+          return error === null ? [] : [error];
+        }
         case "ConditionalExpression":
         case "LogicalExpression":
           return branchValues(value).flatMap(payloadErrors);
@@ -190,18 +210,6 @@ export default defineRule({
       if (left === null) return value.operator === "&&" ? [value.right] : [value.left, value.right];
       const useRight = value.operator === "??" ? left.value == null : value.operator === "&&" ? Boolean(left.value) : !left.value;
       return useRight ? [value.right] : [];
-    }
-
-    function directlyReturned(node: Node): boolean {
-      let current = node;
-      for (let parent = parentOf(current); parent !== null &&
-        (parent.type === "AwaitExpression" || parent.type === "ChainExpression" ||
-          unwrapExpression(parent) === current); parent = parentOf(current)) {
-        current = parent;
-      }
-      const parent = parentOf(current);
-      return parent?.type === "ReturnStatement" ||
-        (parent?.type === "ArrowFunctionExpression" && parent.body === current);
     }
 
     function recordWrite(target: Node): void {
@@ -236,6 +244,40 @@ export default defineRule({
         (value.type === "MemberExpression" && staticPropertyName(value, context.sourceCode) === "prototype");
     }
 
+    function recordResponse(node: ESTree.CallExpression | ESTree.NewExpression, payload: Node): void {
+      if (!directlyReturned(node)) return;
+      const errors = payloadErrors(payload);
+      if (errors.length > 0) candidates.push({ node, errors });
+    }
+
+    function directlyReturned(node: Node): boolean {
+      let current = node;
+      for (let parent = parentOf(current); parent !== null &&
+        (parent.type === "AwaitExpression" || parent.type === "ChainExpression" ||
+          unwrapExpression(parent) === current); parent = parentOf(current)) {
+        current = parent;
+      }
+      const parent = parentOf(current);
+      return parent?.type === "ReturnStatement" ||
+        (parent?.type === "ArrowFunctionExpression" && parent.body === current);
+    }
+
+    function recordHonoErrorParameter(handler: Node | undefined): void {
+      if (handler?.type !== "ArrowFunctionExpression" && handler?.type !== "FunctionExpression") return;
+      const parameter = handler.params[0];
+      if (parameter?.type !== "Identifier") return;
+      const variable = binding(parameter);
+      if (variable !== null && isHonoThrownError(variable, context.sourceCode)) catchNames.add(parameter.name);
+    }
+
+    function honoContext(node: Node): boolean {
+      if (!hasHonoImport) return false;
+      const receiver = unwrapExpression(node);
+      if (receiver.type !== "Identifier") return false;
+      const variable = binding(receiver);
+      return variable !== null && isHonoContext(variable, context.sourceCode);
+    }
+
     return {
       before() {
         const sourceCode = context.sourceCode;
@@ -249,6 +291,8 @@ export default defineRule({
         uncertainSerialization = false;
         catchNames = new Set();
         responseNames = new Set(["Response", ...nextResponseLocals(sourceCode.ast)]);
+        hasHonoImport = sourceCode.ast.body.some(statement => statement.type === "ImportDeclaration" &&
+          (statement.source.value === "hono" || statement.source.value === "@hono/zod-openapi"));
         return undefined;
       },
       CatchClause(node: ESTree.CatchClause): void {
@@ -271,6 +315,7 @@ export default defineRule({
         const value = outerExpression(node);
         const parent = parentOf(value);
         if (parent === null || inertUse(parent, value) ||
+          (error !== null && parent.type === "CallExpression" && stringifiedError(parent) === error) ||
           (parent.type === "VariableDeclarator" && parent.id.type === "Identifier" &&
             ((parent.id === value && error !== null && aliasOrigin.has(error)) ||
               (parent.init === value && error !== null && aliasOrigin.get(binding(parent.id)!) === error)))) return;
@@ -297,12 +342,23 @@ export default defineRule({
           const origin = aliasOrigin.get(error);
           if (origin !== undefined) changedErrors.add(origin);
         }
-        if (!responseFactory(callee.object) || staticPropertyName(callee, context.sourceCode) !== "json" ||
-          node.arguments.length !== 2 || !directlyReturned(node)) return;
+        const method = staticPropertyName(callee, context.sourceCode);
+        if (method === "onError" && hasHonoImport) recordHonoErrorParameter(node.arguments[0]);
+        if (method === null || !HONO_RESPONSE_METHODS.has(method)) return;
         const [payload, options] = node.arguments;
-        if (payload === undefined || options === undefined || !serverError(options)) return;
-        const errors = payloadErrors(payload);
-        if (errors.length > 0) candidates.push({ node, errors });
+        if (payload === undefined || options === undefined) return;
+        if (method === "json" && node.arguments.length === 2 && responseFactory(callee.object) && serverErrorOptions(options) ||
+          node.arguments.length <= 3 && (serverErrorStatus(options) || serverErrorOptions(options)) && honoContext(callee.object)) {
+          recordResponse(node, payload);
+        }
+      },
+      NewExpression(node: ESTree.NewExpression): void {
+        const callee = unwrapExpression(node.callee);
+        if (callee.type !== "Identifier" || callee.name !== "Response" || !responseFactory(callee)) return;
+        const [payload, options] = node.arguments;
+        if (payload !== undefined && options !== undefined && node.arguments.length === 2 && serverErrorOptions(options)) {
+          recordResponse(node, payload);
+        }
       },
       "Program:exit"(): void {
         if (uncertainSerialization) return;

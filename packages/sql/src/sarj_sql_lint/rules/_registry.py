@@ -35,6 +35,9 @@ from sarj_sql_lint.rules.prefer_text_over_varchar import PreferTextOverVarchar
 from sarj_sql_lint.rules.prefer_timestamp_range_predicate import PreferTimestampRangePredicate
 from sarj_sql_lint.rules.prefer_uuidv7_default import PreferUuidv7Default
 from sarj_sql_lint.rules.require_fk_index import RequireFkIndex
+from sarj_sql_lint.rules.require_fk_on_delete import RequireFkOnDelete
+from sarj_sql_lint.rules.require_org_column_on_child import RequireOrgColumnOnChild
+from sarj_sql_lint.rules.require_org_composite_fk import RequireOrgCompositeFk
 
 
 if TYPE_CHECKING:
@@ -45,6 +48,9 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        RequireOrgColumnOnChild.id: RequireOrgColumnOnChild,
+        RequireOrgCompositeFk.id: RequireOrgCompositeFk,
+        RequireFkOnDelete.id: RequireFkOnDelete,
         PreferTimestampRangePredicate.id: PreferTimestampRangePredicate,
         NoRedundantNullability.id: NoRedundantNullability,
         DeclaredColumnBounds.id: DeclaredColumnBounds,

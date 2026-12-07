@@ -1897,16 +1897,19 @@ async def read_item() -> ItemResponse:
     assert _check(source) == []
 
 
-def test_contract_diagnostics_are_warning_level():
+def test_undocumented_status_is_an_error_alongside_metadata_warnings() -> None:
     findings = _check(
         _source("""
-@router.get("/items")
-async def read_items() -> list[ItemResponse]:
-    return []
+@router.get("/items/{item_id}")
+async def read_item(item_id: str) -> ItemResponse:
+    raise HTTPException(status_code=404)
 """)
     )
-    assert findings
-    assert {finding.severity for finding in findings} == {Severity.WARNING}
+    assert [(finding.message, finding.severity) for finding in findings] == [
+        ("[metadata] operation requires explicit status_code.", Severity.WARNING),
+        ("[responses] document directly raised status codes: 404.", Severity.ERROR),
+        ("[parameter] `item_id` requires explicit Annotated metadata.", Severity.WARNING),
+    ]
 
 
 @pytest.mark.parametrize(

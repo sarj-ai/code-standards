@@ -5,10 +5,10 @@ from typing import TYPE_CHECKING
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterator, Mapping, Sequence
 
 
-def root_name(node: ast.expr) -> str | None:
+def root_name(node: ast.AST) -> str | None:
     while isinstance(node, ast.Attribute):
         node = node.value
     return node.id if isinstance(node, ast.Name) else None
@@ -78,3 +78,64 @@ def assigned_values(statements: Sequence[ast.stmt]) -> Iterator[tuple[ast.expr, 
                 yield statement.target, statement.value
             case _:
                 pass
+
+
+def argument_names(arguments: ast.arguments) -> set[str]:
+    names = {argument.arg for argument in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs)}
+    if arguments.vararg is not None:
+        names.add(arguments.vararg.arg)
+    if arguments.kwarg is not None:
+        names.add(arguments.kwarg.arg)
+    return names
+
+
+def is_none(node: ast.expr | None) -> bool:
+    match node:
+        case ast.Constant(value=None):
+            return True
+        case _:
+            return False
+
+
+def empty_literal_iterable(expression: ast.expr) -> bool:
+    match expression:
+        case ast.List(elts=[]) | ast.Tuple(elts=[]) | ast.Set(elts=[]) | ast.Dict(keys=[]):
+            return True
+        case ast.Constant(value=str() | bytes() as value):
+            return not value
+        case _:
+            return False
+
+
+def root_node(node: ast.expr) -> ast.Name | None:
+    while isinstance(node, ast.Attribute):
+        node = node.value
+    return node if isinstance(node, ast.Name) else None
+
+
+def self_field(expression: ast.AST | None) -> str | None:
+    if (
+        isinstance(expression, ast.Attribute)
+        and isinstance(expression.value, ast.Name)
+        and expression.value.id == "self"
+    ):
+        return expression.attr
+    return None
+
+
+def enclosing_scope(
+    parents: Mapping[ast.AST, ast.AST], node: ast.AST, scopes: tuple[type[ast.AST], ...]
+) -> ast.AST | None:
+    parent = parents.get(node)
+    while parent is not None and not isinstance(parent, scopes):
+        parent = parents.get(parent)
+    return parent
+
+
+def self_field_root(node: ast.expr) -> str | None:
+    current = node
+    while isinstance(current, ast.Attribute):
+        if isinstance(current.value, ast.Name) and current.value.id == "self":
+            return current.attr
+        current = current.value
+    return None

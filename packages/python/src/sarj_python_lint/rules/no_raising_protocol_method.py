@@ -59,7 +59,7 @@ class NoRaisingProtocolMethod(Rule):
     id = "no-raising-protocol-method"
     code = "SARJ752"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Give Protocol methods an ellipsis body instead of raising NotImplementedError.",
         rationale=(
             "A Protocol is a structural type: implementations satisfy it by shape and never inherit its bodies. "
@@ -137,7 +137,7 @@ class NoRaisingProtocolMethod(Rule):
                 line=statement.lineno,
                 col=statement.col_offset + 1,
                 code=self.code,
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
                 message=f"Protocol method `{node.name}.{method.name}` raises NotImplementedError; {advice}.",
                 fixes=_fixes(statement, digest),
             )

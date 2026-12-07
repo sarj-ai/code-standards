@@ -10,6 +10,25 @@ from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.prefer_outcome_variants import PreferOutcomeVariants
 
 
+_LEGACY_ARM = (
+    "from typing import Literal\nfrom pydantic import BaseModel, model_validator\n"
+    "class Held(BaseModel):\n    status: Literal['held'] = 'held'\n    call_id: str\n"
+    "class LegacyOutcome(BaseModel):\n    status: Literal['legacy'] = 'legacy'\n    connected: bool\n    error: str | None\n"
+    "class Result(BaseModel):\n    outcome: Held | LegacyOutcome\n"
+    "    @model_validator(mode='before')\n    @classmethod\n    def read_legacy(cls, value):\n"
+    "        return {'outcome': {\"status\": \"legacy\", 'connected': value['connected'], 'error': value['error']}}\n"
+)
+_UPGRADE_READER = (
+    "from pydantic import BaseModel\n"
+    "class OperationError(BaseModel):\n    detail: str\n"
+    "class Entry(BaseModel):\n    covered: bool\n    failure: OperationError | None\n"
+    "class _LegacyEntry(BaseModel):\n    status: str\n    error: str | None = None\n"
+    "    def snapshot(self) -> Entry:\n"
+    "        return Entry(\n            covered=self.status == 'passed',\n"
+    "            failure=OperationError(detail=self.error) if self.error is not None else None,\n        )\n"
+)
+
+
 def test_documented_examples() -> None:
     verify_native_rule(PreferOutcomeVariants, analyze)
 
@@ -178,6 +197,13 @@ def test_failure_enum_requires_a_member(body: str, expected: int) -> None:
             False,
         ),
         ("from pydantic import BaseModel\nclass Run(BaseModel):\n    detail: str\n    failure: str | None\n", False),
+        (_LEGACY_ARM, False),
+        (_LEGACY_ARM.replace('"status": "legacy"', '"status": "held"'), True),
+        (_UPGRADE_READER, False),
+        (
+            _UPGRADE_READER.replace("OperationError(detail=self.error) if self.error is not None else None", "None"),
+            True,
+        ),
     ],
     ids=(
         "local-base-status",
@@ -186,6 +212,10 @@ def test_failure_enum_requires_a_member(body: str, expected: int) -> None:
         "imported-base",
         "nullable-status",
         "no-pairing",
+        "legacy-arm-written-by-migration-hook",
+        "arm-without-migration",
+        "upgrade-reader",
+        "converter-drops-error",
     ),
 )
 def test_inherited_and_status_tagged_records(source: str, *, reports: bool) -> None:

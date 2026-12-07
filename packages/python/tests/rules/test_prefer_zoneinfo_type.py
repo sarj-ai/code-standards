@@ -1,0 +1,79 @@
+from pathlib import Path
+
+import pytest
+from sarj_rule_contracts.examples import verify_native_rule
+
+from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rule_base import AutofixPolicy, Severity
+from sarj_python_lint.rules import DEFAULT_REGISTRY
+from sarj_python_lint.rules.prefer_zoneinfo_type import PreferZoneinfoType
+
+
+_RULE = "prefer-zoneinfo-type"
+_IMPORTS = "from zoneinfo import ZoneInfo, ZoneInfoNotFoundError\n\n\n"
+
+
+def _lines(tmp_path: Path, source: str) -> list[int]:
+    path = tmp_path / "case.py"
+    path.write_text(_IMPORTS + source, encoding="utf-8")
+    return [finding.line - 3 for finding in analyze([_RULE], [path])]
+
+
+def test_documented_examples() -> None:
+    verify_native_rule(PreferZoneinfoType, analyze)
+
+
+def test_warning_without_autofix_is_enabled_by_default() -> None:
+    rule = DEFAULT_REGISTRY[_RULE]
+    assert rule is PreferZoneinfoType
+    assert rule.documentation is not None
+    assert rule.documentation.default_level is Severity.WARNING
+    assert rule.documentation.autofix is AutofixPolicy.NONE
+
+
+def test_reports_model_validator_checking_a_self_field(tmp_path: Path) -> None:
+    source = (
+        "class Announcement:\n"
+        "    timezone: str\n"
+        "    def validate_window(self) -> None:\n"
+        "        try:\n"
+        "            ZoneInfo(self.timezone)\n"
+        "        except ZoneInfoNotFoundError, ValueError:\n"
+        "            raise ValueError('Invalid announcement timezone') from None\n"
+    )
+    assert _lines(tmp_path, source) == [5]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            "def evaluate(timezone: str) -> str:\n"
+            "    try:\n"
+            "        ZoneInfo(timezone)\n"
+            "    except ZoneInfoNotFoundError:\n"
+            "        return 'indeterminate'\n"
+            "    return 'ok'\n",
+            id="handler-returns-an-outcome",
+        ),
+        pytest.param(
+            "def check(row: dict[str, str]) -> None:\n"
+            "    name = row['zone']\n"
+            "    try:\n"
+            "        ZoneInfo(name)\n"
+            "    except ZoneInfoNotFoundError:\n"
+            "        raise ValueError(name) from None\n",
+            id="local-value-not-an-input",
+        ),
+        pytest.param(
+            "def check(value: str) -> None:\n"
+            "    try:\n"
+            "        ZoneInfo(value)\n"
+            "    except KeyError:\n"
+            "        raise ValueError(value) from None\n",
+            id="handler-does-not-name-the-zone-error",
+        ),
+    ],
+)
+def test_skips_conversions_outcomes_and_unproven_inputs(tmp_path: Path, source: str) -> None:
+    assert _lines(tmp_path, source) == []

@@ -20,8 +20,10 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from sarj_python_lint._file_context import PythonFileContext
-    from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
+    from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit, SymbolRef
 
 
 _DATA_BASES = frozenset(
@@ -38,6 +40,7 @@ _DATA_BASES = frozenset(
         "BaseException",
     }
 )
+_VALUE_DECORATORS = frozenset({"attrs.define", "attrs.frozen", "attrs.mutable", "attr.s", "attr.attrs", "attr.define"})
 _PATH = "app/create_app.py"
 _CONTRACT = (
     "from abc import ABC, abstractmethod\n\n\nclass CanaryService(ABC):\n"
@@ -60,8 +63,8 @@ class NoNullableCollaborator(ProjectRule):
     id = "no-nullable-collaborator"
     code = "SARJ751"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
-        summary="Pass a disabled implementation instead of None for a collaborator parameter.",
+        default_level=Severity.ERROR,
+        summary="Pass a disabled implementation instead of None or a sentinel for a collaborator parameter.",
         rationale=(
             "A collaborator typed `Service | None` makes every consumer branch on absence, and the branches spread: "
             "platform's create_app turns three nullable canary services into 8 identity checks across 3 files. A "
@@ -78,15 +81,18 @@ class NoNullableCollaborator(ProjectRule):
         limitations=(
             (
                 "Checks parameters of every function and method outside tests, test support, stubs and generated files "
-                "annotated `X | None`, `None | X` or `Optional[X]`, where X resolves through the project index to a "
-                "first-party class that declares at least one public method."
+                "annotated `X | None`, `None | X`, `Optional[X]` or `X | Literal[Enum.MEMBER]`, where X resolves "
+                "through the project index to a first-party class that declares at least one public method."
             ),
             (
-                "Pydantic models and settings, TypedDict, NamedTuple, enums, exceptions and dataclasses are values, not "
-                "collaborators, and are skipped, as are third-party types and unresolved names."
+                "Pydantic models and settings, TypedDict, NamedTuple, enums, exceptions, dataclasses and attrs classes are values, not "
+                "collaborators, and are skipped, also through first-party bases, as are third-party types and "
+                "unresolved names. A class whose own static or class method returns `Cls | None` is a result handle "
+                "whose absence that factory reports, and is skipped."
             ),
             (
-                "SARJ468 keeps defaulted constructor parameters and constructed fallbacks. No autofix: a disabled "
+                "SARJ468 keeps defaulted constructor parameters and constructed fallbacks, including a parameter "
+                "__init__ stores on self that another method fills in later. No autofix: a disabled "
                 "implementation has to be written for the contract."
             ),
         ),
@@ -136,40 +142,99 @@ class NoNullableCollaborator(ProjectRule):
         if project is None or unit is None:
             return []
         diagnostics: list[Diagnostic] = []
-        for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
-            arguments = function.args
-            for parameter in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs):
-                member = _nullable_member(parameter.annotation, context)
-                name = _collaborator(project, unit, member) if member is not None else None
-                if name is None or context.suppressions.is_suppressed(parameter.lineno, self.code):
-                    continue
-                diagnostics.append(
-                    Diagnostic(
-                        path=context.path,
-                        line=parameter.lineno,
-                        col=parameter.col_offset + 1,
-                        code=self.code,
-                        severity=Severity.WARNING,
-                        message=(
-                            f"`{parameter.arg}` accepts None for collaborator `{name}`; require it and pass a "
-                            f"disabled implementation of `{name}` so call sites stay unconditional."
-                        ),
-                    )
+        for parameter in _candidates(context, self.code):
+            absent = _absent_member(parameter.annotation, context)
+            name = _collaborator(project, unit, absent[0]) if absent is not None else None
+            if absent is None or name is None:
+                continue
+            diagnostics.append(
+                Diagnostic(
+                    path=context.path,
+                    line=parameter.lineno,
+                    col=parameter.col_offset + 1,
+                    code=self.code,
+                    severity=Severity.ERROR,
+                    message=(
+                        f"`{parameter.arg}` accepts {absent[1]} for collaborator `{name}`; require it and pass a "
+                        f"disabled implementation of `{name}` so call sites stay unconditional."
+                    ),
                 )
+            )
         return diagnostics
 
 
-def _nullable_member(annotation: ast.expr | None, context: PythonFileContext) -> ast.expr | None:
+def _parameters(function: ast.FunctionDef | ast.AsyncFunctionDef) -> tuple[ast.arg, ...]:
+    arguments = function.args
+    return (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs)
+
+
+def _candidates(context: PythonFileContext, code: str) -> list[ast.arg]:
+    lazy = set[ast.arg]().union(*(_lazy_parameters(node) for node in context.nodes(ast.ClassDef)))
+    parameters = (
+        parameter
+        for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)
+        for parameter in _parameters(function)
+    )
+    return [
+        parameter
+        for parameter in parameters
+        if parameter not in lazy and not context.suppressions.is_suppressed(parameter.lineno, code)
+    ]
+
+
+def _lazy_parameters(node: ast.ClassDef) -> set[ast.arg]:
+    methods = [item for item in node.body if isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef)]
+    if (init := next((method for method in methods if method.name == "__init__"), None)) is None:
+        return set()
+    filled = set[str]().union(*(_assigned(method) for method in methods if method is not init))
+    stored = _stored(init)
+    return {parameter for parameter in _parameters(init) if stored.get(parameter.arg) in filled}
+
+
+def _assigned(method: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
+    return {name for node in ast.walk(method) if isinstance(node, ast.Assign) for name in _self_targets(node)}
+
+
+def _stored(init: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[str, str]:
+    return {
+        statement.value.id: name
+        for statement in init.body
+        if isinstance(statement, ast.Assign) and isinstance(statement.value, ast.Name)
+        for name in _self_targets(statement)
+    }
+
+
+def _self_targets(statement: ast.Assign) -> list[str]:
+    return [
+        target.attr
+        for target in statement.targets
+        if isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) and target.value.id == "self"
+    ]
+
+
+def _absent_member(annotation: ast.expr | None, context: PythonFileContext) -> tuple[ast.expr, str] | None:
     match annotation:
-        case (
-            ast.BinOp(left=ast.Constant(value=None), op=ast.BitOr(), right=member)
-            | ast.BinOp(left=member, op=ast.BitOr(), right=ast.Constant(value=None))
-        ):
-            return member
         case ast.Subscript(value=value, slice=member) if context.module_imports.resolves(
             value, sources=TYPING_SOURCES, symbol="Optional"
         ):
-            return member
+            return member, "None"
+        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+            for member, other in ((left, right), (right, left)):
+                if isinstance(other, ast.Constant) and other.value is None:
+                    return member, "None"
+                if (sentinel := _enum_sentinel(other, context)) is not None:
+                    return member, f"the sentinel `{sentinel}`"
+            return None
+        case _:
+            return None
+
+
+def _enum_sentinel(annotation: ast.expr, context: PythonFileContext) -> str | None:
+    match annotation:
+        case ast.Subscript(value=value, slice=ast.Attribute() as member) if context.module_imports.resolves(
+            value, sources=TYPING_SOURCES, symbol="Literal"
+        ):
+            return ast.unparse(member)
         case _:
             return None
 
@@ -178,7 +243,11 @@ def _collaborator(project: ProjectIndexSet, unit: SourceUnit, member: ast.expr) 
     if not isinstance(member, ast.Name | ast.Attribute):
         return None
     summary = project.class_for(unit, member)
-    if summary is None or summary.is_enum or any(base.name in _DATA_BASES for base in summary.bases):
+    if (
+        summary is None
+        or summary.is_enum
+        or any(base.name in _DATA_BASES for base in project.ancestors(summary.symbol))
+    ):
         return None
     source = project.source_unit(summary.symbol.module)
     tree = source.tree if source is not None else None
@@ -190,17 +259,46 @@ def _collaborator(project: ProjectIndexSet, unit: SourceUnit, member: ast.expr) 
         ),
         None,
     )
-    if declaration is None or any(_dataclass(decorator) for decorator in declaration.decorator_list):
+    if (
+        source is None
+        or declaration is None
+        or any(_value_decorator(decorator, source.imports) for decorator in declaration.decorator_list)
+        or any(_optional_self_factory(item, declaration.name) for item in declaration.body)
+    ):
         return None
     return summary.symbol.name if any(_public_operation(item) for item in declaration.body) else None
 
 
-def _dataclass(decorator: ast.expr) -> bool:
-    match decorator:
-        case ast.Call(func=ast.Name(id=name) | ast.Attribute(attr=name)) | ast.Name(id=name) | ast.Attribute(attr=name):
-            return name == "dataclass"
+def _optional_self_factory(item: ast.stmt, name: str) -> bool:
+    match item:
+        case (
+            ast.FunctionDef(
+                decorator_list=decorators,
+                returns=ast.BinOp(left=ast.Name(id=left), op=ast.BitOr(), right=ast.Constant(value=None)),
+            )
+            | ast.AsyncFunctionDef(
+                decorator_list=decorators,
+                returns=ast.BinOp(left=ast.Name(id=left), op=ast.BitOr(), right=ast.Constant(value=None)),
+            )
+        ):
+            return left in {name, "Self"} and any(
+                isinstance(decorator, ast.Name) and decorator.id in {"staticmethod", "classmethod"}
+                for decorator in decorators
+            )
         case _:
             return False
+
+
+def _value_decorator(decorator: ast.expr, imports: Mapping[str, SymbolRef]) -> bool:
+    match decorator.func if isinstance(decorator, ast.Call) else decorator:
+        case ast.Name(id=name):
+            symbol = imports.get(name)
+            qualified = name if symbol is None else f"{symbol.module}.{symbol.name}"
+        case ast.Attribute(value=ast.Name(id=owner), attr=name):
+            qualified = f"{owner}.{name}"
+        case _:
+            return False
+    return qualified.rsplit(".", 1)[-1] == "dataclass" or qualified in _VALUE_DECORATORS
 
 
 def _public_operation(item: ast.stmt) -> bool:

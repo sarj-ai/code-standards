@@ -6,10 +6,12 @@ import tokenize
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
+from sarj_python_lint.rule_base import is_suppressed
 from sarj_python_lint.rules._comments import all_comments
 
 
 if TYPE_CHECKING:
+    import ast
     from collections.abc import Mapping
 
 
@@ -48,3 +50,16 @@ def comment_lines(source_lines: tuple[str, ...]) -> Mapping[int, str]:
     return MappingProxyType(
         {comment.line: "# " + comment.body for comment in scan_comments_or_none("\n".join(source_lines)) or ()}
     )
+
+
+def node_is_suppressed(source_lines: list[str], node: ast.AST, code: str) -> bool:
+    start = getattr(  # sarj-noqa: SARJ557 -- Generic AST markers may omit optional suppression-range source locations.
+        node, "lineno", 0
+    )
+    end = (
+        getattr(  # sarj-noqa: SARJ557 -- Generic AST markers may omit optional suppression-range source locations.
+            node, "end_lineno", None
+        )
+        or start
+    )
+    return any(is_suppressed(source_lines, line, code) for line in range(start, end + 1))

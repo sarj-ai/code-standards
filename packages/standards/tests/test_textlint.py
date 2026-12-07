@@ -1618,6 +1618,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
     }
     assert set(textlint.REGISTRY) == {
         "agent-instruction-budget",
+        "baseline-gate-regeneration-command",
         "commented-out-config",
         "cloudbuild-contract",
         "concise-shell-prose",
@@ -1628,10 +1629,13 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "hidden-markdown-heading",
         "iac-source-coupled-test",
         "large-shell-program",
+        "no-collapsed-secrets-baseline",
         "no-unsafe-command-argument-interpolation",
         "no-wildcard-secret-read-permission",
+        "repeated-instruction-text",
         "slack-event-text-in-mrkdwn",
         "subshell-masked-pipeline-failure",
+        "test-file-outside-testpaths",
         "workflow-embedded-program",
     }
 

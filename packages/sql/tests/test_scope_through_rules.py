@@ -145,7 +145,10 @@ MIGRATION_RULES = tuple(
         "SARJ129",
         "SARJ130",
         "SARJ132",
+        "SARJ133",
         "SARJ134",
+        "SARJ135",
+        "SARJ136",
         "SARJ140",
         "SARJ141",
     }

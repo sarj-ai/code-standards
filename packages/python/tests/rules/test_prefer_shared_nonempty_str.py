@@ -1,10 +1,13 @@
+import importlib.util
 from pathlib import Path
 
+import pydantic
 import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
-from sarj_python_lint.rule_base import Severity
+from sarj_python_lint._fixes import apply_fixes
+from sarj_python_lint.rule_base import Diagnostic, Severity
 from sarj_python_lint.rules.prefer_shared_nonempty_str import PreferSharedNonemptyStr
 
 
@@ -35,7 +38,7 @@ def test_documented_examples() -> None:
 def test_lone_min_length_on_str_fields(declaration: str, expected: int) -> None:
     source = _HEADER + "class Message(BaseModel):\n    " + declaration + "\n"
     diagnostics = PreferSharedNonemptyStr().check(Path("app/models.py"), source)
-    assert [item.severity for item in diagnostics] == [Severity.WARNING] * expected
+    assert [item.severity for item in diagnostics] == [Severity.ERROR] * expected
 
 
 def test_field_with_its_own_validator_is_left_alone() -> None:
@@ -66,8 +69,9 @@ def test_message_names_the_shared_alias_found_by_structure(tmp_path: Path) -> No
         "variable_id: str = Field(min_length=1)",
         "expected: Annotated[str, pydantic.BeforeValidator(lambda x: x.strip())] = Field(min_length=1)",
         "phone_number: str = Field(min_length=1)",
+        "token: str = Field(min_length=1, repr=False)",
     ],
-    ids=["identifier", "transforming-validator", "named-type-exists"],
+    ids=["identifier", "transforming-validator", "named-type-exists", "credential"],
 )
 def test_fields_owned_by_other_types_are_left_alone(declaration: str) -> None:
     source = (
@@ -77,3 +81,81 @@ def test_fields_owned_by_other_types_are_left_alone(declaration: str) -> None:
         + "\n"
     )
     assert PreferSharedNonemptyStr().check(Path("app/models.py"), source) == []
+
+
+def _load_model(directory: Path, name: str, source: str) -> type[pydantic.BaseModel]:
+    path = directory / f"{name}.py"
+    path.write_text(source, encoding="utf-8")
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    namespace: dict[str, object] = vars(module)
+    model = namespace["Message"]
+    assert isinstance(model, type)
+    assert issubclass(model, pydantic.BaseModel)
+    return model
+
+
+def _accepts(model: type[pydantic.BaseModel], payload: dict[str, object]) -> bool:
+    try:
+        model.model_validate(payload)
+    except pydantic.ValidationError:
+        return False
+    return True
+
+
+@pytest.mark.parametrize(
+    ("declaration", "fixed"),
+    [
+        ("phrase: str = Field(min_length=1)", "phrase: NonEmptyStr"),
+        (
+            "phrase: str = Field(min_length=1, description='Spoken')",
+            "phrase: NonEmptyStr = Field(description='Spoken')",
+        ),
+        ("phrase: Annotated[str, Field(min_length=1)]", "phrase: NonEmptyStr"),
+        ("phrase: Annotated[str, StringConstraints(min_length=1)] | None = None", "phrase: NonEmptyStr | None = None"),
+        ("phrase: str = Field('hello', min_length=1)", "phrase: NonEmptyStr = Field('hello')"),
+    ],
+)
+def test_alias_fix_keeps_validation_and_json_schema(tmp_path: Path, declaration: str, fixed: str) -> None:
+    header = _HEADER + "NonEmptyStr = Annotated[str, StringConstraints(min_length=1)]\nclass Message(BaseModel):\n    "
+    source = header + declaration + "\n"
+    [diagnostic] = PreferSharedNonemptyStr().check(Path("app/models.py"), source)
+    repaired = apply_fixes(source, diagnostic.fixes)
+    assert repaired == header + fixed + "\n"
+    before = _load_model(tmp_path, "before", source)
+    after = _load_model(tmp_path, "after", repaired)
+    assert after.model_json_schema() == before.model_json_schema()
+    values = ("", " ", "text")
+    assert [_accepts(after, {"phrase": value}) for value in values] == [
+        _accepts(before, {"phrase": value}) for value in values
+    ]
+
+
+def _bound_alias_finding(tmp_path: Path, imports: str) -> Diagnostic:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "example"\n', encoding="utf-8")
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "text.py").write_text(
+        "from typing import Annotated\nimport pydantic\nNonEmptyStr = Annotated[str, pydantic.StringConstraints(min_length=1)]\n",
+        encoding="utf-8",
+    )
+    model = tmp_path / "app" / "models.py"
+    model.write_text(
+        _HEADER + imports + "class Message(BaseModel):\n    phrase: str = Field(min_length=1)\n", encoding="utf-8"
+    )
+    [item] = [entry for entry in analyze([PreferSharedNonemptyStr.id], [model]) if entry.code == "SARJ645"]
+    return item
+
+
+def test_alias_the_module_does_not_bind_has_no_fix(tmp_path: Path) -> None:
+    item = _bound_alias_finding(tmp_path, "")
+    assert item.fixes == ()
+
+
+def test_imported_alias_is_used_by_the_fix(tmp_path: Path) -> None:
+    imports = "from app.text import NonEmptyStr\n"
+    item = _bound_alias_finding(tmp_path, imports)
+    source = _HEADER + imports + "class Message(BaseModel):\n    phrase: str = Field(min_length=1)\n"
+    assert apply_fixes(source, item.fixes) == _HEADER + imports + "class Message(BaseModel):\n    phrase: NonEmptyStr\n"
