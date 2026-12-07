@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_COORDINATED_REACT_STATE_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Review repeated setter groups adopting fields from one incoming record.",
   rationale: "Separately writable fields repeatedly adopted and reset together duplicate the bookkeeping of one record. Future transitions can omit a slot. This is a structural review opportunity, not evidence of an existing inconsistency, a race, or multiple rendered frames.",
   remediation: "Review one typed record for the observed slots. Keep independent state separate, preserve every initializer and functional updater, and review all readers, request identities, cancellation, retained data and property evaluation before changing ownership. The rule offers no automatic fix.",

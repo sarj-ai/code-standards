@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_MODULE_LEVEL_REFINED_SCHEMA_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary:
     "Declare closed Zod scalar, format, and wrapper schemas at module scope.",
   rationale:

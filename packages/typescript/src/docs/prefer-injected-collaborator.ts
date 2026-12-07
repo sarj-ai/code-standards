@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_INJECTED_COLLABORATOR_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Inject a collaborator constructed from dependencies the consumer already has.",
   rationale: "Constructing a new operational dependency from injected arguments hides its lifetime and prevents callers from substituting that dependency directly.",
   remediation: "Construct the collaborator at the application composition boundary with the intended lifetime and inject it into the consumer.",

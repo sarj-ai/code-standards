@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_MUTATING_CONTAINER_TRANSFORM_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Return array replacements without mutating borrowed array inputs.",
   rationale: "A returned array does not undo writes visible through the caller's original aliases. Copying only after mutation leaves the caller changed.",
   remediation: "Copy before changing the array and return the replacement, or use an explicit in-place command returning void. Preserve scalar command/result contracts.",

@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_DISCARDED_TAGGED_OUTCOME_DOCUMENTATION = {
-  "defaultLevel": "warning",
+  "defaultLevel": "error",
   "summary": "Consume a closed tagged success or failure outcome instead of discarding it.",
   "rationale": "A returned failure channel cannot protect a caller that discards the whole outcome; awaiting a promise alone does not inspect its result.",
   "remediation": "Capture or return the outcome and handle its declared failure variant. Keep ordinary side-effect calls and throwing APIs unchanged.",

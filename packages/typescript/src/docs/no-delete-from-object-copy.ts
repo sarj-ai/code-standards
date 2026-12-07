@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_DELETE_FROM_OBJECT_COPY_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Build an object copy without the property being omitted.",
   rationale: "Copying an object and immediately deleting a property takes two steps to state the desired shape.",
   remediation: "Use object rest destructuring. Destructure the spread copy when the original may have accessors whose evaluation must be preserved.",

@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const MERGE_IDENTICAL_ADJACENT_CASES_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Share one terminal body between adjacent switch cases with identical handling.",
   rationale: "Adjacent labels with the same terminal behavior can share one body. Shared handling prevents the cases from drifting apart.",
   remediation: "Place the case labels together and keep the final body.",

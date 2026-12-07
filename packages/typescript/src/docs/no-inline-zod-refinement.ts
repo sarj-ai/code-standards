@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_INLINE_ZOD_REFINEMENT_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Use declarative constraints or a named schema for inline Zod refinements.",
   rationale: "An anonymous refinement hides part of the field contract inside a callback that other schemas cannot reuse.",
   remediation: "Use a built-in constraint when it expresses the invariant. Extract a named schema for a remaining cross-field or custom check.",

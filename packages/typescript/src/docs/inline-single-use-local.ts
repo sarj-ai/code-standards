@@ -2,7 +2,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const INLINE_SINGLE_USE_LOCAL_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Inline a local used only by the next statement.",
   rationale: "A short, computed value used once by the next statement can be read directly at its use site.",
   remediation: "Move the initializer to the use site when doing so preserves evaluation order and typing.",

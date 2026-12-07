@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const TIMESTAMP_ORDER_REQUIRES_TIEBREAKER_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Add a deterministic tiebreaker to bounded timestamp-ordered SQL reads.",
   rationale: "Equal timestamps leave the selection at a page or top-N boundary unspecified. A unique secondary key makes the order stable.",
   remediation: "Append a stable unique key to ORDER BY. For keyset pagination, use the complete ordering tuple in the cursor predicate.",

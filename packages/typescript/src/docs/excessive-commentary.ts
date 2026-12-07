@@ -19,7 +19,7 @@ const DECORATED_HEADER = [
 ].join("\n");
 
 export const EXCESSIVE_COMMENTARY_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Flag long standalone implementation commentary that should be expressed by code.",
   rationale: "Narrative implementation paragraphs compete with the code and can drift independently from behavior.",
   remediation: "Delete narration and clarify names, types, or structure; retain only durable constraints and external contracts.",
