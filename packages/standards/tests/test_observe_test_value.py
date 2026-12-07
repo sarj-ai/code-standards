@@ -35,7 +35,7 @@ def test_observe_reports_candidates_without_turning_them_into_default_blockers(
     tests = tmp_path / "tests"
     tests.mkdir()
     (tests / "test_delivery.py").write_text(
-        "def test_delivery():\n    deliver()\n"
+        "from service import deliver\ndef test_delivery_returns_receipt():\n    deliver()\n"
         "def test_starts_job():\n    job = build_job()\n    job.run()\n    assert job.done\n"
         "def test_stops_job():\n    job = build_job()\n    job.run()\n    assert job.done\n"
         "def test_guard():\n    assert 1\n",
@@ -92,7 +92,10 @@ def test_observe_base_scans_only_existing_changed_tests(
         case "production":
             (tmp_path / "service.py").write_text("def deliver():\n    send()\n", encoding="utf-8")
         case "test":
-            target.write_text("def test_delivery():\n    deliver('hello')\n", encoding="utf-8")
+            target.write_text(
+                "from service import deliver\ndef test_delivery_returns_receipt():\n    deliver('hello')\n",
+                encoding="utf-8",
+            )
         case "deleted":
             target.unlink()
         case _:

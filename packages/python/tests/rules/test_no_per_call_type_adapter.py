@@ -35,6 +35,11 @@ def test_per_call_adapters(source: str, count: int) -> None:
     assert len(NoPerCallTypeAdapter().check(Path("app/parse.py"), source)) == count
 
 
+def test_root_model_in_local_annotation() -> None:
+    source = "from pydantic import RootModel\ndef parse(raw):\n    value: RootModel[list[int]] = make()\n"
+    assert NoPerCallTypeAdapter().check(Path("app/parse.py"), source) == []
+
+
 def test_skips_tests() -> None:
     source = (
         "from pydantic import TypeAdapter\ndef test_parse():\n    assert TypeAdapter(int).validate_python(1) == 1\n"

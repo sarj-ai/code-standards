@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import ast
-from collections import defaultdict
+from collections import defaultdict, deque
+from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
+
+from sqlglot import exp
+from sqlglot.errors import SqlglotError
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -18,17 +22,46 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, bit_or_members, scope_bound_names
 from sarj_python_lint.rules._paths import is_test_path
+from sarj_python_lint.rules._postgres import parse_postgres
 from sarj_python_lint.rules._pydantic_field_contract import unique_members
+from sarj_python_lint.rules._store_sql import (
+    StoreQuery,
+    query_owner,
+    relation_key,
+    sql_child,
+    sql_children,
+    store_queries,
+)
+from sarj_python_lint.rules.no_psycopg_execution_outside_injected_owner import psycopg_execution_calls
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._resource_provenance import ResourceProvenance
 
 
 _MIN_GROUP = 2
 _TYPING = ("typing", "typing_extensions")
+_EXCLUSIVE_SOURCES = (
+    "from typing import Self\n\nfrom pydantic import BaseModel, model_validator\n\n"
+    "class RunInboundTestMessage(BaseModel):\n    scenario_id: str\n"
+    "    audio_filename: str | None = None\n    audio_scenario_id: str | None = None\n\n"
+    "    @model_validator(mode='after')\n    def _one_audio_source(self) -> Self:\n"
+    "        if self.audio_filename is not None and self.audio_scenario_id is not None:\n"
+    "            raise ValueError('audio_filename and audio_scenario_id are mutually exclusive')\n        return self\n"
+)
+_ONE_SOURCE = (
+    "from typing import Annotated, Literal\n\nfrom pydantic import BaseModel, Field\n\n"
+    "class AudioFile(BaseModel):\n    kind: Literal['file'] = 'file'\n    filename: str\n\n"
+    "class AudioScenario(BaseModel):\n    kind: Literal['scenario'] = 'scenario'\n    scenario_id: str\n\n"
+    "class RunInboundTestMessage(BaseModel):\n    scenario_id: str\n"
+    "    audio: Annotated[AudioFile | AudioScenario, Field(discriminator='kind')] | None = None\n"
+)
 _MAX_ALIAS_DEPTH = 32
+_MAX_ROW_BINDINGS = 8
+_MAX_SQL_FRAGMENTS = 16
 _PYDANTIC_BASES = frozenset({"pydantic.BaseModel", "pydantic.main.BaseModel"})
 _ANNOTATION_NAMES = frozenset({"__annotations__", "__annotate__", "__annotate_func__"})
 
@@ -41,7 +74,7 @@ class PreferOptionalComposite(Rule):
         default_level=Severity.ERROR,
         summary="Review related optional fields as one optional composite value.",
         rationale=(
-            "Several nullable fields with a common record prefix can scatter one optional value across "
+            "Several nullable fields used together can scatter one optional value across "
             "a larger model, requiring repeated presence checks and obscuring which partial states are intentional. "
             "A nested value can give that concept one boundary while retaining independently nullable children."
         ),
@@ -54,10 +87,10 @@ class PreferOptionalComposite(Rule):
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "This is a blocking modeling review policy, not proof of an all-or-nothing invariant or an invalid runtime state. A shared underscore-delimited prefix and at least two explicitly nullable fields are the deterministic trigger; independent same-prefix settings can also match and should remain independent when that is their contract. Resolve the finding with a reviewed composite or an exact-code suppression explaining the independent or compatibility contract.",
+            "Requires an underscore-delimited prefix and source evidence that the nullable fields participate in one operation in the declaring module. Evidence includes construction from one guarded input, a joint predicate on a known instance, or reading the fields as inputs to one operation. A resolved SQL projection can show fields of one joined record. Bulk forwarding and independent presence checks do not establish correlation.",
             "Checks stable direct module-level source-declared Pydantic BaseModels, plain direct dataclasses and TypedDicts. This advisory relationship follows unshadowed runtime model imports and explicit namespace writes, without proving the runtime effects of unrelated callbacks. PEP 604, Optional, Union, Annotated, quoted annotations and bounded module type aliases are recognized; container-element nullability alone is not field nullability. Runtime ClassVar metadata and dataclass InitVar/KW_ONLY metadata are excluded; dataclasses retain Annotated metadata wrappers and PEP 695 metadata aliases as fields. A required or unresolved same-prefix sibling prevents grouping that broader prefix.",
             "Larger overlapping groups take precedence, with the longest common prefix for the same field set. Each field belongs to at most one finding. Inherited/generic models, unknown decorators or namespaces, replaced annotation providers, rebound owners, tests, generated and vendor code are excluded.",
-            "The rule does not infer relationships from shared suffixes, enforce non-null child fields or automatically nest public models. SARJ510 owns proven tag-dependent variant payloads.",
+            "The rule leaves valid partial states and wire/storage compatibility to the model owner. SARJ510 owns proven tag-dependent variant payloads.",
         ),
         examples=(
             RuleExample(
@@ -68,7 +101,13 @@ class PreferOptionalComposite(Rule):
                     ExampleFile.python(
                         "app/models.py",
                         "from pydantic import BaseModel\nclass State(BaseModel):\n"
-                        "    in_use_by: str | None\n    in_use_by_name: str | None\n    in_use_since: str | None\n",
+                        "    in_use_by: str | None\n    in_use_by_name: str | None\n    in_use_since: str | None\n"
+                        "\ndef from_usage(usage: dict[str, str] | None) -> State:\n"
+                        "    return State(\n"
+                        "        in_use_by=usage['id'] if usage is not None else None,\n"
+                        "        in_use_by_name=usage.get('name') if usage is not None else None,\n"
+                        "        in_use_since=usage['since'] if usage is not None else None,\n"
+                        "    )\n",
                     ),
                 ),
                 focus_path=PurePosixPath("app/models.py"),
@@ -90,6 +129,22 @@ class PreferOptionalComposite(Rule):
                 focus_path=PurePosixPath("app/models.py"),
                 expected_count=0,
                 public=True,
+            ),
+            RuleExample(
+                example_id="mutually-exclusive-sources",
+                title="Two audio sources are kept mutually exclusive by a validator",
+                outcome=ExampleOutcome.MATCH,
+                files=(ExampleFile.python("app/messages.py", _EXCLUSIVE_SOURCES),),
+                focus_path=PurePosixPath("app/messages.py"),
+                expected_count=1,
+            ),
+            RuleExample(
+                example_id="one-optional-source-union",
+                title="One optional field holds either audio source, so both cannot be set",
+                outcome=ExampleOutcome.NO_MATCH,
+                files=(ExampleFile.python("app/messages.py", _ONE_SOURCE),),
+                focus_path=PurePosixPath("app/messages.py"),
+                expected_count=0,
             ),
         ),
     )
@@ -124,25 +179,498 @@ class PreferOptionalComposite(Rule):
 
 def _model_diagnostics(model: ast.ClassDef, context: PythonFileContext, code: str) -> list[Diagnostic]:
     fields = _optional_fields(model, context)
+    candidates = _field_groups(fields, _required_names(model, fields, context))
+    if not candidates:
+        return []
+    names = {name for group in candidates.values() for name in group}
+    evidence = tuple(_correlated_fields(model, context, names))
+    groups = sorted(_supported_groups(candidates, evidence), key=lambda item: (-len(item[1]), -len(item[0]), item[0]))
+    consumed: set[ast.AnnAssign] = set()
     findings: list[Diagnostic] = []
-    for prefix, group in _field_groups(fields, _required_names(model, fields, context)):
+    for prefix, group in groups:
+        if not consumed.isdisjoint(group):
+            continue
+        consumed.update(group)
         anchor = group[0]
         if context.suppressions.is_suppressed(anchor.lineno, code):
             continue
-        names = ", ".join(f"`{field.target.id}`" for field in group if isinstance(field.target, ast.Name))
+        names_text = ", ".join(f"`{field.target.id}`" for field in group if isinstance(field.target, ast.Name))
         findings.append(
             Diagnostic(
                 context.path,
                 anchor.lineno,
                 anchor.col_offset + 1,
                 code,
-                f"Review {model.name}'s nullable {prefix}_ fields ({names}) as one optional composite. "
-                "Preserve independent child nullability and valid partial states; names alone do not "
-                "prove an all-or-nothing invariant or authorize a wire/storage change.",
+                f"Review {model.name}'s correlated nullable {prefix}_ fields ({names_text}) as one optional composite. "
+                "When the fields travel together, nest them in one model held by a single optional field; when at "
+                "most one may be set, hold one optional field typed as a union of one variant per source. "
+                "Preserve independent child nullability, valid partial states and wire/storage compatibility.",
                 severity=Severity.ERROR,
             )
         )
-    return findings
+    return sorted(findings, key=lambda finding: finding.line)
+
+
+def _supported_groups(
+    candidates: dict[str, dict[str, ast.AnnAssign]], evidence: tuple[set[str], ...]
+) -> Iterator[tuple[str, list[ast.AnnAssign]]]:
+    for prefix, fields in candidates.items():
+        for correlated in evidence:
+            names = correlated.intersection(fields)
+            if len(names) >= _MIN_GROUP:
+                yield (
+                    prefix,
+                    sorted((fields[name] for name in names), key=lambda field: (field.lineno, field.col_offset)),
+                )
+
+
+def _correlated_fields(model: ast.ClassDef, context: PythonFileContext, names: set[str]) -> Iterator[set[str]]:
+    provenance = context.static_resource_provenance
+    for call in context.nodes(ast.Call):
+        if not call.keywords:
+            continue
+        match call.func:
+            case ast.Name(id=name) if provenance.runtime_binding(name, call.func) is model:
+                yield from _guarded_arguments(call, context, names)
+            case _:
+                yield from _keyword_reads(call, model, context, names)
+    for predicate in context.nodes(ast.BoolOp):
+        if isinstance(predicate.op, ast.And):
+            yield from _comparison_reads(predicate, model, context, names)
+    yield from _sql_correlations(model, context, names)
+
+
+def _guarded_arguments(call: ast.Call, context: PythonFileContext, names: set[str]) -> Iterator[set[str]]:
+    sources: dict[ast.AST, set[str]] = defaultdict(set)
+    for keyword in call.keywords:
+        if keyword.arg is None or keyword.arg not in names:
+            continue
+        if (source := _guarded_source(keyword.value, context)) is not None:
+            sources[source].add(keyword.arg)
+    yield from sources.values()
+
+
+def _keyword_reads(
+    call: ast.Call, model: ast.ClassDef, context: PythonFileContext, names: set[str]
+) -> Iterator[set[str]]:
+    sources: dict[ast.AST, set[str]] = defaultdict(set)
+    for keyword in call.keywords:
+        value = keyword.value
+        match value:
+            case ast.Call(args=[argument], keywords=[]):
+                value = argument
+            case _:
+                pass
+        field = _instance_field(value, model, context, names)
+        if field is not None and keyword.arg is not None and keyword.arg != field.name:
+            sources[field.receiver].add(field.name)
+    yield from sources.values()
+
+
+def _comparison_reads(
+    predicate: ast.BoolOp, model: ast.ClassDef, context: PythonFileContext, names: set[str]
+) -> Iterator[set[str]]:
+    grouped: dict[ast.AST, dict[ast.AST | None, set[str]]] = defaultdict(lambda: defaultdict(set))
+    provenance = context.static_resource_provenance
+    for clause in predicate.values:
+        match clause:
+            case ast.Compare(left=left, ops=[operation], comparators=[other]):
+                field = _instance_field(left, model, context, names)
+            case _:
+                continue
+        if field is None:
+            continue
+        match operation, other:
+            case ast.IsNot(), ast.Constant(value=None):
+                grouped[field.receiver][None].add(field.name)
+            case ast.Eq(), ast.Attribute(value=ast.Name(id=name) as reference):
+                binding = provenance.runtime_binding(name, reference)
+                if binding is not None and binding is not field.receiver:
+                    grouped[field.receiver][binding].add(field.name)
+            case _:
+                pass
+    for comparisons in grouped.values():
+        yield from comparisons.values()
+
+
+def _bound_value(value: ast.expr, context: PythonFileContext) -> ast.expr:
+    match value:
+        case ast.Name(id=name):
+            provenance = context.static_resource_provenance
+            binding = provenance.runtime_binding(name, value)
+            if isinstance(binding, ast.Name) and (assigned := provenance.assignment_value(binding, value)) is not None:
+                return assigned
+        case _:
+            pass
+    return value
+
+
+def _guarded_source(expression: ast.expr, context: PythonFileContext) -> ast.AST | None:
+    match _bound_value(expression, context):
+        case ast.IfExp(test=test, body=body, orelse=ast.Constant(value=None)):
+            pass
+        case _:
+            return None
+    match test:
+        case ast.Compare(left=left, ops=[ast.IsNot()], comparators=[ast.Constant(value=None)]):
+            test = left
+        case _:
+            pass
+    if not isinstance(test, ast.Name):
+        return None
+    provenance = context.static_resource_provenance
+    source = provenance.runtime_binding(test.id, test)
+    if source is not None and any(
+        isinstance(part, ast.Name) and part.id == test.id and provenance.runtime_binding(part.id, part) is source
+        for part in ast.walk(body)
+    ):
+        return source
+    return None
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class _FieldRead:
+    receiver: ast.AST
+    name: str
+
+
+def _instance_field(
+    value: ast.expr, model: ast.ClassDef, context: PythonFileContext, names: set[str]
+) -> _FieldRead | None:
+    match value:
+        case ast.Attribute(value=ast.Name() as receiver, attr=name):
+            pass
+        case ast.Subscript(value=ast.Name() as receiver, slice=ast.Constant(value=str() as name)):
+            pass
+        case _:
+            return None
+    if name not in names:
+        return None
+    provenance = context.static_resource_provenance
+    binding = provenance.runtime_binding(receiver.id, receiver)
+    match binding:
+        case ast.arg() if _model_parameter(binding, model, context):
+            return _FieldRead(binding, name)
+        case ast.Name():
+            match provenance.assignment_value(binding, receiver):
+                case ast.Call(func=ast.Name(id=owner) as target) if provenance.runtime_binding(owner, target) is model:
+                    return _FieldRead(binding, name)
+                case _:
+                    pass
+        case _:
+            pass
+    return None
+
+
+def _model_parameter(parameter: ast.arg, model: ast.ClassDef, context: PythonFileContext) -> bool:
+    parameters = context.parents.get(parameter)
+    method = context.parents.get(parameters) if parameters is not None else None
+    if method is None:
+        return False
+    annotation = AnnotationSemantics.parse(parameter.annotation)
+    if isinstance(annotation, ast.Name) and context.static_resource_provenance.binding(annotation.id, method) is model:
+        return True
+    if not isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef) or context.parents.get(method) is not model:
+        return False
+    positional = (*method.args.posonlyargs, *method.args.args)
+    return (
+        bool(positional)
+        and positional[0] is parameter
+        and all(_after_model_validator(decorator, context) for decorator in method.decorator_list)
+    )
+
+
+def _after_model_validator(decorator: ast.expr, context: PythonFileContext) -> bool:
+    match decorator:
+        case ast.Call(func=target, keywords=keywords):
+            return _stable_qualified_name(target, context) == "pydantic.model_validator" and any(
+                isinstance(keyword.value, ast.Constant) and keyword.arg == "mode" and keyword.value.value == "after"
+                for keyword in keywords
+            )
+        case _:
+            return False
+
+
+type _Function = ast.FunctionDef | ast.AsyncFunctionDef
+
+
+def _sql_correlations(model: ast.ClassDef, context: PythonFileContext, names: set[str]) -> Iterator[set[str]]:
+    readers = _model_readers(model, context)
+    if not readers:
+        return
+    native = tuple(store_queries(context))
+    updates = _written_columns(native)
+    selects: dict[_Function, list[StoreQuery]] = defaultdict(list)
+    for query in (*native, *_composable_selects(context)):
+        if query.method is not None and query.method in readers and isinstance(query.statement, exp.Select):
+            selects[query.method].append(query)
+    for method, queries in selects.items():
+        if len(queries) != 1:
+            continue
+        [query] = queries
+        if not isinstance(query.statement, exp.Select):
+            continue
+        for fields in _joined_projections(query.statement, names, updates):
+            if any(_reads_projection(call, query.execution, fields, model, context) for call in readers[method]):
+                yield fields
+
+
+def _model_readers(model: ast.ClassDef, context: PythonFileContext) -> dict[_Function, list[ast.Call]]:
+    provenance = context.static_resource_provenance
+    readers: dict[_Function, list[ast.Call]] = defaultdict(list)
+    for call in context.nodes(ast.Call):
+        match call.func:
+            case ast.Attribute(value=ast.Name() as target, attr="model_validate") | (ast.Name() as target):
+                pass
+            case _:
+                continue
+        if provenance.binding(target.id, target) is not model:
+            continue
+        owner = query_owner(call, context).method
+        if owner is None:
+            continue
+        readers[owner].append(call)
+        for caller in _forwarding_readers(owner, call, context):
+            if (caller_owner := query_owner(caller, context).method) is not None:
+                readers[caller_owner].append(caller)
+    return readers
+
+
+def _forwarding_readers(owner: _Function, call: ast.Call, context: PythonFileContext) -> Iterator[ast.Call]:
+    match owner.body, call.args:
+        case [ast.Return(value=value)], [ast.Name(id=name) as argument] if value is call:
+            pass
+        case _:
+            return
+    provenance = context.static_resource_provenance
+    if not isinstance(provenance.binding(name, argument), ast.arg):
+        return
+    for read in provenance.binding_reads(owner.name, owner):
+        match context.parents.get(read):
+            case ast.Call(func=target) as caller if target is read:
+                yield caller
+            case _:
+                pass
+
+
+def _written_columns(queries: tuple[StoreQuery, ...]) -> dict[tuple[str, ...], list[set[str]]]:
+    updates: dict[tuple[str, ...], list[set[str]]] = defaultdict(list)
+    for query in queries:
+        if (
+            not isinstance(query.statement, exp.Update)
+            or (relation := relation_key(sql_child(query.statement, "this"))) is None
+        ):
+            continue
+        columns = {
+            column.name
+            for assignment in sql_children(query.statement, "expressions")
+            if isinstance(assignment, exp.EQ) and isinstance(column := sql_child(assignment, "this"), exp.Column)
+        }
+        if len(columns) >= _MIN_GROUP:
+            updates[relation].append(columns)
+    return updates
+
+
+def _reads_projection(
+    reader: ast.Call, execution: ast.Call, fields: set[str], model: ast.ClassDef, context: PythonFileContext
+) -> bool:
+    if isinstance(reader.func, ast.Name) and reader.func.id == model.name:
+        values = {keyword.arg: keyword.value for keyword in reader.keywords if keyword.arg in fields}
+        return fields <= values.keys() and all(_reads_query(value, execution, context) for value in values.values())
+    if reader.args:
+        return _reads_query(reader.args[0], execution, context)
+    if isinstance(reader.func, ast.Attribute) and reader.func.attr == "model_validate":
+        return any(
+            keyword.arg == "obj" and _reads_query(keyword.value, execution, context) for keyword in reader.keywords
+        )
+    return False
+
+
+def _reads_query(expression: ast.expr, execution: ast.Call, context: PythonFileContext) -> bool:
+    active = deque([(expression, 0)])
+    seen: set[ast.expr] = set()
+    while active:
+        value, depth = active.popleft()
+        if value in seen or depth >= _MAX_ROW_BINDINGS:
+            continue
+        seen.add(value)
+        if any(
+            node is execution or (isinstance(node, ast.Call) and _fetches_result(node, execution, context))
+            for node in ast.walk(value)
+        ):
+            return True
+        active.extend((source, depth + 1) for source in _expression_inputs(value, context))
+    return False
+
+
+def _expression_inputs(expression: ast.expr, context: PythonFileContext) -> Iterator[ast.expr]:
+    provenance = context.static_resource_provenance
+    for node in ast.walk(expression):
+        match node:
+            case ast.Name(id=name, ctx=ast.Load()):
+                binding = provenance.binding(name, node)
+            case _:
+                continue
+        if binding is None:
+            continue
+        match context.parents.get(binding):
+            case ast.Assign(value=source) | ast.NamedExpr(value=source) | ast.AnnAssign(value=ast.expr() as source):
+                yield source
+            case ast.comprehension(target=target, iter=source) if target is binding:
+                yield source
+            case _:
+                pass
+
+
+def _fetches_result(fetch: ast.Call, execution: ast.Call, context: PythonFileContext) -> bool:
+    if (
+        not isinstance(fetch.func, ast.Attribute)
+        or not isinstance(execution.func, ast.Attribute)
+        or fetch.func.attr not in {"fetchone", "fetchall", "fetchmany"}
+        or execution.func.attr != "execute"
+        or fetch.lineno <= execution.lineno
+    ):
+        return False
+    owner = query_owner(execution, context).method
+    if owner is None or query_owner(fetch, context).method is not owner:
+        return False
+    left, right = fetch.func.value, execution.func.value
+    while isinstance(left, ast.Attribute) and isinstance(right, ast.Attribute) and left.attr == right.attr:
+        left, right = left.value, right.value
+    if not isinstance(left, ast.Name) or not isinstance(right, ast.Name):
+        return False
+    provenance = context.static_resource_provenance
+    binding = provenance.binding(left.id, left)
+    return binding is not None and binding is provenance.binding(right.id, right)
+
+
+def _composable_selects(context: PythonFileContext) -> Iterator[StoreQuery]:
+    for execution in psycopg_execution_calls(context, include_injected=True, include_probes=False):
+        if not execution.args:
+            continue
+        query = _bound_value(execution.args[0], context)
+        if (sql := _composable_sql(query, context)) is None:
+            continue
+        try:
+            statements = parse_postgres(sql)
+        except SqlglotError, RecursionError:
+            continue
+        scope = query_owner(execution, context)
+        for statement in statements:
+            if isinstance(statement, exp.Select):
+                yield StoreQuery(query, scope.owner, scope.method, sql, statement, execution)
+
+
+def _composable_sql(query: ast.expr, context: PythonFileContext) -> str | None:
+    match query:
+        case ast.Call(
+            func=ast.Attribute(attr="join", value=separator),
+            args=[ast.List(elts=parts) | ast.Tuple(elts=parts)],
+            keywords=[],
+        ):
+            pass
+        case _:
+            return None
+    delimiter = _sql_fragment(separator, context)
+    if delimiter is None or delimiter or not 1 <= len(parts) <= _MAX_SQL_FRAGMENTS:
+        return None
+    fragments = [_sql_fragment(part, context) for part in parts]
+    if any(fragment is None for fragment in fragments):
+        return None
+    return "".join(fragment for fragment in fragments if fragment is not None)
+
+
+def _sql_fragment(node: ast.expr, context: PythonFileContext) -> str | None:
+    match node:
+        case ast.Call(func=target, args=[argument], keywords=[]):
+            pass
+        case _:
+            return None
+    if context.static_resource_provenance.runtime_import_name(target) != "psycopg.sql.SQL":
+        return None
+    match _bound_value(argument, context):
+        case ast.Constant(value=str() as result):
+            return result
+        case _:
+            return None
+
+
+def _joined_projections(
+    statement: exp.Select, names: set[str], updates: dict[tuple[str, ...], list[set[str]]]
+) -> Iterator[set[str]]:
+    columns = _projected_columns(statement, names)
+    for join in sql_children(statement, "joins"):
+        if not isinstance(join, exp.Join) or join.side != "LEFT" or (joined := sql_child(join, "this")) is None:
+            continue
+        alias = joined.alias_or_name
+        fields = {name for name, column in columns.items() if column.table == alias}
+        if not fields:
+            continue
+        yield from _joined_write_fields(statement, _outer_join_keys(join, alias), columns, fields, updates)
+        if len(fields) >= _MIN_GROUP:
+            yield fields
+
+
+def _projected_columns(statement: exp.Select, names: set[str]) -> dict[str, exp.Column]:
+    columns: dict[str, exp.Column] = {}
+    for projection in statement.selects:
+        name = projection.alias_or_name
+        value = projection.unalias()
+        if isinstance(value, exp.Cast):
+            value = sql_child(value, "this")
+        if name in names and isinstance(value, exp.Column) and value.table:
+            columns[name] = value
+    return columns
+
+
+def _joined_write_fields(
+    statement: exp.Select,
+    keys: Iterator[exp.Column],
+    columns: dict[str, exp.Column],
+    fields: set[str],
+    updates: dict[tuple[str, ...], list[set[str]]],
+) -> Iterator[set[str]]:
+    for key in keys:
+        anchors = {name for name, column in columns.items() if column.table == key.table and column.name == key.name}
+        fields.update(anchors)
+        if anchors:
+            yield from _written_with_join_key(statement, key, columns, fields, updates)
+
+
+def _outer_join_keys(join: exp.Join, alias: str) -> Iterator[exp.Column]:
+    condition = sql_child(join, "on")
+    clauses = condition.flatten() if isinstance(condition, exp.And) else (condition,)
+    for clause in clauses:
+        if not isinstance(clause, exp.EQ):
+            continue
+        left, right = sql_child(clause, "this"), sql_child(clause, "expression")
+        if not isinstance(left, exp.Column) or not isinstance(right, exp.Column):
+            continue
+        if (left.table == alias) != (right.table == alias):
+            yield right if left.table == alias else left
+
+
+def _written_with_join_key(
+    statement: exp.Select,
+    outer: exp.Column,
+    projections: dict[str, exp.Column],
+    fields: set[str],
+    updates: dict[tuple[str, ...], list[set[str]]],
+) -> Iterator[set[str]]:
+    source = sql_child(statement, "from_")
+    table = sql_child(source, "this") if source is not None else None
+    if (
+        not isinstance(table, exp.Table)
+        or table.alias_or_name != outer.table
+        or (relation := relation_key(table)) is None
+    ):
+        return
+    for updated in updates.get(relation, []):
+        if outer.name in updated:
+            yield fields | {
+                name for name, column in projections.items() if column.table == outer.table and column.name in updated
+            }
 
 
 def _pydantic_record(model: ast.ClassDef, context: PythonFileContext, provenance: ResourceProvenance) -> bool:
@@ -401,25 +929,17 @@ def _metadata_annotation(
     return False
 
 
-def _field_groups(fields: list[ast.AnnAssign], required: frozenset[str]) -> list[tuple[str, list[ast.AnnAssign]]]:
-    candidates: dict[str, list[ast.AnnAssign]] = defaultdict(list)
+def _field_groups(fields: list[ast.AnnAssign], required: frozenset[str]) -> dict[str, dict[str, ast.AnnAssign]]:
+    candidates: dict[str, dict[str, ast.AnnAssign]] = defaultdict(dict)
     for field in fields:
         if not isinstance(field.target, ast.Name):
             continue
         parts = field.target.id.split("_")
         for size in range(1, len(parts)):
             if all(parts[:size]):
-                candidates["_".join(parts[:size])].append(field)
-    ranked = sorted(candidates.items(), key=lambda item: (-len(item[1]), -len(item[0]), item[0]))
-    consumed: set[int] = set()
-    groups: list[tuple[str, list[ast.AnnAssign]]] = []
-    for prefix, group in ranked:
-        if (
-            len(group) < _MIN_GROUP
-            or any(id(field) in consumed for field in group)
-            or any(name.startswith(f"{prefix}_") for name in required)
-        ):
-            continue
-        consumed.update(id(field) for field in group)
-        groups.append((prefix, group))
-    return sorted(groups, key=lambda item: item[1][0].lineno)
+                candidates["_".join(parts[:size])][field.target.id] = field
+    return {
+        prefix: group
+        for prefix, group in candidates.items()
+        if len(group) >= _MIN_GROUP and not any(name.startswith(f"{prefix}_") for name in required)
+    }

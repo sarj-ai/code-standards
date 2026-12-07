@@ -42,8 +42,8 @@ def test_nullable_outcomes_across_record_forms(prefix: str, header: str, fields:
     source = "from typing import Annotated, Literal, Optional, Union\n" + prefix + header + "\n" + fields
     findings = PreferOutcomeVariants().check(Path("app/models.py"), source)
     assert len(findings) == 1
-    assert findings[0].severity is Severity.WARNING
-    assert "Success | Error" in findings[0].message
+    assert findings[0].severity is Severity.ERROR
+    assert "Success[T] | Failure[E]" in findings[0].message
 
 
 @pytest.mark.parametrize(
@@ -110,7 +110,7 @@ def test_return_alias_reports_once_at_its_declaration(declaration: str) -> None:
         + "\nclass Reader:\n    async def read(self) -> 'ReadResult': ...\ndef other() -> ReadResult: ...\n"
     )
     [finding] = PreferOutcomeVariants().check(Path("app/reader.py"), source)
-    assert (finding.line, finding.severity) == (len(_READ_TYPES.splitlines()) + 1, Severity.WARNING)
+    assert (finding.line, finding.severity) == (len(_READ_TYPES.splitlines()) + 1, Severity.ERROR)
     assert "ReadResult" in finding.message
 
 
@@ -155,3 +155,38 @@ def test_failure_enum_requires_a_member(body: str, expected: int) -> None:
         "type ReadResult = bytes | ReadFailure\ndef read() -> ReadResult: ...\n"
     )
     assert len(PreferOutcomeVariants().check(Path("app/reader.py"), source)) == expected
+
+
+@pytest.mark.parametrize(
+    ("source", "reports"),
+    [
+        (
+            "from pydantic import BaseModel\nclass _Value(BaseModel):\n    pass\nclass Run(_Value):\n    status: str\n    failure: str | None\n",
+            True,
+        ),
+        (
+            "from typing import NamedTuple\nclass Prepared(NamedTuple):\n    files: dict[str, bytes]\n    failure: BaseException | None\n",
+            False,
+        ),
+        (
+            "from typing import NamedTuple\nclass AttemptOutcome(NamedTuple):\n    error: Exception | None\n    forwarded: bool\n",
+            True,
+        ),
+        ("from imported import Base\nclass Run(Base):\n    status: str\n    failure: str | None\n", False),
+        (
+            "from pydantic import BaseModel\nclass Run(BaseModel):\n    status: str | None\n    failure: str | None\n",
+            False,
+        ),
+        ("from pydantic import BaseModel\nclass Run(BaseModel):\n    detail: str\n    failure: str | None\n", False),
+    ],
+    ids=(
+        "local-base-status",
+        "namedtuple-without-pairing",
+        "namedtuple-outcome",
+        "imported-base",
+        "nullable-status",
+        "no-pairing",
+    ),
+)
+def test_inherited_and_status_tagged_records(source: str, *, reports: bool) -> None:
+    assert bool(PreferOutcomeVariants().check(Path("app/models.py"), source)) is reports

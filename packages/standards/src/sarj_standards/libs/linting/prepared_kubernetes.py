@@ -280,8 +280,7 @@ def normalize_findings(
         _verify_object(report, resource)
         check = _text(report, "Check")
         message = _text(_table(report.get("Diagnostic"), "native diagnostic"), "Message")
-        matches = _matches(check, message, spec)
-        for kind, container in matches:
+        for kind, container in _matches(check, message, spec):
             key = _key(target, resource, check, kind, _text(container, "name"))
             if exceptions.permits(key):
                 continue

@@ -45,6 +45,7 @@ _COMPARISON_RULES = (
     _MAKEFILE_GROWTH_RULE,
     _MIGRATION_CONSOLIDATION_RULE,
     "repository/documentation/generated-sources",
+    "repository/documentation/local-links",
     "repository/documentation/markdown-word-growth",
 )
 

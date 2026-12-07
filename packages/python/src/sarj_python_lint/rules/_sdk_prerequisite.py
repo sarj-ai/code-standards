@@ -158,8 +158,7 @@ def _sdk_registry(annotation: ast.expr, facts: AnnotationOrigins, project: Proje
     if resolved is None or not isinstance(resolved.expression, ast.Subscript):
         return False
     node = resolved.expression
-    qualified = facts.qualified(node.value, resolved.at)
-    if qualified not in _MAPPINGS and not facts.builtin(node.value, "dict", resolved.at):
+    if facts.qualified(node.value, resolved.at) not in _MAPPINGS and not facts.builtin(node.value, "dict", resolved.at):
         return False
     if not isinstance(node.slice, ast.Tuple) or len(node.slice.elts) != _MAPPING_ARGUMENTS:
         return False

@@ -182,8 +182,7 @@ def reference_counts(path: Path, text: str, *, retired: tuple[ledger.Retired, ..
             case _:
                 assert_never(directive)
 
-    uncomments = _mask_spans(text, spans)
-    for line in uncomments.splitlines():
+    for line in _mask_spans(text, spans).splitlines():
         if not _looks_like_ambiguous_reference(line):
             continue
         _add_pattern_hits(counts, retired, line)
@@ -360,8 +359,7 @@ def _jsx_comment_line(text: str, span: _CommentSpan) -> tuple[int, int] | None:
 
 def _remove_directive_line(rewritten: str, span: _CommentSpan, start: int) -> str:
     line_start = rewritten.rfind("\n", 0, start) + 1
-    prefix = rewritten[line_start:start]
-    trimmed = prefix.rstrip(" \t")
+    trimmed = rewritten[line_start:start].rstrip(" \t")
     end = span.end
     if not trimmed:
         if rewritten.startswith("\r\n", end):
