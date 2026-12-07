@@ -15,7 +15,9 @@ import directiveRequireDescription from "./rules/directive-require-description.j
 import duplicateTestBody from "./rules/duplicate-test-body.js";
 import enforceFileStructure from "./rules/enforce-file-structure.js";
 import excessiveCommentary from "./rules/excessive-commentary.js";
+import fakesInSharedLocation from "./rules/fakes-in-shared-location.js";
 import iacSourceCoupledTest from "./rules/iac-source-coupled-test.js";
+import inlineSingleUseLocal from "./rules/inline-single-use-local.js";
 import interfaceContractMembersPrivate from "./rules/interface-contract-members-private.js";
 import jsxNoForbiddenNesting from "./rules/jsx-no-forbidden-nesting.js";
 import mergeConvergingAdjacentGuards from "./rules/merge-converging-adjacent-guards.js";
@@ -35,6 +37,7 @@ import noCorsWildcardWithCredentials from "./rules/no-cors-wildcard-with-credent
 import noCredentialInBrowserStorage from "./rules/no-credential-in-browser-storage.js";
 import noDangerouslyAllowSvg from "./rules/no-dangerously-allow-svg.js";
 import noDeclarationCommentWall from "./rules/no-declaration-comment-wall.js";
+import noDeleteFromObjectCopy from "./rules/no-delete-from-object-copy.js";
 import noDetachedGlobalFetch from "./rules/no-detached-global-fetch.js";
 import noDiscardedTaggedOutcome from "./rules/no-discarded-tagged-outcome.js";
 import noDiscardedValidationResult from "./rules/no-discarded-validation-result.js";
@@ -57,6 +60,7 @@ import noHandRolledSleep from "./rules/no-hand-rolled-sleep.js";
 import noHandRolledSpinner from "./rules/no-hand-rolled-spinner.js";
 import noImpossibleZodLiteralBounds from "./rules/no-impossible-zod-literal-bounds.js";
 import noInOperatorOnBuiltInCollections from "./rules/no-in-operator-on-built-in-collections.js";
+import noInlineZodRefinement from "./rules/no-inline-zod-refinement.js";
 import noInsecureRandomId from "./rules/no-insecure-random-id.js";
 import noInvalidTypedMutation from "./rules/no-invalid-typed-mutation.js";
 import noInvalidWebResourceHints from "./rules/no-invalid-web-resource-hints.js";
@@ -67,20 +71,25 @@ import noKnownValueWidening from "./rules/no-known-value-widening.js";
 import noLogOnlyCatch from "./rules/no-log-only-catch.js";
 import noLogicalOrFallback from "./rules/no-logical-or-fallback.js";
 import noLongComment from "./rules/no-long-comment.js";
+import noMagicArithmetic from "./rules/no-magic-arithmetic.js";
 import noMessageOriginStringMatching from "./rules/no-message-origin-string-matching.js";
 import noMutatingContainerTransform from "./rules/no-mutating-container-transform.js";
 import noMutatingInputWithResult from "./rules/no-mutating-input-with-result.js";
 import noNegativeOnlyHttpStatusAssertion from "./rules/no-negative-only-http-status-assertion.js";
+import noNullableDependencyFallback from "./rules/no-nullable-dependency-fallback.js";
 import noNumericSearchParamCoercion from "./rules/no-numeric-search-param-coercion.js";
 import noOffsetPagination from "./rules/no-offset-pagination.js";
+import noOpenRecordFixedKeyRead from "./rules/no-open-record-fixed-key-read.js";
 import noOpenStatusComparison from "./rules/no-open-status-comparison.js";
 import noOxlintDirective from "./rules/no-oxlint-directive.js";
 import noPartialTypePredicate from "./rules/no-partial-type-predicate.js";
 import noPasswordGetForm from "./rules/no-password-get-form.js";
+import noPerCallClient from "./rules/no-per-call-client.js";
 import noPositionalTupleReturn from "./rules/no-positional-tuple-return.js";
 import noProductionBrowserSourceMaps from "./rules/no-production-browser-source-maps.js";
 import noRawEnv from "./rules/no-raw-env.js";
 import noRawFetchOutsideClients from "./rules/no-raw-fetch-outside-clients.js";
+import noRawSqlInTests from "./rules/no-raw-sql-in-tests.js";
 import noReadonlyPropState from "./rules/no-readonly-prop-state.js";
 import noReduceAccumulatorCopy from "./rules/no-reduce-accumulator-copy.js";
 import noRedundantConsumerUnion from "./rules/no-redundant-consumer-union.js";
@@ -106,6 +115,7 @@ import noStringConcatInLoop from "./rules/no-string-concat-in-loop.js";
 import noSwapPronePositionalParameters from "./rules/no-swap-prone-positional-parameters.js";
 import noTautologicalExpect from "./rules/no-tautological-expect.js";
 import noTestComments from "./rules/no-test-comments.js";
+import noTestMethodGrafting from "./rules/no-test-method-grafting.js";
 import noTrailingValueNarration from "./rules/no-trailing-value-narration.js";
 import noTypedDocSections from "./rules/no-typed-doc-sections.js";
 import noUnionInComment from "./rules/no-union-in-comment.js";
@@ -117,17 +127,21 @@ import noUnsafeMockCasting from "./rules/no-unsafe-mock-casting.js";
 import noUnsafeTestDoubleCast from "./rules/no-unsafe-test-double-cast.js";
 import noUnsignaledPoll from "./rules/no-unsignaled-poll.js";
 import noVagueSuppressionDescription from "./rules/no-vague-suppression-description.js";
+import noWideInterface from "./rules/no-wide-interface.js";
 import noZodNativeEnum from "./rules/no-zod-native-enum.js";
 import noZodParseTypedObject from "./rules/no-zod-parse-typed-object.js";
 import preferAwaitInAsyncReturn from "./rules/prefer-await-in-async-return.js";
 import preferCodedErrorResult from "./rules/prefer-coded-error-result.js";
+import preferCollectionProjection from "./rules/prefer-collection-projection.js";
 import preferConfiguredCloudScope from "./rules/prefer-configured-cloud-scope.js";
 import preferConstantTimeSecretCompare from "./rules/prefer-constant-time-secret-compare.js";
 import preferCoordinatedReactState from "./rules/prefer-coordinated-react-state.js";
 import preferDependencyInterface from "./rules/prefer-dependency-interface.js";
 import preferDiscriminatedUnion from "./rules/prefer-discriminated-union.js";
 import preferEcmascriptPrivateMembers from "./rules/prefer-ecmascript-private-members.js";
+import preferGroupBy from "./rules/prefer-group-by.js";
 import preferImmutableModuleConstant from "./rules/prefer-immutable-module-constant.js";
+import preferInjectedCollaborator from "./rules/prefer-injected-collaborator.js";
 import preferInputGroupSearch from "./rules/prefer-input-group-search.js";
 import preferLogicalTailwindUtilities from "./rules/prefer-logical-tailwind-utilities.js";
 import preferMillisecondControlDurationSchema from "./rules/prefer-millisecond-control-duration-schema.js";
@@ -136,6 +150,7 @@ import preferModuleLevelConstant from "./rules/prefer-module-level-constant.js";
 import preferModuleLevelRefinedSchema from "./rules/prefer-module-level-refined-schema.js";
 import preferModuleLevelSchema from "./rules/prefer-module-level-schema.js";
 import preferMonotonicForElapsedTime from "./rules/prefer-monotonic-for-elapsed-time.js";
+import preferMswOverFetchStub from "./rules/prefer-msw-over-fetch-stub.js";
 import preferMultiValueZodLiteral from "./rules/prefer-multi-value-zod-literal.js";
 import preferNamedCallbackDomain from "./rules/prefer-named-callback-domain.js";
 import preferNamedComplexReturnType from "./rules/prefer-named-complex-return-type.js";
@@ -148,31 +163,42 @@ import preferNominalIdMembers from "./rules/prefer-nominal-id-members.js";
 import preferNominalIdTypes from "./rules/prefer-nominal-id-types.js";
 import preferNonNullableCollection from "./rules/prefer-non-nullable-collection.js";
 import preferNullishFilterPredicate from "./rules/prefer-nullish-filter-predicate.js";
+import preferReadonlyRecordFields from "./rules/prefer-readonly-record-fields.js";
+import preferRequiredConstructorParameters from "./rules/prefer-required-constructor-parameters.js";
 import preferRequiredPrerequisite from "./rules/prefer-required-prerequisite.js";
 import preferSchemaForApiPayload from "./rules/prefer-schema-for-api-payload.js";
 import preferSemanticColors from "./rules/prefer-semantic-colors.js";
 import preferServerActions from "./rules/prefer-server-actions.js";
 import preferServerDataPreparation from "./rules/prefer-server-data-preparation.js";
 import preferShadcnPrimitives from "./rules/prefer-shadcn-primitives.js";
+import preferSharedNonemptyStringSchema from "./rules/prefer-shared-nonempty-string-schema.js";
 import preferSharedZodEnum from "./rules/prefer-shared-zod-enum.js";
+import preferStubEnvInTests from "./rules/prefer-stub-env-in-tests.js";
 import preferSwitchForRepeatedEquality from "./rules/prefer-switch-for-repeated-equality.js";
 import preferTestFixtureReuse from "./rules/prefer-test-fixture-reuse.js";
 import preferTotalUnionRecord from "./rules/prefer-total-union-record.js";
 import preferTypedCli from "./rules/prefer-typed-cli.js";
 import preferTypedReflection from "./rules/prefer-typed-reflection.js";
 import preferWholeObjectAssertion from "./rules/prefer-whole-object-assertion.js";
+import preferZodArrayParse from "./rules/prefer-zod-array-parse.js";
+import preferZodDiscriminatedUnion from "./rules/prefer-zod-discriminated-union.js";
 import preferZodEnumValidator from "./rules/prefer-zod-enum-validator.js";
 import preferZodFieldBounds from "./rules/prefer-zod-field-bounds.js";
 import preferZodInfer from "./rules/prefer-zod-infer.js";
+import preferZodInstantSchema from "./rules/prefer-zod-instant-schema.js";
 import preferZodParseOutputType from "./rules/prefer-zod-parse-output-type.js";
+import preferZodUrlField from "./rules/prefer-zod-url-field.js";
 import productionDerivedTestCases from "./rules/production-derived-test-cases.js";
 import reactPreferUpdaterFunction from "./rules/react-prefer-updater-function.js";
 import repeatedStaticCallCases from "./rules/repeated-static-call-cases.js";
+import repeatedTestComposition from "./rules/repeated-test-composition.js";
+import repeatedWideObjectArgumentInTest from "./rules/repeated-wide-object-argument-in-test.js";
 import requireAssertNever from "./rules/require-assert-never.js";
 import requireBrandedIdSchema from "./rules/require-branded-id-schema.js";
 import requireButtonAccessibleName from "./rules/require-button-accessible-name.js";
 import requireCamelcaseProperties from "./rules/require-camelcase-properties.js";
 import requireConstrainedSchemaInteger from "./rules/require-constrained-schema-integer.js";
+import requireEachTitlePlaceholder from "./rules/require-each-title-placeholder.js";
 import requireExplicitContractImplementation from "./rules/require-explicit-contract-implementation.js";
 import requireExplicitServiceContract from "./rules/require-explicit-service-contract.js";
 import requireFetchTimeout from "./rules/require-fetch-timeout.js";
@@ -183,15 +209,19 @@ import requirePortForService from "./rules/require-port-for-service.js";
 import requireSqlAccessClass from "./rules/require-sql-access-class.js";
 import requireStaticNextMatcher from "./rules/require-static-next-matcher.js";
 import requireSvgAccessibleName from "./rules/require-svg-accessible-name.js";
+import requireTypedMockFn from "./rules/require-typed-mock-fn.js";
 import requireUseFormDefaultValues from "./rules/require-use-form-default-values.js";
 import requireUseServerInActionsFile from "./rules/require-use-server-in-actions-file.js";
 import requireZodFormValidation from "./rules/require-zod-form-validation.js";
+import routeDeclaresAccess from "./rules/route-declares-access.js";
 import soleExportMatchesFilename from "./rules/sole-export-matches-filename.js";
 import sourceCoupledTest from "./rules/source-coupled-test.js";
 import stepdown from "./rules/stepdown.js";
 import storeInsertRequiresOnConflict from "./rules/store-insert-requires-on-conflict.js";
+import storeMethodRepeatsEntity from "./rules/store-method-repeats-entity.js";
 import testLoopsOverLiteralCases from "./rules/test-loops-over-literal-cases.js";
 import testPhaseLabelComment from "./rules/test-phase-label-comment.js";
+import timestampOrderRequiresTiebreaker from "./rules/timestamp-order-requires-tiebreaker.js";
 
 const RULES = {
   "directive-no-duplicate-disable": directiveNoDuplicateDisable,
@@ -201,7 +231,9 @@ const RULES = {
   "duplicate-test-body": duplicateTestBody,
   "enforce-file-structure": enforceFileStructure,
   "excessive-commentary": excessiveCommentary,
+  "fakes-in-shared-location": fakesInSharedLocation,
   "iac-source-coupled-test": iacSourceCoupledTest,
+  "inline-single-use-local": inlineSingleUseLocal,
   "interface-contract-members-private": interfaceContractMembersPrivate,
   "jsx-no-forbidden-nesting": jsxNoForbiddenNesting,
   "merge-converging-adjacent-guards": mergeConvergingAdjacentGuards,
@@ -221,6 +253,7 @@ const RULES = {
   "no-credential-in-browser-storage": noCredentialInBrowserStorage,
   "no-dangerously-allow-svg": noDangerouslyAllowSvg,
   "no-declaration-comment-wall": noDeclarationCommentWall,
+  "no-delete-from-object-copy": noDeleteFromObjectCopy,
   "no-detached-global-fetch": noDetachedGlobalFetch,
   "no-discarded-tagged-outcome": noDiscardedTaggedOutcome,
   "no-discarded-validation-result": noDiscardedValidationResult,
@@ -243,6 +276,7 @@ const RULES = {
   "no-hand-rolled-spinner": noHandRolledSpinner,
   "no-impossible-zod-literal-bounds": noImpossibleZodLiteralBounds,
   "no-in-operator-on-built-in-collections": noInOperatorOnBuiltInCollections,
+  "no-inline-zod-refinement": noInlineZodRefinement,
   "no-insecure-random-id": noInsecureRandomId,
   "no-invalid-typed-mutation": noInvalidTypedMutation,
   "no-invalid-web-resource-hints": noInvalidWebResourceHints,
@@ -253,20 +287,25 @@ const RULES = {
   "no-log-only-catch": noLogOnlyCatch,
   "no-logical-or-fallback": noLogicalOrFallback,
   "no-long-comment": noLongComment,
+  "no-magic-arithmetic": noMagicArithmetic,
   "no-message-origin-string-matching": noMessageOriginStringMatching,
   "no-mutating-container-transform": noMutatingContainerTransform,
   "no-mutating-input-with-result": noMutatingInputWithResult,
   "no-negative-only-http-status-assertion": noNegativeOnlyHttpStatusAssertion,
+  "no-nullable-dependency-fallback": noNullableDependencyFallback,
   "no-numeric-search-param-coercion": noNumericSearchParamCoercion,
   "no-offset-pagination": noOffsetPagination,
+  "no-open-record-fixed-key-read": noOpenRecordFixedKeyRead,
   "no-open-status-comparison": noOpenStatusComparison,
   "no-oxlint-directive": noOxlintDirective,
   "no-partial-type-predicate": noPartialTypePredicate,
   "no-password-get-form": noPasswordGetForm,
+  "no-per-call-client": noPerCallClient,
   "no-positional-tuple-return": noPositionalTupleReturn,
   "no-production-browser-source-maps": noProductionBrowserSourceMaps,
   "no-raw-env": noRawEnv,
   "no-raw-fetch-outside-clients": noRawFetchOutsideClients,
+  "no-raw-sql-in-tests": noRawSqlInTests,
   "no-readonly-prop-state": noReadonlyPropState,
   "no-reduce-accumulator-copy": noReduceAccumulatorCopy,
   "no-redundant-consumer-union": noRedundantConsumerUnion,
@@ -292,6 +331,7 @@ const RULES = {
   "no-swap-prone-positional-parameters": noSwapPronePositionalParameters,
   "no-tautological-expect": noTautologicalExpect,
   "no-test-comments": noTestComments,
+  "no-test-method-grafting": noTestMethodGrafting,
   "no-trailing-value-narration": noTrailingValueNarration,
   "no-typed-doc-sections": noTypedDocSections,
   "no-union-in-comment": noUnionInComment,
@@ -303,17 +343,21 @@ const RULES = {
   "no-unsafe-test-double-cast": noUnsafeTestDoubleCast,
   "no-unsignaled-poll": noUnsignaledPoll,
   "no-vague-suppression-description": noVagueSuppressionDescription,
+  "no-wide-interface": noWideInterface,
   "no-zod-native-enum": noZodNativeEnum,
   "no-zod-parse-typed-object": noZodParseTypedObject,
   "prefer-await-in-async-return": preferAwaitInAsyncReturn,
   "prefer-coded-error-result": preferCodedErrorResult,
+  "prefer-collection-projection": preferCollectionProjection,
   "prefer-configured-cloud-scope": preferConfiguredCloudScope,
   "prefer-constant-time-secret-compare": preferConstantTimeSecretCompare,
   "prefer-coordinated-react-state": preferCoordinatedReactState,
   "prefer-dependency-interface": preferDependencyInterface,
   "prefer-discriminated-union": preferDiscriminatedUnion,
   "prefer-ecmascript-private-members": preferEcmascriptPrivateMembers,
+  "prefer-group-by": preferGroupBy,
   "prefer-immutable-module-constant": preferImmutableModuleConstant,
+  "prefer-injected-collaborator": preferInjectedCollaborator,
   "prefer-input-group-search": preferInputGroupSearch,
   "prefer-logical-tailwind-utilities": preferLogicalTailwindUtilities,
   "prefer-millisecond-control-duration-schema": preferMillisecondControlDurationSchema,
@@ -322,6 +366,7 @@ const RULES = {
   "prefer-module-level-refined-schema": preferModuleLevelRefinedSchema,
   "prefer-module-level-schema": preferModuleLevelSchema,
   "prefer-monotonic-for-elapsed-time": preferMonotonicForElapsedTime,
+  "prefer-msw-over-fetch-stub": preferMswOverFetchStub,
   "prefer-multi-value-zod-literal": preferMultiValueZodLiteral,
   "prefer-named-callback-domain": preferNamedCallbackDomain,
   "prefer-named-complex-return-type": preferNamedComplexReturnType,
@@ -334,31 +379,42 @@ const RULES = {
   "prefer-nominal-id-types": preferNominalIdTypes,
   "prefer-non-nullable-collection": preferNonNullableCollection,
   "prefer-nullish-filter-predicate": preferNullishFilterPredicate,
+  "prefer-readonly-record-fields": preferReadonlyRecordFields,
+  "prefer-required-constructor-parameters": preferRequiredConstructorParameters,
   "prefer-required-prerequisite": preferRequiredPrerequisite,
   "prefer-schema-for-api-payload": preferSchemaForApiPayload,
   "prefer-semantic-colors": preferSemanticColors,
   "prefer-server-actions": preferServerActions,
   "prefer-server-data-preparation": preferServerDataPreparation,
   "prefer-shadcn-primitives": preferShadcnPrimitives,
+  "prefer-shared-nonempty-string-schema": preferSharedNonemptyStringSchema,
   "prefer-shared-zod-enum": preferSharedZodEnum,
+  "prefer-stub-env-in-tests": preferStubEnvInTests,
   "prefer-switch-for-repeated-equality": preferSwitchForRepeatedEquality,
   "prefer-test-fixture-reuse": preferTestFixtureReuse,
   "prefer-total-union-record": preferTotalUnionRecord,
   "prefer-typed-cli": preferTypedCli,
   "prefer-typed-reflection": preferTypedReflection,
   "prefer-whole-object-assertion": preferWholeObjectAssertion,
+  "prefer-zod-array-parse": preferZodArrayParse,
+  "prefer-zod-discriminated-union": preferZodDiscriminatedUnion,
   "prefer-zod-enum-validator": preferZodEnumValidator,
   "prefer-zod-field-bounds": preferZodFieldBounds,
   "prefer-zod-infer": preferZodInfer,
+  "prefer-zod-instant-schema": preferZodInstantSchema,
   "prefer-zod-parse-output-type": preferZodParseOutputType,
+  "prefer-zod-url-field": preferZodUrlField,
   "production-derived-test-cases": productionDerivedTestCases,
   "react-prefer-updater-function": reactPreferUpdaterFunction,
   "repeated-static-call-cases": repeatedStaticCallCases,
+  "repeated-test-composition": repeatedTestComposition,
+  "repeated-wide-object-argument-in-test": repeatedWideObjectArgumentInTest,
   "require-assert-never": requireAssertNever,
   "require-branded-id-schema": requireBrandedIdSchema,
   "require-button-accessible-name": requireButtonAccessibleName,
   "require-camelcase-properties": requireCamelcaseProperties,
   "require-constrained-schema-integer": requireConstrainedSchemaInteger,
+  "require-each-title-placeholder": requireEachTitlePlaceholder,
   "require-explicit-contract-implementation": requireExplicitContractImplementation,
   "require-explicit-service-contract": requireExplicitServiceContract,
   "require-fetch-timeout": requireFetchTimeout,
@@ -369,15 +425,19 @@ const RULES = {
   "require-sql-access-class": requireSqlAccessClass,
   "require-static-next-matcher": requireStaticNextMatcher,
   "require-svg-accessible-name": requireSvgAccessibleName,
+  "require-typed-mock-fn": requireTypedMockFn,
   "require-use-form-default-values": requireUseFormDefaultValues,
   "require-use-server-in-actions-file": requireUseServerInActionsFile,
   "require-zod-form-validation": requireZodFormValidation,
+  "route-declares-access": routeDeclaresAccess,
   "sole-export-matches-filename": soleExportMatchesFilename,
   "source-coupled-test": sourceCoupledTest,
   "stepdown": stepdown,
   "store-insert-requires-on-conflict": storeInsertRequiresOnConflict,
+  "store-method-repeats-entity": storeMethodRepeatsEntity,
   "test-loops-over-literal-cases": testLoopsOverLiteralCases,
   "test-phase-label-comment": testPhaseLabelComment,
+  "timestamp-order-requires-tiebreaker": timestampOrderRequiresTiebreaker,
 };
 
 const PLUGIN = {

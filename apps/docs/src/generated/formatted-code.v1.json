@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "1e1d17c011c99890cc84298219ec24abf3000669458fbdd6ba8a3cdce6c6c072",
-  "cliSha256": "503e446bf0f7b0893459caf8c93b664638db712b6baf9d57e1667a2ead455ddc",
+  "catalogSha256": "5fee95a69a3ff99c3ab65b0f553a03ce8d0d0b73278a39d2aaffd2e8e5455816",
+  "cliSha256": "390df3979650be24f806931099caa071eea6488b529c2a39223f0b9ec5272aa0",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -2246,6 +2246,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:fakes-in-shared-location": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "calls.test.ts",
+              "source": "import { vi } from \"vitest\";\nclass FakeApiError extends Error {}\nvi.mock(\"sdk\", () => ({\n  isApiError: (error: unknown) => error instanceof FakeApiError,\n}));\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "calls.test.ts",
+          "id": "local-sdk-error-double",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Make the mocked SDK error shape reusable"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "calls.test.ts",
+              "source": "import { vi } from \"vitest\";\nimport { isFakeApiError } from \"./test-support/api-errors\";\nvi.mock(\"sdk\", () => ({ isApiError: isFakeApiError }));\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "calls.test.ts",
+          "id": "shared-sdk-error-double",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Reuse the error and classifier from test support"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:iac-source-coupled-test": {
       "examples": [
         {
@@ -2277,6 +2312,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not prove Terraform behavior with a regex"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:inline-single-use-local": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "summary.ts",
+              "source": "function readReport(record: RecordInput) {\n  return projectReport(record);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "summary.ts",
+          "id": "direct-return",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Return the computed value directly"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "summary.ts",
+              "source": "function readReport(record: RecordInput) {\n  const report = projectReport(record);\n  return report;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "summary.ts",
+          "id": "temporary-return",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The next statement returns the temporary"
         }
       ],
       "optionsSchemaSource": null
@@ -3255,6 +3325,41 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"maxNovelWords\": {\n      \"description\": \"Most content words a comment may add beyond its member's own source and still count as a restatement.\",\n      \"minimum\": 0,\n      \"type\": \"integer\"\n    },\n    \"minCommentedMembers\": {\n      \"description\": \"Fewest commented members that can count as a wall.\",\n      \"minimum\": 2,\n      \"type\": \"integer\"\n    },\n    \"minCommentedRatio\": {\n      \"description\": \"Least share of the members that must be commented; below it the comments are group labels.\",\n      \"maximum\": 1,\n      \"minimum\": 0,\n      \"type\": \"number\"\n    },\n    \"minRestatedRatio\": {\n      \"description\": \"Least share of the member comments that must be restatements.\",\n      \"maximum\": 1,\n      \"minimum\": 0,\n      \"type\": \"number\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:no-delete-from-object-copy": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "scenario.ts",
+              "source": "function sanitize(input: { id?: string; title: string }) {\n  const copy = { ...input };\n  delete copy.id;\n  return copy;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "scenario.ts",
+          "id": "copy-then-delete",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The temporary copy has one property removed"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "scenario.ts",
+              "source": "function sanitize(input: { id?: string; title: string }) {\n  const { id: _id, ...copy } = { ...input };\n  return copy;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "scenario.ts",
+          "id": "omit-in-construction",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Object rest expresses the result directly"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-detached-global-fetch": {
       "examples": [
         {
@@ -3626,6 +3731,21 @@
           "expectedCount": 1,
           "files": [
             {
+              "path": "src/route.ts",
+              "source": "import { Hono } from \"hono\";\nconst app = new Hono();\napp.get(\"/items\", (c) => {\n  try {\n    return load();\n  } catch (error) {\n    return c.json({ message: error.message }, 503);\n  }\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/route.ts",
+          "id": "caught-message-in-hono-error",
+          "outcome": "reject",
+          "scenarioId": "hono",
+          "title": "Keep the Hono server error message fixed"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
               "path": "src/actions.ts",
               "source": "\"use server\";\nconst errorMessage = (error: unknown) =>\n  error instanceof Error ? error.message : \"Unknown error\";\nexport async function save() {\n  try {\n    await persist();\n  } catch (error) {\n    return { ok: false, message: errorMessage(error) };\n  }\n}\n"
             }
@@ -3651,6 +3771,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not return a caught message as a server error"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/route.ts",
+              "source": "import { Hono } from \"hono\";\nconst app = new Hono();\napp.get(\"/items\", (c) => {\n  try {\n    return load();\n  } catch (error) {\n    logger.error(error);\n    return c.json({ message: \"Unavailable\" }, 503);\n  }\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/route.ts",
+          "id": "generic-hono-error",
+          "outcome": "accept",
+          "scenarioId": "hono",
+          "title": "Return a generic Hono server error"
         },
         {
           "expectedCount": 0,
@@ -4122,6 +4257,21 @@
           "files": [
             {
               "path": "action.test.ts",
+              "source": "import type * as service from \"@/service\";\nimport { vi } from \"vitest\";\nconst run = vi.fn<typeof service.run>();\nawait runAction({ run });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "action.test.ts",
+          "id": "injected-alias-collaborator",
+          "outcome": "accept",
+          "scenarioId": "local-alias-spy",
+          "title": "Pass a typed replacement through the injected port"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "action.test.ts",
               "source": "const result = await runAction({ service: recordingService });\n"
             }
           ],
@@ -4161,6 +4311,21 @@
           "outcome": "reject",
           "scenarioId": "jest-esm",
           "title": "Exercise the maintained ESM implementation — before"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "action.test.ts",
+              "source": "import { vi } from \"vitest\";\nimport * as service from \"@/service\";\nvi.spyOn(service, \"run\");\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "action.test.ts",
+          "id": "local-alias-spy",
+          "outcome": "reject",
+          "scenarioId": "local-alias-spy",
+          "title": "Inject a collaborator instead of spying on its module exports"
         },
         {
           "expectedCount": 1,
@@ -4654,6 +4819,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Preserve ordinary object property narrowing"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-inline-zod-refinement": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "import { z } from \"zod\";\nconst NonBlankStringSchema = z.string().regex(/\\S/u);\nconst JobSchema = z.object({ label: NonBlankStringSchema });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "no-inline-zod-refinement-after",
+          "outcome": "accept",
+          "scenarioId": "no-inline-zod-refinement-contract",
+          "title": "Declared validation contract"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "import { z } from \"zod\";\nconst JobSchema = z.object({\n  label: z.string().refine((label) => label.trim().length > 0),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "no-inline-zod-refinement-before",
+          "outcome": "reject",
+          "scenarioId": "no-inline-zod-refinement-contract",
+          "title": "Implicit validation contract"
         }
       ],
       "optionsSchemaSource": null
@@ -5380,6 +5580,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-magic-arithmetic": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "clock.ts",
+              "source": "const MINUTES_PER_HOUR = 60;\nconst SECONDS_PER_MINUTE = 60;\nconst MILLISECONDS_PER_SECOND = 1000;\nfunction earlier(now: Date, hours: number): Date {\n  return new Date(\n    now.getTime() -\n      hours * MINUTES_PER_HOUR * SECONDS_PER_MINUTE * MILLISECONDS_PER_SECOND,\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "clock.ts",
+          "id": "named-clock-scale",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The named factor carries the unit"
+        },
+        {
+          "expectedCount": 3,
+          "files": [
+            {
+              "path": "clock.ts",
+              "source": "function earlier(now: Date, hours: number): Date {\n  return new Date(now.getTime() - hours * 60 * 60 * 1000);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "clock.ts",
+          "id": "unnamed-clock-scale",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An unnamed factor hides the scale"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-message-origin-string-matching": {
       "examples": [
         {
@@ -5520,6 +5755,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-nullable-dependency-fallback": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "service.ts",
+              "source": "function get(options: { fetch: typeof globalThis.fetch }) {\n  return options.fetch(\"/items\");\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "service.ts",
+          "id": "explicit-contract",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Supply the fetch implementation at composition time"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "service.ts",
+              "source": "function get(options: { fetch?: typeof globalThis.fetch }) {\n  const request = options.fetch ?? globalThis.fetch;\n  return request(\"/items\");\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "service.ts",
+          "id": "review-change",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The helper chooses between the supplied fetch and a global"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-numeric-search-param-coercion": {
       "examples": [
         {
@@ -5620,6 +5890,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-open-record-fixed-key-read": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/contact.ts",
+              "source": "interface Contact {\n  name: string;\n  phone: string;\n}\nfunction label(row: Contact) {\n  return row.name + row.phone;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/contact.ts",
+          "id": "declared-record",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Read the fields through a declared contact record"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/contact.ts",
+              "source": "function label(row: Record<string, unknown>) {\n  return String(row[\"name\"]) + String(row[\"phone\"]);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/contact.ts",
+          "id": "fixed-record-reads",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Name the record used to build an application label"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-open-status-comparison": {
       "examples": [
         {
@@ -5636,6 +5941,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Use a closed status for scenario flags"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "reason.ts",
+              "source": "function label(reason: string) {\n  switch (reason) {\n    case \"busy\":\n      return \"Busy\";\n    case \"failed\":\n      return \"Failed\";\n    default:\n      throw new Error(reason);\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "reason.ts",
+          "id": "closed-string-dispatch",
+          "outcome": "reject",
+          "scenarioId": "closed-dispatch",
+          "title": "Declare the closed domain of a dispatcher"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "reason.ts",
+              "source": "type Reason = \"busy\" | \"failed\";\nfunction label(reason: Reason) {\n  switch (reason) {\n    case \"busy\":\n      return \"Busy\";\n    case \"failed\":\n      return \"Failed\";\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "reason.ts",
+          "id": "named-string-dispatch",
+          "outcome": "accept",
+          "scenarioId": "closed-dispatch",
+          "title": "Give the dispatcher a named input domain"
         },
         {
           "expectedCount": 1,
@@ -5803,6 +6138,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Submit the password with POST"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-per-call-client": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "service.ts",
+              "source": "import { ApiClient } from \"./api.js\";\nclass Service {\n  #client: ApiClient;\n  constructor(client: ApiClient) {\n    this.#client = client;\n  }\n  read() {\n    return this.#client.read();\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "service.ts",
+          "id": "explicit-contract",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The composition boundary supplies the configured client"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "service.ts",
+              "source": "import { ApiClient } from \"./api.js\";\nclass Service {\n  read() {\n    return new ApiClient(settings).read();\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "service.ts",
+          "id": "review-change",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Each service call constructs the same configured client"
         }
       ],
       "optionsSchemaSource": null
@@ -6164,6 +6534,41 @@
         }
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allow\": {\n      \"description\": \"Regular-expression sources matched against the filename. Replaces the defaults.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    },\n    \"basePath\": {\n      \"description\": \"Static application URL base path without query strings, fragments or parent segments.\",\n      \"pattern\": \"^/(?!$)(?!.*[?#])(?!(?:.*/)?\\\\.\\\\.?(?:/|$))(?:[^/]+/)*[^/]+$\",\n      \"type\": \"string\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
+    "oxlint:no-raw-sql-in-tests": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "leases.test.ts",
+              "source": "import { env } from \"cloudflare:workers\";\nconst result = await env.LEASE_DB.prepare(\"SELECT key FROM leases\").all();\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "leases.test.ts",
+          "id": "query-through-binding",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Querying the database bypasses the store under test"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "leases.test.ts",
+              "source": "import { env } from \"cloudflare:workers\";\nconst store = new LeaseStore(env.LEASE_DB);\nexpect(await store.list()).toHaveLength(1);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "leases.test.ts",
+          "id": "query-through-store",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Exercise the owning store"
+        }
+      ],
+      "optionsSchemaSource": null
     },
     "oxlint:no-readonly-prop-state": {
       "examples": [
@@ -7859,6 +8264,41 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allFiles\": {\n      \"description\": \"Check every eligible test file without requiring frontend framework ownership.\",\n      \"type\": \"boolean\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:no-test-method-grafting": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "store.test.ts",
+              "source": "import { vi } from \"vitest\";\nconst store = { save: vi.fn<Store[\"save\"]>() };\nstore.save.mockResolvedValue(saved);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "store.test.ts",
+          "id": "configure-typed-mock",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Configure the existing typed mock"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "store.test.ts",
+              "source": "import { vi } from \"vitest\";\nconst store = { save: vi.fn<Store[\"save\"]>() };\nstore.save = vi.fn();\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "store.test.ts",
+          "id": "replace-typed-mock",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Keep the original mock signature and observations"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-trailing-value-narration": {
       "examples": [
         {
@@ -8157,6 +8597,21 @@
           "title": "Do not hide a partial mock behind unknown"
         },
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "schema.test.ts",
+              "source": "const call = { id: \"c1\" } as unknown as Call;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "schema.test.ts",
+          "id": "partial-object-fixture",
+          "outcome": "reject",
+          "scenarioId": "validated-value",
+          "title": "Build the test value through the real schema"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -8170,6 +8625,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Use a typed recording fake"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "schema.test.ts",
+              "source": "const call = CallSchema.parse({ id: \"c1\", status: \"ended\" });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "schema.test.ts",
+          "id": "validated-object-fixture",
+          "outcome": "accept",
+          "scenarioId": "validated-value",
+          "title": "Keep schema validation and defaults in test fixtures"
         }
       ],
       "optionsSchemaSource": null
@@ -8270,6 +8740,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Reject a suppression with no auditable reason"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-wide-interface": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "service.ts",
+              "source": "interface Connector {\n  read(): void;\n  update(): void;\n  create(): void;\n  destroy(): void;\n  watch(): void;\n  detach(): void;\n  enable(): void;\n  disable(): void;\n  connect(): void;\n  disconnect(): void;\n  resolve(): void;\n  register(): void;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "service.ts",
+          "id": "explicit-contract",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Twelve operations fit within the interface limit"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "service.ts",
+              "source": "interface Connector {\n  read(): void;\n  update(): void;\n  create(): void;\n  destroy(): void;\n  watch(): void;\n  detach(): void;\n  enable(): void;\n  disable(): void;\n  connect(): void;\n  disconnect(): void;\n  resolve(): void;\n  register(): void;\n  flush(): void;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "service.ts",
+          "id": "review-change",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The operations contract has thirteen methods"
         }
       ],
       "optionsSchemaSource": null
@@ -8802,6 +9307,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-collection-projection": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "headings.ts",
+              "source": "function headings(text: string) {\n  return Array.from(text.matchAll(HEADING), (match) => match[0]);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "headings.ts",
+          "id": "direct-projection",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The returned array is the projection"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "headings.ts",
+              "source": "function headings(text: string) {\n  const names: string[] = [];\n  for (const match of text.matchAll(HEADING)) {\n    names.push(match[0]);\n  }\n  return names;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "headings.ts",
+          "id": "push-projection",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The loop only projects headings"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-configured-cloud-scope": {
       "examples": [
         {
@@ -8996,6 +9536,36 @@
           "outcome": "accept",
           "scenarioId": "state-projection",
           "title": "Return the phase while preserving the independent timeout dimension"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/result.ts",
+              "source": "type Result = { kind: \"ready\"; url: string } | { kind: \"failed\"; message: string };\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/result.ts",
+          "id": "declared-tagged-result",
+          "outcome": "accept",
+          "scenarioId": "declared-variants",
+          "title": "Give each declared result its own literal tag"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/result.ts",
+              "source": "type Result = { url: string } | { message: string };\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/result.ts",
+          "id": "declared-untagged-result",
+          "outcome": "reject",
+          "scenarioId": "declared-variants",
+          "title": "Give the declared result alternatives a discriminator"
         },
         {
           "expectedCount": 0,
@@ -9200,6 +9770,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-group-by": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "group.ts",
+              "source": "function group(rows: { key: string }[]) {\n  return Map.groupBy(rows, (row) => row.key);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "group.ts",
+          "id": "group-by-key",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The key selector declares the grouping"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "group.ts",
+              "source": "function group(rows: { key: string }[]) {\n  const groups = new Map<string, { key: string }[]>();\n  for (const row of rows) {\n    const key = row.key;\n    const bucket = groups.get(key) ?? [];\n    bucket.push(row);\n    groups.set(key, bucket);\n  }\n  return groups;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "group.ts",
+          "id": "manual-bucket",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Every iteration maintains a bucket"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-immutable-module-constant": {
       "examples": [
         {
@@ -9261,6 +9866,41 @@
           "outcome": "reject",
           "scenarioId": "type-binding",
           "title": "A type named Readonly still exposes mutable properties"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:prefer-injected-collaborator": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "service.ts",
+              "source": "interface Billing {\n  run(): void;\n}\nclass Job {\n  #billing: Billing;\n  constructor(billing: Billing) {\n    this.#billing = billing;\n  }\n  run() {\n    this.#billing.run();\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "service.ts",
+          "id": "explicit-contract",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The consumer accepts the service capability directly"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "service.ts",
+              "source": "import { BillingService } from \"./billing.js\";\nclass Job {\n  #billing: BillingService;\n  constructor(repo: Repo) {\n    this.#billing = new BillingService(repo);\n  }\n  run() {\n    this.#billing.run();\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "service.ts",
+          "id": "review-change",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The consumer constructs an imported service using its injected repository"
         }
       ],
       "optionsSchemaSource": null
@@ -9730,6 +10370,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-msw-over-fetch-stub": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "client.test.ts",
+              "source": "import { vi } from \"vitest\";\nvi.stubGlobal(\n  \"fetch\",\n  vi.fn((url: string) => {\n    if (url.endsWith(\"/health\")) return Response.json({ ok: true });\n    return new Response(null, { status: 404 });\n  }),\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "client.test.ts",
+          "id": "fetch-protocol-branch",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not reimplement request routing in a global fetch double"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "client.test.ts",
+              "source": "import { http, HttpResponse } from \"msw\";\nserver.use(\n  http.get(\"/health\", () => HttpResponse.json({ ok: true })),\n  http.get(\"/missing\", () => new HttpResponse(null, { status: 404 })),\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "client.test.ts",
+          "id": "msw-route-handlers",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Define the HTTP responses with MSW"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-multi-value-zod-literal": {
       "examples": [
         {
@@ -10096,6 +10771,21 @@
           "expectedCount": 1,
           "files": [
             {
+              "path": "src/organizations.ts",
+              "source": "type OrganizationId = string & { readonly organization: unique symbol };\ninterface Organizations {\n  load: (organizationId: string) => void;\n  update: (input: { organizationId: OrganizationId }) => void;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/organizations.ts",
+          "id": "established-organization-id",
+          "outcome": "reject",
+          "scenarioId": "shared-identifier-contract",
+          "title": "Use the same identifier brand throughout the service contract"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
               "path": "src/store.ts",
               "source": "function load(accountId: string, invoiceId: string): void {}\n"
             }
@@ -10106,6 +10796,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not accept interchangeable identifiers"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/organizations.ts",
+              "source": "type OrganizationId = string & { readonly organization: unique symbol };\ninterface Organizations {\n  load: (organizationId: OrganizationId) => void;\n  update: (input: { organizationId: OrganizationId }) => void;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/organizations.ts",
+          "id": "reused-organization-id",
+          "outcome": "accept",
+          "scenarioId": "shared-identifier-contract",
+          "title": "Keep the same nominal role in both methods"
         }
       ],
       "optionsSchemaSource": null
@@ -10206,6 +10911,81 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Nullish filtering narrows the result"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:prefer-readonly-record-fields": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/span.ts",
+              "source": "export {};\ntype Span = { readonly start: number; readonly end: number };\nconst span: Span = { start: 0, end: 1 };\nconst width = span.end - span.start;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/span.ts",
+          "id": "explicit-readonly-span",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Preserve the fields selected at construction"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "src/span.ts",
+              "source": "export {};\ntype Span = { start: number; end: number };\nconst span: Span = { start: 0, end: 1 };\nconst width = span.end - span.start;\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "src/span.ts",
+              "source": "export {};\ntype Span = { readonly start: number; readonly end: number };\nconst span: Span = { start: 0, end: 1 };\nconst width = span.end - span.start;\n"
+            }
+          ],
+          "focusPath": "src/span.ts",
+          "id": "private-span-fields",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Make a private geometry record readonly"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:prefer-required-constructor-parameters": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "service.ts",
+              "source": "class Service {\n  constructor(readonly name: string | null) {}\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "service.ts",
+          "id": "explicit-contract",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The caller explicitly supplies its name or absence"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "service.ts",
+              "source": "class Service {\n  readonly #name: string;\n  constructor(name = \"default\") {\n    this.#name = name;\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "service.ts",
+          "id": "review-change",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A constructor silently selects its default name"
         }
       ],
       "optionsSchemaSource": null
@@ -10512,6 +11292,41 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"assumeAvailable\": {\n      \"description\": \"Assume supported shared UI primitives are available in this project.\",\n      \"type\": \"boolean\"\n    },\n    \"detectProjectPrimitives\": {\n      \"description\": \"Resolve project-owned UI primitives before recommending replacements.\",\n      \"type\": \"boolean\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:prefer-shared-nonempty-string-schema": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "import { z } from \"zod\";\nconst NonEmptyStringSchema = z.string().min(1);\nconst MessageSchema = z.object({ phrase: NonEmptyStringSchema });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "prefer-shared-nonempty-string-schema-after",
+          "outcome": "accept",
+          "scenarioId": "prefer-shared-nonempty-string-schema-contract",
+          "title": "Declared validation contract"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "import { z } from \"zod\";\nconst MessageSchema = z.object({ phrase: z.string().min(1) });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "prefer-shared-nonempty-string-schema-before",
+          "outcome": "reject",
+          "scenarioId": "prefer-shared-nonempty-string-schema-contract",
+          "title": "Implicit validation contract"
+        }
+      ],
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"schema\": { \"minLength\": 1, \"type\": \"string\" },\n    \"trimmedSchema\": { \"minLength\": 1, \"type\": \"string\" }\n  },\n  \"type\": \"object\"\n}\n"
+    },
     "oxlint:prefer-shared-zod-enum": {
       "examples": [
         {
@@ -10543,6 +11358,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Reuse a named enum schema"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:prefer-stub-env-in-tests": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "config.test.ts",
+              "source": "import { it } from \"vitest\";\nit(\"reads debug mode\", () => {\n  process.env.DEBUG_MODE = \"true\";\n  readConfig();\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "config.test.ts",
+          "id": "test-leaks-env",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A direct write changes shared process state"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "config.test.ts",
+              "source": "import { afterEach, it, vi } from \"vitest\";\nafterEach(() => vi.unstubAllEnvs());\nit(\"reads debug mode\", () => {\n  vi.stubEnv(\"DEBUG_MODE\", \"true\");\n  readConfig();\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "config.test.ts",
+          "id": "tracked-env-stub",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Track and restore the changed key"
         }
       ],
       "optionsSchemaSource": null
@@ -10885,6 +11735,76 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-zod-array-parse": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "import { z } from \"zod\";\nconst ItemSchema = z.object({ name: z.string() });\nconst ItemsSchema = z.array(ItemSchema);\nfunction load(rows: unknown[]) {\n  return ItemsSchema.parse(rows);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "prefer-zod-array-parse-after",
+          "outcome": "accept",
+          "scenarioId": "prefer-zod-array-parse-contract",
+          "title": "Declared validation contract"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "import { z } from \"zod\";\nconst ItemSchema = z.object({ name: z.string() });\nfunction load(rows: unknown[]) {\n  return rows.map((row) => ItemSchema.parse(row));\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "prefer-zod-array-parse-before",
+          "outcome": "reject",
+          "scenarioId": "prefer-zod-array-parse-contract",
+          "title": "Implicit validation contract"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:prefer-zod-discriminated-union": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/command.ts",
+              "source": "import { z } from \"zod\";\nconst CommandSchema = z.discriminatedUnion(\"kind\", [\n  z.object({ kind: z.literal(\"start\"), id: z.string() }),\n  z.object({ kind: z.literal(\"stop\"), reason: z.string() }),\n]);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/command.ts",
+          "id": "discriminated-operation",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Select the operation from its declared tag"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/command.ts",
+              "source": "import { z } from \"zod\";\nconst CommandSchema = z.union([\n  z.object({ kind: z.literal(\"start\"), id: z.string() }),\n  z.object({ kind: z.literal(\"stop\"), reason: z.string() }),\n]);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/command.ts",
+          "id": "existing-object-discriminator",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Use the operation's shared literal tag"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-zod-enum-validator": {
       "examples": [
         {
@@ -10990,6 +11910,41 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"ignoreTypeNames\": {\n      \"description\": \"Regular expression patterns for type names to leave unchanged.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    },\n    \"requireIdenticalShape\": {\n      \"description\": \"Require the schema output and declared type to have identical property shapes.\",\n      \"type\": \"boolean\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:prefer-zod-instant-schema": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "import { z } from \"zod\";\nconst EventSchema = z.object({\n  createdAt: z.iso.datetime({ offset: true }),\n  receivedTimestampMs: z.int(),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "prefer-zod-instant-schema-after",
+          "outcome": "accept",
+          "scenarioId": "prefer-zod-instant-schema-contract",
+          "title": "Declared validation contract"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "import { z } from \"zod\";\nconst EventSchema = z.object({ createdAt: z.string(), receivedTimestamp: z.number() });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "prefer-zod-instant-schema-before",
+          "outcome": "reject",
+          "scenarioId": "prefer-zod-instant-schema-contract",
+          "title": "Implicit validation contract"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-zod-parse-output-type": {
       "examples": [
         {
@@ -11037,6 +11992,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Derive the validated return contract"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:prefer-zod-url-field": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "import { z } from \"zod\";\nconst WebhookSchema = z.object({ callbackUrl: z.httpUrl() });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "prefer-zod-url-field-after",
+          "outcome": "accept",
+          "scenarioId": "prefer-zod-url-field-contract",
+          "title": "Declared validation contract"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "import { z } from \"zod\";\nconst WebhookSchema = z.object({ callbackUrl: z.string().min(1) });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "prefer-zod-url-field-before",
+          "outcome": "reject",
+          "scenarioId": "prefer-zod-url-field-contract",
+          "title": "Implicit validation contract"
         }
       ],
       "optionsSchemaSource": null
@@ -11142,6 +12132,76 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not repeat literal cases"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:repeated-test-composition": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "checkout.test.ts",
+              "source": "import { describe, it } from \"vitest\";\nimport { Checkout } from \"./checkout\";\ndescribe(\"checkout\", () => {\n  it(\"quotes\", () => {\n    const checkout = new Checkout(store, clock);\n    quote(checkout);\n  });\n  it(\"charges\", () => {\n    const checkout = new Checkout(store, clock);\n    charge(checkout);\n  });\n  it(\"refunds\", () => {\n    const checkout = new Checkout(store, clock);\n    refund(checkout);\n  });\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "checkout.test.ts",
+          "id": "repeated-store-construction",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Sibling tests repeat store setup"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "checkout.test.ts",
+              "source": "import { describe, it } from \"vitest\";\nimport { Checkout } from \"./checkout\";\nconst makeCheckout = () => new Checkout(store, clock);\ndescribe(\"checkout\", () => {\n  it(\"quotes\", () => quote(makeCheckout()));\n  it(\"charges\", () => charge(makeCheckout()));\n  it(\"refunds\", () => refund(makeCheckout()));\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "checkout.test.ts",
+          "id": "typed-checkout-factory",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Reuse the setup while preserving each test's inputs"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:repeated-wide-object-argument-in-test": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "call.test.ts",
+              "source": "import { it } from \"vitest\";\nimport { createCall } from \"./calls\";\nit(\"accepts dialing\", () => createCall(callFixture({ status: \"dialing\" })));\nit(\"accepts ended\", () => createCall(callFixture({ status: \"ended\" })));\nit(\"accepts failed\", () => createCall(callFixture({ status: \"failed\" })));\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "call.test.ts",
+          "id": "named-case-overrides",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A checked fixture exposes each changed field"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "call.test.ts",
+              "source": "import { it } from \"vitest\";\nimport { createCall } from \"./calls\";\nit(\"accepts dialing\", () =>\n  createCall({ id, orgId, agentId, startedAt, endedAt, direction, status: \"dialing\" }));\nit(\"accepts ended\", () =>\n  createCall({ id, orgId, agentId, startedAt, endedAt, direction, status: \"ended\" }));\nit(\"accepts failed\", () =>\n  createCall({ id, orgId, agentId, startedAt, endedAt, direction, status: \"failed\" }));\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "call.test.ts",
+          "id": "repeated-customer-shape",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Three cases repeat the same large input shape"
         }
       ],
       "optionsSchemaSource": null
@@ -11351,6 +12411,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:require-each-title-placeholder": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "parser.test.ts",
+              "source": "import { it } from \"vitest\";\nit.each([{ input: \"1\" }, { input: \"2\" }])(\"parses the input\", ({ input }) =>\n  parse(input),\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "parser.test.ts",
+          "id": "duplicate-case-titles",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The same title is reported for every row"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "parser.test.ts",
+              "source": "import { it } from \"vitest\";\nit.each([\n  { name: \"one\", input: \"1\" },\n  { name: \"two\", input: \"2\" },\n])(\"parses $name\", ({ input }) => parse(input));\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "parser.test.ts",
+          "id": "named-case-titles",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Show the row name in the test result"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:require-explicit-contract-implementation": {
       "examples": [
         {
@@ -11498,7 +12593,7 @@
           "files": [
             {
               "path": "auth.ts",
-              "source": "import { jwtVerify } from \"jose\";\nfunction verify(token, key) {\n  return jwtVerify(token, key);\n}\n"
+              "source": "import { jwtVerify } from \"jose\";\nasync function verify(token, key) {\n  const { payload } = await jwtVerify(token, key);\n  return payload;\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -11701,6 +12796,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:require-typed-mock-fn": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "store.test.ts",
+              "source": "import { vi } from \"vitest\";\ninterface Store {\n  save(id: string): Promise<{ ok: boolean }>;\n}\nconst save = vi.fn<Store[\"save\"]>().mockResolvedValue({ ok: true });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "store.test.ts",
+          "id": "typed-save-result",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use the collaborator's signature"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "store.test.ts",
+              "source": "import { vi } from \"vitest\";\nconst save = vi.fn().mockResolvedValue({ ok: 1 });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "store.test.ts",
+          "id": "untyped-save-result",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Configuration can bypass the real return contract"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:require-use-form-default-values": {
       "examples": [
         {
@@ -11805,6 +12935,41 @@
         }
       ],
       "optionsSchemaSource": null
+    },
+    "oxlint:route-declares-access": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/routes.ts",
+              "source": "import { Hono } from \"hono\";\nconst api = new Hono();\napi.post(\"/items\", createItem);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/routes.ts",
+          "id": "implicit-policy",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Make an endpoint's access decision explicit"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/routes.ts",
+              "source": "import { Hono } from \"hono\";\nimport { publicRoute } from \"./access.js\";\nconst api = new Hono();\napi.get(\"/health\", publicRoute, health);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/routes.ts",
+          "id": "public-policy",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Mark an intentionally public route"
+        }
+      ],
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"markers\": { \"items\": { \"type\": \"string\" }, \"type\": \"array\", \"uniqueItems\": true }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:sole-export-matches-filename": {
       "examples": [
@@ -11976,6 +13141,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:store-method-repeats-entity": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "service.ts",
+              "source": "interface InvoiceLineStore {\n  listForInvoice(id: string): void;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "service.ts",
+          "id": "explicit-contract",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The store name identifies the entity"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "service.ts",
+              "source": "interface InvoiceLineStore {\n  listLinesForInvoice(id: string): void;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "service.ts",
+          "id": "review-change",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The method repeats the entity already named by the store"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:test-loops-over-literal-cases": {
       "examples": [
         {
@@ -12047,6 +13247,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Behavioral consequence is retained"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:timestamp-order-requires-tiebreaker": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/repo.ts",
+              "source": "db.prepare(\"SELECT id, created_at FROM items ORDER BY created_at DESC LIMIT ?\")\n  .bind(limit)\n  .all();\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/repo.ts",
+          "id": "bounded-timestamp",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Timestamp ties make this page unstable"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/repo.ts",
+              "source": "db.prepare(\"SELECT id, created_at FROM items ORDER BY created_at DESC, id DESC LIMIT ?\")\n  .bind(limit)\n  .all();\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/repo.ts",
+          "id": "stable-page",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A unique identifier breaks timestamp ties"
         }
       ],
       "optionsSchemaSource": null

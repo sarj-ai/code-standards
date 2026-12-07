@@ -19,9 +19,69 @@
       "outcome": "Enforce SARJ224 at ERROR while preserving the established atomic SAFE HCL move into existing selected canonical files in the same module. Refuse comments/directives, overrides, duplicates, source-reading functions, stale index/context and unavailable destinations. Terraform JSON remains manual. Never relocate tfvars or change resource addresses."
     },
     {
+      "task": "rule-audit/typescript/fakes-in-shared-location",
+      "family": "typescript",
+      "ruleId": "fakes-in-shared-location",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-raw-sql-in-tests",
+      "family": "typescript",
+      "ruleId": "no-raw-sql-in-tests",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-test-method-grafting",
+      "family": "typescript",
+      "ruleId": "no-test-method-grafting",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/prefer-msw-over-fetch-stub",
+      "family": "typescript",
+      "ruleId": "prefer-msw-over-fetch-stub",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/prefer-stub-env-in-tests",
+      "family": "typescript",
+      "ruleId": "prefer-stub-env-in-tests",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/repeated-test-composition",
+      "family": "typescript",
+      "ruleId": "repeated-test-composition",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/repeated-wide-object-argument-in-test",
+      "family": "typescript",
+      "ruleId": "repeated-wide-object-argument-in-test",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/require-each-title-placeholder",
+      "family": "typescript",
+      "ruleId": "require-each-title-placeholder",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/require-typed-mock-fn",
+      "family": "typescript",
+      "ruleId": "require-typed-mock-fn",
+      "state": "pending"
+    },
+    {
       "task": "rule-audit/typescript/no-flake-masking",
       "family": "typescript",
       "ruleId": "no-flake-masking",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-inline-zod-refinement",
+      "family": "typescript",
+      "ruleId": "no-inline-zod-refinement",
       "state": "pending"
     },
     {
@@ -46,6 +106,12 @@
       "task": "rule-audit/typescript/prefer-monotonic-for-elapsed-time",
       "family": "typescript",
       "ruleId": "prefer-monotonic-for-elapsed-time",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/prefer-shared-nonempty-string-schema",
+      "family": "typescript",
+      "ruleId": "prefer-shared-nonempty-string-schema",
       "state": "pending"
     },
     {
@@ -87,12 +153,55 @@
       "outcome": "Ship at WARNING. Suggest a named alias for repeated string literal domains, with an automatic replacement when one visible nongeneric alias preserves the full member set. Broader calibration remains pending."
     },
     {
+      "task": "rule-audit/typescript/no-open-record-fixed-key-read",
+      "family": "typescript",
+      "ruleId": "no-open-record-fixed-key-read",
+      "state": "pending",
+      "evidence": "The consumer snapshot sample scored 11 of 15. Diagnostic validators and individually validated environment fields warrant a narrower promotion profile.",
+      "outcome": "Stage at warning for further calibration."
+    },
+    {
       "task": "rule-audit/typescript/no-open-status-comparison",
       "family": "typescript",
       "ruleId": "no-open-status-comparison",
       "state": "complete",
       "evidence": "Three source-verified Oxlint and tsrs replays covered 3,022 authored TypeScript files across cohorts of 1,438, 453 and 1,131 files. Warnings fell from 7/9/14 to 6/9/11 after identifying four additional provider wire fields. All 26 final warnings were true positives, including a seeded 20-hit sample with 15 locations absent from the prototype review. Eight provider near-misses and three executable examples cover the boundaries. Local source and cached dependency types supplied bounded coverage. Over 300 files, three alternating managed-engine runs per setting measured wall medians of 20.918 seconds with the rule off and 18.519 seconds at warning. Paired deltas ranged from -7.405 to +10.563 seconds on the shared VM.",
       "outcome": "Ship at WARNING. Require a named literal union for owned open-string status members that drive literal comparisons. Qualify any later severity promotion after publication."
+    },
+    {
+      "task": "rule-audit/typescript/inline-single-use-local",
+      "family": "typescript",
+      "ruleId": "inline-single-use-local",
+      "state": "pending",
+      "evidence": "Three immediate-return findings in two consumer snapshots. All three were actionable. Focused fixtures verify safe edits for ordinary function declarations."
+    },
+    {
+      "task": "rule-audit/typescript/no-delete-from-object-copy",
+      "family": "typescript",
+      "ruleId": "no-delete-from-object-copy",
+      "state": "pending",
+      "evidence": "Four findings in one consumer snapshot. All four were actionable. The receiver binding check excludes an unrelated adjacent mutation."
+    },
+    {
+      "task": "rule-audit/typescript/no-magic-arithmetic",
+      "family": "typescript",
+      "ruleId": "no-magic-arithmetic",
+      "state": "pending",
+      "evidence": "Two pinned consumer snapshots yielded 202 findings. Sixteen of 20 sampled findings were actionable. One-shot UI resets and clear seconds conversions remain review boundaries."
+    },
+    {
+      "task": "rule-audit/typescript/prefer-collection-projection",
+      "family": "typescript",
+      "ruleId": "prefer-collection-projection",
+      "state": "pending",
+      "evidence": "Three returned-array findings over two consumer snapshots. All three were actionable. Sequential await and multi-value spread cases are excluded."
+    },
+    {
+      "task": "rule-audit/typescript/prefer-group-by",
+      "family": "typescript",
+      "ruleId": "prefer-group-by",
+      "state": "pending",
+      "evidence": "Four fresh-Map findings over two consumer snapshots. All four were actionable and the standard key selector preserves the current group order."
     },
     {
       "task": "rule-audit/python/no-duplicate-type-alias",
@@ -1893,6 +2002,14 @@
       "outcome": "Require query-shaped context, not arbitrary OFFSET prose. Preserve existing error severity and describe complete ordering, tie-breakers, filters, workload and dialect rather than prescribing an id-only cursor."
     },
     {
+      "task": "rule-audit/typescript/no-per-call-client",
+      "family": "typescript",
+      "ruleId": "no-per-call-client",
+      "state": "pending",
+      "evidence": "Pinned Oxlint scenarios and a reviewed sample from two fixed consumer snapshots cover the enabled boundary.",
+      "outcome": "Stage at warning and retain the focused controls. Broader recall and field performance remain open."
+    },
+    {
       "task": "rule-audit/typescript/no-positional-tuple-return",
       "family": "typescript",
       "ruleId": "no-positional-tuple-return",
@@ -2101,6 +2218,14 @@
       "outcome": "Keep the existing severity and bounded generic vocabulary. Normalize supported colon, dash and whitespace reason separators without claiming semantic proof; continue accepting concrete descriptions and excluding unrelated formatter or coverage pragmas."
     },
     {
+      "task": "rule-audit/typescript/no-wide-interface",
+      "family": "typescript",
+      "ruleId": "no-wide-interface",
+      "state": "pending",
+      "evidence": "Pinned Oxlint scenarios and a reviewed sample from two fixed consumer snapshots cover the enabled boundary.",
+      "outcome": "Stage at warning and retain the focused controls. Broader recall and field performance remain open."
+    },
+    {
       "task": "rule-audit/typescript/no-zod-native-enum",
       "family": "typescript",
       "ruleId": "no-zod-native-enum",
@@ -2155,6 +2280,14 @@
       "state": "complete",
       "evidence": "Three independent source, test and metadata reviews accepted focused precision repairs. Pinned representative local-consumer and installed-public-package corpus: 2,970 visits, 2,963 analyzed files, 17,790,175 bytes, seven oversized skips, 16 fresh batches capped at 250. Not every registered consumer or full upstream repositories. All 188 retained declaration sites inspected, not sampled: metadata/configuration/service objects, arrays, lookup collections and shared empty values. None establishes a runtime mutation defect; escaped or mutable-typed consumers and API compatibility remain unproven. Combined timing was load-sensitive under concurrent checks: hoisting 19.35 seconds versus baseline 19.24; peak 664.0 versus 626.6 MiB. The separate immutable batch measured 33.81 seconds. No controlled overhead or optimization claim.",
       "outcome": "Preserve existing error severity. Preserve reassigned let/var aliases rather than transferring mutation evidence across changing bindings. Readonly conversion remains manual API policy; do not claim declaration inspection proves immutability or compatibility."
+    },
+    {
+      "task": "rule-audit/typescript/prefer-injected-collaborator",
+      "family": "typescript",
+      "ruleId": "prefer-injected-collaborator",
+      "state": "pending",
+      "evidence": "Pinned Oxlint scenarios and a reviewed sample from two fixed consumer snapshots cover the enabled boundary.",
+      "outcome": "Stage at warning and retain the focused controls. Broader recall and field performance remain open."
     },
     {
       "task": "rule-audit/typescript/prefer-input-group-search",
@@ -2213,6 +2346,22 @@
       "outcome": "Staged at warning with an explicit editor suggestion using value !== null && value !== undefined. Broad primitives, falsy literals, custom filters, shadowed Boolean, any, unknown, generics, and untyped runs remain excluded; promotion requires a clean adoption window."
     },
     {
+      "task": "rule-audit/typescript/prefer-readonly-record-fields",
+      "family": "typescript",
+      "ruleId": "prefer-readonly-record-fields",
+      "state": "pending",
+      "evidence": "The consumer snapshot sample validates nine field bindings in one private serialized record. The clear producer and observed local uses support a type-only fix.",
+      "outcome": "Stage at warning for further calibration."
+    },
+    {
+      "task": "rule-audit/typescript/prefer-required-constructor-parameters",
+      "family": "typescript",
+      "ruleId": "prefer-required-constructor-parameters",
+      "state": "pending",
+      "evidence": "Pinned Oxlint scenarios and a reviewed sample from two fixed consumer snapshots cover the enabled boundary.",
+      "outcome": "Stage at warning and retain the focused controls. Broader recall and field performance remain open."
+    },
+    {
       "task": "rule-audit/typescript/prefer-required-prerequisite",
       "family": "typescript",
       "ruleId": "prefer-required-prerequisite",
@@ -2261,6 +2410,20 @@
       "outcome": "Retain the compatible rule name, stage this judgment-heavy rule as a warning, and remove automatic assertion merging. Recommend manual grouping only when property presence, identity, getter and proxy reads preserve intended semantics. Array recommendations remain manual. Remove the UI automatic-fix claim without treating shorter tests as proof of equivalent assertions. Follow-up matching resolves assertion helpers by their imported binding, not spelling alone."
     },
     {
+      "task": "rule-audit/typescript/prefer-zod-array-parse",
+      "family": "typescript",
+      "ruleId": "prefer-zod-array-parse",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/prefer-zod-discriminated-union",
+      "family": "typescript",
+      "ruleId": "prefer-zod-discriminated-union",
+      "state": "pending",
+      "evidence": "The consumer snapshot sample validates the rule's focus on a reusable literal discriminator.",
+      "outcome": "Stage at warning for further calibration."
+    },
+    {
       "task": "rule-audit/typescript/prefer-zod-enum-validator",
       "family": "typescript",
       "ruleId": "prefer-zod-enum-validator",
@@ -2277,12 +2440,24 @@
       "outcome": "Require module-visible pairing and positive leaf agreement; unknown collections abstain. Input/output and domain identity remain manual. Same-named direct enum/union twins require exact literal-domain agreement and an unannotated const schema; enum alias migration remains manual."
     },
     {
+      "task": "rule-audit/typescript/prefer-zod-instant-schema",
+      "family": "typescript",
+      "ruleId": "prefer-zod-instant-schema",
+      "state": "pending"
+    },
+    {
       "task": "rule-audit/typescript/prefer-zod-parse-output-type",
       "family": "typescript",
       "ruleId": "prefer-zod-parse-output-type",
       "state": "complete",
       "evidence": "Three independent correctness, test, and architecture reviews found and closed direct-arrow, nullish-output, ambiguous-schema, multi-rule-overlap, and regression-oracle gaps. The expanded 33-case suite adds one-hop immutable parse results and guarded or conditional safeParse data while preserving mutable, multi-alias, raw-result, and helper-call exclusions. A pinned 776-file, 6,108,062-byte scan across two maintained TypeScript repositories produced four original findings; every finding was inspected and confirmed as a hand-written contract duplicating a parsed Zod output, with zero rule crashes. A later 208-file Automations scan produced no findings for the expanded rule and no rule crashes. Follow-up expert type-safety calibration 2026-10-16: assignability alone does not authorize replacing an independently owned domain contract. Preserve inherited/interface/callable/getter obligations, deep readonly and exact optional capabilities, opaque class/accessor/method contracts and generic contextual inference. Source-owned schema recommendations remain warning-level. 108 focused and 166 neighboring tests cover the repaired boundaries; pinned typed corpus removes the reviewed live domain-port false positive. See expert-type-safety.json for exact final evidence.",
       "outcome": "Keep the data-flow companion as a warning without autofix. Require an exact, bidirectionally assignable output type, one plain contract declaration, one unambiguous producing schema, and either a direct return or one immutable local result from parse or safeParse data. Defer only twins the established prefer-zod-infer predicate can prove, and abstain on mutable, multi-hop, helper-mediated, or uncertain ownership. Current decision: conditional schema-ownership advisory at WARNING without autofix; preserve independent public/domain contracts even when mutually assignable."
+    },
+    {
+      "task": "rule-audit/typescript/prefer-zod-url-field",
+      "family": "typescript",
+      "ruleId": "prefer-zod-url-field",
+      "state": "pending"
     },
     {
       "task": "rule-audit/typescript/react-prefer-updater-function",
@@ -2357,6 +2532,12 @@
       "outcome": "Preserve existing error severity. Require resolved global/native FormData provenance and preserve shadowed constructors; existing manual normalization can remain an explicit reviewed boundary."
     },
     {
+      "task": "rule-audit/typescript/route-declares-access",
+      "family": "typescript",
+      "ruleId": "route-declares-access",
+      "state": "pending"
+    },
+    {
       "task": "rule-audit/typescript/source-coupled-test",
       "family": "typescript",
       "ruleId": "source-coupled-test",
@@ -2381,6 +2562,14 @@
       "outcome": "Restrict reports to the nearest statically replay-named callable. Describe manual conflict-policy review, not proven idempotence: WHERE NOT EXISTS can race and INSERT OR REPLACE can delete rows."
     },
     {
+      "task": "rule-audit/typescript/store-method-repeats-entity",
+      "family": "typescript",
+      "ruleId": "store-method-repeats-entity",
+      "state": "pending",
+      "evidence": "Pinned Oxlint scenarios and a reviewed sample from two fixed consumer snapshots cover the enabled boundary.",
+      "outcome": "Stage at warning and retain the focused controls. Broader recall and field performance remain open."
+    },
+    {
       "task": "rule-audit/typescript/test-loops-over-literal-cases",
       "family": "typescript",
       "ruleId": "test-loops-over-literal-cases",
@@ -2395,6 +2584,12 @@
       "state": "complete",
       "evidence": "Three independent reviews accepted exact bare-label grammar, test scope, adjacent-prose protection and isolated whole-line removal. All 21 focused cases pass within a 121-case unchanged-owner batch, including CRLF and neighboring-code preservation. No corpus findings; fixtures supply positive evidence.",
       "outcome": "Retain the requested narrow style policy. Do not expand into behavioral prose or claim every heading is meaningless; neighboring comment owners retain distinct scopes."
+    },
+    {
+      "task": "rule-audit/typescript/timestamp-order-requires-tiebreaker",
+      "family": "typescript",
+      "ruleId": "timestamp-order-requires-tiebreaker",
+      "state": "pending"
     },
     {
       "task": "rule-audit/typescript/prefer-named-complex-return-type",
@@ -3011,6 +3206,14 @@
       "state": "pending",
       "evidence": "Focused cases cover literal and for_each roles, member and members attributes, human groups, metadata-only roles, unknown roles and members, folder grants, malformed HCL and non-Terraform files. A scan of one private infrastructure corpus reported 0 findings; its service accounts already use per-secret grants. 2026-11-15 separate severity review: see packages/standards/benchmarks/warning-severity-review-20261115.json. Recognition and autofix boundaries are preserved; native corpus findings match after severity normalization. Field-calibration completion is not claimed.",
       "outcome": "Promote to ERROR under the reviewed source policy. Enforce the existing least-privilege and secret-reference policies within statically resolved Terraform resource blocks. No IAM or secret-reference rewrite is automatic. Broader field calibration retains its existing state."
+    },
+    {
+      "task": "rule-audit/typescript/no-nullable-dependency-fallback",
+      "family": "typescript",
+      "ruleId": "no-nullable-dependency-fallback",
+      "state": "pending",
+      "evidence": "Pinned Oxlint scenarios and a reviewed sample from two fixed consumer snapshots cover the enabled boundary.",
+      "outcome": "Stage at warning and retain the focused controls. Broader recall and field performance remain open."
     },
     {
       "task": "rule-audit/typescript/no-numeric-search-param-coercion",

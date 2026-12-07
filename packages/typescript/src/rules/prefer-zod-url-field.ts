@@ -1,0 +1,43 @@
+/** @fileoverview prefer-zod-url-field — declare URL formats on URL-named Zod fields. */
+
+import { defineRule } from "../types.js";
+import { docsUrl } from "../utils/docs-url.js";
+import { isGeneratedFile } from "../utils/paths.js";
+import { ZOD_FIELD_WRAPPERS, zodObjectFields, zodObjectShape, zodSchemaChain } from "./_zod-schema.js";
+
+const NAME = "prefer-zod-url-field";
+const SUMMARY = "Validate URL-named Zod fields with a URL or path schema.";
+const URL_FIELD = /^(?:url|uri)$|(?:Url|URL|Uri|URI|_url|_uri)$/u;
+const EXEMPT_FIELD = /(?:redirect(?:_?uri|_?url)|database_?url|(?:^|_)sql_uri|sqlUri|dsn)$/iu;
+const PLAIN_STRING_CHECKS: ReadonlySet<string> = new Set([
+  ...ZOD_FIELD_WRAPPERS, "length", "max", "min", "nonempty", "toLowerCase", "toUpperCase", "trim",
+]);
+
+export default defineRule({
+  meta: {
+    type: "suggestion",
+    docs: { description: SUMMARY, url: docsUrl(NAME) },
+    schema: [],
+    messages: {
+      urlField: "Declare the accepted URL scheme for `{{field}}`, or use a named path schema for a relative URL.",
+    },
+  },
+  createOnce(context) {
+    return {
+      before() {
+        return isGeneratedFile(context, context.sourceCode.text) ? false : undefined;
+      },
+      CallExpression(node) {
+        const shape = zodObjectShape(node, context.sourceCode);
+        if (shape === null) return;
+        for (const { name, property } of zodObjectFields(shape)) {
+          if (!URL_FIELD.test(name) || EXEMPT_FIELD.test(name)) continue;
+          const chain = zodSchemaChain(property.value, context.sourceCode);
+          if (chain?.factory !== "string" ||
+            !chain.methods.every(({ name: method }) => method !== "brand" && PLAIN_STRING_CHECKS.has(method))) continue;
+          context.report({ node: property, messageId: "urlField", data: { field: name } });
+        }
+      },
+    };
+  },
+});
