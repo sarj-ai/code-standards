@@ -26,12 +26,14 @@ from sarj_python_lint.rules._comments import is_protected, split_identifier, ste
 from sarj_python_lint.rules._docstrings import (
     VALUE_MARKER_RE,
     docstring_expression,
+    is_docstring_reader as _is_docstring_reader,
     restates,
     sections,
     signature_stems,
 )
-from sarj_python_lint.rules._imports import ImportIndex
+from sarj_python_lint.rules._imports import ImportIndex, target_names as _target_names
 from sarj_python_lint.rules._paths import is_test_path
+from sarj_python_lint.rules._pytest import dunder_test_owner as _test_attribute_owner
 
 
 if TYPE_CHECKING:
@@ -95,7 +97,6 @@ _TEST_CEREMONY = (
 _CEREMONY_STEMS = frozenset(stem(word) for word in _TEST_CEREMONY)
 
 _SUMMARY_ONLY = frozenset({"summary"})
-_GETATTR_MIN_ARGS = 2
 _PYTEST = frozenset({"pytest"})
 _MESSAGE = (
     "this collected test docstring only repeats names and visible code; delete it or retain only non-obvious "
@@ -392,12 +393,6 @@ def _attribute_test_opt_outs(statements: list[ast.stmt]) -> frozenset[str]:
     return frozenset(opted_out)
 
 
-def _test_attribute_owner(node: ast.expr) -> str | None:
-    if isinstance(node, ast.Attribute) and node.attr == "__test__" and isinstance(node.value, ast.Name):
-        return node.value.id
-    return None
-
-
 def _lexical_statements(statements: list[ast.stmt]) -> Iterator[ast.stmt]:
     pending = list(reversed(statements))
     while pending:
@@ -479,26 +474,6 @@ def _direct_bound_names(statement: ast.stmt) -> set[str]:
             return set()
 
 
-def _is_docstring_reader(node: ast.Call) -> bool:
-    if not node.args:
-        return False
-    function = node.func
-    match function:
-        case ast.Name() if function.id == "help":
-            return True
-        case ast.Attribute() if function.attr in {"getdoc", "render_doc"}:
-            return True
-        case _:
-            pass
-    return (
-        isinstance(function, ast.Name)
-        and function.id == "getattr"
-        and len(node.args) >= _GETATTR_MIN_ARGS
-        and isinstance(node.args[1], ast.Constant)
-        and node.args[1].value == "__doc__"
-    )
-
-
 def _consume_scope_docstrings(
     tree: ast.Module,
     bindings: dict[str, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | None],
@@ -554,14 +529,3 @@ def _bind_docstring_owner(
             bindings[alias] = alias_owner
         case _:
             return
-
-
-def _target_names(node: ast.expr) -> set[str]:
-    match node:
-        case ast.Name():
-            return {node.id}
-        case ast.Tuple() | ast.List():
-            return {name for element in node.elts for name in _target_names(element)}
-        case _:
-            pass
-    return set()

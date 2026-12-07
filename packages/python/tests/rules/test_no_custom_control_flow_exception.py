@@ -8,6 +8,7 @@ from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze, check_source
 from sarj_python_lint.rule_base import AutofixPolicy, Severity
+from sarj_python_lint.rules import REGISTRY
 from sarj_python_lint.rules.no_custom_control_flow_exception import NoCustomControlFlowException
 
 
@@ -661,6 +662,19 @@ def test_imported_guard(tmp_path: Path, errors: str, definition: str) -> None:
     assert not finding.fixes
     assert "return contract" in finding.message
     assert "consumer" in finding.message
+
+
+def test_imported_guard_does_not_depend_on_the_rule_selection(tmp_path: Path) -> None:
+    service = _imported_project(tmp_path)
+    for index in range(600):
+        (tmp_path / f"part_{index}.py").write_text("class Value: pass\n")
+    crowded = tmp_path / "crowded.py"
+    crowded.write_text("".join(f"from part_{index} import Value as V{index}\nV{index}()\n" for index in range(600)))
+    files = [crowded, service]
+    alone = analyze([NoCustomControlFlowException.id], files)
+    selected = analyze(sorted(REGISTRY), files)
+    assert [(finding.path, finding.line) for finding in alone] == [(service, 4)]
+    assert [finding for finding in selected if finding.code == NoCustomControlFlowException.code] == alone
 
 
 @pytest.mark.parametrize(
@@ -1406,6 +1420,44 @@ def test_a_relation_between_arguments_belongs_to_the_constructing_range_type() -
     assert _check(source) == []
 
 
+_RESOLVER = (
+    "class Resolver:\n    def __init__(self, targets: list[Target], clients: dict[str, Client]) -> None:\n"
+    "        if missing := [target.name for target in targets if target.name not in clients]:\n"
+    "            msg = f'Targets without a client: {missing}'\n            raise ValueError(msg)\n"
+    "        regional = [target.region for target in targets if target.region is not None]\n"
+    "        if len(set(regional)) != len(regional):\n"
+    "            msg = f'One target per region: {[target.name for target in targets]}'\n            raise ValueError(msg)\n"
+)
+
+
+def test_walrus_coverage_and_comprehension_messages_are_constructor_guards() -> None:
+    findings = _check(_RESOLVER)
+    assert [(finding.line, "pair each element" in finding.message) for finding in findings] == [(5, True), (9, False)]
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("        regional = ", "        print(missing)\n        regional = "),
+        ("target.name not in clients", "target.name not in self.known"),
+        ("target.name not in clients", "lookup(target) not in clients"),
+    ],
+)
+def test_walrus_and_coverage_guards_need_a_local_binding_and_two_inputs(old: str, new: str) -> None:
+    [finding] = _check(_RESOLVER.replace(old, new))
+    assert "key the argument" in finding.message
+
+
+def test_a_local_built_from_several_fields_relates_them() -> None:
+    source = (
+        "from dataclasses import dataclass\n@dataclass\nclass Phones:\n    first: str\n    second: str\n"
+        "    def __post_init__(self) -> None:\n        phones = {self.first, self.second}\n"
+        "        if len(phones) != 2:\n            raise ValueError('distinct phones')\n"
+    )
+    assert _check(source) == []
+    assert len(_check(source.replace("{self.first, self.second}", "{self.first}"))) == 1
+
+
 def _project(tmp_path: Path, files: dict[str, str]) -> list[Diagnostic]:
     (tmp_path / "pyproject.toml").write_text("[project]\nname = 'fixture'\nversion = '0.0.0'\n")
     package = tmp_path / "app"
@@ -1540,3 +1592,16 @@ def test_sibling_handlers_translate_first_party_outcomes_into_responses() -> Non
 )
 def test_sibling_translation_needs_distinct_fixed_first_party_outcomes(old: str, new: str) -> None:
     assert not [finding for finding in _check(_PROBE.replace(old, new)) if "reach this boundary" in finding.message]
+
+
+def test_sibling_translations_in_a_service_module_belong_to_sarj610() -> None:
+    source = (
+        "from fastapi import HTTPException\nclass Missing(Exception): pass\nclass Shipped(Exception): pass\n"
+        "def load(key: str) -> str: ...\n"
+        "def handle(key: str) -> str:\n    try:\n        return load(key)\n"
+        "    except Missing:\n        raise HTTPException(status_code=404, detail='missing') from None\n"
+        "    except Shipped:\n        raise HTTPException(status_code=409, detail='shipped') from None\n"
+    )
+    translated = [finding for finding in _check(source) if "Review the return contract for" in finding.message]
+    assert [finding.line for finding in translated] == [6]
+    assert not [finding for finding in _check(source, Path("app/services/orders.py")) if finding.line == 6]

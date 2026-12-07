@@ -9,6 +9,8 @@ from sarj_python_lint.rules._imports import TYPING_SOURCES
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from sarj_python_lint._file_context import PythonFileContext
 
 
@@ -29,26 +31,111 @@ def flattened_union_diagnostics(context: PythonFileContext, code: str) -> list[D
         return []
     classes = {node.name: _fields(node) for node in tree.body if isinstance(node, ast.ClassDef)}
     unions = [union for node in tree.body if (union := _declared_union(node, classes, context)) is not None]
+    laundered = _laundered(tree, {union.name for union in unions})
     return [
         Diagnostic(context.path, node.lineno, node.col_offset + 1, code, message, severity=Severity.ERROR)
         for node in tree.body
         if isinstance(node, ast.ClassDef) and not context.suppressions.is_suppressed(node.lineno, code)
-        if (message := _flattening(node.name, classes[node.name], unions, context)) is not None
+        if (message := _flattening(node.name, classes[node.name], unions, laundered, context)) is not None
     ]
 
 
-def _flattening(name: str, fields: dict[str, ast.expr], unions: list[_Union], context: PythonFileContext) -> str | None:
+def _flattening(
+    name: str,
+    fields: dict[str, ast.expr],
+    unions: list[_Union],
+    laundered: dict[str, set[str]],
+    context: PythonFileContext,
+) -> str | None:
     for union in unions:
-        if name in union.variants or set(fields) != {field for members in union.variants.values() for field in members}:
+        dumped = union.name in laundered.get(name, set())
+        same = set(fields) == {field for members in union.variants.values() for field in members}
+        if name in union.variants or not (same or dumped):
             continue
         if (field := _dependent_field(fields, union, context)) is not None:
-            owners = ", ".join(f"`{variant}`" for variant, members in union.variants.items() if field in members)
-            return (
-                f"`{name}` flattens the tagged union `{union.name}`: `{field}` is required in {owners} and absent "
-                f"from the other variants, yet nullable for every `{union.tag}` here. Expose `{union.name}` instead "
-                "of a flat copy whose optional fields admit states the variants rule out."
-            )
+            return _message(name, union, field, laundered=dumped and not same)
     return None
+
+
+def _message(name: str, union: _Union, field: str, *, laundered: bool) -> str:
+    owners = ", ".join(f"`{variant}`" for variant, members in union.variants.items() if field in members)
+    subject = "is validated from a `model_dump()` of" if laundered else "flattens"
+    return (
+        f"`{name}` {subject} the tagged union `{union.name}`: `{field}` is required in {owners} and "
+        f"absent from the other variants, yet nullable for every `{union.tag}` here. Expose `{union.name}` "
+        "instead of a flat copy whose optional fields admit states the variants rule out."
+    )
+
+
+def _laundered(tree: ast.Module, unions: set[str]) -> dict[str, set[str]]:
+    returns = {
+        node.name: node.returns.id
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        and isinstance(node.returns, ast.Name)
+        and node.returns.id in unions
+    }
+    found: dict[str, set[str]] = {}
+    for function in ast.walk(tree):
+        if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
+            for flat, union in _validated(function, _typed_names(function, unions, returns), returns):
+                found.setdefault(flat, set()).add(union)
+    return found
+
+
+def _validated(
+    function: ast.FunctionDef | ast.AsyncFunctionDef, typed: dict[str, str], returns: dict[str, str]
+) -> Iterator[tuple[str, str]]:
+    for node in ast.walk(function):
+        match node:
+            case ast.Call(func=ast.Attribute(value=ast.Name(id=flat), attr="model_validate"), args=[payload, *_]):
+                for source in _dumped(payload):
+                    if (union := _source_union(source, typed, returns)) is not None:
+                        yield flat, union
+            case _:
+                pass
+
+
+def _dumped(payload: ast.expr) -> list[ast.expr]:
+    match payload:
+        case ast.Call(func=ast.Attribute(value=source, attr="model_dump")):
+            return [source]
+        case ast.Dict(keys=keys, values=values):
+            return [source for key, value in zip(keys, values, strict=True) if key is None for source in _dumped(value)]
+        case _:
+            return []
+
+
+def _typed_names(
+    function: ast.FunctionDef | ast.AsyncFunctionDef, unions: set[str], returns: dict[str, str]
+) -> dict[str, str]:
+    arguments = function.args
+    typed = {
+        argument.arg: argument.annotation.id
+        for argument in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs)
+        if isinstance(argument.annotation, ast.Name) and argument.annotation.id in unions
+    }
+    for node in ast.walk(function):
+        match node:
+            case ast.AnnAssign(target=ast.Name(id=name), annotation=ast.Name(id=union)) if union in unions:
+                typed[name] = union
+            case ast.Assign(targets=[ast.Name(id=name)], value=ast.Call(func=ast.Name(id=producer))) if (
+                producer in returns
+            ):
+                typed[name] = returns[producer]
+            case _:
+                pass
+    return typed
+
+
+def _source_union(source: ast.expr, typed: dict[str, str], returns: dict[str, str]) -> str | None:
+    match source:
+        case ast.Call(func=ast.Name(id=producer)):
+            return returns.get(producer)
+        case ast.Name(id=name):
+            return typed.get(name)
+        case _:
+            return None
 
 
 def _dependent_field(fields: dict[str, ast.expr], union: _Union, context: PythonFileContext) -> str | None:

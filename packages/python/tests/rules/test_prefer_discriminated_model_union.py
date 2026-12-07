@@ -547,7 +547,7 @@ _CASES = (
     ),
     (
         "unrelated-suppression",
-        _BASE.replace("self.address is None:", "self.address is None:  # sarj-noqa: SARJ435 -- independent advisory"),
+        _BASE.replace("self.address is None:", "self.address is None:  # sarj-noqa: SARJ542 -- independent advisory"),
         True,
     ),
 )
@@ -568,7 +568,7 @@ def test_labeled_domain_states(label: str, source: str, *, matches: bool) -> Non
 
 def test_native_spec_and_public_examples() -> None:
     assert _PROBLEM.bad_examples == (_BASE,)
-    assert verify_native_rule(PreferDiscriminatedModelUnion, analyze) == 10
+    assert verify_native_rule(PreferDiscriminatedModelUnion, analyze) == 11
 
 
 def test_multiple_variant_requirements_produce_one_model_review() -> None:
@@ -905,7 +905,6 @@ def test_nearby_type_rules_keep_one_deterministic_model_review() -> None:
         "prefer-str-enum",
         "prefer-nominal-id-types",
         "prefer-match-assert-never",
-        "typed-error-reasons",
     )
     for order in (selectors, tuple(reversed(selectors))):
         rules = [REGISTRY[name]() for name in order]

@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._api_contract import call_argument as _argument
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._route_shapes import http_status
 
@@ -122,13 +123,6 @@ def exposes_exception_text(call: ast.Call, context: PythonFileContext) -> bool:
     return http_status(_argument(call, 0, "status_code")) == _SERVER_ERROR and _leaks(
         _argument(call, 1, "detail"), _handler_names(call, context.parents), context.imports, context.parents
     )
-
-
-def _argument(call: ast.Call, position: int, name: str) -> ast.expr | None:
-    keyword = next((keyword.value for keyword in call.keywords if keyword.arg == name), None)
-    if keyword is not None:
-        return keyword
-    return call.args[position] if len(call.args) > position else None
 
 
 def _handler_names(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> frozenset[str]:
