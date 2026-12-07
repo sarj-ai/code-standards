@@ -29,7 +29,6 @@ _PROMOTED_RULES = (
     "no-fixed-sleep-in-loop",
     "require-injectable-retry-sleep",
     "prefer-pytest-fixture-injection",
-    "repeated-unimplemented-test-contract",
     "no-docstring-type-restatement",
     "prefer-module-level-constant",
     "prefer-regex-fullmatch",

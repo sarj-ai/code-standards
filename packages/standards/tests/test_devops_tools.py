@@ -308,7 +308,7 @@ def test_mise_resolves_backend_archive_layout_without_installing(
         return ProcessOutput(0, f"{executable}\n", "")
 
     result = devops_tools._mise_tool(tool, root=tmp_path, runner=FakeProcessExecutor(resolve))  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- focused native locator contract, separate from unchanged attestation protocol.
-    assert result.executable == executable.resolve()
+    assert result.tool.executable == executable.resolve()
     assert calls == [
         (str(mise), "--no-config", "--no-env", "--no-hooks", "where", reference),
         (str(mise), "--no-config", "--no-env", "--no-hooks", "which", "--tool", reference, name),

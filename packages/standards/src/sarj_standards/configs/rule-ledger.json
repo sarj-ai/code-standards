@@ -36,6 +36,7 @@
       "docstring-returns-restate-signature",
       "duplicate-adjacent-exception-handler",
       "duplicate-closed-pure-helper",
+      "duplicate-module-helper",
       "duplicate-pytest-fixture-params",
       "excessive-commentary",
       "exit-stack-requires-lifecycle-owner",
@@ -60,6 +61,8 @@
       "no-before-validator-input-mutation",
       "no-blanket-suppression",
       "no-broad-keyword-capture",
+      "no-call-recording-double",
+      "no-collaborator-factory-parameter",
       "no-comment-cruft",
       "no-conflicting-pydantic-alias-validation",
       "no-conftest-test-module-import",
@@ -71,6 +74,7 @@
       "no-database-programmability",
       "no-defaulted-environment-setting",
       "no-delete-statement",
+      "no-dict-literal-from-dict",
       "no-discarded-tagged-outcome",
       "no-discarded-validation-result",
       "no-docstring-type-restatement",
@@ -78,6 +82,7 @@
       "no-dunder-all",
       "no-duplicate-dunder-all-entry",
       "no-duplicate-field-validator-body",
+      "no-duplicate-type-alias",
       "no-dynamic-builtins",
       "no-eager-asyncio-task-fanout",
       "no-enum-literal-comparison",
@@ -87,6 +92,7 @@
       "no-fastapi-on-event",
       "no-file-level-escape-hatch-suppression",
       "no-first-party-private-import",
+      "no-fixed-message-property-on-model",
       "no-fixed-sleep-before-assert",
       "no-fixed-sleep-in-loop",
       "no-folded-bad-request-not-found",
@@ -104,7 +110,6 @@
       "no-invalid-argument-name-suppression",
       "no-invalid-pydantic-bypass",
       "no-invalid-pydantic-validator-return",
-      "no-isinstance-type-error-guard",
       "no-loguru-exc-info",
       "no-loguru-printf-format",
       "no-magic-arithmetic",
@@ -114,9 +119,11 @@
       "no-nested-pydantic-field-validator",
       "no-nominal-rebrand",
       "no-nonlocal-statement",
+      "no-nullable-collaborator",
       "no-nullable-dependency-fallback",
       "no-offset-pagination",
       "no-partial-type-is",
+      "no-per-call-client",
       "no-per-call-http-client",
       "no-per-call-type-adapter",
       "no-positional-psycopg-row-escape",
@@ -126,6 +133,7 @@
       "no-psycopg-execution-outside-injected-owner",
       "no-pydantic-validation-opt-out",
       "no-pydantic-validator-decorator",
+      "no-raising-protocol-method",
       "no-random-uuid-in-sql",
       "no-raw-connection-in-tests",
       "no-raw-source-text-test-oracle",
@@ -155,6 +163,7 @@
       "no-test-comments",
       "no-test-method-grafting",
       "no-trailing-numeric-unit-assignment-comment",
+      "no-unimplemented-test-double",
       "no-unique-violation-message-match",
       "no-unknown-pydantic-validator-field",
       "no-unnecessary-docstring",
@@ -166,6 +175,7 @@
       "no-vague-suppression-description",
       "no-value-error-forwarder",
       "no-whole-request-response-payload-in-log",
+      "no-wide-interface",
       "no-work-verb-get-route",
       "numeric-literal-separators",
       "opaque-parametrize-case-needs-id",
@@ -213,7 +223,6 @@
       "prefer-or-pattern",
       "prefer-outcome-variants",
       "prefer-precise-object-contract",
-      "prefer-pydantic-field-bounds",
       "prefer-pydantic-json-value",
       "prefer-pydantic-model-assertion",
       "prefer-pytest-dependency-fixtures",
@@ -229,13 +238,14 @@
       "prefer-self-type-annotation",
       "prefer-semantic-temporal-types",
       "prefer-set-isdisjoint",
+      "prefer-shared-nonempty-str",
       "prefer-single-parametrize-contract",
       "prefer-single-psycopg-cursor",
       "prefer-str-enum",
       "prefer-struct-over-namedtuple",
       "prefer-typed-cli",
-      "prefer-typed-mapping-get",
       "prefer-typed-settings-field",
+      "prefer-url-field-type",
       "prefer-validated-uuid-comparison",
       "prefer-walrus-awaited-none-guard",
       "prefer-walrus-comprehension-filter",
@@ -254,7 +264,6 @@
       "repeated-kwarg-heavy-call-in-test",
       "repeated-static-call-cases",
       "repeated-test-composition",
-      "repeated-unimplemented-test-contract",
       "replay-contract-insert-requires-duplicate-policy",
       "require-constrained-api-integer",
       "require-exp-on-jwt-decode",
@@ -282,6 +291,7 @@
       "store-field-update-reuses-upsert",
       "store-get-delegates-to-bulk-read",
       "store-insert-requires-explicit-conflict-policy",
+      "store-method-repeats-entity",
       "subprocess-kill-without-reap",
       "test-without-explicit-oracle",
       "timestamp-order-requires-tiebreaker",
@@ -417,6 +427,7 @@
       "no-numeric-search-param-coercion",
       "no-offset-pagination",
       "no-one-sided-normalized-comparison",
+      "no-open-status-comparison",
       "no-oxlint-directive",
       "no-partial-type-predicate",
       "no-password-get-form",
@@ -698,7 +709,6 @@
       "SARJ487",
       "SARJ488",
       "SARJ489",
-      "SARJ490",
       "SARJ491",
       "SARJ492",
       "SARJ493",
@@ -740,7 +750,6 @@
       "SARJ532",
       "SARJ533",
       "SARJ534",
-      "SARJ535",
       "SARJ536",
       "SARJ537",
       "SARJ538",
@@ -785,7 +794,6 @@
       "SARJ578",
       "SARJ579",
       "SARJ580",
-      "SARJ582",
       "SARJ583",
       "SARJ584",
       "SARJ585",
@@ -814,12 +822,25 @@
       "SARJ614",
       "SARJ615",
       "SARJ618",
-      "SARJ619",
       "SARJ620",
       "SARJ621",
       "SARJ624",
       "SARJ625",
-      "SARJ631"
+      "SARJ631",
+      "SARJ632",
+      "SARJ633",
+      "SARJ634",
+      "SARJ635",
+      "SARJ643",
+      "SARJ644",
+      "SARJ645",
+      "SARJ730",
+      "SARJ750",
+      "SARJ751",
+      "SARJ752",
+      "SARJ753",
+      "SARJ754",
+      "SARJ760"
     ],
     "sql": [
       "SARJ101",
@@ -1370,6 +1391,13 @@
       "note": "Removed in sarj-python-lint 0.88.0: preserve raw wire-contract assertions; model validation can hide missing fields, coercion, and unexpected fields. Remove this rule from explicit selections."
     },
     {
+      "id": "SARJ490",
+      "kind": "code",
+      "status": "removed",
+      "replacement": null,
+      "note": "Remove this selector or suppression. Replace handwritten fakes that stub contract methods with create_autospec(Contract, instance=True, spec_set=True); SARJ753 no-unimplemented-test-double now reports them."
+    },
+    {
       "id": "SARJ499",
       "kind": "code",
       "status": "renamed",
@@ -1382,6 +1410,13 @@
       "status": "renamed",
       "replacement": "SARJ560",
       "note": "Replace SARJ518 suppressions and baselines with SARJ560; no-psycopg-execution-in-loop owns the same findings."
+    },
+    {
+      "id": "SARJ535",
+      "kind": "code",
+      "status": "removed",
+      "replacement": null,
+      "note": "Use SARJ521 for fixed-field mapping reads. Remove this selector or suppression for computed-key lookups, which no longer report."
     },
     {
       "id": "SARJ546",
@@ -1398,11 +1433,25 @@
       "note": "Unreleased layout advisory withdrawn; stacked pytest axes remain supported. Remove SARJ581 selections from unpublished candidates; there is no replacement."
     },
     {
+      "id": "SARJ582",
+      "kind": "code",
+      "status": "renamed",
+      "replacement": "SARJ618",
+      "note": "SARJ618 (no-pydantic-validator-decorator) reports the same model validator at error and names the field bound to declare; replace SARJ582 suppressions and baselines with SARJ618."
+    },
+    {
       "id": "SARJ609",
       "kind": "code",
       "status": "removed",
       "replacement": null,
       "note": "Strict validation is a model-specific choice; remove this rule selector or suppression and configure Pydantic strictness where required."
+    },
+    {
+      "id": "SARJ619",
+      "kind": "code",
+      "status": "removed",
+      "replacement": null,
+      "note": "Remove this selector or suppression. Keep TypeError guards that validate untrusted input and express owned contracts in their annotations."
     },
     {
       "id": "add-constraint-not-valid",
@@ -1678,6 +1727,13 @@
       "note": "Removed in sarj-python-lint 0.37.0. Delete the `sarj-no-implicit-attribute-access` pre-commit hook; there is no replacement."
     },
     {
+      "id": "no-isinstance-type-error-guard",
+      "kind": "python",
+      "status": "removed",
+      "replacement": null,
+      "note": "Remove this selector or suppression. Keep TypeError guards that validate untrusted input and express owned contracts in their annotations."
+    },
+    {
       "id": "no-isinstance-union-chain",
       "kind": "python",
       "status": "removed",
@@ -1860,6 +1916,13 @@
       "note": "Replace sarj-prefer-psycopg-executemany with sarj-no-psycopg-execution-in-loop before upgrading."
     },
     {
+      "id": "prefer-pydantic-field-bounds",
+      "kind": "python",
+      "status": "renamed",
+      "replacement": "no-pydantic-validator-decorator",
+      "note": "SARJ618 (no-pydantic-validator-decorator) reports the same model validator at error and names the field bound to declare; replace SARJ582 suppressions and baselines with SARJ618."
+    },
+    {
       "id": "prefer-pytest-case-table",
       "kind": "python",
       "status": "removed",
@@ -1886,6 +1949,13 @@
       "status": "removed",
       "replacement": null,
       "note": "Remove this hook from pre-commit; numeric durations are required by common SDK, protocol, serialization, timeout, TTL, and metrics boundaries, so syntax cannot require timedelta without widespread false positives. There is no replacement."
+    },
+    {
+      "id": "prefer-typed-mapping-get",
+      "kind": "python",
+      "status": "removed",
+      "replacement": null,
+      "note": "Use SARJ521 for fixed-field mapping reads. Remove this selector or suppression for computed-key lookups, which no longer report."
     },
     {
       "id": "prefer-walrus-none-guard",
@@ -1921,6 +1991,13 @@
       "status": "renamed",
       "replacement": "repeated-static-call-cases",
       "note": "Replace sarj-repeated-static-call-assertions with sarj-repeated-static-call-cases before upgrading."
+    },
+    {
+      "id": "repeated-unimplemented-test-contract",
+      "kind": "python",
+      "status": "removed",
+      "replacement": null,
+      "note": "Remove this selector or suppression. Replace handwritten fakes that stub contract methods with create_autospec(Contract, instance=True, spec_set=True); SARJ753 no-unimplemented-test-double now reports them."
     },
     {
       "id": "replay-named-store-insert-requires-duplicate-policy",

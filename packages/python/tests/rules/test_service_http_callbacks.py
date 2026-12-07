@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 @dataclass(frozen=True, slots=True)
 class ProjectFixture:
     rule: RequireExplicitServiceContract
-    path: "Path"
+    path: Path
 
 
 _PROVIDER = """\

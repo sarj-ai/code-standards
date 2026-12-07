@@ -132,8 +132,7 @@ def _runtime_annotation_consumer(node: ast.AST, semantics: AnnotationSemantics) 
         return True
     if not isinstance(node, ast.Call):
         return False
-    qualified = semantics.imports.resolved_qualified_name(node.func)
-    return qualified in {
+    return semantics.imports.resolved_qualified_name(node.func) in {
         "pydantic.TypeAdapter",
         "pydantic.type_adapter.TypeAdapter",
         "pydantic.validate_call",

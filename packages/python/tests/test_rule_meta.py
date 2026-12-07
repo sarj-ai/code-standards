@@ -47,6 +47,11 @@ _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("prefer-match-type-dispatch", "single-optional-update-match"): Severity.WARNING,
     ("prefer-match-type-dispatch", "single-type-checks"): Severity.WARNING,
     ("prefer-str-enum", "compared-record-field"): Severity.WARNING,
+    ("prefer-typed-settings-field", "enum-default-erased"): Severity.WARNING,
+    ("prefer-typed-settings-field", "unbounded-model-measurement"): Severity.WARNING,
+    ("prefer-typed-settings-field", "raw-token-default"): Severity.WARNING,
+    ("prefer-typed-settings-field", "raw-dataclass-token-default"): Severity.WARNING,
+    ("prefer-semantic-temporal-types", "numeric-settings-instant"): Severity.WARNING,
 }
 
 _RENAMED_RULES = {

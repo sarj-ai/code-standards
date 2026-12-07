@@ -527,8 +527,7 @@ def _mapped_literal(node: ast.Constant, source: str) -> SQLLiteral | None:
         return None
     opening = header[0]
     quote_length = 3 if opening.endswith(('"""', "'''")) else 1
-    body = segment[len(opening) : -quote_length]
-    if body.replace("\r\n", "\n").replace("\r", "\n") != node.value:
+    if segment[len(opening) : -quote_length].replace("\r\n", "\n").replace("\r", "\n") != node.value:
         return None
     return SQLLiteral(node.value, node.lineno, _source_column(node, source) + len(opening))
 

@@ -143,8 +143,7 @@ def _broad_pyright(tail: str, *, configuration: bool) -> bool:
         return _SCOPED_IGNORE.match(tail) is None
     if not configuration:
         return False
-    options = tail.split("--", 1)[0].split("—", 1)[0].split(",")
-    for raw in options:
+    for raw in tail.split("--", 1)[0].split("—", 1)[0].split(","):
         option = raw.strip()
         if option in _WEAKER_MODES:
             return True

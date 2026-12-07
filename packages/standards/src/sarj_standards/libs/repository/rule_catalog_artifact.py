@@ -154,8 +154,7 @@ def selector_index(path: Path = RULE_CATALOG) -> SelectorIndex:
             msg = f"shipped rule catalog rule {key!r} aliases its canonical selector"
             raise ValueError(msg)
         for selector in (key, *historical):
-            previous = canonical_by_selector.setdefault(selector, key)
-            if previous != key:
+            if canonical_by_selector.setdefault(selector, key) != key:
                 msg = f"shipped rule catalog selector {selector!r} is ambiguous"
                 raise ValueError(msg)
         aliases_by_canonical[key] = historical
@@ -469,8 +468,7 @@ def build(
     from sarj_standards.libs.linting import textlint  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.linting only when this selected operation executes.
 
     resolved = root.resolve()
-    inventory = rule_inventory_artifact.build(resolved)
-    raw_rules = inventory["rules"]
+    raw_rules = rule_inventory_artifact.build(resolved)["rules"]
     if not _is_array(raw_rules):
         msg = "rule inventory rules must be an array"
         raise TypeError(msg)

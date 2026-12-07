@@ -321,8 +321,7 @@ class PreferSelfTypeAnnotation(Rule):
                         )
                     )
 
-        visitor = ClassVisitor()
-        visitor.visit(tree)
+        ClassVisitor().visit(tree)
 
         return sorted(diags, key=lambda d: (d.line, d.col))
 

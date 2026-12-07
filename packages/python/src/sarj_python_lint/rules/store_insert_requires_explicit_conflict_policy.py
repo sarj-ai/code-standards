@@ -45,7 +45,7 @@ class StoreInsertRequiresExplicitConflictPolicy(Rule):
         default_level=Severity.WARNING,
         summary="Declare SQL conflict behavior for store INSERT statements, including fixture writes.",
         rationale="A visible SQL conflict policy makes retry and fixture behavior reviewable at the write boundary. Plain INSERT can intentionally reject duplicates; record that contract with an exact rule exception.",
-        remediation="Declare the intended ON CONFLICT behavior, or add an exact SARJ547 exception explaining why duplicate rejection, append-only insertion, or deliberately invalid fixture data is required. Preserve uniqueness, errors, return shape and transaction behavior; DO NOTHING is not an automatic replacement.",
+        remediation="Declare the intended ON CONFLICT behavior, or add an exact SARJ547 exception explaining why duplicate rejection, append-only insertion, or deliberately invalid fixture data is required. With RETURNING, DO NOTHING returns no row for a conflicting input: use DO UPDATE ... RETURNING to get every row back, or compute conflicts as the inputs missing from a DO NOTHING RETURNING result. Preserve uniqueness, errors, return shape and transaction behavior; DO NOTHING is not an automatic replacement.",
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
@@ -95,7 +95,7 @@ class StoreInsertRequiresExplicitConflictPolicy(Rule):
                 query.node.col_offset + 1,
             ) in replay_positions:
                 continue
-            if not _requires_explicit_conflict_policy(query.statement):
+            if (returning := _missing_policy_returns_rows(query.statement)) is None:
                 continue
             node = query.node
             findings[node.lineno, node.col_offset] = Diagnostic(
@@ -103,10 +103,36 @@ class StoreInsertRequiresExplicitConflictPolicy(Rule):
                 node.lineno,
                 node.col_offset + 1,
                 self.code,
-                "This store INSERT has no ON CONFLICT clause; choose SQL conflict behavior or explain intentional duplicate failure or invalid fixture data in an exact SARJ547 exception. Preserve the original error and transaction contract.",
+                _RETURNING_ADVICE if returning else _PLAIN_ADVICE,
                 severity=Severity.WARNING,
             )
         return sorted(findings.values(), key=lambda finding: (finding.line, finding.col))
+
+
+_PLAIN_ADVICE = (
+    "This store INSERT has no ON CONFLICT clause. When the row has a natural or unique key, make the write "
+    "idempotent: ON CONFLICT (key) DO NOTHING if a replay should be a no-op, or DO UPDATE SET col = EXCLUDED.col "
+    "if the latest write should win. When a duplicate must fail (an append-only row, a fresh generated key, or a "
+    "reported conflict), add an exact SARJ547 exception saying so."
+)
+_RETURNING_ADVICE = (
+    "This store INSERT has no ON CONFLICT clause. It uses RETURNING, and DO NOTHING returns no row on conflict: "
+    "use ON CONFLICT (key) DO UPDATE SET col = EXCLUDED.col RETURNING to get every row back, or DO NOTHING "
+    "RETURNING and treat the inputs missing from the result as the existing rows when the caller must tell them "
+    "apart. When a duplicate must fail (an append-only row, a fresh generated key, or a reported conflict), add an "
+    "exact SARJ547 exception saying so."
+)
+
+
+def _missing_policy_returns_rows(statement: exp.Expr) -> bool | None:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- parser types load only for recovered SQL queries.
+
+    if not _requires_explicit_conflict_policy(statement):
+        return None
+    return any(
+        insert.args.get("conflict") is None and insert.args.get("returning") is not None
+        for insert in statement.find_all(exp.Insert)
+    )
 
 
 def _requires_explicit_conflict_policy(statement: exp.Expr) -> bool:

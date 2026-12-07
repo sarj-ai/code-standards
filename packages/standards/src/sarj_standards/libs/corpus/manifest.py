@@ -96,8 +96,7 @@ def load_private_overlay(path: Path) -> CorpusManifest:
     if is_link_like(path) or not path.is_file():
         msg = "private corpus overlay must be a regular non-symlink file"
         raise ValueError(msg)
-    mode = stat.S_IMODE(path.stat().st_mode)
-    if mode & 0o077:
+    if stat.S_IMODE(path.stat().st_mode) & 0o077:
         msg = "private corpus overlay must be owner-readable only (chmod 600)"
         raise PermissionError(msg)
     return _load(path, expect_private=True)

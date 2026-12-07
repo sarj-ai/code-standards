@@ -18,6 +18,8 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._local_source import LocalSourceFacts
 from sarj_python_lint.rules._native_object_contracts import builtin_object, builtin_symbol
 from sarj_python_lint.rules._opaque_contracts import REFINEMENT_TYPES, OpaqueContractFacts
+from sarj_python_lint.rules._paths import is_test_path
+from sarj_python_lint.rules._test_composition import direct_nodes
 from sarj_python_lint.rules.require_pydantic_for_mapping_shape import MappingShapeFacts
 
 
@@ -29,6 +31,10 @@ if TYPE_CHECKING:
 
 _TYPING = frozenset({"typing", "typing_extensions"})
 _MAX_TYPE_DEPTH = 32
+_MAX_VALUE_DEPTH = 8
+_SCALAR_TYPES = (str, bytes, bool, int, float, complex)
+_SCALAR_TYPE_NAMES = frozenset({"str", "bytes", "bool", "int", "float", "complex"})
+_PAIR = 2
 _FRAMEWORK_METHODS = frozenset(
     {"__eq__", "__ne__", "__hash__", "__get_pydantic_core_schema__", "__get_pydantic_json_schema__", "model_post_init"}
 )
@@ -41,29 +47,24 @@ class PreferPreciseObjectContract(Rule):
     documentation = RuleDocumentation(
         default_level=Severity.ERROR,
         summary="Use a precise type for declared application contracts instead of object.",
-        rationale="An object annotation hides the operations and data the caller actually supplies. It often spreads casts and handwritten shape checks into consumers.",
-        remediation="Use a concrete domain type, Protocol, TypeVar, Pydantic model or JsonValue as appropriate. Importer callables return types.ModuleType. Keep object for genuinely opaque Python values and raw validation boundaries with an explained local exception when necessary; never replace it with Any or a cast.",
+        rationale="When code builds a closed record or requires the type of a named field, an object annotation erases a contract the application already knows.",
+        remediation="Declare the known type, a named record or a narrow Protocol. Keep object at opaque interfaces and raw validation boundaries.",
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.SAFE,
         limitations=(
-            "Safe fixes narrow only a bare builtin object return annotation to builtin str for a closed private nested synchronous helper returning one exact string literal, with every call used directly as an if test and all containing return contracts explicit. Existing inert/metadata/binding proofs must hold; public/domain/container/parameter/model contracts and other result uses remain review-only.",
-            "Checks builtin object in function signatures and class field annotations, including supported containers, callables, optional unions and quoted annotations. Local opaque values, object() sentinels, Literal/Annotated metadata, framework hooks, proven override signatures, and registered raw Pydantic callbacks are excluded. Functions that directly validate an object parameter through a source-visible BaseModel, BaseSettings or RootModel model_validate call, positionally or with obj=, retain that raw boundary. JSON text inputs still require a text or byte contract. Aliases must resolve to their source declaration and their bodies use definition scope. Alias graphs are bounded and shared branches reuse their facts. Imported or shadowed application types named object are preserved. Genuine opaque public contracts can use an explained exact-code exception; narrowing outside the exact private truthiness-only subset remains manual.",
-            "An import-proven TypeGuard or TypeIs retains bare object on its guarded positional parameter and unchecked object slots in its declared refinement result; other object parameters remain checked. Guard correctness belongs to the type-guard rules. Universal type[object] class contracts and the return of a canonical module-level PEP 562 __getattr__ hook retain their opaque runtime contracts.",
-            "Ordinary raw validators retain object inputs tied to builtin isinstance, exact builtin type comparisons or an actual source-resolved TypeGuard/TypeIs through rejecting branches, actual type/refinement assertions, accepting terminal branches with a rejecting fallback, or conditional expressions. Stable projections from containers with unchecked value slots retain their raw root contract when those values are validated. Source-visible local and imported validators may delegate those inputs and raw results; precise result narrowing does not justify a bare object output. Related unchecked mapping projections and transforms retain unknown values; import-proven native parsers and JSONDecoder preserve raw outputs. Universal builtin and stdlib interoperation may retain raw inputs. Independent object parameters, domain constructors and unproven parser names remain checked. Source resolution and dataflow use a bounded per-file proof cache, captured source inputs and cycle guards; rebinding, decorators and namespace mutation invalidate delegated proof.",
-            "Native opaque contracts include canonical ast.Constant.value reads and captures, FunctionType invocations, identity-only inputs and sys.getrefcount. Actual exec/eval globals and locals retain unknown values only through bounded native dict construction and alias flow; unrelated dictionaries and source domain factories do not borrow that ownership. Stub property returns on an import-proven runtime_checkable Protocol retain unchecked incoming attributes. Generic callable results, ordinary Protocol methods, application properties and unused parameters remain checked.",
-            "Raw input unions may include scalar or None branches; only genuine unchecked container branches seed raw projections. Mapping consumers that inspect only keys retain uninspected value slots. Projected aliases require simple statement dominance, and precise active guards permit typed consumption after validation. Native namespace output reads require a preceding direct function-scope execution and abstain after authored mutations. Benign builtins imports do not hide builtin object contracts; explicit object shadowing and source-visible object mutations remain outside scope.",
-            "An import-proven Iterable of unchecked values retains its raw element contract when every input use is a direct synchronous iteration and every reachable element read directly enters source-proven Pydantic model_validate. Deferred closures, rebinding, other iterator/element uses, unknown model providers and JSON-text parsers do not establish that boundary.",
-            "Rejecting branches may end in a stable source-visible synchronous helper whose body ends with an unconditional raise and contains no return or yield path. Names and NoReturn annotations alone do not establish termination; decorated, mutated, asynchronous, generator and returning helpers remain unknown.",
+            "Requires positive source evidence at function signatures or class fields. Recognizes fixed-key records, fixed-length tuple results, finite scalar results and named mapping reads that require a precise scalar. Direct pytest parameters can get their shape from literal records with a shared field.",
+            "Return proof covers every reachable result and follows isolated assignments. Dynamic keys, opaque results and forwarding alone do not establish an application contract. Functions passed as callbacks, existing raw validation boundaries and framework contracts retain their unchecked signatures.",
+            "Safe fixes narrow only a bare builtin object return annotation to builtin str for a closed private nested synchronous helper returning one exact string literal, with every call used directly as an if test and all containing return contracts explicit.",
         ),
         examples=(
             RuleExample(
-                example_id="opaque-importer",
-                title="The importer erases its module result",
+                example_id="owned-record",
+                title="The producer erases a known record shape",
                 outcome=ExampleOutcome.MATCH,
                 files=(
                     ExampleFile.python(
                         "app.py",
-                        "from collections.abc import Callable\ndef load(import_module: Callable[[str], object]): ...\n",
+                        "def receipt() -> dict[str, object]:\n    return {'accepted': True, 'id': 'call'}\n",
                     ),
                 ),
                 focus_path=PurePosixPath("app.py"),
@@ -71,13 +72,13 @@ class PreferPreciseObjectContract(Rule):
                 public=True,
             ),
             RuleExample(
-                example_id="module-contract",
-                title="A module result has its standard type",
+                example_id="opaque-input",
+                title="The parser checks an unknown input",
                 outcome=ExampleOutcome.NO_MATCH,
                 files=(
                     ExampleFile.python(
                         "app.py",
-                        "from collections.abc import Callable\nfrom types import ModuleType\ndef load(import_module: Callable[[str], ModuleType]): ...\n",
+                        "def parse(raw: object) -> str:\n    if not isinstance(raw, str):\n        raise TypeError\n    return raw\n",
                     ),
                 ),
                 focus_path=PurePosixPath("app.py"),
@@ -131,37 +132,28 @@ class PreferPreciseObjectContract(Rule):
         facts = MappingShapeFacts(context)
         if facts.provenance.wildcard:
             return []
-        findings: list[Diagnostic] = []
         opaque = OpaqueContractFacts(
             context, facts, local_source=LocalSourceFacts(source_inputs=context.session.source_inputs)
         )
-        for owner, annotation in _contracts(context):
-            if not _has_object(annotation, context, facts, at=annotation):
-                continue
-            function = owner if isinstance(owner, ast.FunctionDef | ast.AsyncFunctionDef) else None
-            if function is not None:
-                if _framework(function, context) or facts.raw_boundary(annotation):
-                    continue
-                if (
-                    _refinement_boundary(function, annotation, context, facts)
-                    or _module_getattr_result(function, annotation, context)
-                    or opaque.owns(function, annotation)
-                ):
-                    continue
-            findings.append(
-                Diagnostic(
-                    context.path,
-                    annotation.lineno,
-                    annotation.col_offset + 1,
-                    self.code,
-                    "Replace object with the actual domain type, a narrow Protocol, a TypeVar or a validated Pydantic contract; importer callables return ModuleType. Keep genuinely opaque boundaries explicit.",
-                    severity=Severity.ERROR,
-                )
+        test_source = is_test_path(context.path)
+        return [
+            Diagnostic(
+                context.path,
+                annotation.lineno,
+                annotation.col_offset + 1,
+                self.code,
+                "This contract has a known shape. Replace object with its precise type, a named record or a narrow Protocol.",
+                severity=Severity.ERROR,
             )
-        return findings
+            for owner, annotation in declared_object_contracts(context, facts)
+            if _owned_shape(owner, annotation, opaque, test_source=test_source)
+            and not has_explicit_opaque_boundary(owner, annotation, opaque, test_source=test_source)
+        ]
 
 
-def _contracts(context: PythonFileContext) -> Iterator[tuple[ast.AST, ast.expr]]:
+def declared_object_contracts(
+    context: PythonFileContext, facts: MappingShapeFacts
+) -> Iterator[tuple[ast.AST, ast.expr]]:
     for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
         for argument in (
             *function.args.posonlyargs,
@@ -170,13 +162,260 @@ def _contracts(context: PythonFileContext) -> Iterator[tuple[ast.AST, ast.expr]]
             *((function.args.vararg,) if function.args.vararg else ()),
             *((function.args.kwarg,) if function.args.kwarg else ()),
         ):
-            if argument.annotation is not None:
-                yield function, argument.annotation
-        if function.returns is not None:
-            yield function, function.returns
+            annotation = argument.annotation
+            if annotation is not None and _has_object(annotation, context, facts, at=annotation):
+                yield function, annotation
+        result = function.returns
+        if result is not None and _has_object(result, context, facts, at=result):
+            yield function, result
     for field in context.nodes(ast.AnnAssign):
-        if isinstance(context.parents.get(field), ast.ClassDef):
+        if isinstance(context.parents.get(field), ast.ClassDef) and _has_object(
+            field.annotation, context, facts, at=field.annotation
+        ):
             yield field, field.annotation
+
+
+def has_explicit_opaque_boundary(
+    owner: ast.AST, annotation: ast.expr, opaque: OpaqueContractFacts, *, test_source: bool
+) -> bool:
+    context = opaque.context
+    facts = opaque.facts
+    if isinstance(owner, ast.AnnAssign):
+        value = owner.value
+        parsed = facts.context.annotation_semantics.parse(annotation)
+        return (
+            test_source
+            and parsed is not None
+            and builtin_object(parsed, facts, annotation)
+            and isinstance(value, ast.Call)
+            and not (value.args or value.keywords)
+            and builtin_object(value.func, facts, value)
+        )
+    return isinstance(owner, ast.FunctionDef | ast.AsyncFunctionDef) and (
+        _framework(owner, context)
+        or facts.raw_boundary(annotation)
+        or _refinement_boundary(owner, annotation, context, facts)
+        or _module_getattr_result(owner, annotation, context)
+        or opaque.owns(owner, annotation)
+        or (test_source and opaque.test_input(owner, annotation))
+    )
+
+
+def _owned_shape(owner: ast.AST, annotation: ast.expr, opaque: OpaqueContractFacts, *, test_source: bool) -> bool:
+    if isinstance(owner, ast.AnnAssign):
+        return _literal_shape(owner.value) is True
+    if not isinstance(owner, ast.FunctionDef | ast.AsyncFunctionDef):
+        return False
+    if annotation is owner.returns:
+        return _owned_return(owner, annotation, opaque)
+    parameter = opaque.context.parents.get(annotation)
+    return isinstance(parameter, ast.arg) and (
+        _uses_named_scalar_field(owner, parameter, annotation, opaque)
+        or (test_source and _literal_test_argument(owner, parameter, opaque.facts))
+    )
+
+
+def _owned_return(
+    owner: ast.FunctionDef | ast.AsyncFunctionDef, annotation: ast.expr, opaque: OpaqueContractFacts
+) -> bool:
+    context = opaque.context
+    for read in opaque.facts.provenance.binding_reads(owner.name, owner):
+        call = context.parents.get(read)
+        if not isinstance(call, ast.Call) or call.func is not read:
+            return False
+    nodes = list(direct_nodes(owner))
+    if any(isinstance(node, ast.Yield | ast.YieldFrom) for node in nodes):
+        return False
+    tuple_arity = _unchecked_tuple_arity(annotation, opaque.facts)
+    results = [
+        _return_shape(node, owner, opaque.facts, tuple_arity=tuple_arity)
+        for node in nodes
+        if isinstance(node, ast.Return) and opaque.reachable(node, owner)
+    ]
+    return True in results and None not in results
+
+
+def _unchecked_tuple_arity(annotation: ast.expr, facts: MappingShapeFacts) -> bool:
+    resolved = facts.resolve_annotation(annotation)
+    if resolved is None:
+        return False
+    match resolved.expression:
+        case ast.Subscript(value=origin, slice=ast.Tuple(elts=[item, ast.Constant(value=marker)])):
+            return (
+                marker is Ellipsis
+                and builtin_symbol(origin, "tuple", facts, resolved.at)
+                and builtin_object(item, facts, resolved.at)
+            )
+        case _:
+            return False
+
+
+def _literal_shape(value: ast.expr | None, *, tuple_arity: bool = False, depth: int = 0) -> bool | None:
+    if depth >= _MAX_VALUE_DEPTH:
+        return None
+    match value:
+        case None | ast.Constant(value=None):
+            return False
+        case ast.Constant(value=constant) if isinstance(constant, _SCALAR_TYPES):
+            return True
+        case ast.UnaryOp(op=ast.UAdd() | ast.USub(), operand=ast.Constant(value=int() | float() | complex())):
+            return True
+        case ast.Dict() | ast.DictComp():
+            return _fixed_record_shape(value)
+        case ast.Tuple(elts=items) if tuple_arity and all(not isinstance(item, ast.Starred) for item in items):
+            return bool(items)
+        case ast.IfExp(body=left, orelse=right):
+            first = _literal_shape(left, tuple_arity=tuple_arity, depth=depth + 1)
+            second = _literal_shape(right, tuple_arity=tuple_arity, depth=depth + 1)
+            return first or second if first is not None and second is not None else None
+        case _:
+            return None
+
+
+def _fixed_record_shape(value: ast.Dict | ast.DictComp) -> bool | None:
+    match value:
+        case ast.Dict(keys=keys) if all(_string_key(key) for key in keys):
+            return bool(keys)
+        case ast.DictComp(
+            key=ast.Name(id=name),
+            generators=[
+                ast.comprehension(
+                    target=ast.Name(id=target),
+                    iter=ast.Tuple(elts=keys) | ast.List(elts=keys),
+                    ifs=[],
+                    is_async=0,
+                )
+            ],
+        ) if target == name and all(_string_key(key) for key in keys):
+            return bool(keys)
+        case _:
+            return None
+
+
+def _string_key(value: ast.expr | None) -> bool:
+    return isinstance(value, ast.Constant) and isinstance(value.value, str)
+
+
+def _return_shape(
+    result: ast.Return,
+    owner: ast.FunctionDef | ast.AsyncFunctionDef,
+    facts: MappingShapeFacts,
+    *,
+    tuple_arity: bool,
+) -> bool | None:
+    value = result.value
+    if not isinstance(value, ast.Name):
+        return _literal_shape(value, tuple_arity=tuple_arity)
+    binding = facts.provenance.runtime_binding(value.id, value)
+    if (
+        not isinstance(binding, ast.Name)
+        or facts.context.dynamic_namespace
+        or facts.provenance.binding_reads(value.id, binding) != [value]
+    ):
+        return None
+    match facts.context.parents.get(binding):
+        case (
+            ast.Assign(targets=[target], value=assigned) | ast.AnnAssign(target=target, value=assigned)
+        ) as statement if (
+            target is binding
+            and facts.context.parents.get(statement) is owner
+            and (statement.lineno, statement.col_offset) < (result.lineno, result.col_offset)
+        ):
+            return _literal_shape(assigned, tuple_arity=tuple_arity)
+        case _:
+            return None
+
+
+def _uses_named_scalar_field(
+    owner: ast.FunctionDef | ast.AsyncFunctionDef,
+    parameter: ast.arg,
+    annotation: ast.expr,
+    opaque: OpaqueContractFacts,
+) -> bool:
+    facts = opaque.facts
+    if owner.returns is None or not facts.annotation(annotation, annotation, mapping=True):
+        return False
+    result = facts.resolve_annotation(owner.returns)
+    if result is None:
+        return False
+    scalar = next(
+        (name for name in _SCALAR_TYPE_NAMES if builtin_symbol(result.expression, name, facts, result.at)), None
+    )
+    return scalar is not None and any(
+        facts.provenance.scope(read) is owner and _scalar_field_return(read, owner, scalar, opaque)
+        for read in facts.provenance.binding_reads(parameter.arg, parameter)
+    )
+
+
+def _scalar_field_return(
+    read: ast.Name, owner: ast.FunctionDef | ast.AsyncFunctionDef, scalar: str, opaque: OpaqueContractFacts
+) -> bool:
+    context = opaque.context
+    facts = opaque.facts
+    match context.parents.get(read):
+        case ast.Subscript(value=receiver, slice=key, ctx=ast.Load()) as lookup if receiver is read and _string_key(
+            key
+        ):
+            field = lookup
+        case ast.Attribute(value=receiver, attr="get", ctx=ast.Load()) as method if receiver is read:
+            call = context.parents.get(method)
+            if (
+                not isinstance(call, ast.Call)
+                or call.func is not method
+                or not call.args
+                or not _string_key(call.args[0])
+            ):
+                return False
+            field = call
+        case _:
+            return False
+    result = context.parents.get(field)
+    match result:
+        case ast.Call(args=[target, argument], keywords=[]) if (
+            argument is field
+            and facts.qualified(result.func, result) in {"typing.cast", "typing_extensions.cast"}
+            and builtin_symbol(target, scalar, facts, result)
+        ):
+            field = result
+            result = context.parents.get(field)
+        case _:
+            pass
+    return isinstance(result, ast.Return) and result.value is field and opaque.reachable(result, owner)
+
+
+def _literal_test_argument(
+    owner: ast.FunctionDef | ast.AsyncFunctionDef, parameter: ast.arg, facts: MappingShapeFacts
+) -> bool:
+    for decorator in owner.decorator_list:
+        match decorator:
+            case ast.Call(args=[ast.Constant(value=name), ast.List(elts=cases) | ast.Tuple(elts=cases)]) if (
+                name == parameter.arg
+                and facts.qualified(decorator.func, decorator) == "pytest.mark.parametrize"
+                and all(keyword.arg == "ids" for keyword in decorator.keywords)
+                and _has_shared_test_field(cases)
+            ):
+                return True
+            case _:
+                continue
+    return False
+
+
+def _has_shared_test_field(cases: list[ast.expr]) -> bool:
+    keys = [_test_record_keys(case) for case in cases]
+    if None in keys:
+        return False
+    nonempty = [record for record in keys if record]
+    return bool(nonempty and nonempty[0].intersection(*nonempty[1:]))
+
+
+def _test_record_keys(case: ast.expr) -> set[str] | None:
+    if not isinstance(case, ast.Dict) or not all(
+        isinstance(value, ast.Constant) and (value.value is None or isinstance(value.value, _SCALAR_TYPES))
+        for value in case.values
+    ):
+        return None
+    keys = {key.value for key in case.keys if isinstance(key, ast.Constant) and isinstance(key.value, str)}
+    return keys if len(keys) == len(case.keys) else None
 
 
 def _has_object(
@@ -270,8 +509,7 @@ def _refinement_boundary(
     index = int(bound)
     if len(positional) <= index:
         return False
-    parameter = positional[index]
-    if annotation is parameter.annotation:
+    if annotation is positional[index].annotation:
         parsed = context.annotation_semantics.parse(annotation)
         return parsed is not None and _opaque(parsed, facts, annotation)
     return False

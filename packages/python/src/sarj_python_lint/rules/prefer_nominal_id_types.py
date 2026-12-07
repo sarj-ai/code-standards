@@ -16,7 +16,7 @@ from sarj_python_lint.rule_base import (
     Diagnostic,
     ExampleFile,
     ExampleOutcome,
-    Rule,
+    ProjectRule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._ast_index import NodeIndex
     from sarj_python_lint.rules._imports import ImportIndex
+    from sarj_python_lint.rules._project_index import NominalType
 
 
 _TYPING_SOURCES = frozenset({"typing", "typing_extensions"})
@@ -73,6 +74,7 @@ _OPERATIONAL_PATH_PARTS = frozenset({"audit", "logger", "logging", "observabilit
 _OPERATIONAL_NAME_PARTS = frozenset({"context", "log", "logger", "logging", "telemetry", "trace", "tracing"})
 _MIGRATION_PARTS = frozenset({"alembic", "migrations", "versions"})
 _FORMER_SCHEMA_SUFFIXES = ("Config", "Credentials", "Settings")
+_DATACLASS_SOURCES = frozenset({"dataclasses"})
 _TYPED_DICT_BASES = frozenset({"typing.TypedDict", "typing_extensions.TypedDict"})
 _TYPED_DICT_WRAPPERS = frozenset({"NotRequired", "ReadOnly", "Required"})
 _NESTED_ROUTE_METHODS = frozenset({"get", "post", "put", "patch", "delete"})
@@ -177,7 +179,7 @@ type _Boundary = _Function | ast.ClassDef
 @dataclass(frozen=True, slots=True)
 class _AdditionalBoundary:
     node: _Boundary
-    kind: Literal["TypedDict", "wire alias", "class with a settings-like name", "nested route"]
+    kind: Literal["TypedDict", "wire alias", "class with a settings-like name", "nested route", "Pydantic model"]
     wire_aliases: frozenset[str] = frozenset()
 
     def roles(self, imports: ImportIndex, facts: _TypeFacts) -> list[_IdRole]:
@@ -189,7 +191,7 @@ class _AdditionalBoundary:
 
 
 @final
-class PreferNominalIdTypes(Rule):
+class PreferNominalIdTypes(ProjectRule):
     id: str = "prefer-nominal-id-types"
     code: str = "SARJ093"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
@@ -219,11 +221,45 @@ class PreferNominalIdTypes(Rule):
             "Rebound aliases, generic aliases, carrier names shadowed by type parameters, and mutated or escaped canonical provider namespaces are skipped conservatively across the file.",
             "Provider paths and wire models under adapters or integrations are excluded. First-party integration packages use the ordinary boundary checks.",
             "Generated code, migrations, operational context, settings models, SQLAlchemy Mapped fields, ambiguous imports, and unlike carrier shapes are excluded.",
-            "TypedDict fields, Pydantic wire-aliased fields, non-settings Config, Credentials, and Settings boundaries, and proven nested FastAPI route parameters can receive warnings for newly visible raw ID roles. A name suffix alone does not establish a settings contract.",
+            "TypedDict fields, Pydantic model fields, fields with Pydantic wire aliases, non-settings Config, Credentials, and Settings boundaries, and proven nested FastAPI route parameters can receive warnings for newly visible raw ID roles, with fields that have matching validated domains left to the validated-domain diagnostic. A name suffix alone does not establish a settings contract.",
             "Functions and properties receive a warning when a raw return erases a unique matching nominal ID. Return roles match exactly, optionally after one leading verb, and plural roles require a collection carrier. Methods of classes that inherit a non-marker base keep the inherited return contract and are skipped.",
             "Canonical object, ABC, Protocol and Generic bases do not hide fields or methods declared by the class. Mutated, escaped or rebound providers remain unknown. Other explicit bases stay excluded from the original boundary checks; their inherited API may prescribe raw carriers. Local custom bases do not prove runtime member ownership remains closed.",
+            "Fields of Pydantic models, dataclasses, NamedTuples and TypedDicts are errors when their bare str, int or UUID annotation erases a project type for that field name: a NewType, or an Annotated alias with a validator or pattern, whose snake-case name equals the field name, or else the one such type that other fields and parameters of that exact name already use when both names end in the same two role tokens. The index spans every analyzed project module; test and script modules neither declare nor use project types, ambiguous names abstain, and settings models, test code and fields already reported for another reason are skipped. Length- or range-only aliases are refinements, not identities, and do not count.",
+            "A NewType over str leaves the JSON schema and accepted wire values unchanged, so models that mirror LLM structured output or an external payload still use the nominal type. A validating alias such as a normalizing phone-number type changes the input a field accepts; that is the intent, but it is a behaviour change, so there is no automatic rewrite.",
         ),
         examples=(
+            RuleExample(
+                example_id="project-nominal-field",
+                scenario="project-nominal-field",
+                title="A message field erases the project's trunk identifier type",
+                outcome=ExampleOutcome.MATCH,
+                files=(
+                    ExampleFile.python(
+                        "app/message.py",
+                        "from typing import NewType\nfrom pydantic import BaseModel\nSipTrunkId = NewType('SipTrunkId', str)\n"
+                        "class RunOutboundTestMessage(BaseModel):\n    sip_trunk_id: str | None = None\n",
+                    ),
+                ),
+                focus_path=PurePosixPath("app/message.py"),
+                expected_count=1,
+                public=True,
+            ),
+            RuleExample(
+                example_id="project-nominal-field-typed",
+                scenario="project-nominal-field",
+                title="The message field keeps the trunk identifier type",
+                outcome=ExampleOutcome.NO_MATCH,
+                files=(
+                    ExampleFile.python(
+                        "app/message.py",
+                        "from typing import NewType\nfrom pydantic import BaseModel\nSipTrunkId = NewType('SipTrunkId', str)\n"
+                        "class RunOutboundTestMessage(BaseModel):\n    sip_trunk_id: SipTrunkId | None = None\n",
+                    ),
+                ),
+                focus_path=PurePosixPath("app/message.py"),
+                expected_count=0,
+                public=True,
+            ),
             RuleExample(
                 example_id="erased-domain-argument",
                 scenario="domain-flow",
@@ -514,7 +550,44 @@ class PreferNominalIdTypes(Rule):
             diagnostics.extend(self._raw_contract_diagnostics(method, context, facts, owned_contract=True))
         diagnostics.extend(self._domain_diagnostics(context, diagnostics))
         diagnostics.extend(self._additional_diagnostics(context, tree, original_facts, facts, diagnostics))
+        diagnostics = _superseded_by(
+            diagnostics, self._project_nominal_diagnostics(context, original_facts, diagnostics)
+        )
         return sorted(diagnostics, key=lambda diagnostic: (diagnostic.line, diagnostic.col))
+
+    def _project_nominal_diagnostics(
+        self, context: PythonFileContext, facts: _TypeFacts, existing: list[Diagnostic]
+    ) -> list[Diagnostic]:
+        if is_test_path(context.path) or is_test_support_path(context.path):
+            return []
+        occupied = {diagnostic.line for diagnostic in existing if diagnostic.severity is Severity.ERROR}
+        contracts = DeclaredContracts(context)
+        project = contracts.project
+        diagnostics: list[Diagnostic] = []
+        for node in context.nodes(ast.ClassDef):
+            if not _record_class(node, context, contracts):
+                continue
+            for name, field in _effective_fields(node).items():
+                if name.startswith("_") or name in _OPERATIONAL_IDS or field.lineno in occupied:
+                    continue
+                nominal = project.nominal_for_field(name)
+                if (
+                    nominal is None
+                    or _bare_primitive(field.annotation, context.imports, facts) != nominal.carrier
+                    or context.suppressions.is_suppressed(field.lineno, self.code)
+                ):
+                    continue
+                diagnostics.append(
+                    Diagnostic(
+                        context.path,
+                        field.annotation.lineno,
+                        field.annotation.col_offset + 1,
+                        self.code,
+                        _project_nominal_message(name, nominal),
+                        severity=Severity.ERROR,
+                    )
+                )
+        return diagnostics
 
     def _additional_diagnostics(
         self,
@@ -550,6 +623,7 @@ class PreferNominalIdTypes(Rule):
         existing: list[Diagnostic],
     ) -> list[Diagnostic]:
         imports = context.imports
+        domains = facts.validated_roles or {}
         reported_lines = {diagnostic.line for diagnostic in existing}
         diagnostics: list[Diagnostic] = []
         for boundary in boundaries:
@@ -561,6 +635,7 @@ class PreferNominalIdTypes(Rule):
                     if role.carrier.raw
                     and role.annotation.lineno not in reported_lines
                     and (boundary.kind != "wire alias" or role.name in boundary.wire_aliases)
+                    and ((domain := domains.get(role.name)) is None or domain.carrier != role.carrier.shape)
                 ),
                 None,
             )
@@ -838,13 +913,13 @@ def _additional_class_boundaries(
             continue
         suffix = node.name.endswith(_FORMER_SCHEMA_SUFFIXES)
         fields = _effective_fields(node)
-        aliases = frozenset(name for name, field in fields.items() if _has_pydantic_wire_alias(field, imports))
         if _has_only_marker_bases(node, imports, facts.shadowed_names):
+            aliases = frozenset(name for name, field in fields.items() if _has_pydantic_wire_alias(field, imports))
             boundaries.extend(_marker_class_boundaries(node, suffix=suffix, aliases=aliases))
         elif fields:
             if contracts is None:
                 contracts = DeclaredContracts(context)
-            boundary = _framework_field_boundary(node, contracts, suffix=suffix, aliases=aliases)
+            boundary = _framework_field_boundary(node, contracts, suffix=suffix)
             if boundary is not None:
                 boundaries.append(boundary)
     return boundaries
@@ -862,7 +937,7 @@ def _marker_class_boundaries(node: ast.ClassDef, *, suffix: bool, aliases: froze
 
 
 def _framework_field_boundary(
-    node: ast.ClassDef, contracts: DeclaredContracts, *, suffix: bool, aliases: frozenset[str]
+    node: ast.ClassDef, contracts: DeclaredContracts, *, suffix: bool
 ) -> _AdditionalBoundary | None:
     if contracts.unit is None:
         return None
@@ -871,9 +946,63 @@ def _framework_field_boundary(
         return None
     if contracts.inherits(model, _TYPED_DICT_BASES):
         return _AdditionalBoundary(node, "TypedDict")
-    if (suffix or aliases) and contracts.inherits(model, MODEL_BASES):
-        return _AdditionalBoundary(node, "class with a settings-like name" if suffix else "wire alias", aliases)
+    if contracts.inherits(model, MODEL_BASES):
+        return _AdditionalBoundary(node, "class with a settings-like name" if suffix else "Pydantic model")
     return None
+
+
+def _superseded_by(existing: list[Diagnostic], errors: list[Diagnostic]) -> list[Diagnostic]:
+    lines = {finding.line for finding in errors}
+    return [finding for finding in existing if finding.severity is Severity.ERROR or finding.line not in lines] + errors
+
+
+def _record_class(node: ast.ClassDef, context: PythonFileContext, contracts: DeclaredContracts) -> bool:
+    imports = context.imports
+    if any(
+        imports.resolves(
+            decorator.func if isinstance(decorator, ast.Call) else decorator,
+            sources=_DATACLASS_SOURCES,
+            symbol="dataclass",
+        )
+        for decorator in node.decorator_list
+    ) or any(imports.resolves(base, sources=_TYPING_SOURCES, symbol="NamedTuple") for base in node.bases):
+        return True
+    if contracts.unit is None:
+        return False
+    model = DeclaredClass(contracts.unit, node)
+    return not contracts.inherits(model, SETTINGS_BASES) and contracts.inherits(model, MODEL_BASES | _TYPED_DICT_BASES)
+
+
+def _bare_primitive(annotation: ast.expr, imports: ImportIndex, facts: _TypeFacts) -> str | None:
+    expression = _stringized_annotation(annotation) or annotation
+    if isinstance(expression, ast.Subscript) and imports.resolves(
+        expression.value, sources=_TYPING_SOURCES, symbol="Optional"
+    ):
+        expression = expression.slice
+    members = [member for member in _flatten_union(expression) if not _is_none(member)]
+    if len(members) != 1 or _expression_is_shadowed(members[0], facts.shadowed_names):
+        return None
+    member = members[0]
+    if (
+        isinstance(member, ast.Subscript)
+        and imports.resolves(member.value, sources=_TYPING_SOURCES, symbol="Annotated")
+        and isinstance(member.slice, ast.Tuple)
+        and member.slice.elts
+    ):
+        member = member.slice.elts[0]
+    return _primitive_carrier(member, imports)
+
+
+def _project_nominal_message(name: str, nominal: NominalType) -> str:
+    if nominal.validated:
+        return (
+            f"`{name}` has the project type `{nominal.symbol.name}`, which validates its values; annotate this field "
+            "with it. Adopting it changes the input this field accepts, so check its producers."
+        )
+    return (
+        f"`{name}` has the project nominal type `{nominal.symbol.name}`; annotate this field with it so another "
+        f"`{nominal.carrier}` cannot take its place."
+    )
 
 
 def _effective_fields(node: ast.ClassDef) -> dict[str, ast.AnnAssign]:
@@ -1702,8 +1831,7 @@ def _imported_facts(
     for local, binding in imports.bindings.items():
         if local in mutated:
             continue
-        targets = _requested_imports(local, binding.symbol, needed)
-        for symbol, alias in targets.items():
+        for symbol, alias in _requested_imports(local, binding.symbol, needed).items():
             facts = _module_facts(binding.module, sources, resolved, visiting, symbol)
             if symbol in facts.raw_aliases:
                 raw[alias] = facts.raw_aliases[symbol]

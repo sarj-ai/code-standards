@@ -1,12 +1,24 @@
+import ast
 from pathlib import Path
 
 import pytest
 
-from sarj_python_lint.rules.prefer_precise_object_contract import PreferPreciseObjectContract
+from sarj_python_lint._file_context import PythonFileContext
+from sarj_python_lint.rules._local_source import LocalSourceFacts
+from sarj_python_lint.rules._opaque_contracts import OpaqueContractFacts
+from sarj_python_lint.rules.require_pydantic_for_mapping_shape import MappingShapeFacts
 
 
 _WRITER = "class Domain: pass\ndef overwrite(namespace):\n    namespace['result'] = Domain()\n"
 _HOLDER_WRITER = "class Domain: pass\ndef overwrite(holders):\n    holders[0]['result'] = Domain()\n"
+
+
+def _opaque_result(source: str) -> bool:
+    context = PythonFileContext(Path("app/contracts.py"), source)
+    facts = MappingShapeFacts(context)
+    [function] = [function for function in context.nodes(ast.FunctionDef) if function.name == "f"]
+    assert function.returns is not None
+    return OpaqueContractFacts(context, facts, local_source=LocalSourceFacts()).owns(function, function.returns)
 
 
 @pytest.mark.parametrize(
@@ -45,8 +57,7 @@ _HOLDER_WRITER = "class Domain: pass\ndef overwrite(holders):\n    holders[0]['r
     ],
 )
 def test_escaped_namespace_cannot_lend_opaque_result_ownership(source: str) -> None:
-    findings = PreferPreciseObjectContract().check(Path("app/contracts.py"), source)
-    assert len(findings) == 1
+    assert not _opaque_result(source)
 
 
 @pytest.mark.parametrize(
@@ -71,7 +82,7 @@ def test_escaped_namespace_cannot_lend_opaque_result_ownership(source: str) -> N
 )
 def test_unescaped_namespace_retains_opaque_result_ownership(body: str) -> None:
     source = "def f(source: str) -> object:\n    namespace = {}\n" + body
-    assert PreferPreciseObjectContract().check(Path("app/contracts.py"), source) == []
+    assert _opaque_result(source)
 
 
 def test_namespace_carrier_proof_abstains_at_alias_depth_limit() -> None:
@@ -82,4 +93,4 @@ def test_namespace_carrier_proof_abstains_at_alias_depth_limit() -> None:
         + aliases
         + "    exec(source, namespace)\n    overwrite(holder_19)\n    return namespace['result']\n"
     )
-    assert len(PreferPreciseObjectContract().check(Path("app/contracts.py"), source)) == 1
+    assert not _opaque_result(source)

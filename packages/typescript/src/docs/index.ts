@@ -73,6 +73,7 @@ import { NO_NEGATIVE_ONLY_HTTP_STATUS_ASSERTION_DOCUMENTATION } from "./no-negat
 import { NO_NUMERIC_SEARCH_PARAM_COERCION_DOCUMENTATION } from "./no-numeric-search-param-coercion.js";
 import { NO_OFFSET_PAGINATION_DOCUMENTATION } from "./no-offset-pagination.js";
 import { NO_ONE_SIDED_NORMALIZED_COMPARISON_DOCUMENTATION } from "./no-one-sided-normalized-comparison.js";
+import { NO_OPEN_STATUS_COMPARISON_DOCUMENTATION } from "./no-open-status-comparison.js";
 import { NO_OXLINT_DIRECTIVE_DOCUMENTATION } from "./no-oxlint-directive.js";
 import { NO_PARTIAL_TYPE_PREDICATE_DOCUMENTATION } from "./no-partial-type-predicate.js";
 import { NO_PASSWORD_GET_FORM_DOCUMENTATION } from "./no-password-get-form.js";
@@ -262,6 +263,7 @@ export const RULE_DOCUMENTATION = {
   "no-numeric-search-param-coercion": NO_NUMERIC_SEARCH_PARAM_COERCION_DOCUMENTATION,
   "no-offset-pagination": NO_OFFSET_PAGINATION_DOCUMENTATION,
   "no-one-sided-normalized-comparison": NO_ONE_SIDED_NORMALIZED_COMPARISON_DOCUMENTATION,
+  "no-open-status-comparison": NO_OPEN_STATUS_COMPARISON_DOCUMENTATION,
   "no-oxlint-directive": NO_OXLINT_DIRECTIVE_DOCUMENTATION,
   "no-partial-type-predicate": NO_PARTIAL_TYPE_PREDICATE_DOCUMENTATION,
   "no-password-get-form": NO_PASSWORD_GET_FORM_DOCUMENTATION,

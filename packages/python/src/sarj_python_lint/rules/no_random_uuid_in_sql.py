@@ -105,8 +105,7 @@ class NoRandomUuidInSql(Rule):
         path = context.path
         if context.generated:
             return []
-        tree = context.tree
-        if tree is None:
+        if context.tree is None:
             return []
         docstrings = context.docstring_node_ids
         diags = [

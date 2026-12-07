@@ -17,7 +17,9 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
+from sarj_python_lint.rules._imports import ABC_SOURCES, TYPING_SOURCES
 from sarj_python_lint.rules._paths import is_test_path
+from sarj_python_lint.rules.require_port_for_service import class_methods
 
 
 if TYPE_CHECKING:
@@ -45,6 +47,7 @@ class PreferExplicitClassContract(Rule):
         limitations=(
             "Reviews direct public module classes with no base other than builtin object, at least two public operations, at least two constructor-owned state fields, fresh lifecycle/state initialization and a retained import-proven non-stdlib collaborator read by an operation. Configuration-only classes and constructor-only argument holders do not establish an execution boundary. Names alone do not trigger this advice.",
             "Existing bases, decorators, dataclasses and records, stateless utilities, nested classes, test doubles and generated code are excluded. A final class is an explicit concrete contract; this policy does not mandate inheritance for all Python classes.",
+            "A public class with no base, fresh constructor state and two public operations is also reported, final or not, when an abstract or Protocol method in the same module names it in a parameter or return annotation.",
             "No base class or final decorator is added automatically because real consumers, subclassing and framework registration must be reviewed.",
         ),
         examples=(
@@ -84,20 +87,85 @@ class PreferExplicitClassContract(Rule):
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if context.tree is None or context.generated or is_test_path(context.path) or context.path.stem.startswith("_"):
             return []
-        return [
-            Diagnostic(
-                context.path,
-                node.lineno,
-                node.col_offset + 1,
-                self.code,
-                "This stateful behavior class has no declared contract; share a focused ABC or Protocol "
-                "with its consumers, or mark an intentionally concrete class final.",
-                severity=Severity.WARNING,
+        contract_names = _contract_annotation_names(context)
+        findings: list[Diagnostic] = []
+        for node in context.tree.body:
+            if not isinstance(node, ast.ClassDef) or context.suppressions.is_suppressed(node.lineno, self.code):
+                continue
+            if _execution_boundary(node, context):
+                message = (
+                    "This stateful behavior class has no declared contract; share a focused ABC or Protocol "
+                    "with its consumers, or mark an intentionally concrete class final."
+                )
+            elif node.name in contract_names and _stateful_contract_subject(node, context):
+                message = (
+                    "This stateful class is named by a contract in this module; declare a focused ABC or Protocol "
+                    "for it and type the contract against that. Marking it final does not help: the contract already exposes it."
+                )
+            else:
+                continue
+            findings.append(
+                Diagnostic(
+                    context.path, node.lineno, node.col_offset + 1, self.code, message, severity=Severity.WARNING
+                )
             )
-            for node in context.tree.body
-            if isinstance(node, ast.ClassDef) and _execution_boundary(node, context)
-            if not context.suppressions.is_suppressed(node.lineno, self.code)
-        ]
+        return findings
+
+
+def _contract_annotation_names(context: PythonFileContext) -> set[str]:
+    names: set[str] = set()
+    for owner in context.nodes(ast.ClassDef):
+        for method in _contract_methods(owner, context):
+            names.update(_signature_names(method))
+    return names
+
+
+def _signature_names(method: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
+    annotations = [method.returns, *(arg.annotation for arg in ast.walk(method.args) if isinstance(arg, ast.arg))]
+    return {
+        node.id
+        for annotation in annotations
+        if annotation is not None
+        for node in ast.walk(annotation)
+        if isinstance(node, ast.Name)
+    }
+
+
+def _contract_methods(owner: ast.ClassDef, context: PythonFileContext) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
+    imports = context.imports
+    if any(
+        imports.resolves(
+            base.value if isinstance(base, ast.Subscript) else base, sources=TYPING_SOURCES, symbol="Protocol"
+        )
+        for base in owner.bases
+    ):
+        return class_methods(owner)
+    return [
+        method
+        for method in class_methods(owner)
+        if any(imports.resolves(item, sources=ABC_SOURCES, symbol="abstractmethod") for item in method.decorator_list)
+    ]
+
+
+def _stateful_contract_subject(node: ast.ClassDef, context: PythonFileContext) -> bool:
+    if (
+        node.name.startswith("_")
+        or node.keywords
+        or len(node.decorator_list) > 1
+        or any(
+            not context.imports.resolves(decorator, sources=TYPING_SOURCES, symbol="final")
+            for decorator in node.decorator_list
+        )
+        or any(not AnnotationOrigins(context).builtin(base, "object", base) for base in node.bases)
+    ):
+        return False
+    methods = class_methods(node)
+    constructors = [method for method in methods if method.name == "__init__"]
+    return (
+        len(constructors) == 1
+        and sum(not method.name.startswith("_") for method in methods) >= _MIN_OPERATIONS
+        and _initializes_state(constructors[0])
+    )
 
 
 def _execution_boundary(node: ast.ClassDef, context: PythonFileContext) -> bool:

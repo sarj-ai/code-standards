@@ -34,8 +34,7 @@ def _metadata_only_candidate(
     repo: Path, runner: CommandRunner, *, base_sha: str, version: str, baseline_path: Path | None
 ) -> bool:
     baseline = baseline_path.relative_to(repo).as_posix() if baseline_path is not None else ""
-    status = runner.run(("git", "status", "--porcelain", "--untracked-files=all"), cwd=repo)
-    if status.stdout:
+    if runner.run(("git", "status", "--porcelain", "--untracked-files=all"), cwd=repo).stdout:
         return False
     diff = runner.run(
         ("git", "diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--raw", "-z", base_sha, "HEAD"),

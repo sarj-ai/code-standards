@@ -77,6 +77,7 @@ import noNegativeOnlyHttpStatusAssertion from "./rules/no-negative-only-http-sta
 import noNumericSearchParamCoercion from "./rules/no-numeric-search-param-coercion.js";
 import noOffsetPagination from "./rules/no-offset-pagination.js";
 import noOneSidedNormalizedComparison from "./rules/no-one-sided-normalized-comparison.js";
+import noOpenStatusComparison from "./rules/no-open-status-comparison.js";
 import noOxlintDirective from "./rules/no-oxlint-directive.js";
 import noPartialTypePredicate from "./rules/no-partial-type-predicate.js";
 import noPasswordGetForm from "./rules/no-password-get-form.js";
@@ -266,6 +267,7 @@ const RULES = {
   "no-numeric-search-param-coercion": noNumericSearchParamCoercion,
   "no-offset-pagination": noOffsetPagination,
   "no-one-sided-normalized-comparison": noOneSidedNormalizedComparison,
+  "no-open-status-comparison": noOpenStatusComparison,
   "no-oxlint-directive": noOxlintDirective,
   "no-partial-type-predicate": noPartialTypePredicate,
   "no-password-get-form": noPasswordGetForm,

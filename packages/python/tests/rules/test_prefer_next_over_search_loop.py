@@ -33,7 +33,7 @@ def test_flags_first_match_loop_with_none_fallback() -> None:
 
     assert len(diagnostics) == 1
     assert diagnostics[0].code == "SARJ590"
-    assert diagnostics[0].severity is Severity.WARNING
+    assert diagnostics[0].severity is Severity.ERROR
     assert diagnostics[0].line == 3
     assert "return next((user for user in users if user.name == name), None)" in diagnostics[0].message
 

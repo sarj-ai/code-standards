@@ -76,8 +76,7 @@ def _namespace_reference(
             return True
         if node.attr not in _RESOLVED_MEMBERS:
             return False
-        qualified = imports.resolved_qualified_name(node)
-        return qualified in {"sys.modules", "importlib.import_module"} or (
+        return imports.resolved_qualified_name(node) in {"sys.modules", "importlib.import_module"} or (
             imports.resolved_symbol(node, sources=frozenset({"builtins"})) in _NAMESPACE_APIS
         )
     if not isinstance(node, ast.Name) or not isinstance(node.ctx, ast.Load):
