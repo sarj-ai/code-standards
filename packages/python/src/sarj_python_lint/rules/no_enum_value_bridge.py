@@ -19,6 +19,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._enum_declarations import class_enum_members
+from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._project_index import ProjectIndexSet
 
 
@@ -81,7 +82,7 @@ class NoEnumValueBridge(ProjectRule):
     id = "no-enum-value-bridge"
     code = "SARJ784"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Convert between distinct enums with a shared type or a total mapping.",
         rationale=(
             "A value-based conversion couples two enum declarations. Adding a member can make the conversion "
@@ -100,6 +101,10 @@ class NoEnumValueBridge(ProjectRule):
                 "local assignments, class patterns, and named enum members. Abstains on ambiguous types and unindexed clients."
             ),
             "Skips generated diagnostic sites. Generated declarations in the project index can prove either type.",
+            (
+                "Skips narrowing to a proper subset when both enum value sets can be read from literal declarations. "
+                "In test functions, skips a conversion that is the right operand of a single `is` or `==` assertion."
+            ),
         ),
         examples=(
             RuleExample(
@@ -150,7 +155,13 @@ def _finding(call: ast.Call, owner: ast.expr, resolver: _ClassResolver) -> Diagn
     if target is None or not resolver.is_enum(target):
         return None
     source = resolver.value_type(owner)
-    if source is None or source == target or not resolver.is_enum(source):
+    if (
+        source is None
+        or source == target
+        or not resolver.is_enum(source)
+        or _is_expected_operand(call, resolver.local)
+        or _narrows_enum(source, target)
+    ):
         return None
     source_name = source.node.name
     target_name = target.node.name
@@ -162,13 +173,81 @@ def _finding(call: ast.Call, owner: ast.expr, resolver: _ClassResolver) -> Diagn
         line=call.lineno,
         col=call.col_offset + 1,
         code=NoEnumValueBridge.code,
-        severity=Severity.WARNING,
+        severity=Severity.ERROR,
         message=(
             f"Converting '{source_name}' to '{target_name}' by value couples their members. "
             f"Share one enum or map every member once in the client adapter "
             f"with Mapping[{source_name}, {target_name}] (SARJ600)."
         ),
     )
+
+
+def _is_expected_operand(call: ast.Call, facts: AnnotationOrigins) -> bool:
+    context = facts.context
+    if not is_test_path(context.path):
+        return False
+    comparison = context.parents.get(call)
+    match comparison:
+        case ast.Compare(ops=[ast.Eq() | ast.Is()], comparators=[expected]) if expected is call:
+            parent = context.parents.get(comparison)
+            scope = facts.provenance.scope(call)
+            return (
+                isinstance(parent, ast.Assert)
+                and parent.test is comparison
+                and isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef)
+                and scope.name.startswith("test_")
+            )
+        case _:
+            return False
+
+
+def _narrows_enum(source: _Class, target: _Class) -> bool:
+    target_values = _literal_enum_values(target)
+    if not target_values:
+        return False
+    source_values = _literal_enum_values(source)
+    return source_values is not None and target_values < source_values
+
+
+def _literal_enum_values(model: _Class) -> frozenset[str | int] | None:
+    base = _literal_enum_base(model)
+    if base not in _ENUM_BASES:
+        return None
+    values: set[str | int] = set()
+    for statement in model.node.body:
+        match statement:
+            case ast.Assign(targets=[ast.Name(id=name)], value=ast.Constant(value=value)) if not name.startswith("_"):
+                if (isinstance(value, str) and base != "enum.IntEnum") or (
+                    isinstance(value, int) and base != "enum.StrEnum"
+                ):
+                    values.add(value)
+                else:
+                    return None
+            case ast.Expr(value=ast.Constant(value=str())):
+                continue
+            case ast.FunctionDef(name=name, decorator_list=[decorator]) if (
+                not name.startswith("_")
+                and name not in {"name", "value"}
+                and model.facts.builtin(decorator, "property", decorator)
+            ):
+                continue
+            case _:
+                return None
+    return frozenset(values)
+
+
+def _literal_enum_base(model: _Class) -> str | None:
+    match model.node.bases:
+        case [base]:
+            return model.facts.qualified(base, base)
+        case [mixin, base] if model.facts.qualified(base, base) == "enum.Enum":
+            if model.facts.builtin(mixin, "str", mixin):
+                return "enum.StrEnum"
+            if model.facts.builtin(mixin, "int", mixin):
+                return "enum.IntEnum"
+        case _:
+            return None
+    return None
 
 
 @final
