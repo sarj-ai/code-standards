@@ -176,8 +176,7 @@ def _synchronize(
         (rule_inventory_artifact.sync, repository / _INVENTORY_PATH),
     )
     for operation, path in operations:
-        result = operation(repository, check=False, writer=mutation.write_text)
-        if result.status != 0:
+        if operation(repository, check=False, writer=mutation.write_text).status != 0:
             msg = f"could not synchronize derived rule artifact: {path}"
             raise RuntimeError(msg)
     projection = rule_catalog_artifact.typescript_specs(repository) if typescript is None else typescript

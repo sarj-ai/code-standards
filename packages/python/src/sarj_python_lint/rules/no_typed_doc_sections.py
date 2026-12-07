@@ -152,8 +152,7 @@ _PUBLIC_CONTRACT_BASES = frozenset({"Protocol"})
 
 
 def _public_contract_docstring_lines(context: PythonFileContext) -> frozenset[int]:
-    tree = context.tree
-    if tree is None:
+    if context.tree is None:
         return frozenset()
     parents = context.parents
     excluded: set[int] = set()

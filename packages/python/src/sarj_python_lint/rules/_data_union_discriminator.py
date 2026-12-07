@@ -737,14 +737,14 @@ def _configuration_model_base(
             and isinstance(member.value.value, str)
         ):
             continue
-        if not (
-            isinstance(member, ast.Assign)
-            and len(member.targets) == 1
-            and isinstance(member.targets[0], ast.Name)
-            and member.targets[0].id == "model_config"
-        ):
-            return False
-        assignments.append(member.value)
+        match member:
+            case (
+                ast.Assign(targets=[ast.Name(id="model_config")], value=value)
+                | ast.AnnAssign(target=ast.Name(id="model_config"), value=ast.expr() as value)
+            ):
+                assignments.append(value)
+            case _:
+                return False
     if len(assignments) > 1:
         return False
     if not assignments:
@@ -1042,8 +1042,7 @@ def _module_escape_step(parent: ast.AST, current: ast.AST, context: PythonFileCo
             value = parent.value
             return value is not None and value is current and not _union_expression(value, context)
         case ast.Subscript() if parent.value is not current:
-            symbol = context.module_imports.resolved_symbol(parent.value, sources=TYPING_SOURCES)
-            if symbol is None:
+            if context.module_imports.resolved_symbol(parent.value, sources=TYPING_SOURCES) is None:
                 return True
         case ast.withitem():
             return parent.context_expr is current

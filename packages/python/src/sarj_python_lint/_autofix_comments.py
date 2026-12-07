@@ -102,8 +102,7 @@ class CommentFixes:
         return statements[0] if len(statements) == 1 else None
 
     def _unit_already_agrees(self, comment: tokenize.TokenInfo) -> bool:
-        statement = self._only_statement(comment.start[0])
-        match statement:
+        match self._only_statement(comment.start[0]):
             case (
                 ast.Assign(targets=[ast.Name(id=name)], value=ast.Constant(value=value))
                 | ast.AnnAssign(target=ast.Name(id=name), value=ast.Constant(value=value))

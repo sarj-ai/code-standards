@@ -1331,3 +1331,212 @@ def test_imported_runtime_markers_keep_external_ownership(tmp_path: Path, packag
     )
     source = f"from {package}.domain import Busy, Closed, read\n" + _HTTP_BOUNDARY
     assert _check(source, tmp_path / "adapter.py") == []
+
+
+_TARGETS = (
+    "from collections.abc import Sequence\n"
+    "class Target:\n    name: str\n"
+    "class Targets:\n"
+    "    def __init__(self, default: Target, extras: Sequence[Target]) -> None:\n"
+    "        targets = (default, *extras)\n"
+    "        names = [target.name for target in targets]\n"
+    "        if len(set(names)) != len(names):\n"
+    "            msg = f'Target names must be unique: {names}'\n"
+    "            raise ValueError(msg)\n"
+    "        self.targets = targets\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("source", "hint"),
+    [
+        (_TARGETS, "key the argument"),
+        (
+            (
+                "class Pool:\n    def __init__(self, clients: list[str]) -> None:\n"
+                "        if not clients:\n            raise ValueError('needs a client')\n        self.clients = clients\n"
+            ),
+            "non-empty",
+        ),
+        (
+            (
+                "from dataclasses import dataclass\n@dataclass\nclass Limit:\n    size: int\n"
+                "    def __post_init__(self) -> None:\n        if self.size < 1:\n            raise ValueError('positive')\n"
+            ),
+            "constrained",
+        ),
+        (
+            (
+                "class Key:\n    def __init__(self, settings: object) -> None:\n        self._token = settings.token\n"
+                "        if not self._token.isascii():\n            raise TypeError('ascii')\n"
+            ),
+            "constrained",
+        ),
+    ],
+)
+def test_constructor_rejects_an_argument_its_type_admits(source: str, hint: str) -> None:
+    [finding] = _check(source)
+    assert finding.severity is Severity.ERROR
+    assert "rejects an argument its parameter types admit" in finding.message
+    assert hint in finding.message
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("if len(set(names)) != len(names):", "if not isinstance(default, Target):"),
+        ("names = [target.name for target in targets]", "names = load_names(targets)"),
+        ("        if len(set(names))", "        names.append(load())\n        if len(set(names))"),
+        ("    def __init__", "    @classmethod\n    def __init__"),
+        ("raise ValueError(msg)", "raise ValueError(msg)  # sarj-noqa: SARJ542 -- parsed boundary"),
+        ("raise ValueError(msg)", "raise LookupError(msg)"),
+        ("def __init__", "def build"),
+        ("if len(set(names)) != len(names):", "if len(set(names)) != len(names) and self.strict:"),
+    ],
+)
+def test_constructor_guards_over_unproven_values_abstain(old: str, new: str) -> None:
+    assert _check(_TARGETS.replace(old, new)) == []
+
+
+def test_a_relation_between_arguments_belongs_to_the_constructing_range_type() -> None:
+    source = (
+        "class Window:\n    def __init__(self, low: int, high: int) -> None:\n"
+        "        if low > high:\n            raise ValueError('low above high')\n"
+    )
+    assert _check(source) == []
+
+
+def _project(tmp_path: Path, files: dict[str, str]) -> list[Diagnostic]:
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'fixture'\nversion = '0.0.0'\n")
+    package = tmp_path / "app"
+    package.mkdir()
+    (package / "__init__.py").touch()
+    for name, source in files.items():
+        (package / name).write_text(source)
+    return analyze([NoCustomControlFlowException.id], sorted(package.glob("*.py")))
+
+
+_UNKNOWN_FLAG = (
+    "class UnknownFlagError(LookupError):\n    def __init__(self, key: str) -> None:\n"
+    "        self.key = key\n        super().__init__(key)\n"
+    "def entry(entries: dict[str, int], key: str) -> int:\n"
+    "    try:\n        return entries[key]\n    except KeyError:\n        raise UnknownFlagError(key) from None\n"
+)
+
+
+def test_exception_class_no_handler_names(tmp_path: Path) -> None:
+    [finding] = _project(tmp_path, {"flags.py": _UNKNOWN_FLAG})
+    assert finding.line == 1
+    assert "No handler" in finding.message
+    assert "UnknownFlagError" in finding.message
+
+
+@pytest.mark.parametrize(
+    "consumer",
+    [
+        (
+            "from app.flags import UnknownFlagError, entry\ndef read() -> int:\n    try:\n        return entry({}, 'a')\n"
+            "    except UnknownFlagError:\n        return 0\n"
+        ),
+        "from app.flags import UnknownFlagError\ndef known(error: Exception) -> bool:\n    return isinstance(error, UnknownFlagError)\n",
+        "from app.flags import UnknownFlagError\nSTATUS = {UnknownFlagError: 404}\n",
+        "from app.flags import UnknownFlagError\nclass StaleFlagError(UnknownFlagError): pass\n",
+    ],
+)
+def test_a_handler_mapping_or_subclass_anywhere_names_the_class(tmp_path: Path, consumer: str) -> None:
+    findings = _project(tmp_path, {"flags.py": _UNKNOWN_FLAG, "consumer.py": consumer})
+    assert [finding for finding in findings if finding.path.name == "flags.py"] == []
+
+
+def test_a_handler_only_in_tests_does_not_name_the_class(tmp_path: Path) -> None:
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "test_flags.py").write_text(
+        "import pytest\nfrom app.flags import UnknownFlagError, entry\n"
+        "def test_entry() -> None:\n    with pytest.raises(UnknownFlagError):\n        entry({}, 'a')\n"
+    )
+    assert len(_project(tmp_path, {"flags.py": _UNKNOWN_FLAG})) == 1
+
+
+_NOT_FOUND = (
+    "class NotFoundError(Exception):\n    def __init__(self, what: str) -> None:\n        super().__init__(what)\n"
+    "class FlagNotFoundError(NotFoundError):\n    pass\n"
+    "def missing(name: str) -> NotFoundError:\n    return FlagNotFoundError(name)\n"
+    "def find(name: str) -> str:\n    raise missing(name)\n"
+    "def read(name: str) -> str | None:\n    try:\n        return find(name)\n    except NotFoundError:\n        return None\n"
+)
+
+
+def test_a_subclass_handlers_only_catch_through_its_base(tmp_path: Path) -> None:
+    [finding] = _project(tmp_path, {"errors.py": _NOT_FOUND})
+    assert finding.line == 4
+    assert "adds nothing to `NotFoundError`" in finding.message
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (
+            "class FlagNotFoundError(NotFoundError):\n    pass\n",
+            "class FlagNotFoundError(NotFoundError):\n    code = 'flag'\n",
+        ),
+        (
+            "class FlagNotFoundError(NotFoundError):",
+            "class FlagNotFoundError(NotFoundError):  # sarj-noqa: SARJ542 -- logs",
+        ),
+        ("    except NotFoundError:", "    except FlagNotFoundError:"),
+    ],
+)
+def test_a_subclass_with_data_or_its_own_handler_abstains(tmp_path: Path, old: str, new: str) -> None:
+    assert _project(tmp_path, {"errors.py": _NOT_FOUND.replace(old, new)}) == []
+
+
+def test_a_value_error_raised_in_a_validator_is_handled_by_pydantic(tmp_path: Path) -> None:
+    source = (
+        "from pydantic import BaseModel, field_validator\n"
+        "class BoundsError(ValueError):\n    def __init__(self, low: int) -> None:\n        super().__init__(str(low))\n"
+        "class Window(BaseModel):\n    low: int\n"
+        "    @field_validator('low')\n    @classmethod\n    def positive(cls, low: int) -> int:\n"
+        "        if low < 0:\n            raise BoundsError(low)\n        return low\n"
+    )
+    assert _project(tmp_path, {"window.py": source}) == []
+
+
+def test_unnamed_classes_need_the_project_to_prove_absence() -> None:
+    assert _check(_UNKNOWN_FLAG) == []
+
+
+_PROBE = (
+    "from fastapi import HTTPException\n"
+    "class ModelNotFoundError(Exception): pass\nclass ModelRateLimitedError(Exception): pass\n"
+    "class Code:\n    NOT_FOUND = 'not_found'\n    RATE_LIMITED = 'rate_limited'\n"
+    "def probe(model: str) -> None: ...\n"
+    "def create(model: str) -> None:\n    try:\n        probe(model)\n"
+    "    except ModelNotFoundError as exc:\n        raise HTTPException(status_code=422, detail=Code.NOT_FOUND) from exc\n"
+    "    except ModelRateLimitedError as exc:\n        raise HTTPException(status_code=502, detail=Code.RATE_LIMITED) from exc\n"
+)
+
+
+def test_sibling_handlers_translate_first_party_outcomes_into_responses() -> None:
+    findings = [finding for finding in _check(_PROBE) if "reach this boundary" in finding.message]
+    assert [finding.line for finding in findings] == [9]
+    assert "ModelNotFoundError, ModelRateLimitedError" in findings[0].message
+    assert "closed reason enum" in findings[0].message
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("status_code=502, detail=Code.RATE_LIMITED", "status_code=422, detail=Code.NOT_FOUND"),
+        ("detail=Code.RATE_LIMITED", "detail=str(exc)"),
+        ("from exc\n    except ModelRateLimitedError", "from other\n    except ModelRateLimitedError"),
+        ("    except ModelRateLimitedError as exc:\n", "    except TimeoutError as exc:\n"),
+        (
+            "        raise HTTPException(status_code=502",
+            "        log(exc)\n        raise HTTPException(status_code=502",
+        ),
+        ("    try:\n", "    try:  # sarj-noqa: SARJ542 -- public contract\n"),
+    ],
+)
+def test_sibling_translation_needs_distinct_fixed_first_party_outcomes(old: str, new: str) -> None:
+    assert not [finding for finding in _check(_PROBE.replace(old, new)) if "reach this boundary" in finding.message]

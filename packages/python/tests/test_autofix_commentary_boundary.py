@@ -161,7 +161,7 @@ def test_owned_test_comments_use_the_existing_writer_without_changing_severity()
     context = PythonFileContext(_TEST_PATH, _TEST_SOURCE)
     findings = REGISTRY[_TEST_RULE]().check_context(context)
     locations = frozenset((finding.line, finding.col) for finding in findings)
-    assert all(finding.severity is Severity.WARNING for finding in findings)
+    assert all(finding.severity is Severity.ERROR for finding in findings)
     edits = CommentFixes(context, test_comment_locations=locations).fixes(findings[0])
     assert apply_edits(_TEST_SOURCE, edits) == _TEST_FIXED
 

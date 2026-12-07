@@ -71,7 +71,6 @@ from sarj_python_lint.rules.no_injected_module_loader import NoInjectedModuleLoa
 from sarj_python_lint.rules.no_input_model_mutation import NoInputModelMutation
 from sarj_python_lint.rules.no_interpreter_source_arguments import NoInterpreterSourceArguments
 from sarj_python_lint.rules.no_invalid_argument_name_suppression import NoInvalidArgumentNameSuppression
-from sarj_python_lint.rules.no_isinstance_type_error_guard import NoIsinstanceTypeErrorGuard
 from sarj_python_lint.rules.no_loguru_exc_info import NoLoguruExcInfo
 from sarj_python_lint.rules.no_loguru_printf_format import NoLoguruPrintfFormat
 from sarj_python_lint.rules.no_mocked_pydantic_value_object import NoMockedPydanticValueObject
@@ -233,6 +232,7 @@ from sarj_python_lint.rules.cancel_owned_task_without_join import CancelOwnedTas
 from sarj_python_lint.rules.delete_route_returns_no_content import DeleteRouteReturnsNoContent
 from sarj_python_lint.rules.duplicate_adjacent_exception_handler import DuplicateAdjacentExceptionHandler
 from sarj_python_lint.rules.duplicate_closed_pure_helper import DuplicateClosedPureHelper
+from sarj_python_lint.rules.duplicate_module_helper import DuplicateModuleHelper
 from sarj_python_lint.rules.duplicate_pytest_fixture_params import DuplicatePytestFixtureParams
 from sarj_python_lint.rules.exit_stack_requires_lifecycle_owner import ExitStackRequiresLifecycleOwner
 from sarj_python_lint.rules.failed_probe_zero_threshold import FailedProbeZeroThreshold
@@ -241,18 +241,23 @@ from sarj_python_lint.rules.inline_single_use_local import InlineSingleUseLocal
 from sarj_python_lint.rules.merge_converging_adjacent_guards import MergeConvergingAdjacentGuards
 from sarj_python_lint.rules.nan_hidden_by_builtin_min import NanHiddenByBuiltinMin
 from sarj_python_lint.rules.no_async_client_in_constructor import NoAsyncClientInConstructor
+from sarj_python_lint.rules.no_call_recording_double import NoCallRecordingDouble
+from sarj_python_lint.rules.no_collaborator_factory_parameter import NoCollaboratorFactoryParameter
 from sarj_python_lint.rules.no_conflicting_pydantic_alias_validation import NoConflictingPydanticAliasValidation
 from sarj_python_lint.rules.no_contradictory_type_guard import NoContradictoryTypeGuard
 from sarj_python_lint.rules.no_create_verb_in_post_path import NoCreateVerbInPostPath
 from sarj_python_lint.rules.no_custom_control_flow_exception import NoCustomControlFlowException
 from sarj_python_lint.rules.no_defaulted_environment_setting import NoDefaultedEnvironmentSetting
+from sarj_python_lint.rules.no_dict_literal_from_dict import NoDictLiteralFromDict
 from sarj_python_lint.rules.no_discarded_tagged_outcome import NoDiscardedTaggedOutcome
 from sarj_python_lint.rules.no_duplicate_field_validator_body import NoDuplicateFieldValidatorBody
+from sarj_python_lint.rules.no_duplicate_type_alias import NoDuplicateTypeAlias
 from sarj_python_lint.rules.no_dynamic_builtins import NoDynamicBuiltins
 from sarj_python_lint.rules.no_eager_asyncio_task_fanout import NoEagerAsyncioTaskFanout
 from sarj_python_lint.rules.no_enum_literal_comparison import NoEnumLiteralComparison
 from sarj_python_lint.rules.no_exception_text_in_500_detail import NoExceptionTextIn500Detail
 from sarj_python_lint.rules.no_failure_conflated_with_absence import NoFailureConflatedWithAbsence
+from sarj_python_lint.rules.no_fixed_message_property_on_model import NoFixedMessagePropertyOnModel
 from sarj_python_lint.rules.no_folded_bad_request_not_found import NoFoldedBadRequestNotFound
 from sarj_python_lint.rules.no_gather_first_exception_reraise import NoGatherFirstExceptionReraise
 from sarj_python_lint.rules.no_http_exception_in_services import NoHttpExceptionInServices
@@ -263,12 +268,15 @@ from sarj_python_lint.rules.no_invalid_pydantic_validator_return import NoInvali
 from sarj_python_lint.rules.no_magic_arithmetic import NoMagicArithmetic
 from sarj_python_lint.rules.no_nominal_rebrand import NoNominalRebrand
 from sarj_python_lint.rules.no_nonlocal_statement import NoNonlocalStatement
+from sarj_python_lint.rules.no_nullable_collaborator import NoNullableCollaborator
 from sarj_python_lint.rules.no_partial_type_is import NoPartialTypeIs
+from sarj_python_lint.rules.no_per_call_client import NoPerCallClient
 from sarj_python_lint.rules.no_per_call_http_client import NoPerCallHttpClient
 from sarj_python_lint.rules.no_per_call_type_adapter import NoPerCallTypeAdapter
 from sarj_python_lint.rules.no_psycopg_execution_in_loop import NoPsycopgExecutionInLoop
 from sarj_python_lint.rules.no_pydantic_validation_opt_out import NoPydanticValidationOptOut
 from sarj_python_lint.rules.no_pydantic_validator_decorator import NoPydanticValidatorDecorator
+from sarj_python_lint.rules.no_raising_protocol_method import NoRaisingProtocolMethod
 from sarj_python_lint.rules.no_raw_redirect_target_check import NoRawRedirectTargetCheck
 from sarj_python_lint.rules.no_recording_store import NoRecordingStore
 from sarj_python_lint.rules.no_redundant_local_alias import NoRedundantLocalAlias
@@ -279,10 +287,12 @@ from sarj_python_lint.rules.no_shared_mutable_default import NoSharedMutableDefa
 from sarj_python_lint.rules.no_slash_collection_root_under_prefix import NoSlashCollectionRootUnderPrefix
 from sarj_python_lint.rules.no_swallowed_exception import NoSwallowedException
 from sarj_python_lint.rules.no_sys_path_mutation import NoSysPathMutation
+from sarj_python_lint.rules.no_unimplemented_test_double import NoUnimplementedTestDouble
 from sarj_python_lint.rules.no_unknown_pydantic_validator_field import NoUnknownPydanticValidatorField
 from sarj_python_lint.rules.no_unobserved_task_exception import NoUnobservedTaskException
 from sarj_python_lint.rules.no_unscoped_async_client_factory import NoUnscopedAsyncClientFactory
 from sarj_python_lint.rules.no_value_error_forwarder import NoValueErrorForwarder
+from sarj_python_lint.rules.no_wide_interface import NoWideInterface
 from sarj_python_lint.rules.no_work_verb_get_route import NoWorkVerbGetRoute
 from sarj_python_lint.rules.numeric_literal_separators import NumericLiteralSeparators
 from sarj_python_lint.rules.prefer_application_model_joins import PreferApplicationModelJoins
@@ -306,7 +316,6 @@ from sarj_python_lint.rules.prefer_nominal_mapping_keys import PreferNominalMapp
 from sarj_python_lint.rules.prefer_optional_composite import PreferOptionalComposite
 from sarj_python_lint.rules.prefer_outcome_variants import PreferOutcomeVariants
 from sarj_python_lint.rules.prefer_precise_object_contract import PreferPreciseObjectContract
-from sarj_python_lint.rules.prefer_pydantic_field_bounds import PreferPydanticFieldBounds
 from sarj_python_lint.rules.prefer_pydantic_model_assertion import PreferPydanticModelAssertion
 from sarj_python_lint.rules.prefer_pytest_dependency_fixtures import PreferPytestDependencyFixtures
 from sarj_python_lint.rules.prefer_required_prerequisite import PreferRequiredPrerequisite
@@ -314,17 +323,17 @@ from sarj_python_lint.rules.prefer_result_over_nullable_exception import PreferR
 from sarj_python_lint.rules.prefer_runtime_validation import PreferRuntimeValidation
 from sarj_python_lint.rules.prefer_secret_field_type import PreferSecretFieldType
 from sarj_python_lint.rules.prefer_semantic_temporal_types import PreferSemanticTemporalTypes
+from sarj_python_lint.rules.prefer_shared_nonempty_str import PreferSharedNonemptyStr
 from sarj_python_lint.rules.prefer_single_parametrize_contract import PreferSingleParametrizeContract
 from sarj_python_lint.rules.prefer_single_psycopg_cursor import PreferSinglePsycopgCursor
 from sarj_python_lint.rules.prefer_typed_cli import PreferTypedCli
-from sarj_python_lint.rules.prefer_typed_mapping_get import PreferTypedMappingGet
 from sarj_python_lint.rules.prefer_typed_settings_field import PreferTypedSettingsField
+from sarj_python_lint.rules.prefer_url_field_type import PreferUrlFieldType
 from sarj_python_lint.rules.prefer_validated_uuid_comparison import PreferValidatedUuidComparison
 from sarj_python_lint.rules.preserve_json_merge_patch_nulls import PreserveJsonMergePatchNulls
 from sarj_python_lint.rules.pytest_fixture_returns_closed_resource import PytestFixtureReturnsClosedResource
 from sarj_python_lint.rules.pytest_test_size_budget import PytestTestSizeBudget
 from sarj_python_lint.rules.redundant_test_constructor_forwarder import RedundantTestConstructorForwarder
-from sarj_python_lint.rules.repeated_unimplemented_test_contract import RepeatedUnimplementedTestContract
 from sarj_python_lint.rules.require_exp_on_jwt_decode import RequireExpOnJwtDecode
 from sarj_python_lint.rules.require_hidden_settings_input import RequireHiddenSettingsInput
 from sarj_python_lint.rules.require_oauth_callback_error_params import RequireOauthCallbackErrorParams
@@ -337,6 +346,7 @@ from sarj_python_lint.rules.store_field_update_reuses_upsert import StoreFieldUp
 from sarj_python_lint.rules.store_insert_requires_explicit_conflict_policy import (
     StoreInsertRequiresExplicitConflictPolicy,
 )
+from sarj_python_lint.rules.store_method_repeats_entity import StoreMethodRepeatsEntity
 from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOracle
 
 
@@ -345,12 +355,25 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         RequireRequestModelLengthBounds.id: RequireRequestModelLengthBounds,
         NoRawRedirectTargetCheck.id: NoRawRedirectTargetCheck,
         RequireOauthCallbackErrorParams.id: RequireOauthCallbackErrorParams,
+        NoCallRecordingDouble.id: NoCallRecordingDouble,
+        NoNullableCollaborator.id: NoNullableCollaborator,
+        NoUnimplementedTestDouble.id: NoUnimplementedTestDouble,
+        NoCollaboratorFactoryParameter.id: NoCollaboratorFactoryParameter,
+        NoRaisingProtocolMethod.id: NoRaisingProtocolMethod,
+        DuplicateModuleHelper.id: DuplicateModuleHelper,
+        PreferSharedNonemptyStr.id: PreferSharedNonemptyStr,
+        NoDuplicateTypeAlias.id: NoDuplicateTypeAlias,
+        PreferUrlFieldType.id: PreferUrlFieldType,
+        NoFixedMessagePropertyOnModel.id: NoFixedMessagePropertyOnModel,
+        StoreMethodRepeatsEntity.id: StoreMethodRepeatsEntity,
+        NoDictLiteralFromDict.id: NoDictLiteralFromDict,
+        NoPerCallClient.id: NoPerCallClient,
+        NoWideInterface.id: NoWideInterface,
         StableRetryIdempotencyKey.id: StableRetryIdempotencyKey,
         NoEagerAsyncioTaskFanout.id: NoEagerAsyncioTaskFanout,
         PreserveJsonMergePatchNulls.id: PreserveJsonMergePatchNulls,
         NoPerCallTypeAdapter.id: NoPerCallTypeAdapter,
         NoPydanticValidatorDecorator.id: NoPydanticValidatorDecorator,
-        NoIsinstanceTypeErrorGuard.id: NoIsinstanceTypeErrorGuard,
         NoPerCallHttpClient.id: NoPerCallHttpClient,
         MergeConvergingAdjacentGuards.id: MergeConvergingAdjacentGuards,
         NoPydanticValidationOptOut.id: NoPydanticValidationOptOut,
@@ -379,7 +402,6 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         PreferExceptionPropagation.id: PreferExceptionPropagation,
         PreferRequiredPrerequisite.id: PreferRequiredPrerequisite,
         PreferSingleParametrizeContract.id: PreferSingleParametrizeContract,
-        PreferPydanticFieldBounds.id: PreferPydanticFieldBounds,
         NoValueErrorForwarder.id: NoValueErrorForwarder,
         PreferDefaultdict.id: PreferDefaultdict,
         NoNonlocalStatement.id: NoNonlocalStatement,
@@ -418,7 +440,6 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         AsyncExecutorShutdown.id: AsyncExecutorShutdown,
         NanHiddenByBuiltinMin.id: NanHiddenByBuiltinMin,
         FailedProbeZeroThreshold.id: FailedProbeZeroThreshold,
-        PreferTypedMappingGet.id: PreferTypedMappingGet,
         PreferRuntimeValidation.id: PreferRuntimeValidation,
         PreferTypedCli.id: PreferTypedCli,
         PreferGroupedSettings.id: PreferGroupedSettings,
@@ -607,7 +628,6 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         RedundantTestConstructorForwarder.id: RedundantTestConstructorForwarder,
         DuplicateAdjacentExceptionHandler.id: DuplicateAdjacentExceptionHandler,
         DuplicateClosedPureHelper.id: DuplicateClosedPureHelper,
-        RepeatedUnimplementedTestContract.id: RepeatedUnimplementedTestContract,
     }
 )
 

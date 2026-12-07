@@ -11,15 +11,18 @@ from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOr
 @pytest.mark.parametrize(
     "source",
     [
-        "def test_delivery():\n    deliver('hello')\n",
-        "async def test_delivery():\n    await deliver('hello')\n",
-        "class TestDelivery:\n    def test_delivery(self):\n        deliver('hello')\n",
-        "def test_delivery():\n    def unused():\n        assert delivered\n    deliver('hello')\n",
-        "def test_delivery():\n    callback = lambda: assert_delivery()\n    deliver('hello')\n",
-        "def test_exporter_does_not_fail_job():\n    await_exporter()\n",
+        "def test_delivery_returns_receipt():\n    deliver('hello')\n",
+        "async def test_delivery_returns_receipt():\n    result = await deliver('hello')\n",
+        "class TestDelivery:\n    def test_delivery_returns_receipt(self):\n        deliver('hello')\n",
+        (
+            "def test_delivery_retains_extensions(data):\n"
+            "    def request(url):\n        assert url == '/receipt'\n        return data\n"
+            "    deliver(request=request)\n"
+        ),
     ],
 )
-def test_reports_a_review_candidate_without_claiming_the_test_is_invalid(source: str) -> None:
+def test_reports_an_unobserved_outcome(source: str) -> None:
+    source = "from delivery import deliver\n" + source
     [finding] = NoExplicitTestOracle().check(Path("tests/test_delivery.py"), source)
     assert finding.code == "SARJ495"
     assert finding.severity is Severity.WARNING
@@ -28,42 +31,55 @@ def test_reports_a_review_candidate_without_claiming_the_test_is_invalid(source:
 @pytest.mark.parametrize(
     "source",
     [
-        "def test_delivery():\n    assert delivered == ['hello']\n",
-        "def test_delivery():\n    assert result is None\n",
-        "def test_delivery():\n    sender.send.assert_called_once_with('hello')\n",
-        "import pytest\ndef test_delivery():\n    with pytest.raises(ValueError):\n        deliver()\n",
-        "from pytest import raises as fails\ndef test_delivery():\n    with fails(ValueError):\n        deliver()\n",
-        "def inspect_result(value):\n    assert value == ['hello']\ndef test_delivery():\n    inspect_result(deliver())\n",
-        "def inner(value):\n    assert value\ndef outer(value):\n    inner(value)\ndef test_delivery():\n    outer(deliver())\n",
-        "class TestDelivery:\n    def inspect_result(self, value):\n        assert value\n    def test_delivery(self):\n        self.inspect_result(deliver())\n",
-        "def test_delivery(check):\n    check(deliver())\n",
-        "def test_delivery():\n    raise AssertionError('not delivered')\n",
+        "def test_delivery_accepts_unicode():\n    deliver('こんにちは')\n",
+        "def test_delivery_returns_without_a_provider():\n    deliver()\n",
+        "def test_delivery_returns_receipt():\n    assert delivered == ['hello']\n",
+        "def test_delivery_returns_receipt():\n    assert result is None\n",
+        "def test_delivery_returns_receipt():\n    sender.send.assert_called_once_with('hello')\n",
+        "import pytest\ndef test_delivery_returns_receipt():\n    with pytest.raises(ValueError):\n        deliver()\n",
+        "from pytest import raises as fails\ndef test_delivery_returns_receipt():\n    with fails(ValueError):\n        deliver()\n",
+        "def inspect_result(value):\n    assert value == ['hello']\ndef test_delivery_returns_receipt():\n    inspect_result(deliver())\n",
+        "def inner(value):\n    assert value\ndef outer(value):\n    inner(value)\ndef test_delivery_returns_receipt():\n    outer(deliver())\n",
+        "class TestDelivery:\n    def inspect_result(self, value):\n        assert value\n    def test_delivery_returns_receipt(self):\n        self.inspect_result(deliver())\n",
+        "def test_delivery_returns_receipt(check):\n    check(deliver())\n",
+        "def test_delivery_returns_receipt():\n    raise AssertionError('not delivered')\n",
         "def helper():\n    deliver()\n",
-        "class Container:\n    def test_delivery(self):\n        deliver()\n",
-        "class TestDelivery:\n    def __init__(self):\n        pass\n    def test_delivery(self):\n        deliver()\n",
-        "__test__ = False\ndef test_delivery():\n    deliver()\n",
-        "__test__: bool = False\ndef test_delivery():\n    deliver()\n",
-        "class TestDelivery:\n    __test__ = False\n    def test_delivery(self):\n        deliver()\n",
-        "def test_delivery():\n    deliver()\ntest_delivery.__test__ = False\n",
-        "def test_delivery():\n    deliver()\ntest_delivery.__test__: bool = False\n",
-        "class TestDelivery:\n    def test_delivery(self):\n        deliver()\nTestDelivery.test_delivery.__test__ = False\n",
-        "import pytest\npytestmark = pytest.mark.skip(reason='optional')\ndef test_delivery():\n    deliver()\n",
-        "import pytest\nclass TestDelivery:\n    pytestmark = [pytest.mark.lto]\n    def test_delivery(self):\n        deliver()\n",
-        "import pytest\n@pytest.mark.skip(reason='optional')\ndef test_delivery():\n    deliver()\n",
-        "import pytest\n@pytest.mark.lto\ndef test_delivery():\n    deliver()\n",
-        "@given(values)\ndef test_delivery():\n    deliver()\n",
-        "def test_delivery(benchmark):\n    benchmark(deliver)\n",
-        "# Generated by a fixture generator.\ndef test_delivery():\n    deliver()\n",
+        "class Container:\n    def test_delivery_returns_receipt(self):\n        deliver()\n",
+        "class TestDelivery:\n    def __init__(self):\n        pass\n    def test_delivery_returns_receipt(self):\n        deliver()\n",
+        "__test__ = False\ndef test_delivery_returns_receipt():\n    deliver()\n",
+        "__test__: bool = False\ndef test_delivery_returns_receipt():\n    deliver()\n",
+        "class TestDelivery:\n    __test__ = False\n    def test_delivery_returns_receipt(self):\n        deliver()\n",
+        "def test_delivery_returns_receipt():\n    deliver()\ntest_delivery_returns_receipt.__test__ = False\n",
+        "def test_delivery_returns_receipt():\n    deliver()\ntest_delivery_returns_receipt.__test__: bool = False\n",
+        "class TestDelivery:\n    def test_delivery_returns_receipt(self):\n        deliver()\nTestDelivery.test_delivery_returns_receipt.__test__ = False\n",
+        "import pytest\npytestmark = pytest.mark.skip(reason='optional')\ndef test_delivery_returns_receipt():\n    deliver()\n",
+        "import pytest\nclass TestDelivery:\n    pytestmark = [pytest.mark.lto]\n    def test_delivery_returns_receipt(self):\n        deliver()\n",
+        "import pytest\n@pytest.mark.skip(reason='optional')\ndef test_delivery_returns_receipt():\n    deliver()\n",
+        "import pytest\n@pytest.mark.lto\ndef test_delivery_returns_receipt():\n    deliver()\n",
+        "@given(values)\ndef test_delivery_returns_receipt():\n    deliver()\n",
+        "def test_delivery_returns_receipt(benchmark):\n    benchmark(deliver)\n",
         "def test_broken(\n",
     ],
 )
 def test_preserves_oracles_and_abstains_on_uncollected_or_uncertain_cases(source: str) -> None:
-    assert NoExplicitTestOracle().check(Path("tests/test_delivery.py"), textwrap.dedent(source)) == []
+    source = "from delivery import deliver\n" + textwrap.dedent(source)
+    assert NoExplicitTestOracle().check(Path("tests/test_delivery.py"), source) == []
+
+
+def test_ignores_generated_source() -> None:
+    source = (
+        "# Generated by a fixture generator.\n"
+        "from delivery import deliver\n"
+        "def test_delivery_returns_receipt():\n    deliver()\n"
+    )
+    assert NoExplicitTestOracle().check(Path("tests/test_delivery.py"), source) == []
 
 
 def test_explicit_selection_honors_local_suppression(tmp_path: Path) -> None:
     target = tmp_path / "test_delivery.py"
     target.write_text(
-        "def test_delivery():  # sarj-noqa: SARJ495 -- successful execution is the contract\n    deliver()\n"
+        "from delivery import deliver\n\n"
+        "def test_delivery_returns_receipt():  # sarj-noqa: SARJ495 -- delivery is observed in teardown\n"
+        "    deliver()\n"
     )
     assert analyze([NoExplicitTestOracle.id], [target]) == []

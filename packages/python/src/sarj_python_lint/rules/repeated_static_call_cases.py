@@ -554,8 +554,7 @@ def _static_shape(node: ast.expr) -> _StaticShape:
 
 
 def _static_value(node: ast.expr) -> str:
-    rendered = ast.dump(node, annotate_fields=False, include_attributes=False)
-    return rendered[:_EVIDENCE_PREVIEW_CHARS]
+    return ast.dump(node, annotate_fields=False, include_attributes=False)[:_EVIDENCE_PREVIEW_CHARS]
 
 
 def _propagate_mutating_aliases(tree: ast.Module, aliases: set[str]) -> bool:
