@@ -24,7 +24,7 @@ def test_documented_examples() -> None:
 )
 def test_reports_parameter_wrapped_in_wildcards(pattern: str) -> None:
     findings = _check(f"params.append({pattern})")
-    assert [(item.line, item.severity) for item in findings] == [(3, Severity.WARNING)]
+    assert [(item.line, item.severity) for item in findings] == [(3, Severity.ERROR)]
 
 
 @pytest.mark.parametrize(

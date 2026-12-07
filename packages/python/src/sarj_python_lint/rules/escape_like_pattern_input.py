@@ -44,7 +44,7 @@ class EscapeLikePatternInput(Rule):
     id = "escape-like-pattern-input"
     code = "SARJ731"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Escape caller input before wrapping it in LIKE wildcards.",
         rationale=(
             '`f"%{search}%"` passes the caller\'s own `%` and `_` through as wildcards, so a search for `50%` or '
@@ -110,7 +110,7 @@ class EscapeLikePatternInput(Rule):
                     self.code,
                     f"`{ast.unparse(value)}` becomes a LIKE pattern unescaped, so its own `%` and `_` act as "
                     "wildcards. Escape backslash, `%` and `_` before adding the wildcards.",
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return findings
