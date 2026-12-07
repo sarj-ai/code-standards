@@ -431,5 +431,7 @@
   "SARJ780": "prefer-named-sql-parameters",
   "SARJ781": "prefer-unique-collection-type",
   "SARJ782": "no-optional-nominal-rewrap",
-  "SARJ700": "prefer-optional-field-group"
+  "SARJ700": "prefer-optional-field-group",
+  "SARJ783": "no-model-fields-set-merge",
+  "SARJ784": "no-enum-value-bridge"
 }

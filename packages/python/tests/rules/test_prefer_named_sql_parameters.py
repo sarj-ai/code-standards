@@ -28,7 +28,7 @@ async def create(cursor: AsyncCursor, variable):
     (finding,) = PreferNamedSqlParameters().check(_PATH, source)
 
     assert (finding.line, finding.col) == (10, 9)
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
     assert "repeat `variable.created_by`" in finding.message
 
 

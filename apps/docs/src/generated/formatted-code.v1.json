@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "5fee95a69a3ff99c3ab65b0f553a03ce8d0d0b73278a39d2aaffd2e8e5455816",
-  "cliSha256": "390df3979650be24f806931099caa071eea6488b529c2a39223f0b9ec5272aa0",
+  "catalogSha256": "91b83b9cf708a4ffde2717f07655d57bac68187b61dfc8b0317cd08e0b1503d1",
+  "cliSha256": "9de1a4558e01447220f6333fa41ce62d30923094e882e47036e89f5e28edd3e2",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -16707,6 +16707,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-enum-value-bridge": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "adapter.py",
+              "source": "from collections.abc import Mapping\nfrom enum import StrEnum\n\n\nclass ClientCallStatus(StrEnum):\n    COMPLETED = \"completed\"\n    FAILED = \"failed\"\n\n\nclass CallStatus(StrEnum):\n    COMPLETED = \"completed\"\n    FAILED = \"failed\"\n\n\nclass BatchCall:\n    status: ClientCallStatus\n\n\ndef batch_status(batch_call: BatchCall) -> CallStatus:\n    return CallStatus(batch_call.status.value)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "adapter.py",
+          "id": "batch-call-status-by-value",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A batch call status is converted by its value"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "adapter.py",
+              "source": "from collections.abc import Mapping\nfrom enum import StrEnum\n\n\nclass ClientCallStatus(StrEnum):\n    COMPLETED = \"completed\"\n    FAILED = \"failed\"\n\n\nclass CallStatus(StrEnum):\n    COMPLETED = \"completed\"\n    FAILED = \"failed\"\n\n\nclass BatchCall:\n    status: ClientCallStatus\n\n\nCALL_STATUS: Mapping[ClientCallStatus, CallStatus] = {\n    ClientCallStatus.COMPLETED: CallStatus.COMPLETED,\n    ClientCallStatus.FAILED: CallStatus.FAILED,\n}\n\n\ndef batch_status(batch_call: BatchCall) -> CallStatus:\n    return CALL_STATUS[batch_call.status]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "adapter.py",
+          "id": "batch-call-status-mapping",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The adapter maps each client call status"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-exception-text-in-500-detail": {
       "examples": [
         {
@@ -18185,6 +18220,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Settings are merged through model_dump() and validated again"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-model-fields-set-merge": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/scenario_config.py",
+              "source": "from pydantic import BaseModel\n\n\nclass ScenarioConfig(BaseModel):\n    calling_window_id: str | None = None\n\n\nclass ScenarioConfigPatch(BaseModel):\n    calling_window_id: str | None = None\n\n\ndef apply_patch(\n    patch: ScenarioConfigPatch, stored: ScenarioConfig | None\n) -> ScenarioConfig:\n    current = stored if stored is not None else ScenarioConfig()\n    return current.model_copy(update=patch.model_dump(exclude_unset=True))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/scenario_config.py",
+          "id": "scenario-field-carried-by-patch",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A scenario patch carries the caller's fields"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/scenario_config.py",
+              "source": "from __future__ import annotations\n\nfrom pydantic import BaseModel\n\n\nclass ScenarioConfig(BaseModel):\n    calling_window_id: str | None = None\n\n    def preserve_calling_window_if_omitted(self, stored: ScenarioConfig | None) -> None:\n        if \"calling_window_id\" not in self.model_fields_set:\n            self.calling_window_id = (\n                stored.calling_window_id if stored is not None else None\n            )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/scenario_config.py",
+          "id": "scenario-field-preserved-by-membership",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A scenario update preserves a calling window by testing field presence"
         }
       ],
       "optionsSchemaSource": null
@@ -25083,7 +25153,7 @@
           "files": [
             {
               "path": "app/settings.py",
-              "source": "from pydantic import SecretStr\nfrom pydantic_settings import BaseSettings\n\n\nclass CloudflareSettings(BaseSettings):\n    api_token: SecretStr\n"
+              "source": "from pydantic import BaseModel, Field, SecretStr\nfrom pydantic_settings import BaseSettings\n\n\nclass WorkerSarjOmniSettings(BaseModel):\n    api_key: SecretStr = Field(min_length=1, alias=\"SARJ_OMNI_TTS_API_KEY\")\n\n\nclass WorkerSettings(BaseSettings):\n    sarj_omni: WorkerSarjOmniSettings\n    slack_api_key: SecretStr | None = Field(default=None, alias=\"SLACK_API_KEY\")\n"
             }
           ],
           "fixedFiles": [],
@@ -25091,22 +25161,22 @@
           "id": "masked-settings-credential",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "A settings field masks its credential"
+          "title": "Worker settings mask their Omni and Slack API keys"
         },
         {
-          "expectedCount": 1,
+          "expectedCount": 2,
           "files": [
             {
-              "path": "app/models.py",
-              "source": "from pydantic import BaseModel\n\n\nclass GoogleTokenResponse(BaseModel):\n    access_token: str\n"
+              "path": "app/settings.py",
+              "source": "from pydantic import BaseModel, Field\nfrom pydantic_settings import BaseSettings\n\n\nclass WorkerSarjOmniSettings(BaseModel):\n    api_key: str = Field(min_length=1, alias=\"SARJ_OMNI_TTS_API_KEY\")\n\n\nclass WorkerSettings(BaseSettings):\n    sarj_omni: WorkerSarjOmniSettings\n    slack_api_key: str | None = Field(default=None, alias=\"SLACK_API_KEY\")\n"
             }
           ],
           "fixedFiles": [],
-          "focusPath": "app/models.py",
+          "focusPath": "app/settings.py",
           "id": "plaintext-model-credential",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "A model exposes its access token"
+          "title": "Worker settings expose their Omni and Slack API keys"
         }
       ],
       "optionsSchemaSource": null

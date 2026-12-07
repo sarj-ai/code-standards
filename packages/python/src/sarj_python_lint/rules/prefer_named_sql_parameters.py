@@ -53,7 +53,7 @@ class PreferNamedSqlParameters(Rule):
     id = "prefer-named-sql-parameters"
     code = "SARJ780"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Use named Psycopg parameters for repeated expressions or 15 or more positional values.",
         rationale=(
             "Long positional lists make readers count placeholders to connect values to their SQL uses. "
@@ -139,7 +139,7 @@ def _first_parameter_finding(
         if not isinstance(row, ast.Tuple | ast.List) or context.suppressions.is_suppressed(row.lineno, code):
             continue
         if (message := _parameter_message(row, width)) is not None:
-            return Diagnostic(context.path, row.lineno, row.col_offset + 1, code, message, Severity.WARNING)
+            return Diagnostic(context.path, row.lineno, row.col_offset + 1, code, message, Severity.ERROR)
     return None
 
 
