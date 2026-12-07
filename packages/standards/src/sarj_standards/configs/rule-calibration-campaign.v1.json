@@ -19,9 +19,69 @@
       "outcome": "Enforce SARJ224 at ERROR while preserving the established atomic SAFE HCL move into existing selected canonical files in the same module. Refuse comments/directives, overrides, duplicates, source-reading functions, stale index/context and unavailable destinations. Terraform JSON remains manual. Never relocate tfvars or change resource addresses."
     },
     {
+      "task": "rule-audit/typescript/fakes-in-shared-location",
+      "family": "typescript",
+      "ruleId": "fakes-in-shared-location",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-raw-sql-in-tests",
+      "family": "typescript",
+      "ruleId": "no-raw-sql-in-tests",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-test-method-grafting",
+      "family": "typescript",
+      "ruleId": "no-test-method-grafting",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/prefer-msw-over-fetch-stub",
+      "family": "typescript",
+      "ruleId": "prefer-msw-over-fetch-stub",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/prefer-stub-env-in-tests",
+      "family": "typescript",
+      "ruleId": "prefer-stub-env-in-tests",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/repeated-test-composition",
+      "family": "typescript",
+      "ruleId": "repeated-test-composition",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/repeated-wide-object-argument-in-test",
+      "family": "typescript",
+      "ruleId": "repeated-wide-object-argument-in-test",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/require-each-title-placeholder",
+      "family": "typescript",
+      "ruleId": "require-each-title-placeholder",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/require-typed-mock-fn",
+      "family": "typescript",
+      "ruleId": "require-typed-mock-fn",
+      "state": "pending"
+    },
+    {
       "task": "rule-audit/typescript/no-flake-masking",
       "family": "typescript",
       "ruleId": "no-flake-masking",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-inline-zod-refinement",
+      "family": "typescript",
+      "ruleId": "no-inline-zod-refinement",
       "state": "pending"
     },
     {
@@ -46,6 +106,12 @@
       "task": "rule-audit/typescript/prefer-monotonic-for-elapsed-time",
       "family": "typescript",
       "ruleId": "prefer-monotonic-for-elapsed-time",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/prefer-shared-nonempty-string-schema",
+      "family": "typescript",
+      "ruleId": "prefer-shared-nonempty-string-schema",
       "state": "pending"
     },
     {
@@ -87,6 +153,14 @@
       "outcome": "Ship at WARNING. Suggest a named alias for repeated string literal domains, with an automatic replacement when one visible nongeneric alias preserves the full member set. Broader calibration remains pending."
     },
     {
+      "task": "rule-audit/typescript/no-open-record-fixed-key-read",
+      "family": "typescript",
+      "ruleId": "no-open-record-fixed-key-read",
+      "state": "pending",
+      "evidence": "The consumer snapshot sample scored 11 of 15. Diagnostic validators and individually validated environment fields warrant a narrower promotion profile.",
+      "outcome": "Stage at warning for further calibration."
+    },
+    {
       "task": "rule-audit/typescript/no-open-status-comparison",
       "family": "typescript",
       "ruleId": "no-open-status-comparison",
@@ -95,12 +169,47 @@
       "outcome": "Ship at WARNING. Require a named literal union for owned open-string status members that drive literal comparisons. Qualify any later severity promotion after publication."
     },
     {
+      "task": "rule-audit/typescript/inline-single-use-local",
+      "family": "typescript",
+      "ruleId": "inline-single-use-local",
+      "state": "pending",
+      "evidence": "Three immediate-return findings in two consumer snapshots. All three were actionable. Focused fixtures verify safe edits for ordinary function declarations."
+    },
+    {
+      "task": "rule-audit/typescript/no-delete-from-object-copy",
+      "family": "typescript",
+      "ruleId": "no-delete-from-object-copy",
+      "state": "pending",
+      "evidence": "Four findings in one consumer snapshot. All four were actionable. The receiver binding check excludes an unrelated adjacent mutation."
+    },
+    {
+      "task": "rule-audit/typescript/no-magic-arithmetic",
+      "family": "typescript",
+      "ruleId": "no-magic-arithmetic",
+      "state": "pending",
+      "evidence": "Two pinned consumer snapshots yielded 202 findings. Sixteen of 20 sampled findings were actionable. One-shot UI resets and clear seconds conversions remain review boundaries."
+    },
+    {
+      "task": "rule-audit/typescript/prefer-collection-projection",
+      "family": "typescript",
+      "ruleId": "prefer-collection-projection",
+      "state": "pending",
+      "evidence": "Three returned-array findings over two consumer snapshots. All three were actionable. Sequential await and multi-value spread cases are excluded."
+    },
+    {
+      "task": "rule-audit/typescript/prefer-group-by",
+      "family": "typescript",
+      "ruleId": "prefer-group-by",
+      "state": "pending",
+      "evidence": "Four fresh-Map findings over two consumer snapshots. All four were actionable and the standard key selector preserves the current group order."
+    },
+    {
       "task": "rule-audit/python/no-duplicate-type-alias",
       "family": "python",
       "ruleId": "no-duplicate-type-alias",
       "state": "pending",
       "evidence": "Platform python/ at dev 132ee92 has 356 module-level alias definitions with 16 structurally equal groups; 8 groups (17 definitions) also share a name. The rule reports the 9 later copies and all 9 are true duplicates (NonEmptyStr, Port, Mask, Milliseconds, ScenarioIdUUID, ScheduleConfigIdUUID, ReadOrganization, WriteOrganization). Differently named equal structures were not adopted because names such as GroupId and AccountId mark distinct domains.",
-      "outcome": "Ship SARJ644 at WARNING without autofix (new rules enter at warning by release policy; 9/9 supports promotion after a warning release): report a module-level alias equal in name and normalized structure to one in an earlier module of the project."
+      "outcome": "Shipped SARJ644 at WARNING in 9.239.1; promoted to ERROR without autofix (9/9 meets the error bar): report a module-level alias equal in name and normalized structure to one in an earlier module of the project."
     },
     {
       "task": "rule-audit/python/no-nonlocal-statement",
@@ -223,6 +332,22 @@
       "outcome": "Introduce SARJ662 at WARNING without autofix. Put scalar values in the message with placeholders, or reuse a bound logger. Keep broader calibration pending."
     },
     {
+      "task": "rule-audit/python/no-task-spawn-in-constructor",
+      "family": "python",
+      "ruleId": "no-task-spawn-in-constructor",
+      "state": "pending",
+      "evidence": "Labeled cases cover discarded and local-name tasks, direct-import aliases, module init and post-init functions, and accepted attribute, container, awaited, returned, nested and start-method forms. A first version that flagged every constructor spawn reported 2 of 2 consumer hits and about 50 third-party hits that all kept the task handle on the object with a close method, so it was narrowed to tasks nothing owns. The narrowed rule reports zero findings across 3,291 consumer Python files and across 970 third-party files that mention task creation. Private sources and identifying provenance remain local.",
+      "outcome": "Introduce SARJ650 at WARNING without autofix as a preventive check. Keep broader field calibration pending, since no live defect exists in the sampled sources."
+    },
+    {
+      "task": "rule-audit/python/no-uninspected-speech-handle-await",
+      "family": "python",
+      "ruleId": "no-uninspected-speech-handle-await",
+      "state": "pending",
+      "evidence": "Labeled cases cover discarded and named say and generate_reply waits, annotated and walrus handles, wait_for_playout, later inspection by attribute, helper call or return, loops, nested functions and suppression. The detector reported 7 findings across 3,291 consumer Python files: 6 spoken prompts awaited and dropped, and 1 sound effect awaited and dropped. Across 3,098 third-party files that mention task creation or livekit it reported 2 distinct findings (8 copies) inside the library itself, both a reply awaited on purpose and not inspected, counted as false positives. Three further consumer hits and one third-party hit were false positives of the first version (helper-based inspection and realtime-model futures) and are excluded by the final rule. The started-speaking half of the review rule is not enforced. Private sources and identifying provenance remain local.",
+      "outcome": "Introduce SARJ651 at WARNING without autofix. Treat any later read of the handle as inspection. Keep broader field calibration pending."
+    },
+    {
       "task": "rule-audit/python/no-unobserved-task-exception",
       "family": "python",
       "ruleId": "no-unobserved-task-exception",
@@ -236,7 +361,7 @@
       "ruleId": "prefer-shared-nonempty-str",
       "state": "pending",
       "evidence": "Platform python/ at dev 132ee92 has 184 str fields with min_length=1, 71 with no other constraint. A first sample of 20 was 13/20: strip validators, identifiers and phone_number, which has its own validating type. After skipping other Annotated metadata, id names and names matching a project alias, the rule reports 46 and a fresh sample of 20 was 18/20 (a repr=False token that wants SecretStr and an email field).",
-      "outcome": "Ship SARJ645 at WARNING without autofix (new rules enter at warning by release policy; 18/20 supports promotion after a warning release). The message names a shared alias found by structure, or asks for one NonEmptyStr alias."
+      "outcome": "Shipped SARJ645 at WARNING in 9.239.1; promoted to ERROR without autofix (18/20 meets the error bar). The message names a shared alias found by structure, or asks for one NonEmptyStr alias."
     },
     {
       "task": "rule-audit/python/prefer-url-field-type",
@@ -244,7 +369,7 @@
       "ruleId": "prefer-url-field-type",
       "state": "pending",
       "evidence": "Platform python/ at dev 132ee92 has 119 str URL-named fields; 101 are on Pydantic models. Pydantic 2.14.4 accepts a Python str for HttpUrl under strict config, adds a trailing slash to bare hosts and returns a Url object. A random sample of 20 of the 91 findings was 18/20 true (a SIP uri and an OAuth redirect_url); redirect_url is now exempt with redirect_uri and DSN names.",
-      "outcome": "Ship SARJ643 at WARNING without autofix (new rules enter at warning by release policy; the 18/20 sample supports promotion after a warning release): report str model fields named url, uri, *_url or *_uri and recommend HttpUrl, AnyWebsocketUrl, AnyUrl or a project alias, or a NewType for relative paths."
+      "outcome": "Shipped SARJ643 at WARNING in 9.239.1; promoted to ERROR without autofix (18/20 meets the error bar): report str model fields named url, uri, *_url or *_uri and recommend HttpUrl, AnyWebsocketUrl, AnyUrl or a project alias, or a NewType for relative paths."
     },
     {
       "task": "rule-audit/python/require-hidden-settings-input",
@@ -388,7 +513,7 @@
       "ruleId": "require-pydantic-for-mapping-shape",
       "state": "complete",
       "evidence": "Focused paired cases cover isinstance(raw.get('flag'), bool) on dict[str, object], literal discriminators, constrained match patterns, stable aliases and exact locations. Negative controls preserve typed homogeneous maps, dynamic keys, ordinary forwarding and import-proven Pydantic before/wrap validators and callable discriminators. Native Pydantic runtime controls exercise the supported callback boundaries; integration cases cover adjacent ownership, suppression and warning severity. The 100 focused review checkpoints, bounded corpus calibration and incomplete performance qualification are recorded in packages/python/benchmarks/mapping-shape-100-passes.json. Finite calibration does not establish universal precision or a completed combined-run performance budget. After PR1569 merged, 50 further focused reviews and bounded callback/generic-shadow repairs are recorded in packages/python/benchmarks/mapping-shape-50-followups.json. All 177 focused cases and 29 independent final probes pass; the selected 23 real-code findings are retained with conditional and infrastructure exceptions explicitly reviewed.",
-      "outcome": "Stage SARJ521 at warning severity without autofix. Prefer declarative BaseModel or RootModel validation before fixed-field shape and discriminator probes on proven opaque string-keyed maps. Preserve legitimate raw Pydantic callback boundaries and typed homogeneous mappings; broad object declarations and unresolved provenance alone do not trigger this rule. Canonical verification and exact-head CI remain required before administrative merge. Followup callback ownership and PEP695 shadowing fixes retain warning severity; incomplete paired performance and explained generic infrastructure exceptions do not support error promotion."
+      "outcome": "Keep SARJ521 at WARNING in general: at platform ce1415fc a seeded sample of 20 of its 98 findings was 3 true (single-key probes on open schemas, SDK telemetry payloads and legacy readers dominate). A provable tier is promoted to ERROR: a local assigned from json.load, json.loads or verify_oauth2_token and read only through two or more literal .get keys (4 platform findings, 4/4 true)."
     },
     {
       "task": "rule-audit/python/no-invalid-pydantic-validator-return",
@@ -803,8 +928,8 @@
       "family": "python",
       "ruleId": "fastapi-explicit-openapi-contract",
       "state": "complete",
-      "evidence": "Three independent reviews ran 91 focused tests and classified a local fleet scan of 1,459 findings across 149 files: 625 parameter, 526 metadata, 263 alternate-response, 43 return, one routing, and one status finding. Roughly 80 percent were stricter organizational explicitness rather than broken generated OpenAPI. Reviewers reproduced false positives for concrete typed mappings, self-documenting non-JSON response classes, caught HTTPException calls, responses[*].model, and statically inherited APIRouter defaults and response maps. A follow-up flow-sensitive fixed-record implementation passed the 457-case combined suite and left all 407 Platform diagnostics byte-for-byte unchanged.",
-      "outcome": "Kept the compatible SARJ094 selector and alias but staged the composite rule as warning. Reworded its UI to distinguish FastAPI's valid inference from local explicitness policy, added a second public schema-integrity scenario, accepted concretely typed mappings and supported response models, inherited statically resolvable router response metadata, ignored caught exceptions and unverifiable custom response classes, and use conservative local flow analysis for fixed-record returns. Routing and other independently error-safe families remain candidates for future split rules after separate calibration."
+      "evidence": "At platform ce1415fc the 229 findings sampled 4/20 true, stratified by form: explicit status_code 0/9 and explicit parameter markers 0/7 restate what FastAPI already infers and would not change the generated document; undocumented raised status codes 4/4, then 20/20 on a fresh sample of that form (41 findings).",
+      "outcome": "The raised-status form of SARJ094 is promoted to ERROR (41 platform findings). The status_code and parameter-marker forms stay at WARNING; at 0/16 they are candidates for removal."
     },
     {
       "task": "rule-audit/python/pytest-fixture-returns-bare-tuple",
@@ -1917,6 +2042,14 @@
       "outcome": "Require query-shaped context, not arbitrary OFFSET prose. Preserve existing error severity and describe complete ordering, tie-breakers, filters, workload and dialect rather than prescribing an id-only cursor."
     },
     {
+      "task": "rule-audit/typescript/no-per-call-client",
+      "family": "typescript",
+      "ruleId": "no-per-call-client",
+      "state": "pending",
+      "evidence": "Pinned Oxlint scenarios and a reviewed sample from two fixed consumer snapshots cover the enabled boundary.",
+      "outcome": "Stage at warning and retain the focused controls. Broader recall and field performance remain open."
+    },
+    {
       "task": "rule-audit/typescript/no-positional-tuple-return",
       "family": "typescript",
       "ruleId": "no-positional-tuple-return",
@@ -2061,6 +2194,14 @@
       "outcome": "Preserve original error severity at user request; exclude deferred functions and immediate unconditional exits. Explain conditional copy costs, not universal quadratic behavior."
     },
     {
+      "task": "rule-audit/typescript/no-swap-prone-positional-parameters",
+      "family": "typescript",
+      "ruleId": "no-swap-prone-positional-parameters",
+      "state": "pending",
+      "evidence": "Pinned Oxlint scenarios and a reviewed sample from two fixed consumer snapshots cover the enabled boundary.",
+      "outcome": "Stage at warning and retain the focused controls. Broader recall and field performance remain open."
+    },
+    {
       "task": "rule-audit/typescript/no-tautological-expect",
       "family": "typescript",
       "ruleId": "no-tautological-expect",
@@ -2115,6 +2256,14 @@
       "state": "complete",
       "evidence": "Latest-50 adversarial review reproduced a bypass where whitespace-separated @ts-expect-error reasons such as needed were accepted despite conveying no removal condition. Focused cases cover colon, dash, whitespace, concrete reasons, compound comments and unrelated directives; the pinned <private-corpus> scan retained no findings.",
       "outcome": "Keep the existing severity and bounded generic vocabulary. Normalize supported colon, dash and whitespace reason separators without claiming semantic proof; continue accepting concrete descriptions and excluding unrelated formatter or coverage pragmas."
+    },
+    {
+      "task": "rule-audit/typescript/no-wide-interface",
+      "family": "typescript",
+      "ruleId": "no-wide-interface",
+      "state": "pending",
+      "evidence": "Pinned Oxlint scenarios and a reviewed sample from two fixed consumer snapshots cover the enabled boundary.",
+      "outcome": "Stage at warning and retain the focused controls. Broader recall and field performance remain open."
     },
     {
       "task": "rule-audit/typescript/no-zod-native-enum",
@@ -2173,6 +2322,14 @@
       "outcome": "Preserve existing error severity. Preserve reassigned let/var aliases rather than transferring mutation evidence across changing bindings. Readonly conversion remains manual API policy; do not claim declaration inspection proves immutability or compatibility."
     },
     {
+      "task": "rule-audit/typescript/prefer-injected-collaborator",
+      "family": "typescript",
+      "ruleId": "prefer-injected-collaborator",
+      "state": "pending",
+      "evidence": "Pinned Oxlint scenarios and a reviewed sample from two fixed consumer snapshots cover the enabled boundary.",
+      "outcome": "Stage at warning and retain the focused controls. Broader recall and field performance remain open."
+    },
+    {
       "task": "rule-audit/typescript/prefer-input-group-search",
       "family": "typescript",
       "ruleId": "prefer-input-group-search",
@@ -2229,6 +2386,30 @@
       "outcome": "Staged at warning with an explicit editor suggestion using value !== null && value !== undefined. Broad primitives, falsy literals, custom filters, shadowed Boolean, any, unknown, generics, and untyped runs remain excluded; promotion requires a clean adoption window."
     },
     {
+      "task": "rule-audit/typescript/prefer-readonly-record-fields",
+      "family": "typescript",
+      "ruleId": "prefer-readonly-record-fields",
+      "state": "pending",
+      "evidence": "The consumer snapshot sample validates nine field bindings in one private serialized record. The clear producer and observed local uses support a type-only fix.",
+      "outcome": "Stage at warning for further calibration."
+    },
+    {
+      "task": "rule-audit/typescript/prefer-required-constructor-parameters",
+      "family": "typescript",
+      "ruleId": "prefer-required-constructor-parameters",
+      "state": "pending",
+      "evidence": "Pinned Oxlint scenarios and a reviewed sample from two fixed consumer snapshots cover the enabled boundary.",
+      "outcome": "Stage at warning and retain the focused controls. Broader recall and field performance remain open."
+    },
+    {
+      "task": "rule-audit/typescript/prefer-required-prerequisite",
+      "family": "typescript",
+      "ruleId": "prefer-required-prerequisite",
+      "state": "pending",
+      "evidence": "Pinned Oxlint scenarios and a reviewed sample from two fixed consumer snapshots cover the enabled boundary.",
+      "outcome": "Stage at warning and retain the focused controls. Broader recall and field performance remain open."
+    },
+    {
       "task": "rule-audit/typescript/prefer-schema-for-api-payload",
       "family": "typescript",
       "ruleId": "prefer-schema-for-api-payload",
@@ -2269,6 +2450,20 @@
       "outcome": "Retain the compatible rule name, stage this judgment-heavy rule as a warning, and remove automatic assertion merging. Recommend manual grouping only when property presence, identity, getter and proxy reads preserve intended semantics. Array recommendations remain manual. Remove the UI automatic-fix claim without treating shorter tests as proof of equivalent assertions. Follow-up matching resolves assertion helpers by their imported binding, not spelling alone."
     },
     {
+      "task": "rule-audit/typescript/prefer-zod-array-parse",
+      "family": "typescript",
+      "ruleId": "prefer-zod-array-parse",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/prefer-zod-discriminated-union",
+      "family": "typescript",
+      "ruleId": "prefer-zod-discriminated-union",
+      "state": "pending",
+      "evidence": "The consumer snapshot sample validates the rule's focus on a reusable literal discriminator.",
+      "outcome": "Stage at warning for further calibration."
+    },
+    {
       "task": "rule-audit/typescript/prefer-zod-enum-validator",
       "family": "typescript",
       "ruleId": "prefer-zod-enum-validator",
@@ -2285,12 +2480,24 @@
       "outcome": "Require module-visible pairing and positive leaf agreement; unknown collections abstain. Input/output and domain identity remain manual. Same-named direct enum/union twins require exact literal-domain agreement and an unannotated const schema; enum alias migration remains manual."
     },
     {
+      "task": "rule-audit/typescript/prefer-zod-instant-schema",
+      "family": "typescript",
+      "ruleId": "prefer-zod-instant-schema",
+      "state": "pending"
+    },
+    {
       "task": "rule-audit/typescript/prefer-zod-parse-output-type",
       "family": "typescript",
       "ruleId": "prefer-zod-parse-output-type",
       "state": "complete",
       "evidence": "Three independent correctness, test, and architecture reviews found and closed direct-arrow, nullish-output, ambiguous-schema, multi-rule-overlap, and regression-oracle gaps. The expanded 33-case suite adds one-hop immutable parse results and guarded or conditional safeParse data while preserving mutable, multi-alias, raw-result, and helper-call exclusions. A pinned 776-file, 6,108,062-byte scan across two maintained TypeScript repositories produced four original findings; every finding was inspected and confirmed as a hand-written contract duplicating a parsed Zod output, with zero rule crashes. A later 208-file Automations scan produced no findings for the expanded rule and no rule crashes. Follow-up expert type-safety calibration 2026-10-16: assignability alone does not authorize replacing an independently owned domain contract. Preserve inherited/interface/callable/getter obligations, deep readonly and exact optional capabilities, opaque class/accessor/method contracts and generic contextual inference. Source-owned schema recommendations remain warning-level. 108 focused and 166 neighboring tests cover the repaired boundaries; pinned typed corpus removes the reviewed live domain-port false positive. See expert-type-safety.json for exact final evidence.",
       "outcome": "Keep the data-flow companion as a warning without autofix. Require an exact, bidirectionally assignable output type, one plain contract declaration, one unambiguous producing schema, and either a direct return or one immutable local result from parse or safeParse data. Defer only twins the established prefer-zod-infer predicate can prove, and abstain on mutable, multi-hop, helper-mediated, or uncertain ownership. Current decision: conditional schema-ownership advisory at WARNING without autofix; preserve independent public/domain contracts even when mutually assignable."
+    },
+    {
+      "task": "rule-audit/typescript/prefer-zod-url-field",
+      "family": "typescript",
+      "ruleId": "prefer-zod-url-field",
+      "state": "pending"
     },
     {
       "task": "rule-audit/typescript/react-prefer-updater-function",
@@ -2365,6 +2572,12 @@
       "outcome": "Preserve existing error severity. Require resolved global/native FormData provenance and preserve shadowed constructors; existing manual normalization can remain an explicit reviewed boundary."
     },
     {
+      "task": "rule-audit/typescript/route-declares-access",
+      "family": "typescript",
+      "ruleId": "route-declares-access",
+      "state": "pending"
+    },
+    {
       "task": "rule-audit/typescript/source-coupled-test",
       "family": "typescript",
       "ruleId": "source-coupled-test",
@@ -2389,6 +2602,14 @@
       "outcome": "Restrict reports to the nearest statically replay-named callable. Describe manual conflict-policy review, not proven idempotence: WHERE NOT EXISTS can race and INSERT OR REPLACE can delete rows."
     },
     {
+      "task": "rule-audit/typescript/store-method-repeats-entity",
+      "family": "typescript",
+      "ruleId": "store-method-repeats-entity",
+      "state": "pending",
+      "evidence": "Pinned Oxlint scenarios and a reviewed sample from two fixed consumer snapshots cover the enabled boundary.",
+      "outcome": "Stage at warning and retain the focused controls. Broader recall and field performance remain open."
+    },
+    {
       "task": "rule-audit/typescript/test-loops-over-literal-cases",
       "family": "typescript",
       "ruleId": "test-loops-over-literal-cases",
@@ -2403,6 +2624,12 @@
       "state": "complete",
       "evidence": "Three independent reviews accepted exact bare-label grammar, test scope, adjacent-prose protection and isolated whole-line removal. All 21 focused cases pass within a 121-case unchanged-owner batch, including CRLF and neighboring-code preservation. No corpus findings; fixtures supply positive evidence.",
       "outcome": "Retain the requested narrow style policy. Do not expand into behavioral prose or claim every heading is meaningless; neighboring comment owners retain distinct scopes."
+    },
+    {
+      "task": "rule-audit/typescript/timestamp-order-requires-tiebreaker",
+      "family": "typescript",
+      "ruleId": "timestamp-order-requires-tiebreaker",
+      "state": "pending"
     },
     {
       "task": "rule-audit/typescript/prefer-named-complex-return-type",
@@ -2507,14 +2734,6 @@
       "state": "pending",
       "evidence": "Fleet calibration scanned 6,636 present tracked Python files across 83 local checkouts with zero findings; one absent tracked file was recorded as incomplete coverage. Immutable public calibration scanned 4,506 FastAPI, Pydantic, and Django files with zero findings, while the cited PR 5401 activation helper produced exactly one finding. Expanded-scope follow-up:50 labeled cases contain36 expected findings/advisories and14 valid controls. The same frozen 50-file corpus now reports17 commentary findings; necessary rationale and external citations receive warning-level review, not automatic deletion. Exact linked-block activation, concise protocol references and preserved original accumulator severity have direct controls. The unchanged calibration corpus contains 50 content-pinned files / 639,913 bytes across repository, Pydantic, pytest and private linked-source samples, replayed in fresh processes capped at 250 files. Initial paired measurements against a control with the eight affected rules disabled showed about 17% warm overhead and 2% peak-RSS overhead; prior warm measurements varied 8–26%. These are historical control measurements, not an unchanged shipped-registry comparison. The PR records refreshed complete-base-versus-candidate measurements after cohort integration. Private source, paths and identifying pins remain outside public artifacts. This finite sample does not establish whole-project recall or fleet performance.",
       "outcome": "Narrowed the warning from lexical comment density to a long paragraph immediately preceding an empty local collection followed by at least two adjacent accumulator calls. Ordinary rationale comments and multiple extend calls without narration remain accepted. Expanded implementation paragraphs of at least three nonempty lines and20 words immediately preceding executable code now receive WARNING, including technical anchors and rationale. Previously shipped accumulator ERROR boundaries remain unchanged. Preserve necessary constraints, concise references and explained exact-code exceptions; continued review is pending for the broader scope."
-    },
-    {
-      "task": "rule-audit/python/typed-error-reasons",
-      "family": "python",
-      "ruleId": "typed-error-reasons",
-      "state": "complete",
-      "evidence": "Three independent reviews and 466 focused Python/text cases cover admitted regressions. A bounded frozen eight-source corpus visits 877 files and 7,197,145 bytes in nine fresh-process batches: 91 helper-order policy findings and nine raw command/query interpolation findings remain in both versions. Installed public packages and capped private inventories are not full fleet coverage; zero matches for other owners are not positive detection evidence. Additional strict-policy campaign (2026-10-13): pass 12 of 30 is hold-warning. Joined list[str] can contain arbitrary paths/messages; names and joins do not prove a finite reason identity domain. Reproducible final calibration, judge and performance evidence is recorded in packages/python/benchmarks/error-promotion-third-30-passes.json.",
-      "outcome": "Require literal-string join receivers and document suffix-based exception-name inference. Review fixed reason identities for codes or StrEnum while preserving dynamic paths/messages as typed context and separate formatting; no automatic enum conversion. Preserve existing severity; no promotion or new autofix."
     },
     {
       "task": "rule-audit/typescript/excessive-commentary",
@@ -2933,6 +3152,14 @@
       "outcome": "Ship SARJ315 at explicitly requested error severity without autofix. Enforce only source-proven Build step dependencies and execution semantics. This is not a complete Cloud Build schema, trigger option, effective identity or runtime-script analysis. Malformed selected YAML is fatal parser coverage, never suppressible semantic debt."
     },
     {
+      "task": "rule-audit/typescript/merge-identical-adjacent-cases",
+      "family": "typescript",
+      "ruleId": "merge-identical-adjacent-cases",
+      "state": "pending",
+      "evidence": "The consumer snapshot sample and focused fixtures cover terminal cases. Future expansion needs proof that merging preserves discriminant narrowing.",
+      "outcome": "Stage at warning for further calibration."
+    },
+    {
       "task": "rule-audit/typescript/named-child-schema-type",
       "family": "typescript",
       "ruleId": "named-child-schema-type",
@@ -3027,6 +3254,14 @@
       "state": "pending",
       "evidence": "Focused cases cover literal and for_each roles, member and members attributes, human groups, metadata-only roles, unknown roles and members, folder grants, malformed HCL and non-Terraform files. A scan of one private infrastructure corpus reported 0 findings; its service accounts already use per-secret grants. 2026-11-15 separate severity review: see packages/standards/benchmarks/warning-severity-review-20261115.json. Recognition and autofix boundaries are preserved; native corpus findings match after severity normalization. Field-calibration completion is not claimed.",
       "outcome": "Promote to ERROR under the reviewed source policy. Enforce the existing least-privilege and secret-reference policies within statically resolved Terraform resource blocks. No IAM or secret-reference rewrite is automatic. Broader field calibration retains its existing state."
+    },
+    {
+      "task": "rule-audit/typescript/no-nullable-dependency-fallback",
+      "family": "typescript",
+      "ruleId": "no-nullable-dependency-fallback",
+      "state": "pending",
+      "evidence": "Pinned Oxlint scenarios and a reviewed sample from two fixed consumer snapshots cover the enabled boundary.",
+      "outcome": "Stage at warning and retain the focused controls. Broader recall and field performance remain open."
     },
     {
       "task": "rule-audit/typescript/no-numeric-search-param-coercion",
@@ -3313,7 +3548,7 @@
       "family": "python",
       "ruleId": "no-recording-store",
       "state": "pending",
-      "evidence": "2026-10-28 bounded SQL/model review. Focused examples and regressions cover source-visible get/upsert contracts, recording implementations, value construction, delegated spies, unknown effects, and exact suppressions. The shared immutable 35-file comparison against published 8.147.0 reports 71 reviewed additions, zero removals or duplicates, and six repaired false-positive controls clear across the affected owners. These aggregate observations are not per-rule precision or recall estimates. Broader field calibration remains pending. Fresh-context ten-pass follow-up 2026-10-29: paired probes cover recording collection/receiver ownership and source-visible constructor effects while preserving delegated or unknown persistence behavior. Existing severity/autofix and calibration state are retained; bounded synthetic and fixture evidence does not establish field precision, recall or fleet performance. 2026-12-06 widening on platform dev 132ee927: the previous predicate (a contract declaring get and upsert, straight-line recording) reported 0 while tests declare 110 Recording* and 28 InMemory* classes; 15 store doubles read by hand await, branch on injected errors or keep dicts. The widened predicate requires a Psql* or Postgres* direct subclass of the contract (or of a test-local base's first base) and a collection built in __init__ and mutated by another method, exempting real-store subclasses and delegating spies. It reports 40; a random sample of 20 was 20 true.",
+      "evidence": "2026-10-28 bounded SQL/model review. Focused examples and regressions cover source-visible get/upsert contracts, recording implementations, value construction, delegated spies, unknown effects, and exact suppressions. The shared immutable 35-file comparison against published 8.147.0 reports 71 reviewed additions, zero removals or duplicates, and six repaired false-positive controls clear across the affected owners. These aggregate observations are not per-rule precision or recall estimates. Broader field calibration remains pending. Fresh-context ten-pass follow-up 2026-10-29: paired probes cover recording collection/receiver ownership and source-visible constructor effects while preserving delegated or unknown persistence behavior. Existing severity/autofix and calibration state are retained; bounded synthetic and fixture evidence does not establish field precision, recall or fleet performance. 2026-12-06 widening on platform dev 132ee927: the previous predicate (a contract declaring get and upsert, straight-line recording) reported 0 while tests declare 110 Recording* and 28 InMemory* classes; 15 store doubles read by hand await, branch on injected errors or keep dicts. The widened predicate requires a Psql* or Postgres* direct subclass of the contract (or of a test-local base's first base) and a collection built in __init__ and mutated by another method, exempting real-store subclasses and delegating spies. It reports 40; a random sample of 20 was 20 true. 2026-12-07 on platform dev 037758f3: collections seeded through a collection-annotated __init__ parameter are rows, not injected objects; a method that assigns its arguments to an attribute another method returns keeps one row; and only forwarding the same operation to an injected object, or super(), marks a spy. Recall of the 23 hand-classified PostgreSQL stand-ins rose from 16 to 21; the 2 left only read seeded data. 50 findings; a random sample of 20 was 20 true.",
       "outcome": "Promote SARJ544 to ERROR without autofix. Report test doubles of PostgreSQL-backed contracts that record calls or keep rows in memory; recommend the real store, or an injected Mock(spec_set=PsqlStore, wraps=store) spy when the interaction matters."
     },
     {
@@ -3593,8 +3828,8 @@
       "family": "python",
       "ruleId": "prefer-single-psycopg-cursor",
       "state": "pending",
-      "evidence": "Executable examples and focused controls cover proven injected and typed cursor owners, lexical function boundaries, direct mutually exclusive branches, rebinding, exact suppression and malformed/generated sources. Shared redacted isolated-corpus and comparative performance evidence is recorded in packages/python/benchmarks/announcement-rule-gaps.json. Every introduced location in that bounded bundle was reviewed; the report discloses corpus selection, repeated measurements and workspace limitations. Broader independent application calibration remains pending.",
-      "outcome": "Introduce SARJ561 at WARNING without autofix. Review repeated cursor creation once per lexical function; consume results before considering reuse. Distinct row factories, connections and independent pipeline results can require multiple cursors. Preserve separate functions and directly mutually exclusive branches; broader path feasibility and helper-created cursors are not inferred."
+      "evidence": "At platform ce1415fc a seeded sample of 20 of the 46 findings was 0 true: the cursors had different row factories or overlapping scopes. Narrowed to adjacent scopes on one connection with the same row factory whose first result is fetched before the second begins: 1 finding, reviewed true.",
+      "outcome": "Keep SARJ561 at WARNING; one platform finding is not enough evidence to promote."
     },
     {
       "task": "rule-audit/python/prefer-validated-uuid-comparison",
@@ -4029,8 +4264,8 @@
       "family": "python",
       "ruleId": "prefer-secret-field-type",
       "state": "pending",
-      "evidence": "A runtime check reproduced plain-value exposure in Pydantic model representations and masking with SecretStr. An isolated comparison across 64 files at six pinned revisions added 103 warnings and detected all nine existing settings-exposure cases. The rule can also match public values, digests and secret references. Broader consumer calibration remains pending.",
-      "outcome": "Ship SARJ613 at WARNING. Use SecretStr or SecretBytes where credential masking fits the model contract and keep intentional raw serialization explicit."
+      "evidence": "At platform ce1415fc the 64 findings sampled 14/20 true: the false ones hold ciphertext, a credential serialised before encryption, an OAuth response field and an algorithm label. Fields declared on a settings class, or on a model that is a field of one in the same module, sampled 20/20 true (22 findings).",
+      "outcome": "Shipped SARJ613 at WARNING in 9.171.0; the settings tier (22 platform findings) is promoted to ERROR and the other 42 stay at WARNING."
     },
     {
       "task": "rule-audit/python/no-pydantic-validation-opt-out",
@@ -4121,6 +4356,70 @@
       "outcome": "Stage SARJ631 as a warning with a manual repair for direct JSON Merge Patch updates on plain local Pydantic models. Keep broader calibration pending."
     },
     {
+      "task": "rule-audit/python/no-false-default-in-patch-model",
+      "family": "python",
+      "ruleId": "no-false-default-in-patch-model",
+      "state": "pending",
+      "evidence": "Focused cases cover nullable boolean spellings, Field defaults (positional, keyword, inside Annotated), quoted annotations, module aliases, inherited local bases and the accepted unset form. The detector reported zero findings across 23,931 files from 374 pinned third-party distributions and zero across 3,076 files in a consumer repository at its development branch (re-run after review fixes). The check is preventive and has no live hit to confirm precision or recall.",
+      "outcome": "Introduce SARJ670 at WARNING without autofix. Require a Pydantic model whose name ends in Patch, Update, Write or Upsert and a nullable boolean defaulting to False. Keep broader calibration pending."
+    },
+    {
+      "task": "rule-audit/python/no-empty-before-validator-return",
+      "family": "python",
+      "ruleId": "no-empty-before-validator-return",
+      "state": "pending",
+      "evidence": "Focused cases cover None, bare return, empty mapping and dict() returns in Pydantic model before-validators, module aliases, async validators, match branches and accepted pass-through, raise and nested-function forms. The detector reported zero findings across 23,931 third-party files and zero across 3,076 consumer files. The check is preventive and has no live hit to confirm precision or recall.",
+      "outcome": "Introduce SARJ671 at WARNING without autofix. Return the input unchanged or raise an error that names the unknown key. Keep broader calibration pending."
+    },
+    {
+      "task": "rule-audit/python/no-wall-clock-in-event-identity",
+      "family": "python",
+      "ruleId": "no-wall-clock-in-event-identity",
+      "state": "pending",
+      "evidence": "Focused cases cover clock reads in serializers, Pydantic serializer decorators and dedup keys, import aliases and stable accepted forms. A first version that also flagged default factories reported 20 findings in one third-party event library, all creation-time stamps, so that branch was removed. The remaining detector, re-run after review fixes, reported zero findings across 23,931 files from 374 pinned third-party distributions and zero across 3,076 consumer files. The check is preventive and has no live hit to confirm precision or recall.",
+      "outcome": "Introduce SARJ672 at WARNING without autofix. Pass the occurrence time into events and build dedup keys from stable identifiers. Keep broader calibration pending."
+    },
+    {
+      "task": "rule-audit/python/require-oauth-callback-error-params",
+      "family": "python",
+      "ruleId": "require-oauth-callback-error-params",
+      "state": "pending",
+      "evidence": "RFC 6749 section 4.1.2 returns error, error_description and state instead of code when authorization is denied, and a FastAPI route that requires code answers that redirect with a 422. An isolated scan of 22,427 files from 296 pinned third-party distributions and 3,076 files from a consumer repository found no hit and no crash.",
+      "outcome": "Ship SARJ640 at WARNING without autofix as a preventive check. Callbacks are GET routes whose path or function name names a callback, OAuth, OIDC, authorization, SSO or consent flow and that take code and state request parameters (by name or Query alias); a missing error_description alone is not reported. Continue calibration across consumers before promotion."
+    },
+    {
+      "task": "rule-audit/python/no-raw-redirect-target-check",
+      "family": "python",
+      "ruleId": "no-raw-redirect-target-check",
+      "state": "pending",
+      "evidence": "Browsers follow //host, /\\host and https:///host to another origin, and a startswith('/') or parsed netloc comparison accepts them. An isolated scan of 22,427 files from 296 pinned third-party distributions and 3,076 files from a consumer repository found no hit and no crash. After widening the check to netloc truthiness tests, conditional and str() targets and Location header dicts, a consumer corpus rescan found 0 hits, 0 false positives. A check inside a validation helper with no redirect in the same function is not reported.",
+      "outcome": "Ship SARJ641 at WARNING without autofix as a preventive check for a raw check and a redirect sink in one function. Helper-level parsing correctness needs browser-parsing knowledge and stays with review. Continue calibration before promotion."
+    },
+    {
+      "task": "rule-audit/python/require-request-model-length-bounds",
+      "family": "python",
+      "ruleId": "require-request-model-length-bounds",
+      "state": "pending",
+      "evidence": "A request-model str or list field without min_length accepts empty values and without max_length accepts any size. An isolated scan of 22,427 files from 296 pinned third-party distributions found no hit (no FastAPI request models). A consumer corpus: 74 hits, 1 false positive (a frozenset of enum members, bounded by the enum), after skipping private attributes and reading inherited, dict, annotated and class-keyword model_config and bounded literal patterns. No crash was observed.",
+      "outcome": "Ship SARJ642 at WARNING without autofix. Same-file request models and their same-file nested and base models only; an empty default requires only max_length. Continue calibration before promotion."
+    },
+    {
+      "task": "rule-audit/python/no-nested-pool-acquisition",
+      "family": "python",
+      "ruleId": "no-nested-pool-acquisition",
+      "state": "pending",
+      "evidence": "psycopg_pool 3.3.3 with max_size=1 reproduced the failure: a nested connection() blocked until PoolTimeout while the outer connection was held. An isolated scan of 25,179 files from 373 pinned third-party distributions and 3,187 files from a consumer repository found two nested acquisitions, both in tests that open concurrent sessions on purpose against a fixture pool, which the rule excludes. No production hit, no false positive and no crash were observed.",
+      "outcome": "Ship SARJ616 at WARNING without autofix as a preventive check. Same-receiver lexical nesting only; continue calibration across consumers before promotion."
+    },
+    {
+      "task": "rule-audit/python/no-validation-error-text-in-log",
+      "family": "python",
+      "ruleId": "no-validation-error-text-in-log",
+      "state": "pending",
+      "evidence": "Pydantic 2 renders each failing value as input_value in ValidationError text and returns inputs from errors() by default. An isolated scan of 25,179 files from 373 pinned third-party distributions reported 5 warnings: 4 true positives that log remote or runtime input and 1 false positive whose validated input was a type annotation. A consumer repository reported 8 warnings, all true positives that log webhook payloads, settings, model output or messages. Two consumer handlers were correctly accepted: one also logs the input deliberately and one never validates. No crash was observed.",
+      "outcome": "Ship SARJ617 at WARNING without autofix. Report explicit log rendering of a caught Pydantic ValidationError; leave raised exceptions, HTTP details and exc_info tracebacks out of scope. Continue calibration before promotion. Review round 1 widened the check: a whole errors() list is reported with or without include_input=False, because custom messages and context can repeat the value, and also in files that set hide_input_in_errors, which hides the input only from the error text."
+    },
+    {
       "task": "rule-audit/python/no-dict-literal-from-dict",
       "family": "python",
       "ruleId": "no-dict-literal-from-dict",
@@ -4134,7 +4433,7 @@
       "ruleId": "no-fixed-message-property-on-model",
       "state": "pending",
       "evidence": "The platform Python corpus at 0fca162d yielded 54 findings. All 54 were reviewed as true positives, with 0 false positives.",
-      "outcome": "Ship SARJ632 at WARNING."
+      "outcome": "Shipped SARJ632 at WARNING in 9.230.9; promoted to ERROR (a seeded sample of 20 of the 54 platform findings at ce1415fc was 20 true)."
     },
     {
       "task": "rule-audit/python/no-collaborator-factory-parameter",
@@ -4142,7 +4441,7 @@
       "ruleId": "no-collaborator-factory-parameter",
       "state": "pending",
       "evidence": "Platform dev 132ee927 has 67 production constructor parameters typed Callable[[], X] or type[X] or named *_factory, *_cls or *_class. Read by hand: 24 clocks, sleeps and value producers, 22 callbacks, predicates and getters, 10 factories whose product varies, 4 lazy or cycle-breaking factories, 5 called per operation and 2 called once. The rule reports 5, all true positives: four clients or STS sessions entered per operation (including model_catalog/model_probe.py client_factory) and one LiveKit room built once in __init__. The two missed findings take arguments or are not entered by with.",
-      "outcome": "Ship SARJ750 at WARNING without autofix. Report a zero-argument factory constructor parameter called once in __init__ into self, or stored on self and entered as a with item by another method; skip value products, tests and test support. Promote after a warning release."
+      "outcome": "Shipped SARJ750 at WARNING in 9.236.0; promoted to ERROR. Platform dev 037758f3 resample: 5 findings, 5 true. Widened to factories called once in __init__ only on constants and that __init__'s own parameters (post_turn_bridge audio_factory(session, room)): 6 findings, all true. A per-call factory called without with (backchannel_word_selector) stays unreported: its product has aclose and is per-call state."
     },
     {
       "task": "rule-audit/python/no-raising-protocol-method",
@@ -4150,15 +4449,15 @@
       "ruleId": "no-raising-protocol-method",
       "state": "pending",
       "evidence": "Platform dev 132ee927 has 3 production Protocols and 1 test Protocol with methods whose body is raise NotImplementedError. The rule reports all 6 methods in them, all true positives; the safe fix replaces the raise with an ellipsis.",
-      "outcome": "Ship SARJ752 at WARNING with a safe autofix. Recommend an ABC with abstractmethod when every method of the Protocol raises. Promote after a warning release."
+      "outcome": "Shipped SARJ752 at WARNING with a safe autofix in 9.236.0; promoted to ERROR. Platform dev 037758f3 resample: 6 findings, 6 true."
     },
     {
       "task": "rule-audit/python/no-nullable-collaborator",
       "family": "python",
       "ruleId": "no-nullable-collaborator",
       "state": "pending",
-      "evidence": "Platform dev 132ee927 has 45 production parameters typed Service, Store, Client or Runner | None; read by hand, 33 stand for a disabled feature a null-object implementation would absorb (43 of 54 None branches), 4 are lazy fallbacks, 4 are meaningful absences and 4 are other. In integration create_app the None and sentinel forms need 8 and 5 identity checks across 3 files, and no absent case changes route registration. The rule reports 92; a random sample of 20 was 18 true. Both false positives are a data model behind a first-party base and a one-shot handle.",
-      "outcome": "Ship SARJ751 at WARNING without autofix and recommend a disabled implementation of the contract. Next narrowing: follow first-party bases transitively for data types. Promote after a warning release."
+      "evidence": "Platform dev 132ee927 has 45 production parameters typed Service, Store, Client or Runner | None; read by hand, 33 stand for a disabled feature a null-object implementation would absorb (43 of 54 None branches), 4 are lazy fallbacks, 4 are meaningful absences and 4 are other. In integration create_app the None and sentinel forms need 8 and 5 identity checks across 3 files, and no absent case changes route registration. The rule reports 92; a random sample of 20 was 18 true. Both false positives are a data model behind a first-party base and a one-shot handle. 2026-12-07 on platform dev 037758f3: data bases are followed transitively, attrs classes count as values, a class whose own static or class method returns Cls | None is a result handle, a constructor parameter that another method fills in later is a lazy fallback, and X | Literal[Enum.MEMBER] sentinels count like None (12 canary parameters). 98 findings; a random sample of 20 was 20 true.",
+      "outcome": "Shipped SARJ751 at WARNING in 9.236.0; promoted to ERROR without autofix after the transitive data-type, result-handle and lazy-fallback narrowing and the sentinel widening (20/20)."
     },
     {
       "task": "rule-audit/python/no-unimplemented-test-double",
@@ -4166,7 +4465,7 @@
       "ruleId": "no-unimplemented-test-double",
       "state": "pending",
       "evidence": "Platform dev 132ee927 tests have 89 classes with two or more methods raising NotImplementedError, over 65 contracts and 612 stubs; strict all-raising bases are what retired SARJ490 asked authors to share. The rule reports 65; a random sample of 20 was 20 true.",
-      "outcome": "Ship SARJ753 at WARNING without autofix, replacing retired SARJ490. Recommend create_autospec(Contract, instance=True, spec_set=True). Promote after a warning release."
+      "outcome": "Shipped SARJ753 at WARNING in 9.236.0, replacing retired SARJ490; promoted to ERROR. Platform dev 037758f3 resample: 65 findings, a random 20 all true."
     },
     {
       "task": "rule-audit/python/no-call-recording-double",
@@ -4174,7 +4473,7 @@
       "ruleId": "no-call-recording-double",
       "state": "pending",
       "evidence": "Of 110 Recording* and 28 InMemory* platform test classes, 103 only record calls and 7 return canned data; 96 recorders double non-PostgreSQL contracts no rule reported. The rule reports 33; the first sample of 20 had 2 false positives, both partial overrides of a concrete implementation, now skipped; a fresh sample of 20 was 20 true.",
-      "outcome": "Ship SARJ754 at WARNING without autofix. Report test classes whose methods only append arguments to a list built in __init__ and return a fixed value; SARJ544 keeps PostgreSQL-backed contracts. Promote after a warning release."
+      "outcome": "Shipped SARJ754 at WARNING in 9.236.0; promoted to ERROR. Platform dev 037758f3 resample: 33 findings, a random 20 all true. Of 73 unreported call recorders, 13 count calls with += 1 or keep the last arguments in an attribute no method reads; widening to those gives 46 findings, a random 20 had 19 true (the false positive extends a working audio-input fake). The rest branch, await, compute results or keep class-level state."
     },
     {
       "task": "rule-audit/python/duplicate-module-helper",
@@ -4182,7 +4481,7 @@
       "ruleId": "duplicate-module-helper",
       "state": "pending",
       "evidence": "The platform Python corpus at 132ee927 yielded 10 findings (5 copied pairs). All 10 were reviewed as true positives, with 0 false positives. Across 7,132 production functions, renaming-equivalent copies in different modules are rare (15 groups); the module-level and static-method scope with at least three statements keeps the ones a shared import can replace.",
-      "outcome": "Ship SARJ760 at WARNING."
+      "outcome": "Shipped SARJ760 at WARNING in 9.236.1; promoted to ERROR after code-standards' own 76 findings were merged into shared helpers (4 cross-package copies suppressed with reasons). Platform dev 037758f3 still reports the same 10 findings (5 pairs), 10/10 true, so 0 known false positives."
     },
     {
       "task": "rule-audit/python/store-method-repeats-entity",
@@ -4191,6 +4490,110 @@
       "state": "pending",
       "evidence": "The platform Python corpus at 132ee927 yielded 63 findings. A random sample of 20 from the unnarrowed predicate had 19 true positives; the false positive (a set_ method whose noun names a state) is excluded by skipping set_, is_ and has_ methods.",
       "outcome": "Shipped SARJ730 at WARNING in 9.237.0; promoted to ERROR (19/20 meets the error bar)."
+    },
+    {
+      "task": "rule-audit/python/escape-like-pattern-input",
+      "family": "python",
+      "ruleId": "escape-like-pattern-input",
+      "state": "pending",
+      "evidence": "The platform Python corpus at 132ee927 yielded 6 findings across PostgreSQL and ClickHouse stores, all reviewed as true positives (caller search text wrapped in wildcards without escaping % and _); the escaped helper in the same corpus is not reported.",
+      "outcome": "Shipped SARJ731 at WARNING in 9.240.0; promoted to ERROR (6/6 meets the error bar)."
+    },
+    {
+      "task": "rule-audit/python/no-literal-flag-argument",
+      "family": "python",
+      "ruleId": "no-literal-flag-argument",
+      "state": "pending",
+      "evidence": "The platform Python corpus at 037758f3 yielded 52 production findings. Of 97 keyword-only bool parameters that an if statement tests, 23 have only literal callers (52 once conditional expressions, while loops and and/or operands count); the rest receive computed facts such as has_consultation or queue_is_busy, which are data rather than flags (a first unnarrowed sample of 20 had 12 to 14 true). A random sample of 20 of the 52 findings was 20 true positives.",
+      "outcome": "Ship SARJ770 at WARNING without autofix. Report keyword-only bool parameters that select a branch only when every production call passing the keyword uses True or False. Promote after a warning release."
+    },
+    {
+      "task": "rule-audit/python/no-model-dump-revalidate",
+      "family": "python",
+      "ruleId": "no-model-dump-revalidate",
+      "state": "pending",
+      "evidence": "The platform Python corpus at 037758f3 yielded 73 production findings and 182 in tests, where serialization round trips are what the test asserts, so tests are skipped. A first census sample had 19 of 20 true; the false positive wrapped a model_dump(mode='json') in a JSON container, now skipped. A fresh random sample of 20 of the 73 findings was 20 true positives.",
+      "outcome": "Ship SARJ771 at WARNING without autofix. Recommend model_copy(update=...) for the same type and model_validate(source, from_attributes=True) for a projection. Promote after a warning release."
+    },
+    {
+      "task": "rule-audit/python/no-field-by-field-model-copy",
+      "family": "python",
+      "ruleId": "no-field-by-field-model-copy",
+      "state": "pending",
+      "evidence": "The platform Python corpus at 037758f3 has 89 calls copying six or more fields from one source. Unnarrowed, a sample of 20 had 6 false positives (plain functions, third-party classes such as OTel ReadableSpan and LiveKit Agent, dependency wiring) and calls adding extra fields that from_attributes cannot supply. Restricting to first-party Pydantic targets where every keyword is a copy yields 16 findings, all 16 inspected as true positives.",
+      "outcome": "Ship SARJ772 at WARNING without autofix. Report only pure copies into first-party Pydantic models; recommend model_validate(source, from_attributes=True), embedding or merging the types. Promote after a warning release."
+    },
+    {
+      "task": "rule-audit/python/no-none-passthrough-parameter",
+      "family": "python",
+      "ruleId": "no-none-passthrough-parameter",
+      "state": "pending",
+      "evidence": "Platform dev 037758f3 has 123 production guards that return early when an optional parameter is None. A first sample of 20 had 11 true: guards that return a default, an empty collection or a named state are decisions, not pass-throughs. Keeping bare return and return None, and skipping Pydantic validator hooks, leaves 48 findings; a random sample of 20 had 14 true positives. The 6 false positives are boundary parsers of optional CLI, header or metadata input (4), a pagination cursor and a timezone function used as an Annotated validator.",
+      "outcome": "Ship SARJ773 at WARNING without autofix. Next narrowing before promotion: skip functions referenced as Annotated validators (AfterValidator, BeforeValidator) and parsers whose optional parameter is a str read from a request, header or argv boundary."
+    },
+    {
+      "task": "rule-audit/python/prefer-optional-field-group",
+      "family": "python",
+      "ruleId": "prefer-optional-field-group",
+      "state": "pending",
+      "evidence": "The platform Python corpus at 132ee927 has 88 classes whose nullable fields are correlated. A prototype over every keyword constructor found 11 records whose nullable fields are passed as `value if guard else None` under one shared guard or omitted together, all 11 read as true positives; allowing an unconditional setter added AgentProfileWithVoice, a false positive, so unconditional setters block a group. Behind the SARJ510 producer gates (keyword constructors only, no model_copy or replace, no namespace escapes) the rule reports 3 findings, all 3 true positives.",
+      "outcome": "Ship SARJ700 at WARNING without autofix. Recommend one optional nested model for the fields that travel together. Promote after a warning release."
+    },
+    {
+      "task": "rule-audit/python/prefer-named-sql-parameters",
+      "family": "python",
+      "ruleId": "prefer-named-sql-parameters",
+      "state": "pending",
+      "evidence": "The platform Python corpus at ce1415fc yielded 83 findings in 32 files. A seeded sample of 20 was 19 true; the false one binds one Python value under two PostgreSQL types on purpose.",
+      "outcome": "Shipped SARJ780 at WARNING in 9.248.0; promoted to ERROR (19/20 meets the error bar). The mixed-bind-type form remains the known false-positive shape."
+    },
+    {
+      "task": "rule-audit/python/prefer-unique-collection-type",
+      "family": "python",
+      "ruleId": "prefer-unique-collection-type",
+      "state": "pending",
+      "evidence": "The platform Python corpus at ce1415fc yielded 6 findings outside Pydantic validator hooks, all reviewed as true positives. Checks whose function returns the checked sequence in order are not reported.",
+      "outcome": "Shipped SARJ781 at WARNING in 9.248.0; promoted to ERROR (6/6 meets the error bar)."
+    },
+    {
+      "task": "rule-audit/python/no-optional-nominal-rewrap",
+      "family": "python",
+      "ruleId": "no-optional-nominal-rewrap",
+      "state": "pending",
+      "evidence": "At platform ce1415fc the warning rule sampled 17/20 true on 23 findings; the 3 false ones wrapped raw SDK or request input, or relied on an empty-string sentinel. The rule now requires a first-party annotation on the wrapped source and a nullable annotation for the truthiness form: 20 findings, all 20 reviewed true, no true finding lost.",
+      "outcome": "Shipped SARJ782 at WARNING in 9.248.0; narrowed and promoted to ERROR (20/20 meets the error bar)."
+    },
+    {
+      "task": "rule-audit/python/no-model-fields-set-merge",
+      "family": "python",
+      "ruleId": "no-model-fields-set-merge",
+      "state": "pending",
+      "evidence": "The platform Python corpus at ce1415fc yielded 15 findings in 10 files, all reviewed as true positives: each chooses between the caller's value and a stored or default value by a named model_fields_set test. Generic patch iteration, assertions and JSON Merge Patch bodies governed by SARJ631 are not reported.",
+      "outcome": "Shipped SARJ783 at WARNING in 9.260.1; promoted to ERROR (15/15 meets the error bar)."
+    },
+    {
+      "task": "rule-audit/python/no-enum-value-bridge",
+      "family": "python",
+      "ruleId": "no-enum-value-bridge",
+      "state": "pending",
+      "evidence": "At platform ce1415fc the warning rule sampled 14/16 true. The 2 false findings converted into a proper subset enum already checked for membership, and built a test's expected value. Conversions into a proven proper subset and conversions that are the expected side of a test assertion are no longer reported: 14 findings, all 14 reviewed true, no true finding lost.",
+      "outcome": "Shipped SARJ784 at WARNING in 9.260.1; narrowed and promoted to ERROR (14/14 meets the error bar)."
+    },
+    {
+      "task": "rule-audit/python/prefer-zoneinfo-type",
+      "family": "python",
+      "ruleId": "prefer-zoneinfo-type",
+      "state": "pending",
+      "evidence": "The platform Python corpus at 037758f3 yielded 7 findings, the 7 hand timezone validators lane 07 listed (4 Pydantic field or model validators, 3 module functions). All 7 were read: each constructs and discards ZoneInfo on a str input and raises ValueError, so all are true positives. The 2 other ZoneInfoNotFoundError handlers in production (a UTC fallback that returns the zone and a calling-hours check that returns an outcome) are not reported. code-standards itself reports 0.",
+      "outcome": "Ship SARJ761 at WARNING. 7/7 meets the error bar; promote after a warning release."
+    },
+    {
+      "task": "rule-audit/python/no-model-dump-json-default",
+      "family": "python",
+      "ruleId": "no-model-dump-json-default",
+      "state": "pending",
+      "evidence": "The platform Python corpus at 037758f3 yielded 1 finding: agent/salla.py:151, json.dumps(default=pydantic.BaseModel.model_dump), which consolidates the 9 Salla call sites lane 07 counted at 132ee927. It is a true positive: model_dump() defaults to Python mode, so a nested datetime, UUID or Decimal reaches json.dumps unconverted and raises TypeError. No other sarj-ai repository contains the pattern; code-standards itself reports 0.",
+      "outcome": "Ship SARJ762 at WARNING. 1/1 true; the population is too small to promote."
     }
   ]
 }

@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from sarj_python_lint.rule_base import Diagnostic, Severity
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics
+from sarj_python_lint.rules._ast_names import expression_root
 from sarj_python_lint.rules._closed_helpers import call_matches
 from sarj_python_lint.rules._declared_contracts import (
     DeclaredClass,
@@ -223,7 +224,7 @@ class FixtureContractParameters:
         unit = self.contracts.unit
         if unit is None or not self._stable_reference(call.func, unit):
             return None
-        root = self._root_name(call.func)
+        root = expression_root(call.func)
         binding = self.context.static_resource_provenance.binding(root, call.func) if root is not None else None
         if not isinstance(binding, ast.alias | ast.FunctionDef | ast.AsyncFunctionDef):
             return None
@@ -295,12 +296,6 @@ class FixtureContractParameters:
             return root.id not in written_attribute_roots(unit.tree, through_subscripts=True)
         return True
 
-    @staticmethod
-    def _root_name(node: ast.expr) -> str | None:
-        while isinstance(node, ast.Attribute | ast.Subscript):
-            node = node.value
-        return node.id if isinstance(node, ast.Name) else None
-
     def _class_annotation_shadowed(self, annotation: ast.expr, signature: _CallSignature) -> bool:
         unit = signature.unit
         if unit.tree is None:
@@ -308,7 +303,7 @@ class FixtureContractParameters:
         semantics = self._unit_semantics(unit)
         parsed = semantics.parse(annotation)
         resolved = semantics.resolve_alias(annotation)
-        roots = {self._root_name(node) for node in (parsed, resolved) if node is not None}
+        roots = {expression_root(node) for node in (parsed, resolved) if node is not None}
         for node in unit.tree.body:
             if isinstance(node, ast.ClassDef) and signature.function in node.body:
                 return any(roots & self.contracts.bound_names(statement) for statement in node.body)

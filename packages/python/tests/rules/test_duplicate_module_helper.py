@@ -32,11 +32,11 @@ def test_documented_examples() -> None:
     verify_native_rule(DuplicateModuleHelper, analyze)
 
 
-def test_warning_without_autofix_is_enabled_by_default() -> None:
+def test_error_without_autofix_is_enabled_by_default() -> None:
     rule = DEFAULT_REGISTRY[_RULE]
     assert rule is DuplicateModuleHelper
     assert rule.documentation is not None
-    assert rule.documentation.default_level is Severity.WARNING
+    assert rule.documentation.default_level is Severity.ERROR
     assert rule.documentation.autofix is AutofixPolicy.NONE
 
 
@@ -49,8 +49,8 @@ def test_reports_every_copy_with_its_counterpart(project: Path) -> None:
     )
     findings = analyze([_RULE], [first, second])
     assert [(finding.path.name, finding.line, finding.severity) for finding in findings] == [
-        ("emails.py", 1, Severity.WARNING),
-        ("invites.py", 3, Severity.WARNING),
+        ("emails.py", 1, Severity.ERROR),
+        ("invites.py", 3, Severity.ERROR),
     ]
     assert "`normalized_email` repeats `_key` at invites.py:3" in findings[0].message
 

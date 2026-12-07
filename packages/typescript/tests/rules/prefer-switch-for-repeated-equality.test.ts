@@ -55,3 +55,16 @@ TYPED_TESTER.run("prefer-switch preserves TypeScript exhaustiveness", rule, type
     { name: "fixes a proven open string domain without changing exhaustiveness", code: "function probe(kind: string): number { if (kind === 'a') return 1; else if (kind === 'b') return 2; else if (kind === 'c') return 3; return 0; }", output: "function probe(kind: string): number { switch (kind) {\ncase 'a': { return 1; }\ncase 'b': { return 2; }\ncase 'c': { return 3; }\n} return 0; }", errors: [{ messageId: "preferSwitch" }] },
   ],
 }));
+
+ruleTester().run("terminal-sibling-dispatch", rule, {
+  valid: [
+    "function render(item: { kind: string }) { if (item.kind === 'a') return 1; if (item.kind === 'b') return 2; if (item.kind === 'c') return 3; }",
+    "function render(kind: string) { if (kind === 'a') read(); if (kind === 'b') return 2; if (kind === 'c') return 3; }",
+    "function render(kind: string) { if (kind === 'a') return 1; if (kind === 'b') return 2; if (kind === 'b') return 3; }",
+  ],
+  invalid: [{
+    code: "function render(kind: string) { if (kind === 'a') return 1; if ('b' === kind) return 2; if (kind === 'c') throw new Error(kind); return 0; }",
+    output: null,
+    errors: [{ messageId: "preferDispatchSwitch" }],
+  }],
+});

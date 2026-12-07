@@ -16,19 +16,16 @@ if TYPE_CHECKING:
     from sarj_rule_contracts import RuleId
 
 
-_WARNING_RULE = REGISTRY["prefer-walrus-comprehension-filter"]
+_WARNING_RULE = REGISTRY["no-generic-json-parser"]
 _WARNING_SOURCE = next(
     example for example in _WARNING_RULE.public_examples() if example.expected_count
 ).focus_file.source
 
 
-def test_comprehension_reuse_advice_stays_out_of_error_baselines(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    rule = REGISTRY["prefer-walrus-comprehension-filter"]
-    example = next(case for case in rule.public_examples() if case.expected_count)
+def test_warning_advice_stays_out_of_error_baselines(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    rule = _WARNING_RULE
     target = tmp_path / "values.py"
-    target.write_text(example.focus_file.source, encoding="utf-8")
+    target.write_text(_WARNING_SOURCE, encoding="utf-8")
     baseline = tmp_path / "baseline.json"
     command = ["check", "--rule", rule.id]
     assert main([*command, str(target)]) == 0

@@ -75,15 +75,15 @@ def test_documented_examples() -> None:
         "nested-suite",
     ],
 )
-def test_first_failure_reraise_warns(tmp_path: Path, source: str) -> None:
+def test_first_failure_reraise_is_reported(tmp_path: Path, source: str) -> None:
     assert [(finding.code, finding.severity) for finding in _findings(tmp_path, source)] == [
-        ("SARJ598", Severity.WARNING)
+        ("SARJ598", Severity.ERROR)
     ]
 
 
 def test_unpacked_sequence_reports_once_at_first_raise(tmp_path: Path) -> None:
     assert [(finding.code, finding.line, finding.severity) for finding in _findings(tmp_path, _UNPACKED)] == [
-        ("SARJ598", 7, Severity.WARNING)
+        ("SARJ598", 7, Severity.ERROR)
     ]
 
 

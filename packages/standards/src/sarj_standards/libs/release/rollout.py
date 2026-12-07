@@ -1962,7 +1962,7 @@ def repository_baseline_migration(
         manifest = (repo / ".repo-standards/repository.toml").read_bytes()
         if previous_manifest is not None:
             before = repository_baseline.rescope(before, previous_manifest, manifest, retired)
-        expected = repository_baseline.migrate(before, manifest, target_policy_version=target)
+        expected = repository_baseline.migrate(before, manifest, target_policy_version=target, root=repo)
     except (OSError, TypeError, ValueError) as exc:
         msg = f"rollout repository baseline migration is not compatible: {exc}"
         raise RolloutError(msg) from exc

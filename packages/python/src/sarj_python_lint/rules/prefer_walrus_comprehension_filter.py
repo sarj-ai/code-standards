@@ -116,7 +116,7 @@ def _check_comprehension_node(
                         line=line,
                         col=col,
                         code=code,
-                        severity=Severity.WARNING,
+                        severity=Severity.ERROR,
                         message=(
                             "The same call runs in this comprehension filter and result — "
                             "if reevaluation is unintended, bind it once with a fresh name."
@@ -213,7 +213,7 @@ class PreferWalrusComprehensionFilter(Rule):
     id: str = "prefer-walrus-comprehension-filter"
     code: str = "SARJ076"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="The same call runs in a comprehension filter and its result.",
         rationale="When both evaluations are intended to produce one stable value, repeating the call wastes work and obscures that relationship.",
         remediation=(
