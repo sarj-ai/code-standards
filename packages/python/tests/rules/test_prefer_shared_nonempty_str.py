@@ -35,7 +35,7 @@ def test_documented_examples() -> None:
 def test_lone_min_length_on_str_fields(declaration: str, expected: int) -> None:
     source = _HEADER + "class Message(BaseModel):\n    " + declaration + "\n"
     diagnostics = PreferSharedNonemptyStr().check(Path("app/models.py"), source)
-    assert [item.severity for item in diagnostics] == [Severity.WARNING] * expected
+    assert [item.severity for item in diagnostics] == [Severity.ERROR] * expected
 
 
 def test_field_with_its_own_validator_is_left_alone() -> None:
