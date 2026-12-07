@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "77ff929ef45c88b31d9e39fddbfcc7ca9f074282ba2eca2007031abc0457cc23",
-  "cliSha256": "bc58c612b482d8fd2b9d0532e7c7ae5d22e2b1f6da8f376356e1cd5510da6604",
+  "catalogSha256": "96375c21fb8fcad84341ca9b1a91905d13db679d85c7e9e33a06779e297d1d47",
+  "cliSha256": "7d772f4f01a17e93db802e9f02852439ee2de7fe86cd903858da2b54d0b11ae8",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -893,7 +893,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "locals {\n  tier = var.gcp_project_id == \"platform-prod\" ? \"HA\" : \"BASIC\"\n}\n"
+              "source": "provider \"google\" { project = var.project }\nlocals {\n  minimum_replicas = var.project == \"example-billing\" ? 2 : 1\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -901,7 +901,7 @@
           "id": "project-id-with-environment-evidence",
           "outcome": "reject",
           "scenarioId": "ambiguous-identity",
-          "title": "Cloud project identity names a deployment environment"
+          "title": "A Google Cloud project ID selects deployment behavior"
         }
       ],
       "optionsSchemaSource": null

@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rule_base import DefaultLevel, is_suppressed
 from sarj_iac_lint.rules.no_environment_conditional import (
     ENVIRONMENT_SEGMENTS,
@@ -41,6 +42,37 @@ resource "google_storage_bucket" "b" {
 }
 """
     assert len(_check(src)) == 1
+
+
+@pytest.mark.parametrize(
+    ("expression", "expected_count"),
+    [
+        pytest.param('var.project == "example-billing" ? 2 : 1', 1, id="condition"),
+        pytest.param('"example-billing" != lower(var.project)', 1, id="reversed-normalized"),
+        pytest.param('contains(["example-billing", "example-storage"], var.project)', 1, id="membership"),
+        pytest.param("var.enable_workers ? 2 : 1", 0, id="capability"),
+        pytest.param("var.project == var.expected_project", 0, id="configured-project"),
+        pytest.param("contains(var.enabled_projects, var.project)", 0, id="configured-project-list"),
+        pytest.param('var.project == ""', 0, id="unset-project"),
+        pytest.param('var.business_project == "example-billing"', 0, id="unbound-identity"),
+    ],
+)
+def test_google_project_literals_require_a_cloud_binding(expression: str, expected_count: int) -> None:
+    source = f'provider "google" {{ project = var.project }}\nlocals {{ selected = {expression} }}\n'
+
+    diagnostics = _check(source)
+
+    assert [finding.code for finding in diagnostics] == ["SARJ204"] * expected_count
+
+
+def test_cli_uses_project_bindings_from_other_files_in_the_module(tmp_path: Path) -> None:
+    target = tmp_path / "main.tf"
+    target.write_text('locals { selected = var.target_project == "example-billing" }\n')
+    (tmp_path / "providers.tf").write_text('provider "google" { project = var.target_project }\n')
+
+    (finding,) = analyze(["no-environment-conditional"], [target])
+
+    assert (finding.path, finding.line, finding.code) == (target, 1, "SARJ204")
 
 
 def test_flags_terraform_workspace_comparison():

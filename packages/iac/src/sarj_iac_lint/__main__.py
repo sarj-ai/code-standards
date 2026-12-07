@@ -21,6 +21,7 @@ from sarj_iac_lint.json_boundary import is_object_mapping, parse_json
 from sarj_iac_lint.rule_base import DefaultLevel, Diagnostic, is_suppressed
 from sarj_iac_lint.rules import REGISTRY
 from sarj_iac_lint.rules.conditional_resource_presence import ConditionalResourcePresence
+from sarj_iac_lint.rules.no_environment_conditional import NoEnvironmentConditional
 from sarj_iac_lint.rules.no_hardcoded_deployment_location import NoHardcodedDeploymentLocation
 from sarj_iac_lint.rules.no_plaintext_secret_env import NoPlaintextSecretEnv
 from sarj_iac_lint.rules.no_terraform_comments import NoTerraformComments
@@ -109,6 +110,8 @@ def _check(
                 rules.append(NoTerraformGuardBlocks(guard_contracts))
             elif name == NoTerraformComments.id:
                 rules.append(NoTerraformComments(module_summaries=module_summaries))
+            elif name == NoEnvironmentConditional.id:
+                rules.append(NoEnvironmentConditional(session=session))
             elif name == NoHardcodedDeploymentLocation.id:
                 rules.append(NoHardcodedDeploymentLocation(session=session))
             elif name == ConditionalResourcePresence.id:
