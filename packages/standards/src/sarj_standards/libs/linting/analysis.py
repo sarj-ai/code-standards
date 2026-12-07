@@ -678,7 +678,8 @@ def _python_fixes(
         if str(fix.safety) != "safe" or fix.source_hash != digest:
             continue
         edits: list[TextEdit] = []
-        for edit in fix.edits:
+        ordered = sorted(fix.edits, key=lambda edit: (edit.start_line, edit.start_col, edit.end_line, edit.end_col))
+        for edit in ordered:
             start = document.byte_point(line=edit.start_line, column=edit.start_col)
             end = document.byte_point(line=edit.end_line, column=edit.end_col)
             if start is None or end is None:
