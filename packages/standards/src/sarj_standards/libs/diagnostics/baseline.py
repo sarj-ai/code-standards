@@ -205,7 +205,8 @@ def _changed_lines_from_patch(patch: str) -> dict[str, frozenset[int]]:
     parsed: dict[str, set[int]] = {}
     current = ""
     expect_header = False
-    for line in patch.split("\n"):
+    patch_lines = patch.split("\n")
+    for index, line in enumerate(patch_lines):
         if line.startswith("diff --git "):
             current = ""
             expect_header = True
@@ -221,9 +222,24 @@ def _changed_lines_from_patch(patch: str) -> dict[str, frozenset[int]]:
             continue
         start = int(match.group(1))
         count = 1 if match.group(2) is None else int(match.group(2))
-        affected = range(start, start + count) if count else (max(1, start), start + 1)
-        parsed[current].update(affected)
+        if count:
+            parsed[current].update(range(start, start + count))
+            continue
+        parsed[current].add(max(1, start))
+        if _removal_ends_on_code(patch_lines, index + 1):
+            parsed[current].add(start + 1)
     return {path: frozenset(lines) for path, lines in parsed.items()}
+
+
+def _removal_ends_on_code(patch_lines: list[str], first: int) -> bool:
+    last_removed = ""
+    for index in range(first, len(patch_lines)):
+        line = patch_lines[index]
+        if line.startswith("-"):
+            last_removed = line[1:]
+        elif not line.startswith("\\"):
+            break
+    return bool(last_removed.strip())
 
 
 def _patch_path(value: str) -> str:

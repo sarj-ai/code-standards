@@ -1105,8 +1105,18 @@ def test_changed_line_analysis_does_not_execute_text_converters(git_root: Path) 
             "first\nsecond\nthird\nfourth\nfifth\n",
             {1, 2, 4, 5},
         ),
+        (
+            'variable "a" {\n}\n\nvariable "gone" {\n}\n\nvariable "b" {\n}\n',
+            'variable "a" {\n}\n\nvariable "b" {\n}\n',
+            {3},
+        ),
+        (
+            "import functools\n\n@functools.cache\ndef cached():\n    return 1\n",
+            "import functools\n\ndef cached():\n    return 1\n",
+            {2, 3},
+        ),
     ],
-    ids=("middle", "start", "end", "multiple"),
+    ids=("middle", "start", "end", "multiple", "blank-separated-block", "decorator"),
 )
 def test_deletion_hunks_preserve_baselines_away_from_surviving_boundaries(
     before: str, after: str, boundaries: set[int], tmp_path: Path
