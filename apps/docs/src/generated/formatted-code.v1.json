@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "a1c87ba9bdbee71ea345aa0c03e42f0655a44f61444d4a2367c1f1288b290cf4",
-  "cliSha256": "8283ca9879b7746cbaccc029b82783bcb10ecb53c20161cc88714c5e80041ad4",
+  "catalogSha256": "21253df1a5306db3eee6e3ed95e79073ed61278e5165a06974780c9a49d0944c",
+  "cliSha256": "21b3bbeb624a034647b89964fbd5b134dc91e88edddbecc66bd8d53b25475fde",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -2517,6 +2517,46 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Adjacent guards return the same value"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:merge-identical-adjacent-cases": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/job.ts",
+              "source": "function label(phase: string) {\n  switch (phase) {\n    case \"queued\":\n      return \"active\";\n    case \"running\":\n      return \"active\";\n    default:\n      return \"idle\";\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "src/job.ts",
+              "source": "function label(phase: string) {\n  switch (phase) {\n    case \"queued\":\n    case \"running\":\n      return \"active\";\n    default:\n      return \"idle\";\n  }\n}\n"
+            }
+          ],
+          "focusPath": "src/job.ts",
+          "id": "duplicate-case-return",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Share the same label for queued and running jobs"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/job.ts",
+              "source": "function label(phase: string) {\n  switch (phase) {\n    case \"queued\":\n    case \"running\":\n      return \"active\";\n    default:\n      return \"idle\";\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/job.ts",
+          "id": "shared-case-return",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use one body for both active phases"
         }
       ],
       "optionsSchemaSource": null
@@ -11443,6 +11483,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Avoid repeating the discriminant"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/order.ts",
+              "source": "function label(phase: string, other: string) {\n  if (phase === \"a\") return \"alpha\";\n  if (other === \"b\") return \"beta\";\n  if (phase === \"c\") return \"gamma\";\n  return \"unknown\";\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/order.ts",
+          "id": "separate-guards",
+          "outcome": "accept",
+          "scenarioId": "terminal-siblings",
+          "title": "Keep each condition with its own selector"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/order.ts",
+              "source": "function label(phase: string) {\n  if (phase === \"a\") return \"alpha\";\n  if (phase === \"b\") return \"beta\";\n  if (phase === \"c\") return \"gamma\";\n  return \"unknown\";\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/order.ts",
+          "id": "sibling-if-dispatch",
+          "outcome": "reject",
+          "scenarioId": "terminal-siblings",
+          "title": "Group terminal checks on one value"
         },
         {
           "expectedCount": 0,
