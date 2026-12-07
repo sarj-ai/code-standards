@@ -338,8 +338,7 @@ def parse_hadolint(payload: str, root: Path) -> tuple[Diagnostic, ...]:
 def parse_tflint(payload: str, root: Path, *, cwd: Path | None = None) -> tuple[Diagnostic, ...]:
     documents: dict[Path, SourceDocument] = {}
     report = _table(parse_json(payload))
-    errors = _records(report.get("errors"))
-    if errors:
+    if _records(report.get("errors")):
         message = "TFLint reported configuration or execution errors"
         raise NativeToolError(message)
     diagnostics: list[Diagnostic] = []

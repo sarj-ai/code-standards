@@ -582,8 +582,7 @@ def _collect_statement_walls(
         line = statement.lineno - 1
         segment = ast.get_source_segment(source, statement) or ""
         attached.append((index, line, _weak_walkthrough_comment(entry[1], segment)))
-    clusters = _comment_clusters(attached)
-    for cluster in clusters:
+    for cluster in _comment_clusters(attached):
         span = cluster[-1][0] - cluster[0][0] + 1
         weak = [line for _index, line, is_weak in cluster if is_weak]
         if (

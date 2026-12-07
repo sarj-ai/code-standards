@@ -53,6 +53,14 @@ class Batch(BaseModel):
     items: list[int] | None = None
 """
 _CONSTRUCTORS = "Batch(phase='stopped')\nBatch(phase='completed', items=[1])\n"
+_CONSTRUCTOR_PROPERTY = "    @property\n    def item_count(self) -> int:\n        return len(self.items or [])\n"
+_OPAQUE_CONSTRUCTORS = (
+    "def build(previous, items):\n"
+    "    Batch(phase='stopped', items=None)\n"
+    "    Batch(phase='completed', items=previous.items)\n"
+    "    Batch(phase='completed', items=items)\n"
+)
+_PARTIAL_DOMAIN_MODEL = _CONSTRUCTOR_MODEL.replace("'completed']", "'completed', 'queued']")
 
 
 def test_constructor_finding_lists_each_correlated_payload() -> None:
@@ -150,9 +158,76 @@ def test_incomplete_constructor_evidence_abstains(extra: str) -> None:
     assert _check(_CONSTRUCTOR_MODEL + _CONSTRUCTORS + extra) == []
 
 
-@pytest.mark.parametrize("calls", ["", "Batch(phase='completed', items=[1])\n", "Batch(phase=phase, items=[1])\n"])
-def test_requires_two_observed_tags(calls: str) -> None:
-    assert _check(_CONSTRUCTOR_MODEL + calls) == []
+@pytest.mark.parametrize(
+    ("model", "calls", "reports"),
+    [
+        (_CONSTRUCTOR_MODEL, "", False),
+        (_CONSTRUCTOR_MODEL, "Batch(phase='completed', items=[1])\n", False),
+        (_CONSTRUCTOR_MODEL, "Batch(phase=phase, items=[1])\n", False),
+        (_CONSTRUCTOR_MODEL + _CONSTRUCTOR_PROPERTY, _OPAQUE_CONSTRUCTORS, True),
+        (_CONSTRUCTOR_MODEL + _CONSTRUCTOR_PROPERTY.removeprefix("    @property\n"), _OPAQUE_CONSTRUCTORS, False),
+        (_CONSTRUCTOR_MODEL, _CONSTRUCTORS.replace("items=[1]", "items=None"), False),
+        (_CONSTRUCTOR_MODEL, _OPAQUE_CONSTRUCTORS.replace("items=None", "items=items"), False),
+        (_PARTIAL_DOMAIN_MODEL, _OPAQUE_CONSTRUCTORS, False),
+        (_CONSTRUCTOR_MODEL + "    counts: tuple[int, ...] = ()\n", _CONSTRUCTORS, True),
+        (_CONSTRUCTOR_MODEL + "    counts: tuple[int, ...] = (1,)\n", _CONSTRUCTORS, False),
+        (_CONSTRUCTOR_MODEL, _CONSTRUCTORS + "isinstance(value, Batch)\n", True),
+        (_CONSTRUCTOR_MODEL, _CONSTRUCTORS + "isinstance(value, (Batch, str))\n", True),
+        (_CONSTRUCTOR_MODEL, _CONSTRUCTORS + "match value:\n    case Batch():\n        pass\n", True),
+        (_CONSTRUCTOR_MODEL, _CONSTRUCTORS + "match value:\n    case Batch(phase='stopped'):\n        pass\n", True),
+        (_CONSTRUCTOR_MODEL, _CONSTRUCTORS + "kind = Batch\n", False),
+    ],
+    ids=(
+        "no-calls",
+        "one-observed-tag",
+        "dynamic-tag",
+        "read-only-property",
+        "ordinary-method",
+        "explicit-none-only",
+        "keyword-on-every-tag",
+        "partial-domain-opaque",
+        "empty-tuple-default",
+        "nonempty-tuple-default",
+        "isinstance",
+        "isinstance-tuple",
+        "match-class-pattern",
+        "match-class-pattern-with-keywords",
+        "class-alias-escape",
+    ),
+)
+def test_constructor_payload_evidence(model: str, calls: str, *, reports: bool) -> None:
+    findings = _check(model + calls)
+    if reports:
+        [finding] = findings
+        assert "`items` with `phase` in {'completed'}" in finding.message
+    else:
+        assert findings == []
+
+
+@pytest.mark.parametrize(
+    ("base_body", "reports"),
+    [
+        ("    model_config = ConfigDict(frozen=True)\n", True),
+        ("    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True)\n", True),
+        ("    inherited: int = 0\n", False),
+    ],
+    ids=("plain-config", "annotated-config", "inherited-field"),
+)
+def test_constructor_proof_for_local_pydantic_base(base_body: str, *, reports: bool) -> None:
+    source = (
+        "from typing import ClassVar, Literal\n"
+        "from pydantic import BaseModel, ConfigDict, Field\n"
+        f"class BatchBase(BaseModel):\n{base_body}"
+        "class Batch(BatchBase):\n"
+        "    phase: Literal['stopped', 'completed']\n"
+        "    items: list[int] | None = Field(default=None)\n"
+    )
+    findings = _check(f"{source}{_CONSTRUCTORS}")
+    if reports:
+        [finding] = findings
+        assert "`items` with `phase` in {'completed'}" in finding.message
+    else:
+        assert findings == []
 
 
 @pytest.mark.parametrize(
@@ -930,3 +1005,56 @@ def test_variant_example_preserves_every_wire_state(
         assert variant.model_dump() == original.model_dump()
         assert variant.model_dump(by_alias=True) == original.model_dump(by_alias=True)
         assert variant.model_dump(exclude_unset=True) == original.model_dump(exclude_unset=True)
+
+
+_FLATTENED = """\
+from enum import StrEnum
+from typing import Annotated, Literal
+from pydantic import BaseModel, Field
+class Outcome(StrEnum):
+    WON = 'won'
+    UNDECIDED = 'undecided'
+class Verdict(BaseModel):
+    outcome: Outcome
+    reason: str | None = None
+    vetoes: list[str]
+class _Won(BaseModel):
+    outcome: Literal[Outcome.WON]
+    vetoes: list[str]
+class _Undecided(BaseModel):
+    outcome: Literal[Outcome.UNDECIDED]
+    reason: str
+    vetoes: list[str]
+type _Decision = Annotated[_Won | _Undecided, Field(discriminator='outcome')]
+def decide(decision: _Decision) -> Verdict:
+    return Verdict.model_validate(decision.model_dump(exclude_unset=True))
+"""
+
+
+def test_flat_copy_of_declared_tagged_union() -> None:
+    [finding] = _check(_FLATTENED)
+    assert finding.line == 7
+    assert "flattens the tagged union `_Decision`: `reason` is required in `_Undecided`" in finding.message
+
+
+def test_flat_copy_of_union_sharing_a_literal_tag() -> None:
+    source = (
+        _FLATTENED.replace(", Field(discriminator='outcome')", "")
+        .replace("Annotated[", "(")
+        .replace("]\ndef", ")\ndef")
+    )
+    [finding] = [finding for finding in _check(source) if "flattens" in finding.message]
+    assert "`reason` is required in `_Undecided`" in finding.message
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        _FLATTENED.replace("    reason: str\n", "    reason: str | None = None\n"),
+        _FLATTENED.replace("    vetoes: list[str]\n", "    vetoes: list[str]\n    note: str | None = None\n", 1),
+        _FLATTENED.replace("    outcome: Outcome\n", ""),
+    ],
+    ids=("nullable-in-variant", "extra-flat-field", "no-tag-field"),
+)
+def test_flat_record_without_variant_dependency_is_not_a_flattened_union(source: str) -> None:
+    assert [finding for finding in _check(source) if "flattens" in finding.message] == []

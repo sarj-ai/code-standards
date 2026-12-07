@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const REQUIRE_BRANDED_ID_SCHEMA_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Brand Zod identifier schemas so validated identifiers retain their domain.",
   rationale:
     "Validating the format of a scenario ID or session ID still produces a plain string. Distinct brands let TypeScript catch swaps between roles that use the same primitive representation.",

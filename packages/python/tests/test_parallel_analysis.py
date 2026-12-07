@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 import ast
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 import copy
+import gc
 import multiprocessing
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+import threading
 from types import MappingProxyType
 from typing import TYPE_CHECKING, final, override
 
@@ -25,7 +27,7 @@ from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit, S
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
     from multiprocessing.context import BaseContext
 
     from sarj_python_lint._analysis_session import AnalysisSession
@@ -521,3 +523,148 @@ def test_restored_project_facts_match_recomputed_facts(monkeypatch: pytest.Monke
     )
     assert not warm.value_origins_complete
     assert warm.source_snapshot(with_facts=True).facts is None
+
+
+@pytest.mark.parametrize("jobs", [1, 2])
+def test_analysis_returns_frozen_collector_objects(tmp_path: Path, jobs: int) -> None:
+    paths = [tmp_path / f"file_{index:03}.py" for index in range(engine.FROZEN_HANDOFF_MIN_FILES + 1)]
+    for path in paths:
+        path.write_text("value = 1\n")
+    assert gc.get_freeze_count() == 0
+    analyze(["no-dunder-all"], paths, jobs=jobs)
+    assert gc.get_freeze_count() == 0
+    assert gc.isenabled()
+
+
+def test_analysis_keeps_objects_the_caller_froze(tmp_path: Path) -> None:
+    path = tmp_path / "module.py"
+    path.write_text("value = 1\n")
+    assert gc.get_freeze_count() == 0
+    gc.freeze()
+    try:
+        frozen = gc.get_freeze_count()
+        assert frozen > 0
+        analyze(["no-dunder-all"], [path])
+        assert gc.get_freeze_count() == frozen
+        assert gc.isenabled()
+    finally:
+        gc.unfreeze()
+
+
+_OVERLAP_WAIT_SECONDS = 30
+
+
+@final
+class _Overlap:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.first_reached = threading.Event()
+        self.first_done = threading.Event()
+        self._roles: dict[int, str] = {}
+
+    def runs(self, name: str) -> bool:
+        return self._roles.get(threading.get_ident()) == name
+
+    def run(self) -> None:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(self._analyze, "first")
+            assert self.first_reached.wait(_OVERLAP_WAIT_SECONDS)
+            second = pool.submit(self._analyze, "second")
+            first.result(timeout=_OVERLAP_WAIT_SECONDS)
+            second.result(timeout=_OVERLAP_WAIT_SECONDS)
+
+    def _analyze(self, name: str) -> None:
+        self._roles[threading.get_ident()] = name
+        analyze(["no-dunder-all"], [self.path])
+        if name == "first":
+            self.first_done.set()
+
+
+def test_overlapping_analyses_leave_no_frozen_objects(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "module.py"
+    path.write_text("value = 1\n")
+    overlap = _Overlap(path)
+    second_started = threading.Event()
+    expand = engine.expand_paths
+    check = engine.check_source
+
+    def expand_after_first(paths: list[Path]) -> list[Path]:
+        if overlap.runs("second"):
+            second_started.set()
+            assert overlap.first_done.wait(_OVERLAP_WAIT_SECONDS)
+        return expand(paths)
+
+    def check_after_second_starts(
+        rules: list[Rule], path: Path, source: str, *, session: AnalysisSession | None = None
+    ) -> list[Diagnostic]:
+        if overlap.runs("first"):
+            overlap.first_reached.set()
+            assert second_started.wait(_OVERLAP_WAIT_SECONDS)
+        return check(rules, path, source, session=session)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- hold each thread at a real engine call; the interleaving is the behavior under test.
+        engine, "expand_paths", expand_after_first
+    )
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- hold each thread at a real engine call; the interleaving is the behavior under test.
+        engine, "check_source", check_after_second_starts
+    )
+    assert gc.get_freeze_count() == 0
+    overlap.run()
+    assert gc.get_freeze_count() == 0
+    assert gc.isenabled()
+
+
+def test_overlapping_loads_keep_collection_paused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "module.py"
+    path.write_text("value = 1\n")
+    overlap = _Overlap(path)
+    second_loading = threading.Event()
+    first_loaded = threading.Event()
+    enabled_during_second_load: list[bool] = []
+    load = engine._load_python_sources  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- observe the second load after the first one ends.
+    prepare = engine._prepare_project  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- hold the first load open until the second one starts.
+    check = engine.check_source
+
+    def load_across_first(
+        paths: Sequence[Path], sources: SourceCatalog | None, *, source_inputs: PreparedSourceInputs | None = None
+    ) -> dict[Path, str]:
+        if overlap.runs("second"):
+            second_loading.set()
+            assert first_loaded.wait(_OVERLAP_WAIT_SECONDS)
+            enabled_during_second_load.append(gc.isenabled())
+        return load(paths, sources, source_inputs=source_inputs)
+
+    def prepare_with_second_loading(
+        rules: list[Rule],
+        expanded: list[Path],
+        loaded: dict[Path, str],
+        session: AnalysisSession,
+        *,
+        source_inputs: PreparedSourceInputs | None,
+    ) -> None:
+        if overlap.runs("first"):
+            overlap.first_reached.set()
+            assert second_loading.wait(_OVERLAP_WAIT_SECONDS)
+        prepare(rules, expanded, loaded, session, source_inputs=source_inputs)
+
+    def check_after_first_load(
+        rules: list[Rule], path: Path, source: str, *, session: AnalysisSession | None = None
+    ) -> list[Diagnostic]:
+        if overlap.runs("first"):
+            first_loaded.set()
+        return check(rules, path, source, session=session)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- hold each thread at a real engine call; the interleaving is the behavior under test.
+        engine, "_load_python_sources", load_across_first
+    )
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- hold each thread at a real engine call; the interleaving is the behavior under test.
+        engine, "_prepare_project", prepare_with_second_loading
+    )
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- hold each thread at a real engine call; the interleaving is the behavior under test.
+        engine, "check_source", check_after_first_load
+    )
+    assert gc.isenabled()
+    overlap.run()
+    assert enabled_during_second_load == [False]
+    assert gc.isenabled()
+    assert gc.get_freeze_count() == 0

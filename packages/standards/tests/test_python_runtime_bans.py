@@ -11,7 +11,24 @@ from sarj_python_lint.rules.no_shared_mutable_default import NoSharedMutableDefa
 
 
 _CONFIG = Path(__file__).parents[1] / "src/sarj_standards/configs/ruff.strict.toml"
-_RUNTIME_RULES = frozenset({"S307", "S102", "T100", "TID251", "PLW0602", "PLW0603", "PLW0604", "F403", "F406", "B006"})
+_RUNTIME_RULES = frozenset(
+    {
+        "S307",
+        "S102",
+        "T100",
+        "TID251",
+        "PLW0602",
+        "PLW0603",
+        "PLW0604",
+        "F403",
+        "F406",
+        "B006",
+        "TC001",
+        "TC002",
+        "TC003",
+        "TC004",
+    }
+)
 
 
 class RuffDiagnostic(BaseModel):
@@ -55,6 +72,27 @@ class RuffReport(RootModel[list[RuffDiagnostic]]):
         ('description = "eval(payload); breakpoint(); pdb.set_trace()"\n', []),
         ("# eval(payload); breakpoint(); pdb.set_trace()\n", []),
         ("import json\nvalue = json.loads(payload)\n", []),
+        (
+            (
+                "from .domain import Payload\nfrom pathlib import Path\nfrom pydantic import BaseModel\n"
+                "def read(payload: Payload, path: Path, model: BaseModel):\n    pass\n"
+            ),
+            [],
+        ),
+        (
+            (
+                "from typing import TYPE_CHECKING\nfrom pydantic import BaseModel\n"
+                "if TYPE_CHECKING:\n    from pathlib import Path\nclass Model(BaseModel):\n    path: Path\n"
+            ),
+            ["TC004"],
+        ),
+        (
+            (
+                "from typing import TYPE_CHECKING\nfrom dataclasses import dataclass\n"
+                "if TYPE_CHECKING:\n    from pathlib import Path\n@dataclass\nclass Model:\n    path: Path\n"
+            ),
+            [],
+        ),
         (
             (
                 "class Runner:\n    def eval(self, value):\n        return value\n"

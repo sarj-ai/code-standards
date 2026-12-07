@@ -2,7 +2,7 @@
   "fingerprints": [],
   "include_warnings": true,
   "policy": "sarj",
-  "policy_version": 53,
+  "policy_version": 58,
   "repository_id": "code-standards",
   "schema_version": 2,
   "scope_digest": "c7b4d1a0f75fda59e57a02c0e01e42e2f129b02eafce0d728d8f98b736a91f8e"
