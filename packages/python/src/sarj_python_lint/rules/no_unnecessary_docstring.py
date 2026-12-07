@@ -21,6 +21,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_semantics import scope_bound_names
 from sarj_python_lint.rules._ast_index import parent_map, walk as walk_ast
+from sarj_python_lint.rules._ast_names import root_name as _metadata_root
 from sarj_python_lint.rules._docstrings import docstring_expression
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
@@ -1141,12 +1142,6 @@ def _metadata_bindings(
         counts,
         local_modules | _metadata_namespace_exposed(tree, imports, parents, node_index=node_index),
     )
-
-
-def _metadata_root(node: ast.AST) -> str | None:
-    while isinstance(node, ast.Attribute):
-        node = node.value
-    return node.id if isinstance(node, ast.Name) else None
 
 
 def _metadata_namespace_exposed(

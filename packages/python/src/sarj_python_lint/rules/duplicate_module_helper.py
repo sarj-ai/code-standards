@@ -60,7 +60,7 @@ class DuplicateModuleHelper(ProjectRule):
     id = "duplicate-module-helper"
     code = "SARJ760"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="A module-level helper repeats another production module's helper body.",
         rationale=(
             "Two modules carrying the same helper body are two implementations of one behaviour: "
@@ -132,7 +132,7 @@ class DuplicateModuleHelper(ProjectRule):
                     line=function.lineno,
                     col=function.col_offset + 1,
                     code=self.code,
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                     message=(
                         f"`{function.name}` repeats `{other.name}` at {other.path.name}:{other.line}; "
                         "keep one implementation and import it."

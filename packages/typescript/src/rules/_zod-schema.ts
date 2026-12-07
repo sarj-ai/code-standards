@@ -1,0 +1,117 @@
+/** @fileoverview _zod-schema — recognize local Zod constructors, schema chains and object fields. */
+
+import type { ESTree, Node, SourceCode } from "../types.js";
+import { parentOf, unwrapExpression } from "../utils/ast.js";
+import { importSpecifierName } from "../utils/import-specifier-name.js";
+import { stableValueBinding } from "../utils/stable-value-binding.js";
+import { findVariable, getPropertyName } from "../utils/static-string.js";
+import { isZodModule } from "../utils/zod.js";
+
+const OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject"]);
+const NAMESPACED_FACTORIES: ReadonlySet<string> = new Set(["coerce", "iso"]);
+const SCHEMA_FACTORIES: ReadonlySet<string> = new Set([
+  "any", "array", "bigint", "boolean", "catch", "codec", "custom", "date", "discriminatedUnion",
+  "email", "enum", "float32", "float64", "httpUrl", "int", "int32", "intersection", "json",
+  "lazy", "literal", "looseObject", "map", "nativeEnum", "never", "null", "nullable", "nullish",
+  "number", "object", "optional", "partialRecord", "preprocess", "record", "set", "strictObject",
+  "string", "stringbool", "templateLiteral", "tuple", "uint32", "undefined", "union", "unknown", "url", "uuid",
+  "coerce.bigint", "coerce.boolean", "coerce.date", "coerce.number", "coerce.string",
+  "iso.date", "iso.datetime", "iso.duration", "iso.time",
+]);
+const NON_SCHEMA_METHODS: ReadonlySet<string> = new Set([
+  "decode", "decodeAsync", "encode", "encodeAsync", "isNullable", "isOptional",
+  "parse", "parseAsync", "safeDecode", "safeDecodeAsync", "safeEncode", "safeEncodeAsync",
+  "safeParse", "safeParseAsync", "spa", "toJSONSchema",
+]);
+
+export function zodImportName(input: Node, source: Readonly<SourceCode>): string | null {
+  const identifier = unwrapExpression(input);
+  if (identifier.type !== "Identifier") return null;
+  const binding = findVariable(source.getScope(identifier), identifier.name);
+  const definition = binding?.defs[0]?.node;
+  if (binding?.defs.length !== 1 || definition === undefined || !stableValueBinding(binding)) return null;
+  const declaration = parentOf(definition);
+  if (declaration?.type !== "ImportDeclaration" || declaration.importKind === "type" ||
+    !isZodModule(declaration.source.value)) return null;
+  if (definition.type === "ImportDefaultSpecifier" || definition.type === "ImportNamespaceSpecifier") return "z";
+  return definition.type === "ImportSpecifier" && definition.importKind !== "type" ? importSpecifierName(definition) : null;
+}
+
+/** The runtime export used as a factory, including the coerce and ISO namespaces. */
+export function zodFactory(input: Node, source: Readonly<SourceCode>): string | null {
+  const callee = unwrapExpression(input);
+  if (callee.type === "Identifier") return zodImportName(callee, source);
+  if (callee.type !== "MemberExpression" || callee.optional) return null;
+  const method = getPropertyName(callee);
+  if (method === null) return null;
+  const receiver = unwrapExpression(callee.object);
+  if (receiver.type !== "MemberExpression") {
+    const imported = zodImportName(receiver, source);
+    if (imported === "z") return method;
+    return imported !== null && NAMESPACED_FACTORIES.has(imported) ? `${imported}.${method}` : null;
+  }
+  if (receiver.optional || zodImportName(receiver.object, source) !== "z") return null;
+  const namespace = getPropertyName(receiver);
+  return namespace !== null && NAMESPACED_FACTORIES.has(namespace) ? `${namespace}.${method}` : null;
+}
+
+export interface ZodMethod {
+  readonly name: string;
+  readonly call: ESTree.CallExpression;
+}
+
+export interface ZodSchemaChain {
+  readonly factory: string;
+  readonly base: ESTree.CallExpression;
+  readonly methods: readonly ZodMethod[];
+}
+
+export function zodSchemaChain(input: Node, source: Readonly<SourceCode>): ZodSchemaChain | null {
+  let node = unwrapExpression(input);
+  const methods: ZodMethod[] = [];
+  while (node.type === "CallExpression" && !node.optional) {
+    const factory = zodFactory(node.callee, source);
+    if (factory !== null) {
+      return SCHEMA_FACTORIES.has(factory) ? { factory, base: node, methods: methods.reverse() } : null;
+    }
+    const callee = unwrapExpression(node.callee);
+    if (callee.type !== "MemberExpression" || callee.optional) return null;
+    const name = getPropertyName(callee);
+    if (name === null || NON_SCHEMA_METHODS.has(name)) return null;
+    methods.push({ name, call: node });
+    node = unwrapExpression(callee.object);
+  }
+  return null;
+}
+
+export function zodObjectShape(call: ESTree.CallExpression, source: Readonly<SourceCode>): ESTree.ObjectExpression | null {
+  if (call.optional || !OBJECT_FACTORIES.has(zodFactory(call.callee, source) ?? "")) return null;
+  const [argument] = call.arguments;
+  if (argument === undefined || argument.type === "SpreadElement") return null;
+  const shape = unwrapExpression(argument);
+  return shape.type === "ObjectExpression" ? shape : null;
+}
+
+export interface ZodObjectField {
+  readonly name: string;
+  readonly property: ESTree.ObjectProperty;
+}
+
+/** Inspect only properties whose effective value cannot be replaced by a later opaque key. */
+export function zodObjectFields(shape: ESTree.ObjectExpression): readonly ZodObjectField[] {
+  const seen = new Set<string>();
+  const fields: ZodObjectField[] = [];
+  for (const property of [...shape.properties].reverse()) {
+    if (property.type !== "Property" || property.computed) break;
+    const name = getPropertyName(property);
+    if (name === null) break;
+    if (seen.has(name) || name === "__proto__") continue;
+    seen.add(name);
+    if (property.kind === "init" && !property.method) fields.push({ name, property });
+  }
+  return fields.reverse();
+}
+
+export const ZOD_FIELD_WRAPPERS: ReadonlySet<string> = new Set([
+  "brand", "catch", "default", "describe", "meta", "nullable", "nullish", "optional", "prefault", "readonly",
+]);

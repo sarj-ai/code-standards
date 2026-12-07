@@ -8,14 +8,35 @@ export const NO_OPEN_STATUS_COMPARISON_DOCUMENTATION = {
   rationale:
     "A string-typed state allows misspelled or unsupported values to enter code that handles a finite set of states.",
   remediation:
-    "Define a named literal union at the member declaration. Validate incoming values against the same set at the boundary.",
+    "Define a named literal union at the declaration. Validate incoming values against the same set at the boundary.",
   category: "correctness",
   requiresTypeInformation: true,
   limitations: [
     "Checks strict equality and inequality, switch cases, and literal-array includes calls in TypeScript source. Reports the first comparison per member declaration in each file.",
     "Skips tests, generated and dependency declarations, and recognized provider wire fields.",
+    "An explicitly string-typed parameter or local binding also qualifies when a switch, sequential terminal equality guards or a literal membership guard handles two or more distinct values and rejects the remainder by throwing. The binding must stay unchanged in the same function. This profile is syntax-only.",
   ],
   examples: [
+    {
+      id: "closed-string-dispatch",
+      scenarioId: "closed-dispatch",
+      title: "Declare the closed domain of a dispatcher",
+      outcome: "match",
+      files: [{ path: "reason.ts", source: 'function label(reason: string) { switch (reason) { case "busy": return "Busy"; case "failed": return "Failed"; default: throw new Error(reason); } }' }],
+      focusPath: "reason.ts",
+      expectedCount: 1,
+      public: true,
+    },
+    {
+      id: "named-string-dispatch",
+      scenarioId: "closed-dispatch",
+      title: "Give the dispatcher a named input domain",
+      outcome: "no-match",
+      files: [{ path: "reason.ts", source: 'type Reason = "busy" | "failed"; function label(reason: Reason) { switch (reason) { case "busy": return "Busy"; case "failed": return "Failed"; } }' }],
+      focusPath: "reason.ts",
+      expectedCount: 0,
+      public: true,
+    },
     {
       id: "open-preview-state",
       title: "Reject open state on a saved preview",

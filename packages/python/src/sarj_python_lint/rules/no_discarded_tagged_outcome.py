@@ -16,6 +16,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_names import root_name as _root_name
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
 from sarj_python_lint.rules._generic_payload import plain_parameters, record_parameters, specialized, uses_parameters
 from sarj_python_lint.rules._imports import TYPING_SOURCES
@@ -664,12 +665,6 @@ def _reference_binding(context: PythonFileContext, expression: ast.expr, anchor:
         return None
     binding = provenance.binding(root.id, anchor)
     return binding if isinstance(binding, ast.alias | ast.ClassDef | ast.Name) else None
-
-
-def _root_name(expression: ast.expr) -> str | None:
-    while isinstance(expression, ast.Attribute):
-        expression = expression.value
-    return expression.id if isinstance(expression, ast.Name) else None
 
 
 def _disjoint(domains: list[frozenset[_Tag]]) -> bool:

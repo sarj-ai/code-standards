@@ -1,0 +1,53 @@
+/**
+ * @fileoverview _import-binding — resolve identifiers to their import declaration and read module directives.
+ */
+
+import type { ESTree, Node, SourceCode } from "../types.js";
+import { unwrapExpression, parentOf } from "../utils/ast.js";
+import { importSpecifierName } from "../utils/import-specifier-name.js";
+import { findVariable } from "../utils/static-string.js";
+
+/** An import binding: its module and the exported name (`*` for a namespace, `default` for a default import). */
+export interface ImportBinding {
+  readonly source: string;
+  readonly imported: string;
+}
+
+/** Resolve an identifier to the value import that declares it, or null for any other binding. */
+export function importBinding(sourceCode: SourceCode, identifier: Node): ImportBinding | null {
+  const target = unwrapExpression(identifier);
+  if (target.type !== "Identifier") return null;
+  const variable = findVariable(sourceCode.getScope(target), target.name);
+  const definition = variable?.defs[0];
+  if (definition === undefined || definition.type !== "ImportBinding") return null;
+  const specifier = definition.node as ESTree.ImportDeclarationSpecifier;
+  const declaration = parentOf(specifier);
+  if (declaration?.type !== "ImportDeclaration" || declaration.importKind === "type") return null;
+  if (specifier.type === "ImportDefaultSpecifier") return { source: declaration.source.value, imported: "default" };
+  if (specifier.type === "ImportNamespaceSpecifier") return { source: declaration.source.value, imported: "*" };
+  if (specifier.importKind === "type") return null;
+  return { source: declaration.source.value, imported: importSpecifierName(specifier) };
+}
+
+/** Whether the module's leading directive prologue contains `name`. */
+export function hasDirective(program: ESTree.Program, name: string): boolean {
+  for (const statement of program.body) {
+    // Oxlint gives non-directive expression statements `directive: null`, TS-ESTree leaves it undefined.
+    if (statement.type !== "ExpressionStatement" || statement.directive == null) return false;
+    if (statement.directive === name) return true;
+  }
+  return false;
+}
+
+/** The first argument or callee name of a call that is a hook or function imported from one of `modules`. */
+export function isImportedCall(sourceCode: SourceCode, call: ESTree.CallExpression, names: ReadonlySet<string>, modules: ReadonlySet<string>): boolean {
+  const callee = unwrapExpression(call.callee);
+  if (callee.type === "Identifier") {
+    const binding = importBinding(sourceCode, callee);
+    return binding !== null && modules.has(binding.source) && names.has(binding.imported);
+  }
+  if (callee.type !== "MemberExpression" || callee.computed || callee.property.type !== "Identifier") return false;
+  const binding = importBinding(sourceCode, callee.object);
+  return binding !== null && modules.has(binding.source) && (binding.imported === "*" || binding.imported === "default") &&
+    names.has(callee.property.name);
+}

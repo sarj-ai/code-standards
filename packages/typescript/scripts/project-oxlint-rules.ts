@@ -22,11 +22,12 @@ const CONFIG_ROOT = join(PACKAGE_ROOT, "../standards/src/sarj_standards/configs"
 const OXLINT_BIN = join(PACKAGE_ROOT, "node_modules/.bin/oxlint");
 
 const PeerManifestSchema = z.object({ peers: z.record(z.string(), z.string()) });
-const SummariesSchema = z.record(z.string(), z.string().min(1));
+const NonEmptyStringSchema = z.string().min(1);
+const SummariesSchema = z.record(z.string(), NonEmptyStringSchema);
 const NativeRulesSchema = z.array(
   z.object({ scope: z.string(), value: z.string(), fix: z.string(), "docs_url": z.string().startsWith("https://") }),
 );
-const PluginDocsSchema = z.object({ description: z.string().min(1), url: z.string().startsWith("https://") });
+const PluginDocsSchema = z.object({ description: NonEmptyStringSchema, url: z.string().startsWith("https://") });
 
 const CONTEXTS = [
   ["source-ts", "TypeScript source", "src/example.ts"],
@@ -110,10 +111,12 @@ async function project(): Promise<void> {
   const rules = [...contextsByRule].map(([displayId, contexts]) => {
     const { namespace, id } = splitRule(displayId);
     const plugin = plugins.get(namespace);
+    const meta = plugin?.rules[id]?.meta;
+    if (plugin !== undefined && meta === undefined) throw new Error(`missing installed metadata for ${displayId}`);
     const description =
-      plugin === undefined
+      meta === undefined
         ? nativeDescription(displayId, native, summaries)
-        : pluginDescription(displayId, plugin.rules[id]?.meta, namespace === ESLINT_CORE_PLUGIN ? summaries[displayId] : undefined);
+        : pluginDescription(displayId, meta, namespace === ESLINT_CORE_PLUGIN ? summaries[displayId] : undefined);
     const provider = providerId(namespace);
     // Version-one catalog labels remain compatible; both expose one policy.
     const profiles = ["application", "standard"].map((name) => ({ name, contexts }));
@@ -216,8 +219,7 @@ function nativeDescription(
   };
 }
 
-function pluginDescription(displayId: string, meta: RuleMeta | undefined, coreSummary: string | undefined): Description {
-  if (meta === undefined) throw new Error(`missing installed metadata for ${displayId}`);
+function pluginDescription(displayId: string, meta: RuleMeta, coreSummary: string | undefined): Description {
   const autofix = meta.fixable === undefined || meta.fixable === null ? "none" : "available";
   const hasSuggestions = meta.hasSuggestions === true;
   if (coreSummary !== undefined) {

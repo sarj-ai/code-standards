@@ -170,5 +170,18 @@ ruleTester({ cwd: FIXTURES }).run(
 );
 
 it("executes the documented examples", async () => {
-  await expect(verifyRuleExamples(RULES["no-open-status-comparison"])).resolves.toBe(3);
+  await expect(verifyRuleExamples(RULES["no-open-status-comparison"])).resolves.toBe(5);
+});
+
+ruleTester().run("closed-string-dispatch", rule, {
+  valid: [
+    'function label(value: string) { if (value === "busy") return "Busy"; if (value === "failed") return "Failed"; return "Other"; }',
+    'function label(value: string) { switch (value) { case "busy": return 1; case "failed": return 2; default: return null; } }',
+    'type Reason = "busy" | "failed"; function label(value: Reason) { if (!["busy", "failed"].includes(value)) throw new Error(value); }',
+  ],
+  invalid: [
+    { code: 'function label(value: string) { if (!["busy", "failed"].includes(value)) throw new Error(value); }', errors: [{ messageId: "closedStringDispatch" }] },
+    { code: 'function label(value: string) { if (value === "busy") return 1; if (value === "failed") return 2; throw new Error(value); }', errors: [{ messageId: "closedStringDispatch" }] },
+    { code: 'function label(value: string) { switch (value) { case "busy": return 1; case "failed": return 2; default: throw new Error(value); } }', settings: { sarj: { typeAware: false } }, errors: [{ messageId: "closedStringDispatch" }] },
+  ],
 });

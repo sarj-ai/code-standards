@@ -45,7 +45,7 @@ def test_url_named_model_fields(declaration: str, expected: int) -> None:
         + "\n"
     )
     diagnostics = PreferUrlFieldType().check(Path("app/models.py"), source)
-    assert [item.severity for item in diagnostics] == [Severity.WARNING] * expected
+    assert [item.severity for item in diagnostics] == [Severity.ERROR] * expected
 
 
 @pytest.mark.parametrize(

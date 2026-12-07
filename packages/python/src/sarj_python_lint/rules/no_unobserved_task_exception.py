@@ -19,6 +19,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._async_lifecycle import AsyncApiProof
+from sarj_python_lint.rules._docstrings import without_docstring as _without_docstring
 from sarj_python_lint.rules.cancel_owned_task_without_join import unjoined_lifespan_child
 
 
@@ -510,14 +511,6 @@ class _TaskObservation:
 
     def _builtin(self, name: str, at: ast.AST) -> bool:
         return self._context.imports.builtin_is_unshadowed(name) and self._proof.provenance.binding(name, at) is None
-
-
-def _without_docstring(body: list[ast.stmt]) -> list[ast.stmt]:
-    match body:
-        case [ast.Expr(value=ast.Constant(value=str())), *rest]:
-            return rest
-        case _:
-            return body
 
 
 def _collection_element(node: ast.expr, collection: ast.expr) -> bool:

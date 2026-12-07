@@ -6,6 +6,7 @@ from enum import Enum, auto
 from typing import TYPE_CHECKING
 
 from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_names import argument_names as _argument_names
 
 
 if TYPE_CHECKING:
@@ -536,15 +537,6 @@ def _function_bound_names(node: ast.FunctionDef | ast.AsyncFunctionDef) -> set[s
     for statement in node.body:
         for child in walk_ast(statement):
             names.update(_names_bound_by_node(child))
-    return names
-
-
-def _argument_names(arguments: ast.arguments) -> set[str]:
-    names = {argument.arg for argument in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs)}
-    if arguments.vararg is not None:
-        names.add(arguments.vararg.arg)
-    if arguments.kwarg is not None:
-        names.add(arguments.kwarg.arg)
     return names
 
 

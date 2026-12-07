@@ -52,6 +52,18 @@ _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("prefer-typed-settings-field", "raw-token-default"): Severity.WARNING,
     ("prefer-typed-settings-field", "raw-dataclass-token-default"): Severity.WARNING,
     ("prefer-semantic-temporal-types", "numeric-settings-instant"): Severity.WARNING,
+    ("require-pydantic-for-mapping-shape", "sdk-metadata-condition"): Severity.WARNING,
+    ("require-pydantic-for-mapping-shape", "http-header-coercion"): Severity.WARNING,
+    ("require-pydantic-for-mapping-shape", "opaque-get"): Severity.WARNING,
+    ("require-pydantic-for-mapping-shape", "per-key-decode"): Severity.WARNING,
+    ("require-pydantic-for-mapping-shape", "unchecked-json"): Severity.WARNING,
+    ("require-pydantic-for-mapping-shape", "imported-parser-contract"): Severity.WARNING,
+    ("require-pydantic-for-mapping-shape", "opaque-json-field-shape"): Severity.WARNING,
+    ("require-pydantic-for-mapping-shape", "manual-mapping-shape"): Severity.WARNING,
+    ("fastapi-explicit-openapi-contract", "missing-operation-metadata"): Severity.WARNING,
+    ("fastapi-explicit-openapi-contract", "schema-erasing-response"): Severity.WARNING,
+    ("fastapi-explicit-openapi-contract", "unannotated-record-response"): Severity.WARNING,
+    ("fastapi-explicit-openapi-contract", "duplicate-operation-id"): Severity.WARNING,
 }
 
 _RENAMED_RULES = {

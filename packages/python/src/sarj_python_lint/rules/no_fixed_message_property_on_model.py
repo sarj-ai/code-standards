@@ -33,12 +33,12 @@ class NoFixedMessagePropertyOnModel(ProjectRule):
     id = "no-fixed-message-property-on-model"
     code = "SARJ632"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
-        summary="Keep fixed display text out of model properties.",
+        default_level=Severity.ERROR,
+        summary="Move fixed display text from model properties to a formatter.",
         rationale="Fixed sentences couple the model to its presentation.",
         remediation=(
-            "Move the text to a formatter with a mapping keyed by the tag type so "
-            "require-total-enum-mapping checks for missing members."
+            "Move the text to a formatter outside the model. For tagged messages, use a total mapping keyed by "
+            "the tag type so require-total-enum-mapping checks for missing members."
         ),
         category=RuleCategory.ARCHITECTURE,
         autofix=AutofixPolicy.NONE,
@@ -51,19 +51,27 @@ class NoFixedMessagePropertyOnModel(ProjectRule):
         examples=(
             RuleExample(
                 example_id="fixed-text-on-model",
-                title="A model property returns fixed sentences",
+                title="A lifecycle deadline model renders its own failure message",
                 outcome=ExampleOutcome.MATCH,
                 files=(
                     ExampleFile.python(
                         "app/models.py",
-                        "from typing import Literal\nfrom pydantic import BaseModel\n"
-                        "class Failure(BaseModel):\n"
-                        "    code: Literal['x', 'y']\n"
+                        "from datetime import datetime\n"
+                        "from typing import Literal\n"
+                        "\nfrom pydantic import BaseModel\n\n\n"
+                        "class LifecycleDeadlineFailure(BaseModel, frozen=True, extra='forbid', strict=True):\n"
+                        "    code: Literal['stop_margin', 'materialization_deadline', 'workflow_deadline']\n"
+                        "    observed_at: datetime\n"
+                        "    deadline: datetime\n\n"
                         "    @property\n"
-                        "    def message(self) -> str:\n"
-                        "        if self.code == 'x':\n"
-                        "            return 'Sentence one'\n"
-                        "        return 'Sentence two'\n",
+                        "    def rendered_message(self) -> str:\n"
+                        "        match self.code:\n"
+                        "            case 'stop_margin':\n"
+                        "                return 'Stop missed its pre-due safety margin'\n"
+                        "            case 'materialization_deadline':\n"
+                        "                return 'Batch materialization missed Stop deadline'\n"
+                        "            case _:\n"
+                        "                return 'Workflow deadline exceeded'\n",
                     ),
                 ),
                 focus_path=PurePosixPath("app/models.py"),
@@ -72,16 +80,27 @@ class NoFixedMessagePropertyOnModel(ProjectRule):
             ),
             RuleExample(
                 example_id="formatter-with-typed-mapping",
-                title="A formatter looks up text by its tag",
+                title="A formatter looks up every deadline message by its code",
                 outcome=ExampleOutcome.NO_MATCH,
                 files=(
                     ExampleFile.python(
                         "app/formatting.py",
-                        "from collections.abc import Mapping\nfrom typing import Literal\n"
-                        "type Reason = Literal['x', 'y']\n"
-                        "_TEXT: Mapping[Reason, str] = {'x': 'Sentence one', 'y': 'Sentence two'}\n"
-                        "def text(reason: Reason) -> str:\n"
-                        "    return _TEXT[reason]\n",
+                        "from collections.abc import Mapping\n"
+                        "from datetime import datetime\n"
+                        "from typing import Literal\n"
+                        "\nfrom pydantic import BaseModel\n\n\n"
+                        "type DeadlineCode = Literal['stop_margin', 'materialization_deadline', 'workflow_deadline']\n\n\n"
+                        "class LifecycleDeadlineFailure(BaseModel, frozen=True, extra='forbid', strict=True):\n"
+                        "    code: DeadlineCode\n"
+                        "    observed_at: datetime\n"
+                        "    deadline: datetime\n\n\n"
+                        "_DEADLINE_MESSAGES: Mapping[DeadlineCode, str] = {\n"
+                        "    'stop_margin': 'Stop missed its pre-due safety margin',\n"
+                        "    'materialization_deadline': 'Batch materialization missed Stop deadline',\n"
+                        "    'workflow_deadline': 'Workflow deadline exceeded',\n"
+                        "}\n\n\n"
+                        "def render_lifecycle_deadline_failure(code: DeadlineCode) -> str:\n"
+                        "    return _DEADLINE_MESSAGES[code]\n",
                     ),
                 ),
                 focus_path=PurePosixPath("app/formatting.py"),
@@ -116,9 +135,9 @@ class NoFixedMessagePropertyOnModel(ProjectRule):
                 annotation.lineno,
                 annotation.col_offset + 1,
                 self.code,
-                "This model property returns only fixed sentences. Keep the model to its data and move "
-                "the text to a formatter outside the model, such as a mapping keyed by the tag type.",
-                severity=Severity.WARNING,
+                "Move these fixed sentences to a formatter outside the model. For tagged messages, use a total "
+                "mapping keyed by the tag type.",
+                severity=Severity.ERROR,
             )
             for owner in models
             for member in owner.body

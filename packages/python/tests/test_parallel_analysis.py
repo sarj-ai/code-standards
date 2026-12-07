@@ -170,7 +170,7 @@ def test_queued_file_failure_propagates_and_reaps_workers(
 
 @pytest.mark.parametrize("mode", ["resolutions", "modules"])
 @pytest.mark.parametrize("requests", [511, 512, 513])
-def test_parallel_native_quota_boundary_replays_untouched_serial_state(
+def test_full_native_caches_still_resolve_without_serial_replay(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, requests: int
 ) -> None:
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- the registry lookup is under test; injecting rules would bypass it.
@@ -203,8 +203,8 @@ def test_parallel_native_quota_boundary_replays_untouched_serial_state(
     expected = analyze([_RequestFacts.id], [first, last])
     actual = analyze([_RequestFacts.id], [first, last], jobs=2)
     assert actual == expected
-    assert len(actual) == (1 if requests <= 512 else 0)
-    assert replayed == [requests >= 512]
+    assert len(actual) == 1
+    assert replayed == [False]
     assert {child.pid for child in multiprocessing.active_children()} == before
 
 
@@ -348,8 +348,7 @@ def test_large_analysis_preserves_serial_quotas_source_order_and_late_errors_wit
         sources.capture(provider)
 
     expected = analyze([_RequestFacts.id], paths, sources=sources)
-    assert len(expected) == 512
-    assert [diagnostic.path for diagnostic in expected] == paths[:512]
+    assert [diagnostic.path for diagnostic in expected] == paths
 
     def unexpected_pool(
         *,
@@ -414,7 +413,7 @@ def _observe_frozen_handoffs(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
 
 
 @pytest.mark.parametrize("later", ["resolutions", "modules"])
-def test_saturated_resolution_cache_hands_remaining_files_to_workers(
+def test_small_batch_past_the_cache_size_stays_parallel(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, later: str
 ) -> None:
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- the registry lookup is under test; injecting rules would bypass it.
@@ -422,17 +421,15 @@ def test_saturated_resolution_cache_hands_remaining_files_to_workers(
     )
     paths = _write_saturating_analysis(tmp_path, [f"# {later}\n# provider.py\n"] * engine.FROZEN_HANDOFF_MIN_FILES)
     expected = analyze([_RequestFacts.id], paths)
-    assert len(expected) == (0 if later == "resolutions" else engine.FROZEN_HANDOFF_MIN_FILES)
+    assert len(expected) == engine.FROZEN_HANDOFF_MIN_FILES
     handoffs = _observe_frozen_handoffs(monkeypatch)
     before = {child.pid for child in multiprocessing.active_children()}
     assert analyze([_RequestFacts.id], paths, jobs=3) == expected
-    assert handoffs == [True]
+    assert handoffs == []
     assert {child.pid for child in multiprocessing.active_children()} == before
 
 
-def test_frozen_handoff_replays_serially_when_modules_reach_their_quota(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_small_batch_keeps_reading_modules_past_the_cache_size(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- the registry lookup is under test; injecting rules would bypass it.
         engine, "REGISTRY", {**REGISTRY, _RequestFacts.id: _RequestFacts}
     )
@@ -445,7 +442,7 @@ def test_frozen_handoff_replays_serially_when_modules_reach_their_quota(
     expected = analyze([_RequestFacts.id], paths)
     handoffs = _observe_frozen_handoffs(monkeypatch)
     assert analyze([_RequestFacts.id], paths, jobs=2) == expected
-    assert handoffs == [False]
+    assert handoffs == []
 
 
 @pytest.mark.parametrize("later", ["# modules\n# first.py\n", "# fresh\n# provider.py\n"])
