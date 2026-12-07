@@ -442,5 +442,8 @@
   "SARJ651": "no-uninspected-speech-handle-await",
   "SARJ640": "require-oauth-callback-error-params",
   "SARJ641": "no-raw-redirect-target-check",
-  "SARJ642": "require-request-model-length-bounds"
+  "SARJ642": "require-request-model-length-bounds",
+  "SARJ670": "no-false-default-in-patch-model",
+  "SARJ671": "no-empty-before-validator-return",
+  "SARJ672": "no-wall-clock-in-event-identity"
 }

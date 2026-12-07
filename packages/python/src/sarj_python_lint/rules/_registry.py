@@ -256,10 +256,12 @@ from sarj_python_lint.rules.no_duplicate_field_validator_body import NoDuplicate
 from sarj_python_lint.rules.no_duplicate_type_alias import NoDuplicateTypeAlias
 from sarj_python_lint.rules.no_dynamic_builtins import NoDynamicBuiltins
 from sarj_python_lint.rules.no_eager_asyncio_task_fanout import NoEagerAsyncioTaskFanout
+from sarj_python_lint.rules.no_empty_before_validator_return import NoEmptyBeforeValidatorReturn
 from sarj_python_lint.rules.no_enum_literal_comparison import NoEnumLiteralComparison
 from sarj_python_lint.rules.no_enum_value_bridge import NoEnumValueBridge
 from sarj_python_lint.rules.no_exception_text_in_500_detail import NoExceptionTextIn500Detail
 from sarj_python_lint.rules.no_failure_conflated_with_absence import NoFailureConflatedWithAbsence
+from sarj_python_lint.rules.no_false_default_in_patch_model import NoFalseDefaultInPatchModel
 from sarj_python_lint.rules.no_field_by_field_model_copy import NoFieldByFieldModelCopy
 from sarj_python_lint.rules.no_fixed_message_property_on_model import NoFixedMessagePropertyOnModel
 from sarj_python_lint.rules.no_folded_bad_request_not_found import NoFoldedBadRequestNotFound
@@ -304,6 +306,7 @@ from sarj_python_lint.rules.no_unobserved_task_exception import NoUnobservedTask
 from sarj_python_lint.rules.no_unscoped_async_client_factory import NoUnscopedAsyncClientFactory
 from sarj_python_lint.rules.no_validation_error_text_in_log import NoValidationErrorTextInLog
 from sarj_python_lint.rules.no_value_error_forwarder import NoValueErrorForwarder
+from sarj_python_lint.rules.no_wall_clock_in_event_identity import NoWallClockInEventIdentity
 from sarj_python_lint.rules.no_wide_interface import NoWideInterface
 from sarj_python_lint.rules.no_work_verb_get_route import NoWorkVerbGetRoute
 from sarj_python_lint.rules.numeric_literal_separators import NumericLiteralSeparators
@@ -400,6 +403,9 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoPerCallClient.id: NoPerCallClient,
         NoWideInterface.id: NoWideInterface,
         StableRetryIdempotencyKey.id: StableRetryIdempotencyKey,
+        NoFalseDefaultInPatchModel.id: NoFalseDefaultInPatchModel,
+        NoEmptyBeforeValidatorReturn.id: NoEmptyBeforeValidatorReturn,
+        NoWallClockInEventIdentity.id: NoWallClockInEventIdentity,
         NoTaskSpawnInConstructor.id: NoTaskSpawnInConstructor,
         NoUninspectedSpeechHandleAwait.id: NoUninspectedSpeechHandleAwait,
         NoEagerAsyncioTaskFanout.id: NoEagerAsyncioTaskFanout,

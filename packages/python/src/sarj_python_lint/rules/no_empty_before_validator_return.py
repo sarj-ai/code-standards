@@ -1,0 +1,227 @@
+from __future__ import annotations
+
+import ast
+from pathlib import PurePosixPath
+from typing import TYPE_CHECKING, ClassVar, Final, final, override
+
+from sarj_python_lint.rule_base import (
+    AutofixPolicy,
+    Diagnostic,
+    ExampleFile,
+    ExampleOutcome,
+    Rule,
+    RuleCategory,
+    RuleDocumentation,
+    RuleExample,
+    Severity,
+)
+from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
+from sarj_python_lint.rules._warning_sites import warning_diagnostics
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from sarj_python_lint._file_context import PythonFileContext
+
+
+_VALIDATOR: Final = frozenset({"pydantic.model_validator", "pydantic.functional_validators.model_validator"})
+_MESSAGE = (
+    "This model before-validator returns None or an empty mapping, which discards the input and fails validation "
+    "later with an unrelated error. Return the input unchanged, or raise a ValueError that names the unknown key."
+)
+_EMPTY = """\
+from pydantic import BaseModel, model_validator
+
+
+class Event(BaseModel):
+    kind: str
+
+    @model_validator(mode="before")
+    @classmethod
+    def route(cls, data):
+        if "legacy_kind" in data:
+            return None
+        return data
+"""
+_NAMED_ERROR = """\
+from pydantic import BaseModel, model_validator
+
+
+class Event(BaseModel):
+    kind: str
+
+    @model_validator(mode="before")
+    @classmethod
+    def route(cls, data):
+        if "legacy_kind" in data:
+            raise ValueError("legacy_kind is no longer accepted")
+        return data
+"""
+
+
+@final
+class NoEmptyBeforeValidatorReturn(Rule):
+    id = "no-empty-before-validator-return"
+    code = "SARJ671"
+    documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
+        default_level=Severity.WARNING,
+        summary="Do not return None or an empty mapping from a model before-validator.",
+        rationale=(
+            "A before-validator replaces the raw input. Returning None or an empty mapping from one branch, "
+            "typically on a key the validator does not recognise, throws the payload away. Validation then reports "
+            "a missing or invalid field far from the cause, or a stored default is applied silently."
+        ),
+        remediation=(
+            "Return the input unchanged when the key is not handled, return a normalised copy, or raise a "
+            "ValueError that names the unexpected key."
+        ),
+        category=RuleCategory.CORRECTNESS,
+        autofix=AutofixPolicy.NONE,
+        limitations=(
+            "Only functions decorated with an import-resolved Pydantic model_validator and a literal mode='before' are checked.",
+            "The returned value must be the literal None (or a bare return), {} or dict() written directly in the validator body; values returned through helpers or variables are not followed.",
+            "A body whose last statement can fall through is reported, because it returns None implicitly. Loops that may not run and try blocks are treated as able to fall through.",
+            "A return inside an if whose test is a None or emptiness check on the validator input (is None, not data, == {}) is accepted: it only lets field defaults apply.",
+            "Returns inside nested functions and lambdas belong to those callables and are ignored.",
+            "Tests, test support and generated files are excluded.",
+        ),
+        examples=(
+            RuleExample(
+                example_id="before-validator-returns-none",
+                title="An unknown key discards the payload",
+                outcome=ExampleOutcome.MATCH,
+                files=(ExampleFile.python("app/events.py", _EMPTY),),
+                focus_path=PurePosixPath("app/events.py"),
+                expected_count=1,
+                public=True,
+            ),
+            RuleExample(
+                example_id="before-validator-names-the-key",
+                title="The unknown key is reported",
+                outcome=ExampleOutcome.NO_MATCH,
+                files=(ExampleFile.python("app/events.py", _NAMED_ERROR),),
+                focus_path=PurePosixPath("app/events.py"),
+                expected_count=0,
+                public=True,
+            ),
+        ),
+    )
+    description = documentation.summary
+
+    @override
+    def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        if (
+            "model_validator" not in context.symbol_source
+            or context.tree is None
+            or context.generated
+            or is_test_path(context.path)
+            or is_test_support_path(context.path)
+        ):
+            return []
+        sites: list[ast.stmt] = []
+        for function in (*context.nodes(ast.FunctionDef), *context.nodes(ast.AsyncFunctionDef)):
+            if not any(_before_validator(decorator, context) for decorator in function.decorator_list):
+                continue
+            sites.extend(
+                item
+                for item, guarded in _own_returns(function.body, _input_name(function), guarded=False)
+                if not guarded and _empty_value(item.value, context)
+            )
+            if not _terminates(function.body):
+                sites.append(function.body[-1])
+        return warning_diagnostics(context, self.code, _MESSAGE, sites)
+
+
+def _before_validator(decorator: ast.expr, context: PythonFileContext) -> bool:
+    return (
+        isinstance(decorator, ast.Call)
+        and context.imports.resolved_qualified_name(decorator.func) in _VALIDATOR
+        and any(
+            keyword.arg == "mode" and isinstance(keyword.value, ast.Constant) and keyword.value.value == "before"
+            for keyword in decorator.keywords
+        )
+    )
+
+
+def _input_name(function: ast.FunctionDef | ast.AsyncFunctionDef) -> str | None:
+    names = [argument.arg for argument in function.args.args if argument.arg not in {"self", "cls"}]
+    return names[0] if names else None
+
+
+def _own_returns(statements: list[ast.stmt], name: str | None, *, guarded: bool) -> Iterator[tuple[ast.Return, bool]]:
+    for statement in statements:
+        match statement:
+            case ast.Return():
+                yield statement, guarded
+            case ast.If(test=test, body=body, orelse=orelse):
+                yield from _own_returns(body, name, guarded=guarded or _input_check(test, name))
+                yield from _own_returns(orelse, name, guarded=guarded)
+            case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef():
+                continue
+            case _:
+                for child in ast.iter_child_nodes(statement):
+                    yield from _nested_returns(child, name, guarded=guarded)
+
+
+def _nested_returns(child: ast.AST, name: str | None, *, guarded: bool) -> Iterator[tuple[ast.Return, bool]]:
+    match child:
+        case ast.stmt():
+            yield from _own_returns([child], name, guarded=guarded)
+        case ast.match_case() | ast.ExceptHandler():
+            yield from _own_returns(child.body, name, guarded=guarded)
+        case _:
+            return
+
+
+def _input_check(test: ast.expr, name: str | None) -> bool:
+    if name is None:
+        return False
+    match test:
+        case ast.UnaryOp(op=ast.Not(), operand=ast.Name(id=target)):
+            return target == name
+        case ast.Compare(left=ast.Name(id=target), ops=[ast.Is() | ast.Eq()], comparators=[ast.Constant(value=None)]):
+            return target == name
+        case ast.Compare(left=ast.Name(id=target), ops=[ast.Eq()], comparators=[ast.Dict(keys=[])]):
+            return target == name
+        case ast.BoolOp(op=ast.Or(), values=values):
+            return all(_input_check(value, name) for value in values)
+        case _:
+            return False
+
+
+def _terminates(statements: list[ast.stmt]) -> bool:
+    return any(_statement_terminates(statement) for statement in statements)
+
+
+def _statement_terminates(statement: ast.stmt) -> bool:
+    match statement:
+        case ast.Return() | ast.Raise():
+            return True
+        case ast.If(body=body, orelse=orelse):
+            return _terminates(body) and _terminates(orelse)
+        case ast.With(body=body) | ast.AsyncWith(body=body):
+            return _terminates(body)
+        case ast.Try(body=body, orelse=orelse, handlers=handlers, finalbody=finalbody):
+            return _terminates(finalbody) or (
+                _terminates([*body, *orelse]) and all(_terminates(handler.body) for handler in handlers)
+            )
+        case ast.Match(cases=cases):
+            return any(
+                isinstance(case.pattern, ast.MatchAs) and case.pattern.pattern is None and case.guard is None
+                for case in cases
+            ) and all(_terminates(case.body) for case in cases)
+        case ast.While(test=ast.Constant(value=True), body=body):
+            return not any(isinstance(node, ast.Break) for item in body for node in ast.walk(item))
+        case _:
+            return False
+
+
+def _empty_value(value: ast.expr | None, context: PythonFileContext) -> bool:
+    match value:
+        case None | ast.Constant(value=None) | ast.Dict(keys=[]):
+            return True
+        case ast.Call(func=ast.Name(id="dict"), args=[], keywords=[]):
+            return context.imports.builtin_is_unshadowed("dict")
+        case _:
+            return False
