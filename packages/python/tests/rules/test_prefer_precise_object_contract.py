@@ -9,12 +9,20 @@ from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze, check_source, main
 from sarj_python_lint._analysis_session import AnalysisSession
+from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics
-from sarj_python_lint.rules._local_source import LOCAL_SOURCE_CACHE_LIMIT
+from sarj_python_lint.rules._local_source import LOCAL_SOURCE_CACHE_LIMIT, LocalSourceFacts
+from sarj_python_lint.rules._opaque_contracts import OpaqueContractFacts
+from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules.no_shallow_container_type_guard import NoShallowContainerTypeGuard
 from sarj_python_lint.rules.no_shallow_record_type_guard import NoShallowRecordTypeGuard
-from sarj_python_lint.rules.prefer_precise_object_contract import PreferPreciseObjectContract
+from sarj_python_lint.rules.prefer_precise_object_contract import (
+    PreferPreciseObjectContract,
+    declared_object_contracts,
+    has_explicit_opaque_boundary,
+)
+from sarj_python_lint.rules.require_pydantic_for_mapping_shape import MappingShapeFacts
 
 
 if TYPE_CHECKING:
@@ -49,9 +57,19 @@ class _CallbackState:
     visits: int = 0
 
 
-@pytest.fixture
-def rule() -> PreferPreciseObjectContract:
-    return PreferPreciseObjectContract()
+def _unproven_boundaries(path: Path, source: str, *, session: AnalysisSession | None = None) -> list[ast.expr]:
+    context = PythonFileContext(path, source, session)
+    facts = MappingShapeFacts(context)
+    if context.tree is None or facts.provenance.wildcard:
+        return []
+    opaque = OpaqueContractFacts(
+        context, facts, local_source=LocalSourceFacts(source_inputs=context.session.source_inputs)
+    )
+    return [
+        annotation
+        for owner, annotation in declared_object_contracts(context, facts)
+        if not has_explicit_opaque_boundary(owner, annotation, opaque, test_source=is_test_path(path))
+    ]
 
 
 def test_documented_examples() -> None:
@@ -62,7 +80,6 @@ def test_documented_examples() -> None:
 @pytest.mark.parametrize(("owner", "template", "checked"), _OWNERS, ids=[case[0] for case in _OWNERS])
 def test_object_contract_boundaries(
     *,
-    rule: PreferPreciseObjectContract,
     kind: str,
     annotation: str,
     opaque: int,
@@ -71,7 +88,8 @@ def test_object_contract_boundaries(
     checked: int,
 ) -> None:
     assert (
-        len(rule.check(Path("app/contract.py"), _IMPORTS + template.format(annotation=annotation))) == opaque * checked
+        len(_unproven_boundaries(Path("app/contract.py"), _IMPORTS + template.format(annotation=annotation)))
+        == opaque * checked
     ), (kind, owner)
 
 
@@ -87,13 +105,13 @@ def test_object_contract_boundaries(
         "from pydantic import BaseModel\nclass Model(BaseModel):\n    value: int\ndef parse(raw: object) -> Model:\n    return Model.model_validate(raw)\n",
     ],
 )
-def test_retains_opaque_runtime_and_framework_boundaries(rule: PreferPreciseObjectContract, source: str) -> None:
-    assert rule.check(Path("app/contract.py"), source) == []
+def test_retains_opaque_runtime_and_framework_boundaries(source: str) -> None:
+    assert _unproven_boundaries(Path("app/contract.py"), source) == []
 
 
-def test_loader_default_does_not_hide_object_contract(rule: PreferPreciseObjectContract) -> None:
+def test_loader_default_does_not_hide_object_contract() -> None:
     source = "import importlib\nfrom collections.abc import Callable\ndef call(import_module: Callable[[str], object] = importlib.import_module): ...\n"
-    assert len(rule.check(Path("app/contract.py"), source)) == 1
+    assert len(_unproven_boundaries(Path("app/contract.py"), source)) == 1
 
 
 _ITERABLE_MODEL = (
@@ -249,8 +267,8 @@ _ITERATED_VALIDATION = "def parse(values: Iterable[object]) -> None:\n    for it
         ),
     ],
 )
-def test_source_proven_iterable_model_validation(rule: PreferPreciseObjectContract, source: str, expected: int) -> None:
-    assert len(rule.check(Path("app/contracts.py"), source)) == expected
+def test_source_proven_iterable_model_validation(source: str, expected: int) -> None:
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == expected
 
 
 @pytest.mark.parametrize(
@@ -293,14 +311,14 @@ def test_source_proven_iterable_model_validation(rule: PreferPreciseObjectContra
     ],
 )
 def test_rejecting_helper_requires_stable_source_and_no_return_path(
-    tmp_path: Path, rule: PreferPreciseObjectContract, provider: str, expected: int
+    tmp_path: Path, provider: str, expected: int
 ) -> None:
     (tmp_path / "pyproject.toml").write_text("[project]\nrequires-python = '>=3.14'\n")
     (tmp_path / "support.py").write_text(provider)
     source = "from support import halt\ndef parse(value: object) -> str:\n    if not isinstance(value, str):\n        halt('not text')\n    return value\n"
     path = tmp_path / "app.py"
     path.write_text(source)
-    assert len(rule.check(path, source)) == expected
+    assert len(_unproven_boundaries(path, source)) == expected
 
 
 @pytest.mark.parametrize(
@@ -314,13 +332,11 @@ def test_rejecting_helper_requires_stable_source_and_no_return_path(
         ("type Alias = object\ndef consume[object](value: Alias): ...\n", 1),
     ],
 )
-def test_recursive_and_shadowed_aliases(rule: PreferPreciseObjectContract, source: str, expected: int) -> None:
-    assert len(rule.check(Path("app/contract.py"), source)) == expected
+def test_recursive_and_shadowed_aliases(source: str, expected: int) -> None:
+    assert len(_unproven_boundaries(Path("app/contract.py"), source)) == expected
 
 
-def test_branching_recursive_alias_does_not_repeat_its_subtree(
-    rule: PreferPreciseObjectContract, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_branching_recursive_alias_does_not_repeat_its_subtree(monkeypatch: pytest.MonkeyPatch) -> None:
     callback_state = _CallbackState(calls=0)
     original = AnnotationSemantics.parse
 
@@ -333,7 +349,7 @@ def test_branching_recursive_alias_does_not_repeat_its_subtree(
         AnnotationSemantics, "parse", staticmethod(measured)
     )
     source = "sentinel = object()\ntype Node = str | tuple[Node, Node]\ndef consume(value: Node) -> None: ...\n"
-    assert rule.check(Path("app/contract.py"), source) == []
+    assert _unproven_boundaries(Path("app/contract.py"), source) == []
 
 
 @pytest.mark.parametrize(
@@ -344,11 +360,9 @@ def test_branching_recursive_alias_does_not_repeat_its_subtree(
         ("from custom import final", 1),
     ],
 )
-def test_final_model_retains_raw_validation_boundary(
-    rule: PreferPreciseObjectContract, provider: str, expected: int
-) -> None:
+def test_final_model_retains_raw_validation_boundary(provider: str, expected: int) -> None:
     source = f"{provider}\nfrom pydantic import BaseModel\n@final\nclass Payload(BaseModel):\n    value: int\ndef parse(raw: object) -> Payload:\n    return Payload.model_validate(raw)\n"
-    assert len(rule.check(Path("app/contract.py"), source)) == expected
+    assert len(_unproven_boundaries(Path("app/contract.py"), source)) == expected
 
 
 @pytest.mark.parametrize(
@@ -364,39 +378,35 @@ def test_final_model_retains_raw_validation_boundary(
         ("Payload.model_validate(other, obj=raw)", 1),
     ],
 )
-def test_raw_validation_requires_a_proven_object_argument(
-    rule: PreferPreciseObjectContract, call: str, expected: int
-) -> None:
+def test_raw_validation_requires_a_proven_object_argument(call: str, expected: int) -> None:
     source = (
         "from pydantic import BaseModel\nclass Payload(BaseModel):\n    id: int\n"
         f"def parse(raw: object, args, options, other) -> Payload:\n    return {call}\n"
     )
-    assert len(rule.check(Path("app/contract.py"), source)) == expected
+    assert len(_unproven_boundaries(Path("app/contract.py"), source)) == expected
 
 
 @pytest.mark.parametrize(
     "header",
     ["@override\ndef consume(value: object): ...", "def __eq__(value: object): ..."],
 )
-def test_module_functions_do_not_inherit_framework_contracts(rule: PreferPreciseObjectContract, header: str) -> None:
-    assert len(rule.check(Path("app/contract.py"), _IMPORTS + header)) == 1
+def test_module_functions_do_not_inherit_framework_contracts(header: str) -> None:
+    assert len(_unproven_boundaries(Path("app/contract.py"), _IMPORTS + header)) == 1
 
 
-def test_unrelated_local_object_name_does_not_hide_a_public_contract(rule: PreferPreciseObjectContract) -> None:
+def test_unrelated_local_object_name_does_not_hide_a_public_contract() -> None:
     source = "def unrelated(object): ...\ndef consume(value: object): ...\n"
-    assert len(rule.check(Path("app/contract.py"), source)) == 1
+    assert len(_unproven_boundaries(Path("app/contract.py"), source)) == 1
 
 
-def test_unrelated_local_wrapper_name_does_not_change_annotation_metadata(rule: PreferPreciseObjectContract) -> None:
+def test_unrelated_local_wrapper_name_does_not_change_annotation_metadata() -> None:
     source = (
         "from typing import Annotated\ndef unrelated(Annotated): ...\ndef consume(value: Annotated[str, object]): ...\n"
     )
-    assert rule.check(Path("app/contract.py"), source) == []
+    assert _unproven_boundaries(Path("app/contract.py"), source) == []
 
 
-def test_acyclic_alias_graph_is_visited_once_per_depth(
-    rule: PreferPreciseObjectContract, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_acyclic_alias_graph_is_visited_once_per_depth(monkeypatch: pytest.MonkeyPatch) -> None:
     callback_state = _CallbackState(visits=0)
     original = AnnotationSemantics.parse
 
@@ -411,19 +421,19 @@ def test_acyclic_alias_graph_is_visited_once_per_depth(
     source = "sentinel = object()\ntype A0 = str\n"
     source += "".join(f"type A{index} = tuple[A{index - 1}, A{index - 1}]\n" for index in range(1, 13))
     source += "def consume(value: A12): ...\n"
-    assert rule.check(Path("app/contract.py"), source) == []
+    assert _unproven_boundaries(Path("app/contract.py"), source) == []
 
 
 def test_object_contract_blocks_until_fixed_or_exactly_suppressed(tmp_path: Path) -> None:
     path = tmp_path / "contracts.py"
-    source = "def consume(value: object) -> None:\n    ...\n"
+    source = "def consume() -> object:\n    return 'ready'\n"
     path.write_text(source)
     findings = PreferPreciseObjectContract().check(path, source)
     assert [finding.severity for finding in findings] == [Severity.ERROR]
     assert main(["check", "--rule", PreferPreciseObjectContract.id, str(path)]) == 1
-    path.write_text(source.replace("value: object", "value: str"))
+    path.write_text(source.replace("-> object", "-> str"))
     assert main(["check", "--rule", PreferPreciseObjectContract.id, str(path)]) == 0
-    path.write_text(source.replace(" -> None:", " -> None:  # sarj-noqa: SARJ528 -- opaque extension protocol"))
+    path.write_text(source.replace(" -> object:", " -> object:  # sarj-noqa: SARJ528 -- explicit compatibility result"))
     assert main(["check", "--rule", PreferPreciseObjectContract.id, str(path)]) == 0
 
 
@@ -470,11 +480,11 @@ def test_shallow_refinement_contracts_agree_with_container_and_record_rules(
         "from typing import TypeGuard\nclass Guard:\n    @classmethod\n    def identifies(cls, value: object, context: object) -> TypeGuard[str]:\n        return isinstance(value, str)\n",
     ],
 )
-def test_only_guarded_object_input_is_exempt(rule: PreferPreciseObjectContract, source: str) -> None:
-    [finding] = rule.check(Path("app/guards.py"), source)
-    line = source.splitlines()[finding.line - 1]
-    assert line[finding.col - 1 :].startswith("object)") or line[finding.col - 1 :].startswith("object,")
-    assert "context: " in line[: finding.col - 1]
+def test_only_guarded_object_input_is_exempt(source: str) -> None:
+    [finding] = _unproven_boundaries(Path("app/guards.py"), source)
+    line = source.splitlines()[finding.lineno - 1]
+    assert line[finding.col_offset :].startswith("object)") or line[finding.col_offset :].startswith("object,")
+    assert "context: " in line[: finding.col_offset]
 
 
 @pytest.mark.parametrize(
@@ -494,10 +504,10 @@ def test_only_guarded_object_input_is_exempt(rule: PreferPreciseObjectContract, 
     ],
 )
 def test_refinement_slots_defer_guard_soundness_without_exempting_unknown_guard_symbols(
-    rule: PreferPreciseObjectContract, old: str, new: str, expected: int
+    old: str, new: str, expected: int
 ) -> None:
     source = "from typing import TypeGuard\ndef identifies(value: object) -> TypeGuard[dict[object, object]]:\n    return isinstance(value, dict)\n"
-    assert len(rule.check(Path("app/guards.py"), source.replace(old, new))) == expected
+    assert len(_unproven_boundaries(Path("app/guards.py"), source.replace(old, new))) == expected
 
 
 @pytest.mark.parametrize(
@@ -510,23 +520,23 @@ def test_refinement_slots_defer_guard_soundness_without_exempting_unknown_guard_
     ],
 )
 @pytest.mark.parametrize("argument", ["raw", "obj=raw"])
-def test_root_model_validation_retains_raw_input(rule: PreferPreciseObjectContract, header: str, argument: str) -> None:
+def test_root_model_validation_retains_raw_input(header: str, argument: str) -> None:
     base = "Root" if " as Root" in header else "pydantic.RootModel" if header == "import pydantic" else "RootModel"
     source = (
         f"{header}\nfrom pydantic import JsonValue\n"
         f"class Payload({base}[JsonValue]):\n    pass\n"
         f"def parse(raw: object) -> JsonValue:\n    return Payload.model_validate({argument}).root\n"
     )
-    assert rule.check(Path("app/parse.py"), source) == []
+    assert _unproven_boundaries(Path("app/parse.py"), source) == []
 
 
-def test_unproven_root_model_keeps_object_diagnostic(rule: PreferPreciseObjectContract) -> None:
+def test_unproven_root_model_keeps_object_diagnostic() -> None:
     source = (
         "from custom import RootModel\n"
         "class Payload(RootModel[str]):\n    pass\n"
         "def parse(raw: object) -> str:\n    return Payload.model_validate(raw).root\n"
     )
-    assert len(rule.check(Path("app/parse.py"), source)) == 1
+    assert len(_unproven_boundaries(Path("app/parse.py"), source)) == 1
 
 
 @pytest.mark.parametrize(
@@ -539,10 +549,8 @@ def test_unproven_root_model_keeps_object_diagnostic(rule: PreferPreciseObjectCo
         "from typing import TypeIs\ndef values(value: object) -> TypeIs[list[object] | tuple[object, ...]]:\n    return isinstance(value, list | tuple)\n",
     ],
 )
-def test_universal_runtime_and_refinement_contracts_keep_honest_unknown_values(
-    rule: PreferPreciseObjectContract, source: str
-) -> None:
-    assert rule.check(Path("app/contracts.py"), source) == []
+def test_universal_runtime_and_refinement_contracts_keep_honest_unknown_values(source: str) -> None:
+    assert _unproven_boundaries(Path("app/contracts.py"), source) == []
 
 
 @pytest.mark.parametrize(
@@ -557,10 +565,8 @@ def test_universal_runtime_and_refinement_contracts_keep_honest_unknown_values(
         ("def __getattr__(name: str, *, context: object) -> object: ...\n", 2),
     ],
 )
-def test_runtime_contract_exemptions_do_not_cover_other_object_contracts(
-    rule: PreferPreciseObjectContract, source: str, expected: int
-) -> None:
-    assert len(rule.check(Path("app/contracts.py"), source)) == expected
+def test_runtime_contract_exemptions_do_not_cover_other_object_contracts(source: str, expected: int) -> None:
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == expected
 
 
 _GUARD = (
@@ -568,6 +574,209 @@ _GUARD = (
     "def is_mapping(value: object) -> TypeGuard[dict[str, object]]:\n"
     "    return isinstance(value, dict) and all(isinstance(key, str) for key in value)\n"
 )
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (
+            _GUARD + "def legacy_id(value: object) -> str | None:\n"
+            "    if is_mapping(value):\n"
+            "        candidate = value.get('id')\n"
+            "    else:\n"
+            "        candidate = getattr(value, 'id', None)\n"
+            "    return candidate if isinstance(candidate, str) else None\n",
+            0,
+        ),
+        (
+            _GUARD + "def legacy_id(value: object) -> str | None:\n"
+            "    record_owned_value(value)\n"
+            "    if is_mapping(value):\n"
+            "        candidate = value.get('id')\n"
+            "        return candidate if isinstance(candidate, str) else None\n"
+            "    return None\n",
+            1,
+        ),
+        (
+            (
+                "def count(value: object) -> int:\n"
+                "    match value:\n"
+                "        case str():\n"
+                "            return len(value)\n"
+                "    return 0\n"
+            ),
+            0,
+        ),
+        (
+            (
+                "def count(value: object) -> int:\n"
+                "    match value:\n"
+                "        case str() | object():\n"
+                "            return len(value)\n"
+                "    return 0\n"
+            ),
+            1,
+        ),
+        (
+            (
+                "def content_type(value: object) -> str | None:\n"
+                "    match value:\n"
+                "        case None | str():\n"
+                "            return value\n"
+                "        case _:\n"
+                "            raise TypeError\n"
+            ),
+            0,
+        ),
+        (
+            (
+                "from pydantic import TypeAdapter as Adapter\n"
+                "def parse(value: object) -> int:\n"
+                "    adapter = Adapter(int)\n"
+                "    return adapter.validate_python(value)\n"
+            ),
+            0,
+        ),
+        (
+            (
+                "from pydantic import TypeAdapter\n"
+                "def parse(value: object) -> int:\n"
+                "    record_owned_value(value)\n"
+                "    return TypeAdapter(int).validate_python(value)\n"
+            ),
+            1,
+        ),
+        (
+            (
+                "from application import TypeAdapter\n"
+                "def parse(value: object) -> int:\n"
+                "    return TypeAdapter(int).validate_python(value)\n"
+            ),
+            1,
+        ),
+    ],
+)
+def test_checks_require_a_source_proven_boundary(source: str, expected: int) -> None:
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == expected
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (
+            (
+                "import json\nfrom pydantic import ValidationError\nfrom pytest import raises\n"
+                "def check_failing_case(key: str, value: object) -> None:\n"
+                "    payload = {'count': 0}\n"
+                "    payload[key] = value\n"
+                "    with raises(ValidationError):\n"
+                "        Entry.model_validate_json(json.dumps(payload))\n"
+            ),
+            0,
+        ),
+        (
+            (
+                "from pytest import raises\n"
+                "def check_failing_case(value: object) -> None:\n"
+                "    with raises(TypeError):\n"
+                "        Entry(value)\n"
+            ),
+            0,
+        ),
+        (
+            (
+                "from harness import raises\n"
+                "def check_failing_case(value: object) -> None:\n"
+                "    with raises(TypeError):\n"
+                "        Entry(value)\n"
+            ),
+            1,
+        ),
+        (
+            (
+                "from fastapi.testclient import TestClient\n"
+                "def test_rejection(client: TestClient, credential: dict[str, object]) -> None:\n"
+                "    result = client.post('/hooks', json={'credential': credential})\n"
+                "    assert result.status_code == 422\n"
+            ),
+            0,
+        ),
+        (
+            (
+                "from fastapi.testclient import TestClient\n"
+                "def test_creation(client: TestClient, payload: dict[str, object]) -> None:\n"
+                "    result = client.post('/hooks', json=payload)\n"
+                "    assert result.status_code == 200\n"
+            ),
+            1,
+        ),
+        ("def fake_query(*args: object, **kwargs: object) -> Rows:\n    return Rows()\n", 0),
+        ("def fake_query(*args: object) -> Rows:\n    return Rows(*args)\n", 1),
+        (
+            (
+                "from httpx import AsyncClient\n"
+                "async def test_rejection(client: AsyncClient, payload: dict[str, object]) -> None:\n"
+                "    response = await client.post('/items', json=payload)\n"
+                "    assert response.status_code == 422\n"
+            ),
+            0,
+        ),
+        (
+            (
+                "from pytest import MonkeyPatch\n"
+                "def install(monkeypatch: MonkeyPatch) -> None:\n"
+                "    def fake(request: object) -> int:\n"
+                "        return 1\n"
+                "    monkeypatch.setattr(client, 'request', fake)\n"
+            ),
+            0,
+        ),
+        (
+            (
+                "from app import MonkeyPatch\n"
+                "def install(monkeypatch: MonkeyPatch) -> None:\n"
+                "    def fake(request: object) -> int:\n"
+                "        return 1\n"
+                "    monkeypatch.setattr(client, 'request', fake)\n"
+            ),
+            1,
+        ),
+        (
+            (
+                "import sys\n"
+                "def record(frame: Frame, event: str, argument: object) -> None:\n"
+                "    inspect(frame, event)\n"
+                "sys.setprofile(record)\n"
+            ),
+            0,
+        ),
+        (
+            (
+                "import sys\n"
+                "def record(frame: Frame, event: str, argument: object) -> None:\n"
+                "    store_owned_value(argument)\n"
+                "sys.setprofile(record)\n"
+            ),
+            1,
+        ),
+        ("from loguru import logger\ndef emit(**kwargs: object) -> None:\n    logger.info('ready', **kwargs)\n", 0),
+        ("from app import logger\ndef emit(**kwargs: object) -> None:\n    logger.info('ready', **kwargs)\n", 1),
+        (
+            (
+                "from pytest import raises\n"
+                "def check_failing_case(value: object) -> None:\n"
+                "    record_owned_value(value)\n"
+                "    with raises(TypeError):\n"
+                "        Entry(value)\n"
+            ),
+            1,
+        ),
+        ("class FakeContext:\n    executor: object = object()\n", 0),
+        ("class FakeContext:\n    executor: object = create_executor()\n", 1),
+    ],
+)
+def test_keeps_deliberately_opaque_negative_inputs_and_sentinels(source: str, expected: int) -> None:
+    assert len(_unproven_boundaries(Path("tests/test_contract.py"), source)) == expected
 
 
 @pytest.mark.parametrize(
@@ -588,10 +797,8 @@ _GUARD = (
         "def number(value: object) -> float | None:\n    match value:\n        case int() | float():\n            return float(value)\n        case _:\n            return None\n",
     ],
 )
-def test_source_proven_raw_validation_and_opaque_interop_boundaries(
-    rule: PreferPreciseObjectContract, source: str
-) -> None:
-    assert rule.check(Path("app/contracts.py"), source) == []
+def test_source_proven_raw_validation_and_opaque_interop_boundaries(source: str) -> None:
+    assert _unproven_boundaries(Path("app/contracts.py"), source) == []
 
 
 @pytest.mark.parametrize(
@@ -620,16 +827,15 @@ def test_source_proven_raw_validation_and_opaque_interop_boundaries(
         ),
     ],
 )
-def test_raw_boundary_proof_does_not_hide_independent_domain_erasure(
-    rule: PreferPreciseObjectContract, source: str, expected: int
-) -> None:
-    assert len(rule.check(Path("app/contracts.py"), source)) == expected
+def test_raw_boundary_proof_does_not_hide_independent_domain_erasure(source: str, expected: int) -> None:
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == expected
 
 
 @pytest.mark.parametrize(
     "source",
     [
         "import json\ndef parse(text: str) -> object:\n    return json.loads(text)\n",
+        "from httpx import Response\ndef parse(response: Response) -> dict[str, object]:\n    return response.json()\n",
         "from json import loads as decode\ndef parse(text: str) -> object:\n    return decode(text)\n",
         "import tomllib\ndef parse(text: str) -> object:\n    return tomllib.loads(text)\n",
         "import json\ndef parse(text: str) -> object:\n    result: object = json.loads(text)\n    return result\n",
@@ -638,25 +844,22 @@ def test_raw_boundary_proof_does_not_hide_independent_domain_erasure(
         "import ast\n_MISSING = object()\ndef parse(node: ast.expr) -> object:\n    try:\n        return ast.literal_eval(node)\n    except ValueError:\n        return _MISSING\n",
     ],
 )
-def test_import_proven_parser_and_decoder_outputs_keep_raw_runtime_contracts(
-    rule: PreferPreciseObjectContract, source: str
-) -> None:
-    assert rule.check(Path("app/contracts.py"), source) == []
+def test_import_proven_parser_and_decoder_outputs_keep_raw_runtime_contracts(source: str) -> None:
+    assert _unproven_boundaries(Path("app/contracts.py"), source) == []
 
 
 @pytest.mark.parametrize(
     "source",
     [
         "from custom import loads\ndef parse(text: str) -> object:\n    return loads(text)\n",
+        "from custom import Response\ndef parse(response: Response) -> dict[str, object]:\n    return response.json()\n",
         "import json\njson = custom\ndef parse(text: str) -> object:\n    return json.loads(text)\n",
         "from custom import JSONDecoder\ndef parse(decoder: JSONDecoder, text: str) -> object:\n    return decoder.raw_decode(text)[0]\n",
         "import json\ndef parse(text: str) -> object:\n    payload = json.loads(text)\n    return Payload(payload)\n",
     ],
 )
-def test_unproven_parsers_and_domain_constructors_still_need_precise_outputs(
-    rule: PreferPreciseObjectContract, source: str
-) -> None:
-    assert len(rule.check(Path("app/contracts.py"), source)) == 1
+def test_unproven_parsers_and_domain_constructors_still_need_precise_outputs(source: str) -> None:
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == 1
 
 
 @pytest.mark.parametrize(
@@ -677,7 +880,7 @@ def test_unproven_parsers_and_domain_constructors_still_need_precise_outputs(
     ],
 )
 def test_imported_raw_guard_requires_its_actual_unrebound_typing_contract(
-    tmp_path: Path, rule: PreferPreciseObjectContract, guard_source: str, expected: int
+    tmp_path: Path, guard_source: str, expected: int
 ) -> None:
     (tmp_path / "pyproject.toml").write_text("[project]\nrequires-python = '>=3.14'\n")
     (tmp_path / "guards.py").write_text(guard_source)
@@ -688,22 +891,20 @@ def test_imported_raw_guard_requires_its_actual_unrebound_typing_contract(
     )
     path = tmp_path / "app.py"
     path.write_text(source)
-    assert len(rule.check(path, source)) == expected
+    assert len(_unproven_boundaries(path, source)) == expected
 
 
 @pytest.mark.parametrize(
     "condition", ["type(value) is not str", "type(value) != str", "str is not type(value)", "not (type(value) is str)"]
 )
-def test_exact_builtin_type_rejection_is_a_raw_validation_boundary(
-    rule: PreferPreciseObjectContract, condition: str
-) -> None:
+def test_exact_builtin_type_rejection_is_a_raw_validation_boundary(condition: str) -> None:
     source = f"def require(value: object) -> str:\n    if {condition}:\n        raise ValueError\n    return value\n"
-    assert rule.check(Path("app/contracts.py"), source) == []
+    assert _unproven_boundaries(Path("app/contracts.py"), source) == []
 
 
-def test_imported_builtin_type_and_target_aliases_preserve_rejection_proof(rule: PreferPreciseObjectContract) -> None:
+def test_imported_builtin_type_and_target_aliases_preserve_rejection_proof() -> None:
     source = "from builtins import type as runtime_type, str as Text\ndef require(value: object) -> str:\n    if runtime_type(value) is not Text:\n        raise ValueError\n    return value\n"
-    assert rule.check(Path("app/contracts.py"), source) == []
+    assert _unproven_boundaries(Path("app/contracts.py"), source) == []
 
 
 @pytest.mark.parametrize(
@@ -725,10 +926,8 @@ def test_imported_builtin_type_and_target_aliases_preserve_rejection_proof(rule:
         ),
     ],
 )
-def test_raw_boundary_proof_cannot_be_borrowed_from_unrelated_or_late_operations(
-    rule: PreferPreciseObjectContract, source: str, expected: int
-) -> None:
-    assert len(rule.check(Path("app/contracts.py"), source)) == expected
+def test_raw_boundary_proof_cannot_be_borrowed_from_unrelated_or_late_operations(source: str, expected: int) -> None:
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == expected
 
 
 @pytest.mark.parametrize(
@@ -748,22 +947,17 @@ def test_raw_boundary_proof_cannot_be_borrowed_from_unrelated_or_late_operations
         "from typing import TypeIs\ndef numbers(value: object) -> TypeIs[dict[object, int]]:\n    return isinstance(value, dict) and all(isinstance(item, int) for item in value.values())\ndef require(value: object) -> object:\n    if not numbers(value):\n        raise ValueError\n    return value.get('item')\n",
     ],
 )
-def test_raw_provenance_cannot_erase_known_domain_factories_or_precise_children(
-    rule: PreferPreciseObjectContract, source: str
-) -> None:
-    [finding] = rule.check(Path("app/contracts.py"), source)
-    assert finding.severity is Severity.ERROR
+def test_raw_provenance_cannot_erase_known_domain_factories_or_precise_children(source: str) -> None:
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == 1
 
 
 @pytest.mark.parametrize("initializer", ["{}", "dict()"])
-def test_only_a_proven_raw_container_can_carry_unknown_projected_values(
-    rule: PreferPreciseObjectContract, initializer: str
-) -> None:
+def test_only_a_proven_raw_container_can_carry_unknown_projected_values(initializer: str) -> None:
     source = (
         _GUARD
         + f"def require(value: object) -> dict[str, object]:\n    if not is_mapping(value):\n        raise ValueError\n    result = {initializer}\n    result['item'] = value.get('item')\n    return result\n"
     )
-    assert rule.check(Path("app/contracts.py"), source) == []
+    assert _unproven_boundaries(Path("app/contracts.py"), source) == []
 
 
 @pytest.mark.parametrize(
@@ -787,10 +981,8 @@ def test_only_a_proven_raw_container_can_carry_unknown_projected_values(
         "from pydantic import RootModel\nclass Model(RootModel[list[str]]): pass\ndef parse(value: object) -> list[str]:\n    return Model.model_validate(value).root\ndef wrapper(value: object) -> list[str]:\n    result = parse(value)\n    return result\n",
     ],
 )
-def test_raw_projection_acceptance_and_source_validator_delegation(
-    rule: PreferPreciseObjectContract, source: str
-) -> None:
-    assert rule.check(Path("app/contracts.py"), source) == []
+def test_raw_projection_acceptance_and_source_validator_delegation(source: str) -> None:
+    assert _unproven_boundaries(Path("app/contracts.py"), source) == []
 
 
 @pytest.mark.parametrize(
@@ -847,10 +1039,8 @@ def test_raw_projection_acceptance_and_source_validator_delegation(
         ),
     ],
 )
-def test_raw_projection_and_delegation_do_not_erase_known_or_unrelated_domains(
-    rule: PreferPreciseObjectContract, source: str, expected: int
-) -> None:
-    assert len(rule.check(Path("app/contracts.py"), source)) == expected
+def test_raw_projection_and_delegation_do_not_erase_known_or_unrelated_domains(source: str, expected: int) -> None:
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == expected
 
 
 @pytest.mark.parametrize(
@@ -871,43 +1061,41 @@ def test_raw_projection_and_delegation_do_not_erase_known_or_unrelated_domains(
     ],
 )
 def test_imported_validator_delegation_requires_stable_actual_source(
-    tmp_path: Path, rule: PreferPreciseObjectContract, provider: str, expected: int
+    tmp_path: Path, provider: str, expected: int
 ) -> None:
     (tmp_path / "pyproject.toml").write_text("[project]\nrequires-python = '>=3.14'\n")
     (tmp_path / "validators.py").write_text(provider)
     source = "from validators import require\ndef wrapper(value: object) -> dict[str, object]:\n    result = require(value)\n    return result\n"
     path = tmp_path / "app.py"
     path.write_text(source)
-    assert len(rule.check(path, source)) == expected
+    assert len(_unproven_boundaries(path, source)) == expected
 
 
 @pytest.mark.parametrize(
     "expression",
     ["table(known())", "table(known()).get('name')", "table(DomainFactory()).get('name')"],
 )
-def test_delegated_result_requires_raw_actual_inputs(rule: PreferPreciseObjectContract, expression: str) -> None:
+def test_delegated_result_requires_raw_actual_inputs(expression: str) -> None:
     source = (
         _GUARD
         + "def table(value: object) -> dict[str, object]:\n    if not is_mapping(value):\n        raise ValueError\n    return value\n"
         + "def known() -> dict[str, str]:\n    return {'name': 'known'}\n"
         + f"def erased() -> object:\n    return {expression}\n"
     )
-    assert len(rule.check(Path("app/contracts.py"), source)) == 1
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == 1
 
 
 @pytest.mark.parametrize(
     ("arguments", "returned"), [("raw, {'known': 'text'}", "second"), ("{'known': 'text'}, raw", "first")]
 )
-def test_independent_raw_argument_cannot_lend_another_argument_opaque_provenance(
-    rule: PreferPreciseObjectContract, arguments: str, returned: str
-) -> None:
+def test_independent_raw_argument_cannot_lend_another_argument_opaque_provenance(arguments: str, returned: str) -> None:
     source = f"def pick(first: object, second: object) -> dict[str, object]:\n    if not isinstance(first, dict):\n        raise ValueError\n    if not isinstance(second, dict):\n        raise ValueError\n    return {returned}\ndef erased(raw: object) -> dict[str, object]:\n    return pick({arguments})\n"
-    assert len(rule.check(Path("app/contracts.py"), source)) == 1
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == 1
 
 
-def test_independent_native_parser_output_can_delegate_without_raw_input(rule: PreferPreciseObjectContract) -> None:
+def test_independent_native_parser_output_can_delegate_without_raw_input() -> None:
     source = "import json\ndef parse(text: str) -> object:\n    return json.loads(text)\ndef wrapper(text: str) -> object:\n    return parse(text)\n"
-    assert rule.check(Path("app/contracts.py"), source) == []
+    assert _unproven_boundaries(Path("app/contracts.py"), source) == []
 
 
 @pytest.mark.parametrize(
@@ -923,32 +1111,28 @@ def test_independent_native_parser_output_can_delegate_without_raw_input(rule: P
     ],
 )
 def test_mapping_iteration_preserves_known_keys_and_unknown_values(
-    rule: PreferPreciseObjectContract, iterator: str, target: str, returned: str, expected: int
+    iterator: str, target: str, returned: str, expected: int
 ) -> None:
     source = f"def pick(values: dict[str, object]) -> object:\n    if not isinstance(values, dict):\n        raise ValueError\n    for {target} in {iterator}:\n        return {returned}\n    return None\n"
-    assert len(rule.check(Path("app/contracts.py"), source)) == expected
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == expected
 
 
 @pytest.mark.parametrize(
     ("iterator", "target", "returned"),
     [("values", "name", "name"), ("values.keys()", "name", "name"), ("values.items()", "name, item", "name")],
 )
-def test_refined_mapping_keys_keep_their_precise_guard_contract(
-    rule: PreferPreciseObjectContract, iterator: str, target: str, returned: str
-) -> None:
+def test_refined_mapping_keys_keep_their_precise_guard_contract(iterator: str, target: str, returned: str) -> None:
     source = (
         _GUARD
         + f"def pick(values: object) -> object:\n    if not is_mapping(values):\n        raise ValueError\n    for {target} in {iterator}:\n        return {returned}\n    return None\n"
     )
-    assert len(rule.check(Path("app/contracts.py"), source)) == 1
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == 1
 
 
 @pytest.mark.parametrize("call", ["str(value, 'utf8')", "type(value, (), {})"])
-def test_builtin_decode_and_class_factory_inputs_are_not_universal(
-    rule: PreferPreciseObjectContract, call: str
-) -> None:
+def test_builtin_decode_and_class_factory_inputs_are_not_universal(call: str) -> None:
     source = f"def consume(value: object):\n    return {call}\n"
-    assert len(rule.check(Path("app/contracts.py"), source)) == 1
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == 1
 
 
 @pytest.mark.parametrize(
@@ -959,15 +1143,16 @@ def test_builtin_decode_and_class_factory_inputs_are_not_universal(
         "def install():\n    global require\n    require = replacement\ninstall()\n",
     ],
 )
-def test_mutated_local_validator_cannot_lend_its_previous_contract(
-    rule: PreferPreciseObjectContract, mutation: str
-) -> None:
+def test_mutated_local_validator_cannot_lend_its_previous_contract(mutation: str) -> None:
     source = (
         "def require(value: object) -> str:\n    if not isinstance(value, str):\n        raise ValueError\n    return value\n"
         + mutation
         + "def wrapper(value: object) -> str:\n    return require(value)\n"
     )
-    assert any(finding.line == len(source.splitlines()) - 1 for finding in rule.check(Path("app/contracts.py"), source))
+    assert any(
+        finding.lineno == len(source.splitlines()) - 1
+        for finding in _unproven_boundaries(Path("app/contracts.py"), source)
+    )
 
 
 @pytest.mark.parametrize(
@@ -979,9 +1164,7 @@ def test_mutated_local_validator_cannot_lend_its_previous_contract(
         "from replacement import *\n",
     ],
 )
-def test_mutated_imported_validator_cannot_lend_its_previous_contract(
-    tmp_path: Path, rule: PreferPreciseObjectContract, mutation: str
-) -> None:
+def test_mutated_imported_validator_cannot_lend_its_previous_contract(tmp_path: Path, mutation: str) -> None:
     provider = (
         "def require(value: object) -> str:\n    if not isinstance(value, str):\n        raise ValueError\n    return value\n"
         + mutation
@@ -991,10 +1174,10 @@ def test_mutated_imported_validator_cannot_lend_its_previous_contract(
     source = "from validators import require\ndef wrapper(value: object) -> str:\n    return require(value)\n"
     path = tmp_path / "app.py"
     path.write_text(source)
-    assert len(rule.check(path, source)) == 1
+    assert len(_unproven_boundaries(path, source)) == 1
 
 
-def test_long_acyclic_validator_chain_abstains_with_bounded_depth(rule: PreferPreciseObjectContract) -> None:
+def test_long_acyclic_validator_chain_abstains_with_bounded_depth() -> None:
     count = 1_100
     source = (
         "".join(
@@ -1003,7 +1186,7 @@ def test_long_acyclic_validator_chain_abstains_with_bounded_depth(rule: PreferPr
         )
         + f"def helper_{count}(value: object) -> str:\n    if not isinstance(value, str):\n        raise ValueError\n    return value\n"
     )
-    assert rule.check(Path("app/contracts.py"), source)
+    assert _unproven_boundaries(Path("app/contracts.py"), source)
 
 
 @pytest.mark.parametrize(
@@ -1028,8 +1211,8 @@ def test_long_acyclic_validator_chain_abstains_with_bounded_depth(rule: PreferPr
         "def execute(source: str, value: object) -> object:\n    alias = value\n    namespace = {'value': alias}\n    exec(source, namespace)\n    return namespace['result']\n",
     ],
 )
-def test_source_proven_native_opaque_boundaries(rule: PreferPreciseObjectContract, source: str) -> None:
-    assert rule.check(Path("app/contracts.py"), source) == []
+def test_source_proven_native_opaque_boundaries(source: str) -> None:
+    assert _unproven_boundaries(Path("app/contracts.py"), source) == []
 
 
 @pytest.mark.parametrize(
@@ -1083,10 +1266,8 @@ def test_source_proven_native_opaque_boundaries(rule: PreferPreciseObjectContrac
         ("def consume(value: object) -> None:\n    pass\n", 1),
     ],
 )
-def test_native_opaque_proof_preserves_unrelated_or_erased_domain_contracts(
-    rule: PreferPreciseObjectContract, source: str, expected: int
-) -> None:
-    assert len(rule.check(Path("app/contracts.py"), source)) == expected
+def test_native_opaque_proof_preserves_unrelated_or_erased_domain_contracts(source: str, expected: int) -> None:
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == expected
 
 
 @pytest.mark.parametrize(
@@ -1096,11 +1277,9 @@ def test_native_opaque_proof_preserves_unrelated_or_erased_domain_contracts(
         "    if not isinstance(node.value, str):\n        return None\n    return node.value\n",
     ],
 )
-def test_native_ast_values_do_not_erase_dominating_precise_narrowing(
-    rule: PreferPreciseObjectContract, body: str
-) -> None:
+def test_native_ast_values_do_not_erase_dominating_precise_narrowing(body: str) -> None:
     source = "import ast\ndef raw(node: ast.Constant) -> object:\n" + body
-    assert len(rule.check(Path("app/contracts.py"), source)) == 1
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == 1
 
 
 @pytest.mark.parametrize(
@@ -1115,11 +1294,9 @@ def test_native_ast_values_do_not_erase_dominating_precise_narrowing(
         "    namespace = {'result': 'known'}\n    if enabled:\n        exec(source, namespace)\n    return namespace['result']\n",
     ],
 )
-def test_native_namespace_values_require_dominating_execution_without_authored_overwrite(
-    rule: PreferPreciseObjectContract, body: str
-) -> None:
+def test_native_namespace_values_require_dominating_execution_without_authored_overwrite(body: str) -> None:
     source = "def raw(source: str, enabled: bool = True) -> object:\n" + body
-    assert len(rule.check(Path("app/contracts.py"), source)) == 1
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == 1
 
 
 @pytest.mark.parametrize(
@@ -1130,24 +1307,22 @@ def test_native_namespace_values_require_dominating_execution_without_authored_o
         "globals().clear()\n",
     ],
 )
-def test_native_namespace_method_mutations_invalidate_builtin_ownership(
-    rule: PreferPreciseObjectContract, prefix: str
-) -> None:
+def test_native_namespace_method_mutations_invalidate_builtin_ownership(prefix: str) -> None:
     source = (
         prefix
         + "def execute(source: str, value: object) -> object:\n    namespace = {'value': value}\n    exec(source, namespace)\n    return namespace['result']\n"
     )
-    assert len(rule.check(Path("app/contracts.py"), source)) == 2
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == 2
 
 
-def test_native_builtin_import_alias_cannot_survive_dynamic_rebinding(rule: PreferPreciseObjectContract) -> None:
+def test_native_builtin_import_alias_cannot_survive_dynamic_rebinding() -> None:
     source = "from builtins import exec as execute\nglobals()['execute'] = replacement\ndef raw(source: str, value: object) -> object:\n    namespace = {'value': value}\n    execute(source, namespace)\n    return namespace['result']\n"
-    assert len(rule.check(Path("app/contracts.py"), source)) == 2
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == 2
 
 
-def test_domain_equality_is_not_a_universal_identity_boundary(rule: PreferPreciseObjectContract) -> None:
+def test_domain_equality_is_not_a_universal_identity_boundary() -> None:
     source = "def status(value: object) -> bool:\n    return value == State.READY\n"
-    assert len(rule.check(Path("app/contracts.py"), source)) == 1
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == 1
 
 
 @pytest.mark.parametrize(
@@ -1158,25 +1333,23 @@ def test_domain_equality_is_not_a_universal_identity_boundary(rule: PreferPrecis
         "    if set(table.keys()).difference({'name'}):\n        raise ValueError\n",
     ],
 )
-def test_declared_raw_mapping_key_inspection_can_precede_value_validation(
-    rule: PreferPreciseObjectContract, prefix: str
-) -> None:
+def test_declared_raw_mapping_key_inspection_can_precede_value_validation(prefix: str) -> None:
     source = (
         "from collections.abc import Mapping\ndef text(table: Mapping[str, object]) -> str | None:\n"
         + prefix
         + "    value = table['name']\n    if not isinstance(value, str):\n        raise ValueError\n    return value\n"
     )
-    assert rule.check(Path("app/contracts.py"), source) == []
+    assert _unproven_boundaries(Path("app/contracts.py"), source) == []
 
 
-def test_arbitrary_object_cannot_borrow_mapping_key_inspection(rule: PreferPreciseObjectContract) -> None:
+def test_arbitrary_object_cannot_borrow_mapping_key_inspection() -> None:
     source = "def text(table: object) -> str | None:\n    if 'name' not in table:\n        return None\n    value = table['name']\n    if not isinstance(value, str):\n        raise ValueError\n    return value\n"
-    assert len(rule.check(Path("app/contracts.py"), source)) == 1
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == 1
 
 
-def test_benign_builtins_import_cannot_hide_builtin_object_contract(rule: PreferPreciseObjectContract) -> None:
+def test_benign_builtins_import_cannot_hide_builtin_object_contract() -> None:
     source = "from builtins import sum\ndef erased() -> object:\n    return Domain()\n"
-    assert len(rule.check(Path("app/contracts.py"), source)) == 1
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == 1
 
 
 @pytest.mark.parametrize(
@@ -1188,30 +1361,24 @@ def test_benign_builtins_import_cannot_hide_builtin_object_contract(rule: Prefer
         "globals().update(object=Custom)\n",
     ],
 )
-def test_source_visible_builtin_object_mutation_preserves_custom_contract(
-    rule: PreferPreciseObjectContract, prefix: str
-) -> None:
-    assert rule.check(Path("app/contracts.py"), prefix + "def keep(value: object): ...\n") == []
+def test_source_visible_builtin_object_mutation_preserves_custom_contract(prefix: str) -> None:
+    assert _unproven_boundaries(Path("app/contracts.py"), prefix + "def keep(value: object): ...\n") == []
 
 
-def test_native_namespace_alias_input_keeps_its_actual_execution_owner(rule: PreferPreciseObjectContract) -> None:
+def test_native_namespace_alias_input_keeps_its_actual_execution_owner() -> None:
     source = "def execute(source: str, value: object) -> object:\n    namespace = {}\n    alias = namespace\n    alias['value'] = value\n    exec(source, namespace)\n    return alias['result']\n"
-    assert rule.check(Path("app/contracts.py"), source) == []
+    assert _unproven_boundaries(Path("app/contracts.py"), source) == []
 
 
-def test_namespace_domain_escape_before_execution_cannot_lend_input_ownership(
-    rule: PreferPreciseObjectContract,
-) -> None:
+def test_namespace_domain_escape_before_execution_cannot_lend_input_ownership() -> None:
     source = "def execute(source: str, value: object) -> object:\n    namespace = {'value': value}\n    domain(namespace)\n    exec(source, namespace)\n    return namespace['result']\n"
-    assert len(rule.check(Path("app/contracts.py"), source)) == 1
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == 1
 
 
 @pytest.mark.parametrize("annotation", ["Mapping[str, object] | None", "Mapping[str, object] | bool"])
-def test_raw_container_annotation_branch_retains_projected_input_contract(
-    rule: PreferPreciseObjectContract, annotation: str
-) -> None:
+def test_raw_container_annotation_branch_retains_projected_input_contract(annotation: str) -> None:
     source = f"from collections.abc import Mapping\ndef text(table: {annotation}) -> str | None:\n    if table is None or isinstance(table, bool):\n        return None\n    if set(table).difference({{'name'}}):\n        raise ValueError\n    value = table.get('name')\n    return value if isinstance(value, str) else None\n"
-    assert rule.check(Path("app/contracts.py"), source) == []
+    assert _unproven_boundaries(Path("app/contracts.py"), source) == []
 
 
 @pytest.mark.parametrize(
@@ -1225,64 +1392,56 @@ def test_raw_container_annotation_branch_retains_projected_input_contract(
         ),
     ],
 )
-def test_raw_union_branch_does_not_launder_precise_scalar_or_mapping_key_outputs(
-    rule: PreferPreciseObjectContract, annotation: str, body: str
-) -> None:
+def test_raw_union_branch_does_not_launder_precise_scalar_or_mapping_key_outputs(annotation: str, body: str) -> None:
     source = f"def pick(value: {annotation}) -> object:\n" + body
-    assert len(rule.check(Path("app/contracts.py"), source)) == 1
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == 1
 
 
-def test_mapping_key_only_consumer_keeps_uninspected_values_opaque(rule: PreferPreciseObjectContract) -> None:
+def test_mapping_key_only_consumer_keeps_uninspected_values_opaque() -> None:
     source = "from collections.abc import Mapping\ndef names(table: Mapping[str, object]) -> set[str]:\n    return set(table).difference({'internal'})\n"
-    assert rule.check(Path("app/contracts.py"), source) == []
+    assert _unproven_boundaries(Path("app/contracts.py"), source) == []
 
 
 @pytest.mark.parametrize("expression", ["table", "Domain(table)"])
-def test_mapping_value_escape_cannot_borrow_key_only_input_ownership(
-    rule: PreferPreciseObjectContract, expression: str
-) -> None:
+def test_mapping_value_escape_cannot_borrow_key_only_input_ownership(expression: str) -> None:
     source = f"from collections.abc import Mapping\ndef erase(table: Mapping[str, object]) -> object:\n    keys = set(table)\n    return {expression}\n"
-    assert len(rule.check(Path("app/contracts.py"), source)) == 2
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == 2
 
 
-def test_projected_loop_value_is_checked_before_typed_consumption(rule: PreferPreciseObjectContract) -> None:
+def test_projected_loop_value_is_checked_before_typed_consumption() -> None:
     source = "def texts(table: dict[str, object]) -> tuple[str, ...]:\n    result: list[str] = []\n    for key in ('first', 'second'):\n        if key not in table:\n            continue\n        value = table[key]\n        if not isinstance(value, str):\n            raise ValueError\n        result.append(value)\n    return tuple(result)\n"
-    assert rule.check(Path("app/contracts.py"), source) == []
+    assert _unproven_boundaries(Path("app/contracts.py"), source) == []
 
 
-def test_conditional_projection_assignment_cannot_prove_an_outer_value_read(rule: PreferPreciseObjectContract) -> None:
+def test_conditional_projection_assignment_cannot_prove_an_outer_value_read() -> None:
     source = "def text(table: dict[str, object], enabled: bool) -> str:\n    if enabled:\n        value = table['name']\n    if not isinstance(value, str):\n        raise ValueError\n    return value\n"
-    assert len(rule.check(Path("app/contracts.py"), source)) == 1
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == 1
 
 
-def test_identity_witness_cannot_lend_ownership_to_domain_equality(rule: PreferPreciseObjectContract) -> None:
+def test_identity_witness_cannot_lend_ownership_to_domain_equality() -> None:
     source = "def status(value: object) -> bool:\n    if value is None:\n        return False\n    return value == State.READY\n"
-    assert len(rule.check(Path("app/contracts.py"), source)) == 1
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == 1
 
 
 @pytest.mark.parametrize("condition", ["is_list(value)", "isinstance(value, list)"])
-def test_conditional_raw_list_projection_retains_empty_fallback(
-    rule: PreferPreciseObjectContract, condition: str
-) -> None:
+def test_conditional_raw_list_projection_retains_empty_fallback(condition: str) -> None:
     source = (
         "from typing import TypeIs\ndef is_list(value: object) -> TypeIs[list[object]]:\n    return isinstance(value, list)\n"
         f"def items(table: dict[str, object]) -> list[object]:\n    value = table.get('items')\n    return value if {condition} else []\n"
     )
-    assert rule.check(Path("app/contracts.py"), source) == []
+    assert _unproven_boundaries(Path("app/contracts.py"), source) == []
 
 
 @pytest.mark.parametrize(
     ("result", "otherwise"),
     [("object", "[]"), ("list[object]", "Domain()"), ("list[object]", "known()")],
 )
-def test_conditional_raw_origin_does_not_erase_known_containers_or_domain_branch(
-    rule: PreferPreciseObjectContract, result: str, otherwise: str
-) -> None:
+def test_conditional_raw_origin_does_not_erase_known_containers_or_domain_branch(result: str, otherwise: str) -> None:
     source = (
         "class Domain: pass\ndef known() -> Domain:\n    return Domain()\n"
         f"def items(table: dict[str, object]) -> {result}:\n    value = table.get('items')\n    return value if isinstance(value, list) else {otherwise}\n"
     )
-    assert len(rule.check(Path("app/contracts.py"), source)) == 1
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == 1
 
 
 @pytest.mark.parametrize(
@@ -1295,14 +1454,12 @@ def test_conditional_raw_origin_does_not_erase_known_containers_or_domain_branch
         "    match enabled:\n        case True:\n{body}\n    return None\n",
     ],
 )
-def test_projected_alias_validation_preserves_exception_and_match_statement_suites(
-    rule: PreferPreciseObjectContract, wrapper: str
-) -> None:
+def test_projected_alias_validation_preserves_exception_and_match_statement_suites(wrapper: str) -> None:
     body = "        value = table.get('name')\n        if not isinstance(value, str):\n            return None\n        return value"
     if wrapper.startswith("    match"):
         body = "\n".join("    " + line for line in body.splitlines())
     source = "def text(table: dict[str, object], enabled: bool) -> str | None:\n" + wrapper.format(body=body)
-    assert rule.check(Path("app/contracts.py"), source) == []
+    assert _unproven_boundaries(Path("app/contracts.py"), source) == []
 
 
 @pytest.mark.parametrize(
@@ -1317,10 +1474,8 @@ def test_projected_alias_validation_preserves_exception_and_match_statement_suit
         + "def require(value: object) -> dict[str, object]:\n    assert is_mapping(value)\n    return value\ndef wrapper(value: object) -> dict[str, object]:\n    return require(value)\n",
     ],
 )
-def test_canonical_assertion_retains_only_its_actual_raw_boundary(
-    rule: PreferPreciseObjectContract, source: str
-) -> None:
-    assert rule.check(Path("app/contracts.py"), source) == []
+def test_canonical_assertion_retains_only_its_actual_raw_boundary(source: str) -> None:
+    assert _unproven_boundaries(Path("app/contracts.py"), source) == []
 
 
 @pytest.mark.parametrize(
@@ -1352,15 +1507,13 @@ def test_canonical_assertion_retains_only_its_actual_raw_boundary(
         ),
     ],
 )
-def test_assertion_ownership_does_not_erase_precise_or_unrelated_contracts(
-    rule: PreferPreciseObjectContract, source: str, expected: int
-) -> None:
-    assert len(rule.check(Path("app/contracts.py"), source)) == expected
+def test_assertion_ownership_does_not_erase_precise_or_unrelated_contracts(source: str, expected: int) -> None:
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == expected
 
 
-def test_assertion_validator_delegation_keeps_all_raw_formals_correlated(rule: PreferPreciseObjectContract) -> None:
+def test_assertion_validator_delegation_keeps_all_raw_formals_correlated() -> None:
     source = "def pick(first: object, second: object) -> dict[str, object]:\n    assert isinstance(first, dict)\n    assert isinstance(second, dict)\n    return second\ndef erased(raw: object) -> dict[str, object]:\n    return pick(raw, {'known': 'text'})\n"
-    assert len(rule.check(Path("app/contracts.py"), source)) == 1
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == 1
 
 
 @pytest.mark.parametrize(
@@ -1425,10 +1578,8 @@ def test_assertion_validator_delegation_keeps_all_raw_formals_correlated(rule: P
         ),
     ],
 )
-def test_unreachable_or_optional_assertion_cannot_own_raw_contracts(
-    rule: PreferPreciseObjectContract, source: str, expected: int
-) -> None:
-    assert len(rule.check(Path("app/contracts.py"), source)) == expected
+def test_unreachable_or_optional_assertion_cannot_own_raw_contracts(source: str, expected: int) -> None:
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == expected
 
 
 @pytest.mark.parametrize(
@@ -1442,36 +1593,32 @@ def test_unreachable_or_optional_assertion_cannot_own_raw_contracts(
         "not not isinstance(value, list)",
     ],
 )
-def test_assertion_ownership_requires_a_guard_on_every_successful_path(
-    rule: PreferPreciseObjectContract, condition: str
-) -> None:
+def test_assertion_ownership_requires_a_guard_on_every_successful_path(condition: str) -> None:
     source = f"def f(value: object) -> list[object]:\n    assert {condition}\n    return value\n"
-    assert rule.check(Path("app/contracts.py"), source) == []
+    assert _unproven_boundaries(Path("app/contracts.py"), source) == []
 
 
 @pytest.mark.parametrize(
     "condition",
     ["isinstance(value, list) and precise(value)", "precise(value) and isinstance(value, list)"],
 )
-def test_assertion_conjunction_keeps_precise_refinement_stronger_than_shallow_guard(
-    rule: PreferPreciseObjectContract, condition: str
-) -> None:
+def test_assertion_conjunction_keeps_precise_refinement_stronger_than_shallow_guard(condition: str) -> None:
     source = (
         "from typing import TypeGuard\ndef precise(value: object) -> TypeGuard[list[int]]:\n    return True\n"
         f"def f(value: object) -> object:\n    assert {condition}\n    return value[0]\n"
     )
-    assert len(rule.check(Path("app/contracts.py"), source)) == 1
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == 1
 
 
-def test_asserted_optional_scalar_guard_keeps_native_result_precise(rule: PreferPreciseObjectContract) -> None:
+def test_asserted_optional_scalar_guard_keeps_native_result_precise() -> None:
     source = "import json\ndef f(source: str) -> object:\n    value = json.loads(source)\n    assert isinstance(value, str) or False\n    return value\n"
-    assert len(rule.check(Path("app/contracts.py"), source)) == 1
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == 1
 
 
 @pytest.mark.parametrize("call", ["bool(value)", "repr(value)", "json.dumps(value)"])
-def test_assertion_keeps_independent_universal_input_boundaries(rule: PreferPreciseObjectContract, call: str) -> None:
+def test_assertion_keeps_independent_universal_input_boundaries(call: str) -> None:
     source = f"import json\ndef f(value: object) -> None:\n    assert {call}\n"
-    assert rule.check(Path("app/contracts.py"), source) == []
+    assert _unproven_boundaries(Path("app/contracts.py"), source) == []
 
 
 @pytest.mark.parametrize(
@@ -1483,26 +1630,22 @@ def test_assertion_keeps_independent_universal_input_boundaries(rule: PreferPrec
         "    if False:\n        Payload.model_validate(raw)\n    return Payload(value='known')\n",
     ],
 )
-def test_model_validation_cannot_borrow_rebound_unsafe_or_unreachable_input(
-    rule: PreferPreciseObjectContract, body: str
-) -> None:
+def test_model_validation_cannot_borrow_rebound_unsafe_or_unreachable_input(body: str) -> None:
     source = (
         "from pydantic import BaseModel\nclass Payload(BaseModel):\n    value: str\n"
         "def parse(raw: object) -> Payload:\n" + body
     )
-    assert len(rule.check(Path("app/contracts.py"), source)) == 1
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == 1
 
 
 @pytest.mark.parametrize("argument", ["raw", "obj=raw", "value"])
 @pytest.mark.parametrize("parameter", ["raw: object", "raw: dict[str, object]"])
-def test_model_validation_keeps_actual_raw_parameter_and_alias(
-    rule: PreferPreciseObjectContract, argument: str, parameter: str
-) -> None:
+def test_model_validation_keeps_actual_raw_parameter_and_alias(argument: str, parameter: str) -> None:
     source = (
         "from pydantic import BaseModel\nclass Payload(BaseModel):\n    value: str\n"
         f"def parse({parameter}) -> Payload:\n    value = raw\n    return Payload.model_validate({argument})\n"
     )
-    assert rule.check(Path("app/contracts.py"), source) == []
+    assert _unproven_boundaries(Path("app/contracts.py"), source) == []
 
 
 @pytest.mark.parametrize(
@@ -1517,10 +1660,10 @@ def test_model_validation_keeps_actual_raw_parameter_and_alias(
 )
 @pytest.mark.parametrize("annotation", ["type[Value]", "Type[Value]", "'type[Value]'"])
 def test_universal_class_argument_resolves_bare_object_alias_in_definition_scope(
-    rule: PreferPreciseObjectContract, declaration: str, annotation: str
+    declaration: str, annotation: str
 ) -> None:
     source = "from typing import Type\n" + declaration + f"def choose[object](kind: {annotation}) -> None: ...\n"
-    assert rule.check(Path("app/contracts.py"), source) == []
+    assert _unproven_boundaries(Path("app/contracts.py"), source) == []
 
 
 @pytest.mark.parametrize(
@@ -1531,20 +1674,16 @@ def test_universal_class_argument_resolves_bare_object_alias_in_definition_scope
         "type Value = dict[str, object]\n",
     ],
 )
-def test_universal_class_alias_does_not_hide_unchecked_container_or_union(
-    rule: PreferPreciseObjectContract, declaration: str
-) -> None:
+def test_universal_class_alias_does_not_hide_unchecked_container_or_union(declaration: str) -> None:
     source = declaration + "def choose(kind: type[Value]) -> None: ...\n"
-    assert len(rule.check(Path("app/contracts.py"), source)) == 1
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == 1
 
 
 @pytest.mark.parametrize("prefix", ["from builtins import sum\n", "import builtins as b\n"])
 @pytest.mark.parametrize("annotation", ["type[object]", "type[Value]"])
-def test_benign_builtins_import_preserves_universal_class_contract(
-    rule: PreferPreciseObjectContract, prefix: str, annotation: str
-) -> None:
+def test_benign_builtins_import_preserves_universal_class_contract(prefix: str, annotation: str) -> None:
     source = f"{prefix}type Value = object\ndef choose(kind: {annotation}) -> None: ...\n"
-    assert rule.check(Path("app/contracts.py"), source) == []
+    assert _unproven_boundaries(Path("app/contracts.py"), source) == []
 
 
 @pytest.mark.parametrize(
@@ -1558,10 +1697,11 @@ def test_benign_builtins_import_preserves_universal_class_contract(
         "globals().update(type=Custom)\n",
     ],
 )
-def test_universal_class_exemption_requires_actual_unmutated_builtin_type(
-    rule: PreferPreciseObjectContract, prefix: str
-) -> None:
-    assert len(rule.check(Path("app/contracts.py"), prefix + "def choose(kind: type[object]) -> None: ...\n")) == 1
+def test_universal_class_exemption_requires_actual_unmutated_builtin_type(prefix: str) -> None:
+    assert (
+        len(_unproven_boundaries(Path("app/contracts.py"), prefix + "def choose(kind: type[object]) -> None: ...\n"))
+        == 1
+    )
 
 
 @pytest.mark.parametrize(
@@ -1571,23 +1711,19 @@ def test_universal_class_exemption_requires_actual_unmutated_builtin_type(
         ("import builtins as b\nsetattr(b, 'type', Custom)\n", "b.type[object]"),
     ],
 )
-def test_native_class_alias_cannot_survive_symbol_or_module_mutation(
-    rule: PreferPreciseObjectContract, prefix: str, annotation: str
-) -> None:
+def test_native_class_alias_cannot_survive_symbol_or_module_mutation(prefix: str, annotation: str) -> None:
     source = prefix + f"def choose(kind: {annotation}) -> None: ...\n"
-    assert len(rule.check(Path("app/contracts.py"), source)) == 1
+    assert len(_unproven_boundaries(Path("app/contracts.py"), source)) == 1
 
 
 @pytest.mark.parametrize("mutation", ["b.type = Custom", "setattr(b, 'type', Custom)"])
-def test_imported_class_capture_keeps_builtin_identity_after_module_mutation(
-    rule: PreferPreciseObjectContract, mutation: str
-) -> None:
+def test_imported_class_capture_keeps_builtin_identity_after_module_mutation(mutation: str) -> None:
     source = (
         "from builtins import type as Kind\nimport builtins as b\n"
         + mutation
         + "\ndef choose(kind: Kind[object]) -> None: ...\n"
     )
-    assert rule.check(Path("app/contracts.py"), source) == []
+    assert _unproven_boundaries(Path("app/contracts.py"), source) == []
 
 
 @pytest.mark.parametrize(
@@ -1619,5 +1755,225 @@ def test_validator_proofs_survive_other_rules_source_budget(tmp_path: Path, sour
     session = AnalysisSession()
     for index in range(LOCAL_SOURCE_CACHE_LIMIT):
         assert session.local_source.resolve_module(path, f"unavailable_{index}", 0, facts=session.first_party) is None
-    findings = check_source([PreferPreciseObjectContract()], path, source, session=session)
+    findings = _unproven_boundaries(path, source, session=session)
     assert len(findings) == expected
+
+
+@pytest.mark.parametrize(
+    ("path", "source"),
+    [
+        pytest.param(
+            "app/transfer.py",
+            "from typing import Protocol\n"
+            "class Room(Protocol):\n"
+            "    async def remove(self, identity: str) -> object: ...\n"
+            "async def close(room: Room) -> None:\n"
+            "    await room.remove('participant')\n",
+            id="discarded-native-room-result",
+        ),
+        pytest.param(
+            "tests/test_room.py",
+            "from typing import Protocol\n"
+            "class Events(Protocol):\n"
+            "    def on(self, name: str) -> object: ...\n"
+            "def subscribe(events: Events) -> None:\n"
+            "    events.on('closed')\n",
+            id="discarded-event-registration",
+        ),
+        pytest.param(
+            "tests/test_tokenizer.py",
+            "from collections.abc import Mapping\n"
+            "class StubRunner:\n"
+            "    def __init__(self, inputs: Mapping[str, object] | None = None, logits: object | None = None):\n"
+            "        self.tokenizer = StubTokenizer(inputs)\n"
+            "        self.session = StubSession(logits)\n",
+            id="forwarded-invalid-tokenizer-values",
+        ),
+        pytest.param(
+            "app/schema.py",
+            "from pydantic import RootModel\n"
+            "type JsonSchema = dict[str, object]\n"
+            "class Schema(RootModel[JsonSchema]): ...\n"
+            "def walk(schema: JsonSchema):\n"
+            "    for name, value in Schema.model_validate(schema.get('properties', {})).root.items():\n"
+            "        yield name, Schema.model_validate(value)\n",
+            id="open-json-schema",
+        ),
+        pytest.param(
+            "app/rows.py",
+            "from collections.abc import Sequence\n"
+            "from pydantic import BaseModel\n"
+            "class Voice(BaseModel):\n"
+            "    name: str\n"
+            "def read(row: Sequence[object]) -> Voice:\n"
+            "    columns = dict(zip(('name',), row[:1], strict=True))\n"
+            "    return Voice.model_validate(columns)\n",
+            id="database-row-validation",
+        ),
+        pytest.param(
+            "tests/fixtures/clickhouse.py",
+            "from collections.abc import Sequence\n"
+            "from typing import Protocol\n"
+            "class Client(Protocol):\n"
+            "    async def insert(self, data: Sequence[Sequence[object]]) -> object: ...\n",
+            id="heterogeneous-native-cells",
+        ),
+        pytest.param(
+            "app/transcript.py",
+            "class Transcript:\n"
+            "    text: str\n"
+            "def summarize(value: object) -> str:\n"
+            "    if not isinstance(value, Transcript):\n"
+            "        return 'unavailable'\n"
+            "    return value.text\n",
+            id="narrowed-unknown-input",
+        ),
+        pytest.param(
+            "tests/test_verifier.py",
+            "import pytest\n"
+            "@pytest.mark.parametrize('turn_id', [[], {}, None, 123, True, ''])\n"
+            "def test_malformed_id(turn_id: object) -> None:\n"
+            "    result = verify({'metadata': {'turn_id': turn_id}})\n"
+            "    assert not result.passed\n",
+            id="malformed-parametrized-input",
+        ),
+        pytest.param(
+            "tests/native/dialog.py",
+            "from typing import Protocol\n"
+            "class SocketName(Protocol):\n"
+            "    def getsockname(self) -> object: ...\n"
+            "def local_address(channel: SocketName) -> Address:\n"
+            "    return validate_address(channel.getsockname())\n",
+            id="native-result-forwarded-to-validator",
+        ),
+        pytest.param(
+            "tests/test_router.py",
+            "from pydantic import BaseModel\n"
+            "class ErrorResponse(BaseModel):\n"
+            "    detail: object\n"
+            "def assert_error(raw: bytes, expected: str) -> None:\n"
+            "    assert ErrorResponse.model_validate_json(raw).detail == expected\n",
+            id="framework-error-detail",
+        ),
+        pytest.param(
+            "tests/test_jwt.py",
+            "def claims(**overrides: object) -> dict[str, object]:\n"
+            "    base = {'email': 'fixture@example.com', 'iat': 1, 'exp': 2}\n"
+            "    base.update(overrides)\n"
+            "    return base\n",
+            id="negative-input-overrides",
+        ),
+        pytest.param(
+            "app/release_latency.py",
+            "def summarize(audits: list[dict[str, object]]) -> None:\n"
+            "    for audit in audits:\n"
+            "        validate_recovery(audit)\n",
+            id="audit-record-forwarded-for-validation",
+        ),
+        pytest.param(
+            "tests/test_router.py",
+            "def test_router(monkeypatch):\n"
+            "    def verify(token: str) -> dict[str, object]:\n"
+            "        return {'email': 'fixture@example.com', 'email_verified': True}\n"
+            "    monkeypatch.setattr(id_token, 'verify_oauth2_token', verify)\n",
+            id="fixed-result-for-external-callback",
+        ),
+        pytest.param(
+            "tests/test_verifier.py",
+            "import pytest\n"
+            "@pytest.mark.parametrize('extra', [{'name': 'helper'}, {'level': 'ERROR'}])\n"
+            "def test_malformed_records(extra: dict[str, object]) -> None:\n"
+            "    assert not verify(extra).passed\n",
+            id="unrelated-malformed-parameter-records",
+        ),
+        pytest.param(
+            "tests/test_capture.py",
+            "def capture() -> tuple[Result, list[dict[str, object]]]:\n    return result, log_extras\n",
+            id="fixed-tuple-with-opaque-log-extras",
+        ),
+        pytest.param(
+            "tests/fakes/socket.py",
+            "class Datagram:\n    def getsockname(self) -> object:\n        return ('127.0.0.1', 5060)\n",
+            id="tuple-from-native-api-double",
+        ),
+    ],
+)
+def test_abstains_without_owned_shape(path: str, source: str) -> None:
+    assert PreferPreciseObjectContract().check(Path(path), source) == []
+
+
+@pytest.mark.parametrize(
+    ("path", "source", "line"),
+    [
+        pytest.param(
+            "tests/test_migration.py",
+            "def variable(name: str, config: dict[str, object]) -> dict[str, object]:\n"
+            "    return {'type': 'string', 'name': name, 'config': config}\n",
+            1,
+            id="fixed-variable-record",
+        ),
+        pytest.param(
+            "tests/test_verifier.py",
+            "import pytest\n"
+            "@pytest.mark.parametrize('record', [{'Description': 'summary'}, {}, {'Description': None}])\n"
+            "def test_record(record: dict[str, object]) -> None:\n"
+            "    assert render(record)\n",
+            3,
+            id="fixed-nullable-field",
+        ),
+        pytest.param(
+            "app/contracts.py",
+            "def state(active: bool) -> object:\n    return 'ready' if active else 0\n",
+            1,
+            id="finite-scalar-result",
+        ),
+        pytest.param(
+            "app/contracts.py",
+            "class Receipt:\n    data: dict[str, object] = {'accepted': True}\n",
+            2,
+            id="owned-field-initializer",
+        ),
+        pytest.param(
+            "app/contracts.py",
+            "def receipt() -> dict[str, object]:\n    payload = {'accepted': True, 'id': 'call'}\n    return payload\n",
+            1,
+            id="isolated-record-assignment",
+        ),
+        pytest.param(
+            "app/contracts.py",
+            "def identity(row: dict[str, object]) -> str:\n    return row['id']\n",
+            1,
+            id="literal-subscript-requires-string",
+        ),
+        pytest.param(
+            "app/contracts.py",
+            "from collections.abc import Mapping\n"
+            "def identity(row: Mapping[str, object]) -> str:\n"
+            "    return row.get('id', '')\n",
+            2,
+            id="literal-get-requires-string",
+        ),
+        pytest.param(
+            "app/receipt.py",
+            "def public_receipt(receipt: dict[str, object]) -> dict[str, object]:\n"
+            "    return {key: receipt[key] for key in ('state', 'revision')}\n",
+            1,
+            id="projection-with-fixed-keys",
+        ),
+        pytest.param(
+            "app/seed.py",
+            "def row(value: str, enabled: bool) -> tuple[object, ...]:\n    return (value, enabled)\n",
+            1,
+            id="known-positional-record",
+        ),
+        pytest.param(
+            "app/contracts.py",
+            "from typing import cast\ndef identity(row: dict[str, object]) -> str:\n    return cast(str, row['id'])\n",
+            2,
+            id="named-field-cast",
+        ),
+    ],
+)
+def test_reports_only_the_contract_with_owned_shape(path: str, source: str, line: int) -> None:
+    findings = PreferPreciseObjectContract().check(Path(path), source)
+    assert [(finding.line, finding.severity) for finding in findings] == [(line, Severity.ERROR)]

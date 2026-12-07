@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from pydantic import JsonValue
-    from sarj_python_lint.feature_flag_options import FeatureFlagOptions  # ruff: ignore[runtime-import-in-type-checking-block] -- the deferred dataclass annotation keeps the Python engine off the CLI start path.
+    from sarj_python_lint.feature_flag_options import FeatureFlagOptions
 
 
 MANIFEST_NAME: Final = ".sarj-standards.toml"
@@ -60,9 +60,9 @@ class _UpstreamRuleEngine(StrEnum):
 LINT_CONFIGS: Final = "code-standards"
 _PYTHON_LINT: Final = "sarj-python-lint"
 SIBLING_PACKAGES: Final = (_PYTHON_LINT, "sarj-sql-lint", "sarj-iac-lint")
-REPO_STANDARDS_VERSION: Final = "8.21.0"
-REPO_STANDARDS_ACTION_VERSION: Final = "8.21.0"
-REPO_STANDARDS_REVISION: Final = "cf410934eb32e410c62920632dc2df8a9199662a"
+REPO_STANDARDS_VERSION: Final = "8.25.0"
+REPO_STANDARDS_ACTION_VERSION: Final = "8.25.0"
+REPO_STANDARDS_REVISION: Final = "d69c9885a61df108437c9fd0b780aa513a30cfe6"
 
 
 def adopted_version() -> str:

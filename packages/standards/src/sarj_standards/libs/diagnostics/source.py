@@ -191,8 +191,7 @@ class SourceDocument:
             msg = "source byte offset is outside the document"
             raise ValueError(msg)
         line = bisect_right(index.line_byte_offsets, offset) - 1
-        line_start = index.line_byte_offsets[line]
-        relative = offset - line_start
+        relative = offset - index.line_byte_offsets[line]
         source_line = index.lines[line]
         if source_line.isascii():
             if 0 < relative < len(source_line) and source_line[relative - 1] == "\r" and source_line[relative] == "\n":

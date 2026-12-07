@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PRODUCTION_DERIVED_TEST_CASES_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Keep an independent membership oracle when production collections supply test cases.",
   rationale: "A test table copied from the production allowed or supported collection changes together with that collection, so removed members silently remove their test cases.",
   remediation: "Declare a literal expected membership table, assert the production collection equals it, and drive cases from that table. Keep deliberate dynamic sweeps with an explained local suppression.",

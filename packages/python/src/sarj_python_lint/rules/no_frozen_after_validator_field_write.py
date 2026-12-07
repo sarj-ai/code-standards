@@ -108,8 +108,7 @@ class NoFrozenAfterValidatorFieldWrite(Rule):
         path = context.path
         if is_test_path(path) or context.generated:
             return []
-        tree = context.tree
-        if tree is None:
+        if context.tree is None:
             return []
         imports = context.imports
         diagnostics: list[Diagnostic] = []

@@ -416,7 +416,7 @@ def test_native_phase_comment_precedence_preserves_standalone_comment_policy(
         "def test_ready():\n    # Arrange\n    value = 1\n    # A stale value is rejected.\n    assert value\n",
         encoding="utf-8",
     )
-    assert main(["check", "--rule", "no-test-comments", str(source)]) == 0
+    assert main(["check", "--rule", "no-test-comments", str(source)]) == 1
     standalone = capsys.readouterr().out
     assert standalone.count("SARJ551") == 2
     assert main(["check", "--rule", "no-test-comments", "--rule", "no-bare-test-phase-comments", str(source)]) == 1

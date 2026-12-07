@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
 
     from sqlglot import exp
+    from sqlglot.tokenizer_core import Token, TokenType
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._nominal_project import NominalSource
@@ -86,6 +87,7 @@ _NATIVE_CONNECTIONS = frozenset(
     }
 )
 _SELECT = re.compile(r"\bSELECT\b", re.IGNORECASE)
+_PATTERN_HINT = re.compile(r"\b(?:I?LIKE|SIMILAR)\b|~", re.IGNORECASE)
 _PLACEHOLDER = re.compile(r"%(?:\([^)]+\))?s")
 _POSTGRES_PLACEHOLDER = re.compile(r"%%|%(?:\([^)]+\))?[sbt]")
 _FORMAT_HOLE = re.compile(r"(?<!\{)\{(?:[A-Za-z_]\w*|\d*)\}(?!\})")
@@ -125,6 +127,56 @@ def query_signal(sql: str, *, dialect: str = "postgres") -> str | None:
         if statement is not None and (signal := _statement_signal(statement, text, dialect)) is not None:
             return signal
     return None
+
+
+def pattern_match_signal(sql: str) -> str | None:
+    if _PATTERN_HINT.search(sql) is None:
+        return None
+    import sqlglot  # ruff: ignore[import-outside-top-level] -- tokenize only pattern candidates.
+    from sqlglot.errors import SqlglotError  # ruff: ignore[import-outside-top-level] -- paired with the lazy tokenizer.
+    from sqlglot.tokenizer_core import TokenType  # ruff: ignore[import-outside-top-level] -- paired with the lazy tokenizer.
+
+    operators = {
+        TokenType.LIKE: "LIKE",
+        TokenType.ILIKE: "ILIKE",
+        TokenType.SIMILAR_TO: "SIMILAR TO",
+        TokenType.RLIKE: "regex match (~)",
+        TokenType.IRLIKE: "regex match (~*)",
+    }
+    operand_starts = {
+        TokenType.AND,
+        TokenType.CASE,
+        TokenType.ELSE,
+        TokenType.HAVING,
+        TokenType.NOT,
+        TokenType.ON,
+        TokenType.OR,
+        TokenType.SELECT,
+        TokenType.THEN,
+        TokenType.WHEN,
+        TokenType.WHERE,
+    }
+    try:
+        tokens = sqlglot.tokenize(_POSTGRES_PLACEHOLDER.sub("?", sql), read="postgres")
+    except SqlglotError, RecursionError:
+        return None
+    for index, token in enumerate(tokens):
+        if (label := operators.get(token.token_type)) is None:
+            continue
+        before = tokens[max(index - 2, 0) : index]
+        if before and before[-1].text == "!":
+            before = before[:-1]
+        if token.token_type is not TokenType.RLIKE or (before and _ends_operand(before[-1], operand_starts)):
+            return label
+    return None
+
+
+def _ends_operand(token: Token, operand_starts: set[TokenType]) -> bool:
+    from sqlglot.tokenizer_core import TokenType  # ruff: ignore[import-outside-top-level] -- paired with the lazy tokenizer.
+
+    if token.token_type in operand_starts:
+        return False
+    return token.token_type is TokenType.STRING or token.text in {")", "]", "?"} or token.text[-1:].isalnum()
 
 
 def _prepared_sql(sql: str, dialect: str) -> str:

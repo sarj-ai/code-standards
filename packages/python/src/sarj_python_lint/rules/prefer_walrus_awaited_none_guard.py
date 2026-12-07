@@ -27,6 +27,7 @@ if TYPE_CHECKING:
 
 
 _MAX_COMBINED_LINE_LENGTH = 120
+_COMPACT_LINE_LENGTH = 100
 _REGEX_MATCH_METHODS = frozenset({"search", "match", "fullmatch"})
 type _NameFlow = Literal["ambiguous", "loaded", "none", "rebound", "terminal"]
 
@@ -59,27 +60,27 @@ class PreferWalrusAwaitedNoneGuard(Rule):
     code = "SARJ432"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
         default_level=Severity.ERROR,
-        summary="Bind a compact awaited lookup in its immediately following terminal None guard.",
+        summary="Bind a compact lookup in its immediately following terminal None guard.",
         rationale=(
-            "When an awaited lookup and its terminal None guard are adjacent, binding it where it is tested keeps "
+            "When a lookup and its terminal None guard are adjacent, binding it where it is tested keeps "
             "the operation, branch decision, and temporary name together."
         ),
         remediation=(
             "Bind a compact lookup directly in its guard using `if (value := await lookup()) is None: return`. "
             "When the terminal branch returns or raises with the bound value, use "
-            "`if (value := await lookup()) is not None:`. A short message assignment may remain inside the guard "
+            "`if (value := await lookup()) is not None:`. A short message assignment or log call may remain inside the guard "
             "before the terminal statement. Keep two statements when the awaited assignment is an intentional "
             "debugging or tracing boundary."
         ),
         category=RuleCategory.STYLE,
         autofix=AutofixPolicy.SAFE,
         limitations=(
-            "Safe fixes cover only the `is not None` form; they reuse the proven assignment/guard candidate and preserve the original condition, awaited expression, body and sentinel. The `is None` form is a manual suggestion.",
-            "Only one-line awaited calls followed immediately by an exact `is None` or `is not None` guard ending in return or raise are checked.",
-            "Statements before the terminal operation must be simple assignments; expressions and compound control flow are excluded.",
+            "Safe fixes reuse the proven assignment/guard candidate and preserve the original condition, lookup expression, body, sentinel and any trailing comment on the guard line.",
+            "One-line awaited calls followed immediately by an exact `is None` or `is not None` guard ending in return or raise are checked. Synchronous calls, including calls through a subscripted dispatch table, are checked for the `is None` form; SARJ589 owns their `is not None` form and SARJ081 owns regex matches. Falsy guards such as `if not value:` are excluded because they conflate empty with missing.",
+            "Statements before the terminal operation must be simple assignments or expression statements such as a log call; compound control flow is excluded.",
             "An `is None` guard requires a later use on the surviving path and must not use or rebind the name inside the guard; an `is not None` guard must consume the binding inside the terminal branch and leave no later use before rebinding.",
-            "The combined condition must fit 120 columns; comments, else branches, ambiguous name flow, generated files, and broader assignment-expression preferences are excluded.",
-            "A final awaited assignment in a with/async-with block followed by an outer terminal None guard receives a manual-review warning. Keep the await inside its resource context; folding the guard inward must preserve context-manager exit, exception suppression and return semantics. This cross-context form is never automatically fixed.",
+            "The lookup must contain exactly one call, and the combined guard line, including a trailing guard comment, must fit 100 columns. A comment on the assignment line, comments inside the guard condition, else branches, ambiguous name flow, generated files, and broader assignment-expression preferences are excluded.",
+            "A final awaited one-line call assignment in a with/async-with block followed by an outer terminal None guard receives a manual-review warning. Keep the await inside its resource context; folding the guard inward must preserve context-manager exit, exception suppression and return semantics. This cross-context form is never automatically fixed.",
         ),
         examples=(
             RuleExample(
@@ -157,7 +158,7 @@ class PreferWalrusAwaitedNoneGuard(Rule):
         source = context.source
         if path.suffix == ".pyi" or context.generated:
             return []
-        if any(token not in source for token in ("await", "None", "if", "=")):
+        if any(token not in source for token in ("None", "if", "=")):
             return []
         tree = context.tree
         if tree is None:
@@ -178,9 +179,20 @@ class PreferWalrusAwaitedNoneGuard(Rule):
                 col=candidate.assignment.col_offset + 1,
                 code=self.code,
                 severity=Severity.ERROR,
-                message=none_guard_message(candidate, "an awaited lookup"),
+                message=none_guard_message(
+                    candidate, "an awaited lookup" if isinstance(candidate.assignment.value, ast.Await) else "a lookup"
+                ),
             )
-            for candidate in none_guard_candidates(context, self.code, comment_lines, awaited=True)
+            for candidate in (
+                *none_guard_candidates(context, self.code, comment_lines, awaited=True, compact=True),
+                *(
+                    candidate
+                    for candidate in none_guard_candidates(
+                        context, self.code, comment_lines, awaited=False, compact=True
+                    )
+                    if not candidate.is_not_none
+                ),
+            )
         )
         if diagnostics and context.session.python_target.has_declared_support_before(path, (3, 8)):
             return []
@@ -214,7 +226,7 @@ def none_guard_message(candidate: NoneGuardCandidate, lookup: str) -> str:
 
 
 def none_guard_candidates(
-    context: PythonFileContext, code: str, comment_lines: frozenset[int], *, awaited: bool
+    context: PythonFileContext, code: str, comment_lines: frozenset[int], *, awaited: bool, compact: bool = False
 ) -> list[NoneGuardCandidate]:
     if context.tree is None:
         return []
@@ -222,7 +234,8 @@ def none_guard_candidates(
         candidate
         for body in _statement_lists(context.tree, node_index=context.node_index)
         for index in range(len(body) - 1)
-        if (candidate := _guard_candidate(body, index, context, code, comment_lines, awaited=awaited)) is not None
+        if (candidate := _guard_candidate(body, index, context, code, comment_lines, awaited=awaited, compact=compact))
+        is not None
     ]
 
 
@@ -234,9 +247,12 @@ def _guard_candidate(
     comment_lines: frozenset[int],
     *,
     awaited: bool,
+    compact: bool,
 ) -> NoneGuardCandidate | None:
     assignment, guard = body[index], body[index + 1]
-    candidate = _candidate(assignment, guard, context.source, context.source_lines, comment_lines, awaited=awaited)
+    candidate = _candidate(
+        assignment, guard, context.source, context.source_lines, comment_lines, awaited=awaited, compact=compact
+    )
     if candidate is None or not isinstance(assignment, ast.Assign) or not isinstance(guard, ast.If):
         return None
     name, value, is_not_none = candidate
@@ -311,6 +327,7 @@ def _candidate(
     comment_lines: frozenset[int],
     *,
     awaited: bool,
+    compact: bool,
 ) -> _WalrusCandidate | None:
     if not (
         isinstance(assignment, ast.Assign)
@@ -325,8 +342,9 @@ def _candidate(
         and guard.test.end_lineno == guard.lineno
         and not guard.orelse
         and guard.body
-        and all(isinstance(statement, (ast.Assign, ast.AnnAssign)) for statement in guard.body[:-1])
+        and all(isinstance(statement, (ast.Assign, ast.AnnAssign, ast.Expr)) for statement in guard.body[:-1])
         and isinstance(guard.body[-1], (ast.Return, ast.Raise))
+        and not (compact and sum(isinstance(node, ast.Call) for node in walk_ast(assignment.value)) != 1)
     ):
         return None
     name = assignment.targets[0].id
@@ -337,21 +355,25 @@ def _candidate(
     usage = _NameUsage(name)
     for statement in guard.body:
         usage.visit(statement)
-    if usage.rebound or (is_not_none != usage.loaded):
-        return None
-    terminal_end = terminal.end_lineno or terminal.lineno
-    if comment_lines.intersection(range(assignment.lineno, terminal_end + 1)):
+    if (
+        usage.rebound
+        or (is_not_none != usage.loaded)
+        or comment_lines.intersection(range(assignment.lineno, guard.lineno))
+    ):
         return None
     if (expression := ast.get_source_segment(source, assignment.value)) is None:
         return None
     original_line = source_lines[assignment.lineno - 1]
     indentation = original_line[: len(original_line) - len(original_line.lstrip())].expandtabs(8)
     combined = f"{indentation}if ({name} := {expression.strip()}) is {'not ' if is_not_none else ''}None:"
-    if terminal.lineno == guard.lineno:
+    if guard.lineno in comment_lines:
+        header = source_lines[guard.lineno - 1]
+        combined = f"{combined}{header[header.index(':', guard.test.end_col_offset or 0) + 1 :].rstrip()}"
+    elif terminal.lineno == guard.lineno:
         if (terminal_source := ast.get_source_segment(source, terminal)) is None:
             return None
         combined = f"{combined} {terminal_source.strip()}"
-    if len(combined) > _MAX_COMBINED_LINE_LENGTH:
+    if len(combined) > (_COMPACT_LINE_LENGTH if compact else _MAX_COMBINED_LINE_LENGTH):
         return None
     return _WalrusCandidate(name, assignment.value, is_not_none)
 

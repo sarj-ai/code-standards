@@ -172,15 +172,13 @@ def _create_facts(statement: Statement) -> TableFacts | None:
         token.text.upper() in {"INHERITS", "PARTITION"} for token in top_level_tokens(tokens[closing + 1 :])
     ):
         return None
-    items = split_actions(tokens[opening + 1 : closing])
-    if items is None:
+    if (items := split_actions(tokens[opening + 1 : closing])) is None:
         return None
     return replace(_facts_from_items(table, items, statement, created=True), temporary=temporary)
 
 
 def _alter_facts(statement: Statement) -> TableFacts | None:
-    altered = table_actions(statement.tokens)
-    if altered is None:
+    if (altered := table_actions(statement.tokens)) is None:
         return None
     table, actions = altered
     items = [action[1:] for action in actions if consume(action, 0, "ADD") and len(action) > 1]
@@ -313,8 +311,7 @@ def _inline_foreign_keys(item: list[Token], column: str, base: int) -> Iterator[
 def _table_foreign_keys(item: list[Token], base: int) -> Iterator[ForeignKey]:
     cursor = 0
     if consume(item, cursor, "CONSTRAINT"):
-        name = identifier(item, 1)
-        if name is None:
+        if (name := identifier(item, 1)) is None:
             return
         cursor = name[1]
     if not sequence(item, cursor, ("FOREIGN", "KEY")):
@@ -385,7 +382,7 @@ def leading_column(key: str) -> str:
 @dataclass(frozen=True, slots=True)
 class _FileVersion:
     path: Path
-    size: int
+    ctime_ns: int
     mtime_ns: int
 
 
@@ -409,8 +406,7 @@ def migration_root(path: Path) -> Path | None:
 
 def known_org_tables(path: Path, source: str) -> OrgTables:
     tables = org_scoped_tables(source)
-    root = migration_root(path)
-    if root is None:
+    if (root := migration_root(path)) is None:
         return tables
     try:
         current = path.resolve()
@@ -430,5 +426,5 @@ def known_org_tables(path: Path, source: str) -> OrgTables:
                 continue
         except OSError, ValueError:
             continue
-        tables = tables.union(_file_org_tables(_FileVersion(candidate, stat.st_size, stat.st_mtime_ns)))
+        tables = tables.union(_file_org_tables(_FileVersion(candidate, stat.st_ctime_ns, stat.st_mtime_ns)))
     return tables
