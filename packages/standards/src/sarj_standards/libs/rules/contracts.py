@@ -7,6 +7,7 @@ from sarj_rule_contracts import (
     Finding as Finding,
     Language as Language,
     MessageId as MessageId,
+    ProblemKey as ProblemKey,
     RuleCategory as RuleCategory,
     RuleEngine as RuleEngine,
     RuleExample as RuleExample,

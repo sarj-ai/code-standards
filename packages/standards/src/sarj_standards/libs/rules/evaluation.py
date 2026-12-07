@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from sarj_standards.libs.corpus.snapshot import VerifiedCorpusSnapshot
 
-from .contracts import EvaluationCase, ExpectedOutcome, Finding, RuleProblem
+from .contracts import EvaluationCase, ExpectedOutcome, Finding, ProblemKey, RuleProblem
 
 
 if TYPE_CHECKING:
@@ -92,7 +92,7 @@ class EvaluationEvidence:
 
 @dataclass(frozen=True, slots=True)
 class EvaluationReport:
-    problem_key: str
+    problem_key: ProblemKey
     rule_id: str
     cases: tuple[CaseEvaluation, ...]
     thresholds: EvaluationThresholds
