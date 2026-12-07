@@ -213,3 +213,26 @@ def test_relabel_into_an_application_mapped_class_is_the_http_protocol(tmp_path:
         "@app.exception_handler(EmbedderError)\nasync def unavailable(request, error):\n    return None\n"
     )
     assert _project(tmp_path, {"embedding.py": _EMBEDDER, "main.py": app}) == []
+
+
+_MAPPED_BASE = (
+    "from fastapi import FastAPI\nfrom app.embedding import ClientError\napp = FastAPI()\n"
+    "@app.exception_handler(ClientError)\nasync def failed(request, error):\n    return None\n"
+)
+
+
+@pytest.mark.parametrize(("named", "expected"), [(False, 0), (True, 1)])
+def test_relabel_into_a_subclass_of_a_mapped_base_reports_when_callers_name_it(
+    tmp_path: Path, *, named: bool, expected: int
+) -> None:
+    embedding = _EMBEDDER.replace(
+        "class EmbedderError(Exception):", "class ClientError(Exception):\n    pass\nclass EmbedderError(ClientError):"
+    )
+    files = {"embedding.py": embedding, "main.py": _MAPPED_BASE}
+    if named:
+        files["search.py"] = (
+            "from app.embedding import EmbedderError, embed\n"
+            "def search(values: list[str]) -> list[float]:\n    try:\n        return embed(values)\n"
+            "    except EmbedderError:\n        return []\n"
+        )
+    assert len(_project(tmp_path, files)) == expected

@@ -2501,14 +2501,6 @@
       "outcome": "Narrowed the warning from lexical comment density to a long paragraph immediately preceding an empty local collection followed by at least two adjacent accumulator calls. Ordinary rationale comments and multiple extend calls without narration remain accepted. Expanded implementation paragraphs of at least three nonempty lines and20 words immediately preceding executable code now receive WARNING, including technical anchors and rationale. Previously shipped accumulator ERROR boundaries remain unchanged. Preserve necessary constraints, concise references and explained exact-code exceptions; continued review is pending for the broader scope."
     },
     {
-      "task": "rule-audit/python/typed-error-reasons",
-      "family": "python",
-      "ruleId": "typed-error-reasons",
-      "state": "complete",
-      "evidence": "Three independent reviews and 466 focused Python/text cases cover admitted regressions. A bounded frozen eight-source corpus visits 877 files and 7,197,145 bytes in nine fresh-process batches: 91 helper-order policy findings and nine raw command/query interpolation findings remain in both versions. Installed public packages and capped private inventories are not full fleet coverage; zero matches for other owners are not positive detection evidence. Additional strict-policy campaign (2026-10-13): pass 12 of 30 is hold-warning. Joined list[str] can contain arbitrary paths/messages; names and joins do not prove a finite reason identity domain. Reproducible final calibration, judge and performance evidence is recorded in packages/python/benchmarks/error-promotion-third-30-passes.json.",
-      "outcome": "Require literal-string join receivers and document suffix-based exception-name inference. Review fixed reason identities for codes or StrEnum while preserving dynamic paths/messages as typed context and separate formatting; no automatic enum conversion. Preserve existing severity; no promotion or new autofix."
-    },
-    {
       "task": "rule-audit/typescript/excessive-commentary",
       "family": "typescript",
       "ruleId": "excessive-commentary",

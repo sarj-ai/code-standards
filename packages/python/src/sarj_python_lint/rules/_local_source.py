@@ -48,27 +48,23 @@ class LocalSourceFacts:
             return None
         key = (current, module, level)
         if key in self._resolutions:
-            return self._resolutions[key]
-        if len(self._resolutions) >= LOCAL_SOURCE_CACHE_LIMIT:
-            return None
+            return _recent(self._resolutions, key)
         if self._source_inputs is not None and self._source_inputs.sealed:
             result = self._source_inputs.resolution(key, lambda: _resolve_module(current, module, level, facts=facts))
         else:
             result = _resolve_module(current, module, level, facts=facts)
             if self._source_inputs is not None:
                 self._source_inputs.record_resolution(key, result)
-        self._resolutions[key] = result
+        _remember(self._resolutions, key, result)
         return result
 
     def read_module(self, path: Path) -> LocalModule | None:
         if path in self._modules:
-            return self._modules[path]
-        if len(self._modules) >= LOCAL_SOURCE_CACHE_LIMIT:
-            return None
+            return _recent(self._modules, path)
         module = _read_module(path, source_inputs=self._source_inputs)
         if module is None and self._source_inputs is not None:
             self._source_inputs.record_failure(path)
-        self._modules[path] = module
+        _remember(self._modules, path, module)
         return module
 
     def saturated_resolutions(self) -> tuple[tuple[tuple[Path, str | None, int], Path | None], ...] | None:
@@ -81,6 +77,18 @@ class LocalSourceFacts:
 
     def cache_keys(self) -> LocalSourceKeys:
         return LocalSourceKeys(frozenset(self._resolutions), frozenset(self._modules))
+
+
+def _recent[K, V](cache: dict[K, V], key: K) -> V:
+    value = cache.pop(key)
+    cache[key] = value
+    return value
+
+
+def _remember[K, V](cache: dict[K, V], key: K, value: V) -> None:
+    if len(cache) >= LOCAL_SOURCE_CACHE_LIMIT:
+        cache.pop(next(iter(cache)))
+    cache[key] = value
 
 
 def unshadowed_import_namespace(current: Path, namespace: str, *, facts: FirstPartyFacts) -> bool:

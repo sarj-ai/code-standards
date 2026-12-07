@@ -66,7 +66,9 @@ class ExceptionClassFacts:
         return tuple(seen)
 
     def framework_protocol(self, name: str) -> bool:
-        return name in self.framework_mapped or any(base in self.framework_mapped for base in self.ancestors(name))
+        return name in self.framework_mapped or (
+            name not in self.named and any(base in self.framework_mapped for base in self.ancestors(name))
+        )
 
     def handled(self, name: str) -> bool:
         return name in self.named or any(base in self.named for base in self.ancestors(name))
