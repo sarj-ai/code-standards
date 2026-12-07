@@ -264,6 +264,7 @@ from sarj_python_lint.rules.no_duplicate_type_alias import NoDuplicateTypeAlias
 from sarj_python_lint.rules.no_dynamic_builtins import NoDynamicBuiltins
 from sarj_python_lint.rules.no_eager_asyncio_task_fanout import NoEagerAsyncioTaskFanout
 from sarj_python_lint.rules.no_empty_before_validator_return import NoEmptyBeforeValidatorReturn
+from sarj_python_lint.rules.no_empty_string_absence_default import NoEmptyStringAbsenceDefault
 from sarj_python_lint.rules.no_enum_literal_comparison import NoEnumLiteralComparison
 from sarj_python_lint.rules.no_enum_value_bridge import NoEnumValueBridge
 from sarj_python_lint.rules.no_exception_text_in_500_detail import NoExceptionTextIn500Detail
@@ -301,6 +302,7 @@ from sarj_python_lint.rules.no_raw_redirect_target_check import NoRawRedirectTar
 from sarj_python_lint.rules.no_recording_store import NoRecordingStore
 from sarj_python_lint.rules.no_redundant_local_alias import NoRedundantLocalAlias
 from sarj_python_lint.rules.no_redundant_sql_alias import NoRedundantSqlAlias
+from sarj_python_lint.rules.no_repeated_isinstance_unwrap import NoRepeatedIsinstanceUnwrap
 from sarj_python_lint.rules.no_retained_feature_flag import NoRetainedFeatureFlag
 from sarj_python_lint.rules.no_shallow_record_type_guard import NoShallowRecordTypeGuard
 from sarj_python_lint.rules.no_shared_mutable_default import NoSharedMutableDefault
@@ -378,6 +380,8 @@ from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOr
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoRepeatedIsinstanceUnwrap.id: NoRepeatedIsinstanceUnwrap,
+        NoEmptyStringAbsenceDefault.id: NoEmptyStringAbsenceDefault,
         NoMethodContradictingRoute.id: NoMethodContradictingRoute,
         NoHttpExceptionNotFound.id: NoHttpExceptionNotFound,
         HttpExceptionDetailIsCode.id: HttpExceptionDetailIsCode,

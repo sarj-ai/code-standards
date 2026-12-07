@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "abdfbd009dfaba6686960bc029aebdda5dbcb6181024c9d58f3409d7dc62853c",
-  "cliSha256": "340afba82a76de042779cb5284d038cb263ed9805d36d23ef38356d8753193ee",
+  "catalogSha256": "73adbc0edba6144824d75d8b399d66e0470d0a1d9c5011ad82b6256bca27e9c7",
+  "cliSha256": "968b327739b01a0399c6ddc32617b34c5197f1e6f4921dbe2bec868e5bb6e705",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -16947,6 +16947,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-empty-string-absence-default": {
+      "examples": [
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/logto_provision.py",
+              "source": "from pydantic import BaseModel\n\n\nclass GoogleProvisionSettings(BaseModel):\n    client_id: str = \"\"\n    client_secret: str = \"\"\n\n\ndef has_credentials(settings: GoogleProvisionSettings) -> bool:\n    return bool(settings.client_id and settings.client_secret)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/logto_provision.py",
+          "id": "logto-empty-google-credentials",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Empty strings stand in for missing Logto connector credentials"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/logto_provision.py",
+              "source": "from pydantic import BaseModel\n\n\nclass GoogleCredentials(BaseModel):\n    client_id: str\n    client_secret: str\n\n\nclass ProvisionSettings(BaseModel):\n    google: GoogleCredentials | None = None\n\n\ndef has_credentials(settings: ProvisionSettings) -> bool:\n    return settings.google is not None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/logto_provision.py",
+          "id": "logto-optional-google-credentials",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A nullable credentials group represents the missing connector"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-enum-literal-comparison": {
       "examples": [
         {
@@ -20243,6 +20278,45 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Aliases repeat the existing names"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-repeated-isinstance-unwrap": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "call_adapter.py",
+              "source": "from dataclasses import dataclass\nfrom datetime import datetime\n\nfrom sarj.plt.internal_client.models import Call, CallDetail, CallStatus, RetryKind\n\n\ndef _optional[T](value: object, expected: type[T]) -> T | None:\n    return value if isinstance(value, expected) else None\n\n\n@dataclass(frozen=True)\nclass CanaryCall:\n    phone_number: str | None\n    retry_kind: RetryKind | None\n    retry_attempt_number: int | None\n    status: CallStatus | None\n    scheduled_at: datetime | None\n\n    @classmethod\n    def from_client(cls, call: Call | CallDetail) -> CanaryCall:\n        return cls(\n            phone_number=_optional(call.phone_number, str),\n            retry_kind=_optional(call.retry_kind, RetryKind),\n            retry_attempt_number=_optional(call.retry_attempt_number, int),\n            status=_optional(call.status, CallStatus),\n            scheduled_at=_optional(call.scheduled_at, datetime),\n        )\n"
+            },
+            {
+              "path": "canary.py",
+              "source": "from call_adapter import CanaryCall\n\n\ndef _require_retry(root: CanaryCall, child: CanaryCall):\n    return CanaryRetryFailure(\n        expected_target=root.phone_number,\n        actual_target=child.phone_number,\n        actual_kind=child.retry_kind,\n        attempt_number=child.retry_attempt_number,\n        status=child.status,\n        scheduled_at=child.scheduled_at,\n    )\n\n\ndef cancel_evidence(detail: CanaryCall):\n    return CanaryCallMutationFailure(actual_status=detail.status)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "canary.py",
+          "id": "telephony-client-adapter",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Evidence uses normalized records from the client adapter"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "canary.py",
+              "source": "from datetime import datetime\n\nfrom sarj.plt.internal_client.models import Call, CallDetail, CallStatus, RetryKind\nfrom sarj.plt.internal_client.types import UNSET, Unset\n\n\ndef _require_retry(root: CallDetail, child: Call):\n    return CanaryRetryFailure(\n        expected_target=root.phone_number\n        if isinstance(root.phone_number, str)\n        else None,\n        actual_target=child.phone_number\n        if isinstance(child.phone_number, str)\n        else None,\n        actual_kind=child.retry_kind\n        if isinstance(child.retry_kind, RetryKind)\n        else None,\n        attempt_number=child.retry_attempt_number\n        if isinstance(child.retry_attempt_number, int)\n        else None,\n        status=child.status if isinstance(child.status, CallStatus) else None,\n        scheduled_at=child.scheduled_at\n        if isinstance(child.scheduled_at, datetime)\n        else None,\n    )\n\n\ndef cancel_evidence(detail: CallDetail):\n    return CanaryCallMutationFailure(\n        actual_status=detail.status if isinstance(detail.status, CallStatus) else None,\n    )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "canary.py",
+          "id": "telephony-retry-client-fields",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Retry and cancellation evidence repeatedly unwrap SDK fields"
         }
       ],
       "optionsSchemaSource": null

@@ -453,5 +453,7 @@
   "SARJ691": "no-http-exception-not-found",
   "SARJ692": "http-exception-detail-is-code",
   "SARJ693": "require-schema-hidden-excluded-field",
-  "SARJ694": "no-blob-bytes-response"
+  "SARJ694": "no-blob-bytes-response",
+  "SARJ785": "no-empty-string-absence-default",
+  "SARJ786": "no-repeated-isinstance-unwrap"
 }
