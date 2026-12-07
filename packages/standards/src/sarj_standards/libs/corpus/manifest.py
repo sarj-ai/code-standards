@@ -1,19 +1,28 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 import os
 from pathlib import Path
-import re
 import stat
 import tomllib
+from typing import TYPE_CHECKING, Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints
+from pydantic.dataclasses import dataclass as parsed_dataclass
 
 from sarj_standards.libs.filesystem import is_link_like
-from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
 
 
-_DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
-_REVISION = re.compile(r"^[0-9a-f]{40}$")
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+
+_REDACTED: ConfigDict = {"hide_input_in_errors": True}
+type _Name = Annotated[str, StringConstraints(pattern=r"^[a-z0-9-]*[a-z0-9][a-z0-9-]*$")]
+type _Digest = Annotated[str, StringConstraints(pattern=r"^sha256:[0-9a-f]{64}$")]
+type _Revision = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{40}$")]
+type _Pattern = Annotated[str, StringConstraints(pattern=r"\S")]
 
 
 class CorpusKind(StrEnum):
@@ -26,15 +35,15 @@ class CorpusVisibility(StrEnum):
     PRIVATE = "private"
 
 
-@dataclass(frozen=True, slots=True, repr=False)
+@parsed_dataclass(frozen=True, slots=True, repr=False, config=_REDACTED)
 class CorpusSource:
-    name: str = field(repr=False)
+    name: _Name = field(repr=False)
     root: Path = field(repr=False)
     kind: CorpusKind
-    digest: str
-    include: tuple[str, ...]
-    exclude: tuple[str, ...] = ()
-    revision: str | None = None
+    digest: _Digest
+    include: Annotated[tuple[_Pattern, ...], Field(min_length=1)]
+    exclude: tuple[_Pattern, ...] = ()
+    revision: _Revision | None = None
     visibility: CorpusVisibility = CorpusVisibility.PUBLIC
 
     def __repr__(self) -> str:
@@ -47,16 +56,7 @@ class CorpusSource:
         )
 
     def __post_init__(self) -> None:
-        if not self.name or not self.name.replace("-", "").isalnum() or self.name != self.name.lower():
-            msg = "corpus name must be non-empty lowercase kebab-case"
-            raise ValueError(msg)
-        if not _DIGEST.fullmatch(self.digest):
-            msg = f"corpus {self.report_name} requires a sha256 content digest"
-            raise ValueError(msg)
-        if not self.include or any(not pattern.strip() for pattern in (*self.include, *self.exclude)):
-            msg = f"corpus {self.report_name} requires non-empty include patterns"
-            raise ValueError(msg)
-        if self.kind is CorpusKind.GIT and (self.revision is None or not _REVISION.fullmatch(self.revision)):
+        if self.kind is CorpusKind.GIT and self.revision is None:
             msg = f"git corpus {self.report_name} requires a full lowercase 40-character revision"
             raise ValueError(msg)
         if self.kind is CorpusKind.LOCAL and self.revision is not None:
@@ -71,18 +71,15 @@ class CorpusSource:
 @dataclass(frozen=True, slots=True)
 class CorpusManifest:
     origin: Path = field(repr=False)
-    sources: tuple[CorpusSource, ...]
+    sources: Mapping[str, CorpusSource] = field(repr=False)
     private: bool = False
-    schema: int = 1
 
-    def __post_init__(self) -> None:
-        if self.schema != 1:
-            msg = f"unsupported corpus manifest schema: {self.schema}"
-            raise ValueError(msg)
-        names = [source.name for source in self.sources]
-        if len(names) != len(set(names)):
-            msg = "corpus names must be unique"
-            raise ValueError(msg)
+
+class _Document(BaseModel):
+    model_config = _REDACTED
+    corpus: tuple[CorpusSource, ...] = ()
+    private: StrictBool = False
+    schema_version: Literal[1] = Field(default=1, alias="schema")
 
 
 def load_manifest(path: Path) -> CorpusManifest:
@@ -111,69 +108,21 @@ def _load(path: Path, *, expect_private: bool) -> CorpusManifest:
         if not expect_private:
             msg = f"{msg}: {exc}"
         raise ValueError(msg) from (None if expect_private else exc)
-    root = _table(parsed, label="corpus manifest")
-    schema = root.get("schema", 1)
-    private = root.get("private", False)
-    if type(schema) is not int or not isinstance(private, bool):
-        msg = "corpus manifest schema/private fields have invalid types"
-        raise TypeError(msg)
-    if private is not expect_private:
+    document = _Document.model_validate(parsed)
+    if document.private is not expect_private:
         expected = "private overlay" if expect_private else "public manifest"
         msg = f"expected a {expected}"
         raise ValueError(msg)
-    raw_sources = root.get("corpus", [])
-    if not is_object_list(raw_sources):
-        msg = "corpus must be an array of tables"
-        raise TypeError(msg)
-    visibility = CorpusVisibility.PRIVATE if private else CorpusVisibility.PUBLIC
-    sources = tuple(_source(_table(item, label="corpus entry"), path, visibility) for item in raw_sources)
-    return CorpusManifest(path.resolve(), sources, private, schema)
-
-
-def _table(value: object, *, label: str) -> dict[str, object]:
-    if not is_object_mapping(value):
-        msg = f"{label} must be a table"
-        raise TypeError(msg)
-    table: dict[str, object] = {}
-    for key, item in value.items():
-        if not isinstance(key, str):
-            msg = f"{label} contains a non-string key"
-            raise TypeError(msg)
-        table[key] = item
-    return table
-
-
-def _source(
-    values: dict[  # sarj-noqa: SARJ528 -- Validate raw TOML fields before constructing CorpusSource.
-        str, object
-    ],
-    origin: Path,
-    visibility: CorpusVisibility,
-) -> CorpusSource:
-    required = {"name", "root", "kind", "digest", "include"}
-    missing = sorted(required - values.keys())
-    if missing:
-        msg = f"corpus entry is missing: {', '.join(missing)}"
+    visibility = CorpusVisibility.PRIVATE if expect_private else CorpusVisibility.PUBLIC
+    sources = {source.name: _located(source, path, visibility) for source in document.corpus}
+    if len(sources) != len(document.corpus):
+        msg = "corpus names must be unique"
         raise ValueError(msg)
-    name, root, kind, digest = (values[key] for key in ("name", "root", "kind", "digest"))
-    revision = values.get("revision")
-    if (
-        not isinstance(name, str)
-        or not isinstance(root, str)
-        or not isinstance(kind, str)
-        or not isinstance(digest, str)
-    ):
-        msg = "corpus name/root/kind/digest must be strings"
-        raise TypeError(msg)
-    if revision is not None and not isinstance(revision, str):
-        msg = "corpus revision must be a string"
-        raise TypeError(msg)
-    try:
-        corpus_kind = CorpusKind(kind)
-    except ValueError:  # sarj-noqa: SARJ585 -- Private corpus metadata must not echo a rejected enum value.
-        msg = "corpus kind must be local or git"
-        raise ValueError(msg) from None
-    resolved = Path(root)
+    return CorpusManifest(path.resolve(), sources, expect_private)
+
+
+def _located(source: CorpusSource, origin: Path, visibility: CorpusVisibility) -> CorpusSource:
+    resolved = source.root
     if visibility is CorpusVisibility.PUBLIC and resolved.is_absolute():
         msg = "public corpus roots must be relative to the manifest"
         raise ValueError(msg)  # sarj-noqa: SARJ542 -- Public corpus construction must reject absolute private roots.
@@ -189,23 +138,7 @@ def _source(
             raise ValueError(
                 msg
             )  # sarj-noqa: SARJ542 -- Resolved corpus paths require containment against the actual manifest root.
-    return CorpusSource(
-        name,
-        resolved,
-        corpus_kind,
-        digest,
-        _strings(values["include"], label="corpus include"),
-        _strings(values.get("exclude", []), label="corpus exclude"),
-        revision,
-        visibility,
-    )
-
-
-def _strings(value: object, *, label: str) -> tuple[str, ...]:
-    if not is_object_list(value) or not all(isinstance(item, str) for item in value):
-        msg = f"{label} must be an array of strings"
-        raise TypeError(msg)
-    return tuple(item for item in value if isinstance(item, str))
+    return replace(source, root=resolved, visibility=visibility)
 
 
 def merge_manifests(public: CorpusManifest, private: CorpusManifest | None = None) -> CorpusManifest:
@@ -217,4 +150,7 @@ def merge_manifests(public: CorpusManifest, private: CorpusManifest | None = Non
     if not private.private:
         msg = "corpus overlay must be private"
         raise ValueError(msg)
-    return CorpusManifest(public.origin, (*public.sources, *private.sources))
+    if not public.sources.keys().isdisjoint(private.sources):
+        msg = "corpus names must be unique"
+        raise ValueError(msg)
+    return CorpusManifest(public.origin, {**public.sources, **private.sources})

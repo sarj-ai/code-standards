@@ -1623,7 +1623,7 @@ def _cmd_rule_evaluate_manifest(args: _Args, root: Path) -> int:
         )
 
     try:
-        report = run_isolated_corpora(corpus_manifest.sources, tuple(command), observer=observe)
+        report = run_isolated_corpora(tuple(corpus_manifest.sources.values()), tuple(command), observer=observe)
     except (CorpusLintError, OSError, TypeError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

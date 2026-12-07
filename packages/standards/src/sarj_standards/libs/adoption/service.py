@@ -117,11 +117,6 @@ class InitSucceeded:
     sync: SyncResult
     notes: tuple[str, ...] = ()
 
-    def __post_init__(self) -> None:
-        if self.sync.status:
-            message = "successful initialization requires successful synchronization"
-            raise ValueError(message)
-
 
 @dataclass(frozen=True, slots=True)
 class InitSyncFailed:
@@ -134,11 +129,6 @@ class InitSyncFailed:
     @property
     def status(self) -> int:
         return 2 if self.error else self.sync.status
-
-    def __post_init__(self) -> None:
-        if not self.sync.status:
-            message = "failed synchronization requires nonzero synchronization evidence"
-            raise ValueError(message)
 
 
 @dataclass(frozen=True, slots=True)
