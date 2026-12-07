@@ -273,8 +273,7 @@ def _field_message(statement: ast.stmt, string_bounds: frozenset[str]) -> str | 
         return None
     if statement.target.id.startswith("_") or _tail(_unwrap_classvar(statement.annotation)) == "ClassVar":
         return None
-    kind = _sized_kind(statement.annotation)
-    if kind is None:
+    if (kind := _sized_kind(statement.annotation)) is None:
         return None
     declared = _declared_bounds(statement.annotation, statement.value)
     if kind == "string":
