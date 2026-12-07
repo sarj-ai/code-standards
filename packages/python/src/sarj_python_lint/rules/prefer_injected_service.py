@@ -16,6 +16,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_index import has_own_yield
+from sarj_python_lint.rules._ast_names import self_field as _self_field
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
 from sarj_python_lint.rules._imports import TYPING_SOURCES, ImportIndex
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
@@ -146,16 +147,6 @@ def _enclosing_method(call: ast.Call, context: PythonFileContext) -> ast.Functio
         ):
             return parent
         return None
-    return None
-
-
-def _self_field(expression: ast.AST) -> str | None:
-    if (
-        isinstance(expression, ast.Attribute)
-        and isinstance(expression.value, ast.Name)
-        and expression.value.id == "self"
-    ):
-        return expression.attr
     return None
 
 

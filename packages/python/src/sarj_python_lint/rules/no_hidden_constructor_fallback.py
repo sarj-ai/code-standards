@@ -20,6 +20,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_index import comprehension_results
 from sarj_python_lint.rules._first_party import FirstPartyFacts, distribution_root
+from sarj_python_lint.rules._imports import target_names as _target_names
 from sarj_python_lint.rules._paths import is_generated, is_test_path
 
 
@@ -366,17 +367,6 @@ def _directly_bound_names(statement: ast.stmt) -> set[str]:
             return {statement.name}
         case _:
             return set()
-
-
-def _target_names(target: ast.expr) -> set[str]:
-    match target:
-        case ast.Name():
-            return {target.id}
-        case ast.Tuple() | ast.List():
-            return {name for element in target.elts for name in _target_names(element)}
-        case _:
-            pass
-    return set()
 
 
 def _is_name(expression: ast.expr, name: str) -> bool:

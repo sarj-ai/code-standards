@@ -107,7 +107,9 @@ function relativePathDepth(normalized: string, initialDepth: number): number | n
   return relativeDepth;
 }
 
-function staticPathSuffix(pathArguments: readonly Argument[], builder: "join" | "resolve"): string | null {
+type PathBuilderMethod = "join" | "resolve";
+
+function staticPathSuffix(pathArguments: readonly Argument[], builder: PathBuilderMethod): string | null {
   const trailing: string[] = [];
   for (const argument of pathArguments.toReversed()) {
     if (argument.type === "SpreadElement") return null;
@@ -242,11 +244,11 @@ export function createSourceCoupledRule(name: string, summary: string, sourceSuf
           importedName(specifier) === "fileURLToPath" && specifier.parent.type === "ImportDeclaration" &&
           URL_MODULES.has(specifier.parent.source.value);
       }) === true;
-      const nativePathBuilder = (node: Node): "join" | "resolve" | null => {
+      const nativePathBuilder = (node: Node): PathBuilderMethod | null => {
         const imported = nativeImportedName(node, PATH_MODULES);
         return imported === "join" || imported === "resolve" ? imported : null;
       };
-      const memberPathBuilder = (node: Node): "join" | "resolve" | null => {
+      const memberPathBuilder = (node: Node): PathBuilderMethod | null => {
         const callee = unwrapExpression(node);
         if (callee.type !== "MemberExpression" || callee.computed || callee.optional) return null;
         const property = getPropertyName(callee);
@@ -299,7 +301,7 @@ export function createSourceCoupledRule(name: string, summary: string, sourceSuf
         const builder = nativePathBuilder(callee);
         return builder !== null && temporaryDescendant(current, builder, depth + 1, memberForms);
       };
-      const temporaryDescendant = (node: ESTree.CallExpression, builder: "join" | "resolve", depth = 0, memberForms = false): boolean => {
+      const temporaryDescendant = (node: ESTree.CallExpression, builder: PathBuilderMethod, depth = 0, memberForms = false): boolean => {
         if (depth > 8) return false;
         const [directory, ...segments] = node.arguments;
         if (directory === undefined || directory.type === "SpreadElement" || !temporaryDirectory(directory, depth, memberForms)) return false;

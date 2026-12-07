@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 from typing import TYPE_CHECKING
 
+from sarj_python_lint.rules._ast_names import root_name as sequence_root
 from sarj_python_lint.rules._binding_inventory import binding_names
 
 
@@ -37,12 +38,6 @@ def stable_iteration_nodes(body: Sequence[ast.AST], sequence: ast.expr, index: s
     ):
         return None
     return nodes
-
-
-def sequence_root(sequence: ast.expr) -> str | None:
-    while isinstance(sequence, ast.Attribute):
-        sequence = sequence.value
-    return sequence.id if isinstance(sequence, ast.Name) else None
 
 
 def only_index_reads(nodes: Sequence[ast.AST], index: str, allowed: Collection[ast.Name]) -> bool:

@@ -483,10 +483,9 @@ function syntheticProgram(api: TsrsApi, base: TsrsSnapshot | undefined, params: 
 
 // Options for a file outside its project: the project's, without emit or build settings.
 function defaultOptions(entry: ConfigEntry | null): TsrsCompilerOptions {
-  const options: Record<string, unknown> = { ...(entry?.options ?? NO_PROJECT_OPTIONS) };
-  delete options["rootDir"];
-  delete options["outDir"];
-  delete options["tsBuildInfoFile"];
+  const { rootDir: _rootDir, outDir: _outDir, tsBuildInfoFile: _tsBuildInfoFile, ...options } = {
+    ...(entry?.options ?? NO_PROJECT_OPTIONS),
+  };
   return { ...options, noEmit: true, composite: false, declaration: false, declarationMap: false, incremental: false };
 }
 

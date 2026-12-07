@@ -18,6 +18,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics
+from sarj_python_lint.rules._ast_names import empty_literal_iterable as _empty_literal_iterable
 
 
 if TYPE_CHECKING:
@@ -442,8 +443,7 @@ class _ContainerFlow:
 
     def _conditional(self, statement: ast.If) -> None:
         self._evaluate(statement.test)
-        truth = _literal_truth(statement.test)
-        if truth is not None:
+        if (truth := _literal_truth(statement.test)) is not None:
             chosen = self._fork(statement.body if truth else statement.orelse)
             self.origins, self.active = chosen.origins, chosen.active
             self.events.extend(chosen.events)
@@ -619,16 +619,6 @@ def _comprehension_origins(node: _Comprehension, origins: dict[str, _Borrowed]) 
     return {name: owner for name, owner in origins.items() if name not in targets}
 
 
-def _empty_literal_iterable(expression: ast.expr) -> bool:
-    match expression:
-        case ast.List(elts=[]) | ast.Tuple(elts=[]) | ast.Set(elts=[]) | ast.Dict(keys=[]):
-            return True
-        case ast.Constant(value=str() | bytes() as value):
-            return not value
-        case _:
-            return False
-
-
 def _literal_truth(expression: ast.expr) -> bool | None:
     match expression:
         case ast.Constant(value=value):
@@ -736,8 +726,7 @@ def _borrowed_origin(
         case ast.Name(id=name):
             return origins.get(name)
         case ast.IfExp(test=test, body=body, orelse=otherwise):
-            truth = _literal_truth(test)
-            if truth is not None:
+            if (truth := _literal_truth(test)) is not None:
                 return _borrowed_origin(body if truth else otherwise, origins, identity_calls)
             first = _borrowed_origin(body, origins, identity_calls)
             second = _borrowed_origin(otherwise, origins, identity_calls)

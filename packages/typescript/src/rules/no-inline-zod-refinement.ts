@@ -1,0 +1,79 @@
+/** @fileoverview no-inline-zod-refinement — make inline Zod field constraints declarative or reusable. */
+
+import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
+import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { docsUrl } from "../utils/docs-url.js";
+import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { getPropertyName } from "../utils/static-string.js";
+import { zodFactory, zodImportName, zodObjectFields, zodObjectShape, zodSchemaChain, type ZodMethod } from "./_zod-schema.js";
+import { buildsLocalizedText, closesOverNothing, outermostEnclosingFunction, readsReceiver } from "./prefer-module-level-schema.js";
+
+const NAME = "no-inline-zod-refinement";
+const SUMMARY = "Use declarative constraints or a named schema for inline Zod refinements.";
+
+function schemaTail(node: ESTree.CallExpression): Node {
+  let current = outerExpression(node);
+  for (;;) {
+    const member = parentOf(current);
+    if (member?.type !== "MemberExpression" || member.optional || member.object !== current) return current;
+    const call = parentOf(outerExpression(member));
+    if (call?.type !== "CallExpression" || call.optional || call.callee !== outerExpression(member)) return current;
+    current = outerExpression(call);
+  }
+}
+
+function usedInline(value: Node, source: Readonly<SourceCode>): boolean {
+  const parent = parentOf(value);
+  if (parent?.type === "CallExpression" && parent.arguments[0] === value) {
+    return !parent.optional && zodFactory(parent.callee, source) === "array";
+  }
+  if (parent?.type !== "Property" || parent.value !== value) return false;
+  const shape = parentOf(parent);
+  if (shape?.type !== "ObjectExpression") return false;
+  const object = parentOf(outerExpression(shape));
+  return object?.type === "CallExpression" && zodObjectShape(object, source) === shape &&
+    zodObjectFields(shape).some(({ property }) => property === parent);
+}
+
+function refinement(method: ZodMethod, source: Readonly<SourceCode>): boolean {
+  if (method.name === "refine" || method.name === "superRefine") return true;
+  return method.name === "check" && method.call.arguments.some((argument) => {
+    if (argument.type === "SpreadElement") return false;
+    const check = unwrapExpression(argument);
+    return check.type === "ArrowFunctionExpression" || check.type === "FunctionExpression" ||
+      check.type === "CallExpression" && zodFactory(check.callee, source) === "refine";
+  });
+}
+
+export default defineRule({
+  meta: {
+    type: "suggestion",
+    docs: { description: SUMMARY, url: docsUrl(NAME) },
+    schema: [],
+    messages: {
+      inlineRefinement: "Encode this check in the field schema or give the refined schema a reusable module-level name.",
+    },
+  },
+  createOnce(context) {
+    return {
+      before() {
+        const text = context.sourceCode.text;
+        return isGeneratedFile(context, text) || isTestFile(context) ? false : undefined;
+      },
+      CallExpression(node) {
+        const member = unwrapExpression(node.callee);
+        if (member.type !== "MemberExpression") return;
+        const method = getPropertyName(member);
+        if (method !== "refine" && method !== "superRefine" && method !== "check") return;
+        const shapeMember = schemaTail(node);
+        if (!usedInline(shapeMember, context.sourceCode)) return;
+        const chain = zodSchemaChain(shapeMember, context.sourceCode);
+        if (chain?.methods.find((link) => refinement(link, context.sourceCode))?.call !== node) return;
+        const owner = outermostEnclosingFunction(shapeMember);
+        if (owner !== undefined && (readsReceiver(shapeMember) || buildsLocalizedText(shapeMember) ||
+          !closesOverNothing(context.sourceCode, shapeMember, owner, (id) => zodImportName(id, context.sourceCode) !== null))) return;
+        context.report({ node: member.property, messageId: "inlineRefinement" });
+      },
+    };
+  },
+});

@@ -1,9 +1,8 @@
 // vitest: shared-module-graph
 import { describe, expect, it } from "vitest";
 
-import type { Node } from "../../src/types.js";
 import { createSqlListener, sqlSingleQuotedRanges, sqlTextOf, stripSqlNoise } from "../../src/utils/sql.js";
-import { lintOnce } from "./_probe.js";
+import { lintOnce, probe } from "./_probe.js";
 
 function dispatched(code: string): string[] {
   const seen: { readonly sql: string; readonly start: number }[] = [];
@@ -143,7 +142,12 @@ describe("sqlTextOf reconstructs the shapes TypeScript SQL actually takes", () =
   });
 
   it("refuses a concatenation with a non-string operand", () => {
-    expect(sqlTextOf({ type: "Identifier" } as unknown as Node)).toBeNull();
+    const sql = probe('"SELECT " + limit;', ({ sourceCode }) => {
+      const [statement] = sourceCode.ast.body;
+      if (statement?.type !== "ExpressionStatement") throw new Error("Expected a SQL expression fixture");
+      return sqlTextOf(statement.expression);
+    });
+    expect(sql).toBeNull();
   });
 });
 

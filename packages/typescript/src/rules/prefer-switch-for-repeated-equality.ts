@@ -12,10 +12,12 @@
 import { defineRule, type ESTree, type Node, type Scope, type SourceCode } from "../types.js";
 import { forEachOwnAstChild } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
-import { isGeneratedFile } from "../utils/paths.js";
+import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable } from "../utils/static-string.js";
 import type { TsrsFile, TsrsServices } from "../utils/tsrs-services.js";
 import { tsrsServices } from "../utils/tsrs-services.js";
+
+import { typeShapesSiblingDispatch } from "./_type-shapes-sibling-dispatch.js";
 
 const NAME = "prefer-switch-for-repeated-equality";
 
@@ -136,6 +138,7 @@ export default defineRule({
     },
     schema: [],
     messages: {
+      preferDispatchSwitch: "This dispatch repeats comparisons of {{discriminant}}. Consider a switch on a stable value.",
       preferSwitch: "This if/else-if chain repeatedly compares `{{discriminant}}`; use a switch for the finite cases.",
     },
   },
@@ -157,6 +160,12 @@ export default defineRule({
         if (isGeneratedFile({ filename: context.filename, cwd: context.cwd }, context.sourceCode.text)) return false;
         tsrs = tsrsServices(context);
         return undefined;
+      },
+      BlockStatement(node) {
+        if (isTestFile(context)) return;
+        for (const { first, subject } of typeShapesSiblingDispatch(node, context.sourceCode)) {
+          context.report({ node: first, messageId: "preferDispatchSwitch", data: { discriminant: subject } });
+        }
       },
       IfStatement(node) {
         const parent = node.parent;

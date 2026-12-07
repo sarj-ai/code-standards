@@ -16,7 +16,8 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._sequence_iteration import only_index_reads, sequence_root, stable_iteration_nodes
+from sarj_python_lint.rules._ast_names import root_name as sequence_root
+from sarj_python_lint.rules._sequence_iteration import only_index_reads, stable_iteration_nodes
 
 
 if TYPE_CHECKING:

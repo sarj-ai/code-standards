@@ -10,6 +10,8 @@ import sys
 from typing import TYPE_CHECKING, Unpack
 
 import pytest
+from sarj_python_lint.rules import REGISTRY as PYTHON_RULES
+from sarj_python_lint.rules.excessive_commentary import ExcessiveCommentary
 
 from sarj_standards import api
 from sarj_standards.cli.main import main as cli_main
@@ -36,7 +38,7 @@ from sarj_standards.libs.diagnostics import (
 from sarj_standards.libs.diagnostics.serialize import to_github, to_sarif, to_text
 from sarj_standards.libs.json_boundary import parse_unique_json
 from sarj_standards.libs.linting import external
-from sarj_standards.libs.linting.analysis import report_from_tools
+from sarj_standards.libs.linting.analysis import native_metadata, normalize_native, report_from_tools
 from sarj_standards.libs.linting.policy import Policy
 from sarj_standards.libs.rules import oxlint_ids
 
@@ -45,6 +47,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
     from pydantic import JsonValue
+    from sarj_python_lint.rule_base import Diagnostic as PythonDiagnostic
 
     from tests.call_contracts import ExternalAnalyzeOptions, StandardsAnalyzeOptions
 
@@ -2147,3 +2150,34 @@ def test_historical_paths_share_baseline_path_validation(tmp_path: Path, relativ
     else:
         with pytest.raises(ValueError, match="repository-relative"):
             baseline.historical_paths(path)
+
+
+@pytest.mark.parametrize(("changed", "reported"), [(2, True), (4, True), (8, False)])
+def test_function_scoped_comment_keeps_its_baseline_fingerprint(tmp_path: Path, changed: int, reported: bool) -> None:
+    source = "def load():\n    # cached note\n    value = read()\n    return value\n\n\ndef other():\n    return 1\n"
+    path = tmp_path / "app.py"
+    path.write_text(source, encoding="utf-8")
+    native = ExcessiveCommentary().check(path, source)
+    metadata = native_metadata(PYTHON_RULES)
+
+    def report(items: Iterable[PythonDiagnostic]) -> AnalysisReport:
+        normalized = tuple(
+            normalize_native(item, source="sarj-python-lint", root=tmp_path, metadata=metadata, documents={})
+            for item in items
+        )
+        return report_from_tools(tmp_path, (ToolReport("sarj-python-lint", Completion.COMPLETE, normalized),))
+
+    line_scoped = report(replace(item, end_line=None) for item in native)
+    widened = report(native)
+    recorded = tmp_path / "diagnostic-baseline.json"
+    recorded.write_text(baseline.render(line_scoped.diagnostics), encoding="utf-8")
+    scope = baseline.KnownChangedLines(frozenset({"app.py"}), {"app.py": frozenset({changed})})
+
+    visible = api._without_baselined_diagnostics(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- apply a recorded line-scoped baseline to the widened report.
+        widened, baseline.load(recorded), changed_scope=scope
+    )
+
+    assert [item.end_line for item in native] == [4]
+    assert [item.fingerprint for item in widened.diagnostics] == [item.fingerprint for item in line_scoped.diagnostics]
+    assert widened.diagnostics[0].location.region == Region(Position(1, 4, 16), Position(4, 0, 66))
+    assert bool(visible.diagnostics) is reported
