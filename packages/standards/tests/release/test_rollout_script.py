@@ -641,22 +641,26 @@ class NativePinRepository:
     params=("bootstrap.sh", ".github/actions/bootstrap/action.yml", ".github/actions/bootstrap/action.yaml")
 )
 def native_pin_repository(tmp_path: Path, request: pytest.FixtureRequest) -> NativePinRepository:
-    repo = tmp_path / "native-pins"
-    repo.mkdir()
     parameter: object = request.param  # pyright: ignore[reportAny] -- Pytest exposes fixture parameters as Any; narrow the declared string cases below.
     assert isinstance(parameter, str)
-    source = repo / parameter
-    source.parent.mkdir(parents=True, exist_ok=True)
     command = (
         f"uv run --no-config --no-project --python {launcher.TOOL_PYTHON} "
         "--with code-standards==1.2.3 python -m sarj_standards.libs.adoption.native_bootstrap\n"
     )
-    source.write_text(
+    contents = (
         command
-        if source.suffix == ".sh"
+        if parameter.endswith(".sh")
         else "name: Bootstrap native tools ☑\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      run: "
         + command
     )
+    return _commit_native_pin_source(tmp_path, parameter, contents)
+
+
+def _commit_native_pin_source(tmp_path: Path, relative: str, contents: str) -> NativePinRepository:
+    repo = tmp_path / "native-pins"
+    source = repo / relative
+    source.parent.mkdir(parents=True)
+    source.write_text(contents, encoding="utf-8")
     source.chmod(0o644)
     runner = rollout.SubprocessRunner()
     for command in (
@@ -868,6 +872,60 @@ def test_action_pins_are_updated_before_rollout_permissions_are_planned(
     rollout.reject_unsafe_diff(changed, allowed_source_paths=allowed)
 
 
+@pytest.mark.parametrize(
+    "analyzer_step",
+    [
+        pytest.param(
+            "    - name: Install pinned shell and image analyzers\n"
+            "      shell: bash\n"
+            "      run: mise --no-config --no-env --no-hooks install aqua:mvdan/sh@3.14.1 aqua:hadolint/hadolint@2.15.1\n",
+            id="platform",
+        ),
+        pytest.param(
+            "    - name: Install pinned native analyzers\n"
+            "      shell: bash\n"
+            "      run: >-\n"
+            "        mise --no-config --no-env --no-hooks install\n"
+            "        aqua:mvdan/sh@3.14.1 aqua:hadolint/hadolint@2.15.1\n"
+            "        aqua:hashicorp/terraform@1.17.2\n",
+            id="banking",
+        ),
+    ],
+)
+def test_rollout_allows_only_the_updated_package_pin_in_legacy_composite_actions(
+    tmp_path: Path, analyzer_step: str
+) -> None:
+    original = (
+        "name: Bootstrap Standards native tooling\n"
+        "description: Provision the pinned native bootstrap and shell parser for Standards\n"
+        "runs:\n"
+        "  using: composite\n"
+        "  steps:\n"
+        "    - name: Bootstrap pinned native tooling\n"
+        "      shell: bash\n"
+        "      env:\n"
+        "        UV_PYTHON_DOWNLOADS_JSON_URL: https://raw.githubusercontent.com/astral-sh/uv/"
+        "f69fb50c8b28997af9c6b0e5c700a34470d86005/crates/uv-python-managed/download-metadata.json\n"
+        "      run: uv run --no-config --no-project --python 3.15.0 --with code-standards==9.239.2 "
+        "python -m sarj_standards.libs.adoption.native_bootstrap\n"
+    ) + analyzer_step
+    relative = ".github/actions/setup-standards-native/action.yml"
+    fixture = _commit_native_pin_source(tmp_path, relative, original)
+    updates = adoption_doctor.plan_version_pin_updates(fixture.repo, {"code-standards": "9.242.1"})
+    updated = original.replace("code-standards==9.239.2", "code-standards==9.242.1")
+    assert [(update.path, update.contents) for update in updates] == [(fixture.source, updated)]
+    fixture.source.write_text(updated, encoding="utf-8")
+
+    changed = rollout.changed_paths(fixture.repo, fixture.runner)
+    expected = rollout.native_bootstrap_rewrites(fixture.repo, fixture.base, changed, fixture.runner, version="9.242.1")
+    allowed = rollout.validate_rollout_native_pins(fixture.repo, expected, fixture.runner)
+    rollout.reject_unsafe_diff(changed, allowed_source_paths=allowed)
+
+    fixture.source.write_text(updated.replace("aqua:hadolint/hadolint@2.15.1", "aqua:hadolint/hadolint@2.15.2"))
+    with pytest.raises(rollout.RolloutError, match="canonical native bootstrap"):
+        rollout.validate_rollout_native_pins(fixture.repo, expected, fixture.runner)
+
+
 @pytest.mark.parametrize("native_pin_repository", [".github/actions/bootstrap/action.yml"], indirect=True)
 @pytest.mark.parametrize(
     ("before", "after"),
@@ -875,6 +933,7 @@ def test_action_pins_are_updated_before_rollout_permissions_are_planned(
         ("using: composite", "using: node24"),
         ("shell: bash", "shell: sh"),
         ("run: uv ", "run: exec uv "),
+        (f"--python {launcher.TOOL_PYTHON}", "--python 3.15.1"),
         ("run: uv ", "run: |\n        uv "),
         ("run: uv ", "run: >\n        uv "),
         ("shell: bash\n", "shell: bash\n      run: echo duplicate\n"),

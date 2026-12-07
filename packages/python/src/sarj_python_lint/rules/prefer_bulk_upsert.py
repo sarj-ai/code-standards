@@ -21,6 +21,7 @@ from sarj_python_lint.rules._ast_index import has_own_yield
 from sarj_python_lint.rules._resource_provenance import import_name_for_binding
 from sarj_python_lint.rules._store_writes import (
     StoreOwners,
+    bulk_key,
     collection_method,
     compatible_collection_pair,
     depends_on_target,
@@ -78,7 +79,7 @@ class PreferBulkUpsert(ProjectRule):
         limitations=(
             "Synchronous for loops require one discarded singleton call. List/dict comprehensions require one synchronous generator and a value consisting solely of the singleton call. Writes use compatible upsert/create/insert/update/delete and corresponding *_many pairs; get uses get_many or get_by_ids. Await mode must match the declared method.",
             "Eager fan-out requires a directly awaited, import-proven stdlib asyncio.gather with one starred list/generator comprehension, a raw async singleton element, no filters, additional calls or keywords, and an async compatible bulk peer. TaskGroup, task factories and opaque scheduling are excluded. Concurrency, failure, cancellation and backpressure require review.",
-            "Receivers must resolve to typed parameters or constructor-injected attributes. Signatures require one required input and matching scalar/collection input types. Writes retain matching scalar/collection output types. Read output may be T or T | None/Optional[T] versus list/Sequence[T] or dict/Mapping[K, T], with K matching the input key type. Missing-row placeholders, duplicate keys, cardinality and request order require review.",
+            "Receivers must resolve to typed parameters or constructor-injected attributes. Signatures require one required input and matching scalar/collection input types. Other parameters are shared context only when the bulk method declares each with the same name, type and position, and the call passes each as a loop-invariant name or attribute. Writes retain matching scalar/collection output types. Read output may be T or T | None/Optional[T] versus list/Sequence[T] or dict/Mapping[K, T], with K matching the input key type. Missing-row placeholders, duplicate keys, cardinality and request order require review.",
             "Annotated first-party imports use the project index; unresolved, inherited, overloaded, decorated, rebound, reassigned and dynamic contracts are excluded, as are explicit metaclasses and class keywords. Unknown backend APIs and dictionary/cache joins do not prove a batch opportunity.",
             "Other result-dependent loops, filtered/nested comprehensions, async streams, loop else clauses, extra effects and per-row exception or transaction blocks are excluded. Batch atomicity and tenant/auth or snapshot behavior require review; this remains a warning without an autofix.",
             "An explicit one-item list/tuple passed to a declared CRUD/read bulk collection parameter is also checked in synchronous for loops, including result-dependent/effectful bodies and one directly awaited same-class private helper. Inputs must retain their loop-target or helper-parameter binding. Helpers are not followed recursively; deferred scopes, comprehensions, yielding/decorated/replaced helpers, terminal loops, unknown contracts and multiple context parameters are excluded. Intentional per-row transactions require an exact suppression at the bulk call.",
@@ -479,27 +480,40 @@ def _shape_candidate(shape: _CallShape, owners: StoreOwners, *, fan_out: bool = 
         if bulk_name is None:
             continue
         pair = (
-            read_pair(*owner, bulk_name)
+            read_pair(*owner, bulk_name, shared_context=True)
             if call.func.attr == "get"
-            else compatible_collection_pair(*owner, call.func.attr, bulk_name)
+            else compatible_collection_pair(*owner, call.func.attr, bulk_name, shared_context=True)
         )
         if pair is None:
             continue
         if fan_out and (has_own_yield(pair.singleton) or has_own_yield(pair.bulk)):
             continue
-        if _call_binds(shape, pair.singleton, fan_out=fan_out):
+        if _call_binds(shape, pair.singleton, pair.bulk, fan_out=fan_out):
             return _BulkCandidate(call, bulk_name, fan_out)
     return None
 
 
-def _call_binds(shape: _CallShape, singleton: Function, *, fan_out: bool) -> bool:
+def _call_binds(shape: _CallShape, singleton: Function, bulk: Function, *, fan_out: bool) -> bool:
     if isinstance(singleton, ast.AsyncFunctionDef) != (shape.awaited or fan_out):
         return False
     parameters = method_parameters(singleton)
-    if parameters is None:
+    key = bulk_key(singleton, bulk, shared_context=True)
+    arguments = _method_arguments(shape.call, singleton)
+    if parameters is None or key is None or arguments is None:
         return False
-    argument = _command_argument(shape.call, parameters[0].arg)
-    return argument is not None and not isinstance(argument, ast.Starred) and depends_on_target(argument, shape.target)
+    return all(
+        depends_on_target(arguments[parameter.arg], shape.target)
+        if index == key
+        else _passed_through(arguments[parameter.arg], shape.target)
+        for index, parameter in enumerate(parameters)
+    )
+
+
+def _passed_through(argument: ast.expr, target: ast.expr) -> bool:
+    reference = argument
+    while isinstance(reference, ast.Attribute):
+        reference = reference.value
+    return isinstance(reference, ast.Name) and not depends_on_target(argument, target)
 
 
 def _comprehension_shape(node: ast.ListComp | ast.DictComp | ast.GeneratorExp) -> _CallShape | None:
@@ -591,11 +605,3 @@ def _gather_import_references(node: ast.Name | ast.Attribute, owners: StoreOwner
         and (qualified := import_name_for_binding(node, binding, owners.context.parents.get(binding)))
         in {"asyncio", "asyncio.gather"}
     )
-
-
-def _command_argument(call: ast.Call, parameter: str) -> ast.expr | None:
-    if len(call.args) == 1 and not call.keywords:
-        return call.args[0]
-    if not call.args and len(call.keywords) == 1 and call.keywords[0].arg == parameter:
-        return call.keywords[0].value
-    return None

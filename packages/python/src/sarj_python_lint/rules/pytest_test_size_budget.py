@@ -16,6 +16,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_names import root_name
+from sarj_python_lint.rules._docstrings import without_docstring as _without_docstring
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._pytest import collected_tests, collected_unit_tests
 from sarj_python_lint.rules._test_assertions import names_verification
@@ -211,14 +212,6 @@ class PytestTestSizeBudget(Rule):
             severity=Severity.WARNING,
             message=message,
         )
-
-
-def _without_docstring(body: list[ast.stmt]) -> list[ast.stmt]:
-    match body:
-        case [ast.Expr(value=ast.Constant(value=str())), *rest]:
-            return rest
-        case _:
-            return body
 
 
 def _assertion_suppressors(

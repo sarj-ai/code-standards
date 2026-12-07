@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+from dataclasses import dataclass, replace
 import json
 import re
 import subprocess
 from typing import TYPE_CHECKING
 
 import pytest
-from repo_standards.core.canonical import scope_digest
+from repo_standards.core.canonical import scope_digest, semantic_fingerprint
 from repo_standards.policy_sarj import SarjPolicy
 from repo_standards.repository import RepositoryAnalysisRequest, analyze_repository, parse_manifest_bytes
 
@@ -16,6 +17,8 @@ from sarj_standards.libs.release import rollout
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from repo_standards.core.models import Diagnostic
 
 
 _MANIFEST = b'repository_id = "fixture"\ncomponents = []\n'
@@ -51,7 +54,22 @@ def _baseline(version: int, *, fingerprints: tuple[str, ...] = ()) -> bytes:
 
 @pytest.mark.parametrize(
     ("before", "after"),
-    [(18, 19), (18, 20), (19, 20), (25, 26), (25, 27), (26, 27), (28, 29), (32, 33), (33, 34), (34, 35)],
+    [
+        (18, 19),
+        (18, 20),
+        (19, 20),
+        (25, 26),
+        (25, 27),
+        (26, 27),
+        (28, 29),
+        (32, 33),
+        (33, 34),
+        (34, 35),
+        (40, 41),
+        (41, 42),
+        (42, 49),
+        (40, 49),
+    ],
 )
 @pytest.mark.parametrize(
     "fingerprints",
@@ -166,10 +184,6 @@ def test_policy26_migration_does_not_allow_unreviewed_jumps_or_downgrades(before
         (35, 39),
         (39, 40),
         (36, 40),
-        (40, 41),
-        (41, 42),
-        (42, 49),
-        (41, 49),
         (49, 53),
         (42, 53),
         (53, 58),
@@ -199,17 +213,90 @@ def test_new_markdown_and_template_policies_preserve_rejection_of_existing_debt(
         repository_baseline.migrate(_baseline(before, fingerprints=("a" * 64,)), _MANIFEST, target_policy_version=39)
 
 
-@pytest.mark.parametrize(("before", "after"), [(39, 41), (40, 41), (53, 58)])
+@pytest.mark.parametrize(
+    ("before", "after", "blocked_transition"),
+    [(39, 41, "39 -> 40"), (40, 58, "49 -> 53"), (49, 53, "49 -> 53"), (53, 58, "53 -> 58")],
+)
 @pytest.mark.parametrize("include_warnings", [False, True])
-def test_local_residue_error_policy_preserves_rejection_of_existing_debt(
-    before: int, after: int, *, include_warnings: bool
+def test_fingerprint_changing_transitions_require_evidence_for_nonempty_baselines(
+    before: int, after: int, blocked_transition: str, *, include_warnings: bool
 ) -> None:
     original = _baseline(before, fingerprints=("a" * 64,)).replace(
         b'"schema_version": 2',
         b'"schema_version": 2, "include_warnings": ' + str(include_warnings).lower().encode(),
     )
-    with pytest.raises(ValueError, match="requires a separately reviewed compatibility decision"):
+    with pytest.raises(
+        ValueError, match=f"repository baseline migration {blocked_transition} requires a separately reviewed"
+    ):
         repository_baseline.migrate(original, _MANIFEST, target_policy_version=after)
+
+
+@dataclass(frozen=True)
+class CommittedRepositoryFindings:
+    javascript: Diagnostic
+    local_residue: Diagnostic
+
+
+@pytest.fixture
+def committed_repository_findings(tmp_path: Path) -> CommittedRepositoryFindings:
+    manifest = tmp_path / ".repo-standards" / "repository.toml"
+    manifest.parent.mkdir()
+    manifest.write_bytes(
+        b'enabled_rules = ["repository/artifacts/untyped-javascript", "repository/artifacts/local-residue"]\n'
+        + _MANIFEST
+    )
+    (tmp_path / "tool.mjs").write_text("export default [];\n", encoding="utf-8")
+    (tmp_path / "fixture.log").write_text("tracked fixture\n", encoding="utf-8")
+    _commit(tmp_path)
+    report = analyze_repository(RepositoryAnalysisRequest(root=tmp_path))
+    assert report.completion == "complete"
+    findings = {item.path: item for item in report.diagnostics}
+    return CommittedRepositoryFindings(javascript=findings["tool.mjs"], local_residue=findings["fixture.log"])
+
+
+@pytest.mark.parametrize("before", [40, 53])
+def test_setup_and_rollout_preserve_fingerprints_verified_by_the_target_policy(
+    tmp_path: Path, committed_repository_findings: CommittedRepositoryFindings, before: int
+) -> None:
+    path = tmp_path / repository_baseline.PATH
+    original = _baseline(before, fingerprints=(committed_repository_findings.javascript.fingerprint,)).replace(
+        b'"schema_version": 2', b'"schema_version": 2,\r\n\t"include_warnings": true'
+    )
+    path.write_bytes(original)
+
+    plan = service.plan_init(tmp_path)
+
+    assert not plan.scaffold.errors
+    expected = original.replace(
+        f'"policy_version": {before}'.encode(),
+        f'"policy_version": {SarjPolicy.policy_version}'.encode(),
+    )
+    assert dict(plan.scaffold.writes)[path].encode() == expected
+    scaffold.apply(plan.scaffold)
+    assert path.read_bytes() == expected
+    assert repository_baseline.compatible_policy_change(tmp_path, original, expected)
+    assert rollout.repository_baseline_migration(tmp_path, original) == {path: expected}
+
+
+def test_policy58_rejects_a_baseline_with_a_versioned_local_residue_fingerprint(
+    tmp_path: Path, committed_repository_findings: CommittedRepositoryFindings
+) -> None:
+    old_residue = semantic_fingerprint(replace(committed_repository_findings.local_residue, rule_version=2))
+    original = _baseline(53, fingerprints=(committed_repository_findings.javascript.fingerprint, old_residue))
+    manifest = (tmp_path / ".repo-standards" / "repository.toml").read_bytes()
+
+    with pytest.raises(ValueError, match="repository baseline migration 53 -> 58 requires a separately reviewed"):
+        repository_baseline.migrate(original, manifest, target_policy_version=SarjPolicy.policy_version, root=tmp_path)
+
+
+def test_policy58_requires_evidence_for_the_planned_manifest(
+    tmp_path: Path, committed_repository_findings: CommittedRepositoryFindings
+) -> None:
+    original = _baseline(53, fingerprints=(committed_repository_findings.javascript.fingerprint,))
+    planned = b'enabled_rules = ["repository/artifacts/local-residue"]\n' + _MANIFEST
+
+    with pytest.raises(ValueError, match="repository baseline migration 53 -> 58 requires a separately reviewed"):
+        repository_baseline.migrate(original, planned, target_policy_version=SarjPolicy.policy_version, root=tmp_path)
 
 
 @pytest.mark.parametrize(
@@ -645,7 +732,7 @@ def _commit(root: Path) -> None:
     subprocess.run(("git", "init", "--quiet"), cwd=root, check=True)
     subprocess.run(("git", "add", "."), cwd=root, check=True)
     subprocess.run(
-        ("git", *identity, "-c", "commit.gpgsign=false", "commit", "--quiet", "--no-verify", "-m", "fixture"),
+        ("git", *identity, "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "fixture"),
         cwd=root,
         check=True,
     )

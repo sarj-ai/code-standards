@@ -3,6 +3,8 @@ from __future__ import annotations
 import ast
 from typing import TYPE_CHECKING
 
+from sarj_python_lint.rules._numeric_proof import numeric_value as _model_numeric_value
+
 
 if TYPE_CHECKING:
     from types import EllipsisType
@@ -150,19 +152,8 @@ def _model_literal_value(node: ast.expr | None) -> PythonLiteral:
         case ast.Constant():
             return node.value
         case ast.UnaryOp() if isinstance(node.op, ast.USub) and isinstance(node.operand, ast.Constant):
-            numeric = _model_numeric_value(node.operand.value)
-            if numeric is not None:
+            if (numeric := _model_numeric_value(node.operand.value)) is not None:
                 return -numeric
         case _:
             pass
     return None
-
-
-def _model_numeric_value(value: object) -> float | None:
-    match value:
-        case bool():
-            return None
-        case int() | float():
-            return float(value)
-        case _:
-            return None

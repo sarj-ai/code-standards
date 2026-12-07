@@ -621,3 +621,28 @@ def test_machine_metadata_licenses_and_string_data_are_not_commentary(source: st
 )
 def test_words_alone_do_not_establish_machine_or_legal_exemptions(source: str) -> None:
     assert len(ExcessiveCommentary().check(Path("app.py"), source)) == 1
+
+
+def test_findings_span_to_the_end_of_the_innermost_enclosing_function() -> None:
+    source = dedent(
+        """\
+        # module note
+        class Settings:
+            # field note
+            timeout = 5
+
+            def load(self):
+                # method note
+                value = read()
+
+                def inner():
+                    # inner note
+                    return value
+
+                return inner
+        """
+    )
+
+    spans = {(item.line, item.end_line) for item in ExcessiveCommentary().check(Path("app.py"), source)}
+
+    assert spans == {(1, None), (3, None), (7, 14), (11, 12)}

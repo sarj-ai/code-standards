@@ -20,6 +20,11 @@ _BRANCH = "        if self.code == 'x':\n            return 'Sentence one'\n    
 
 def test_documented_examples() -> None:
     verify_native_rule(NoFixedMessagePropertyOnModel, analyze)
+    documentation = NoFixedMessagePropertyOnModel.documentation
+    assert documentation is not None
+    reject, _ = NoFixedMessagePropertyOnModel.public_examples()
+    [finding] = NoFixedMessagePropertyOnModel().check(Path(reject.focus_path), reject.focus_file.source)
+    assert finding.severity is documentation.default_level is Severity.ERROR
 
 
 @pytest.mark.parametrize(
@@ -40,9 +45,7 @@ def test_documented_examples() -> None:
 )
 def test_return_shapes(body: str, *, reports: bool) -> None:
     findings = NoFixedMessagePropertyOnModel().check(Path("app/models.py"), f"{_MODEL}        {body}\n")
-    assert [(item.line, item.col, item.severity) for item in findings] == (
-        [(6, 26, Severity.WARNING)] if reports else []
-    )
+    assert [(item.line, item.col, item.severity) for item in findings] == ([(6, 26, Severity.ERROR)] if reports else [])
 
 
 @pytest.mark.parametrize(

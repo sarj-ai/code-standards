@@ -149,7 +149,9 @@ def find_tested_artifact(
         msg = "artifact reuse requires a repository and full commit SHA"
         raise ValueError(msg)
     runs = _Runs.model_validate_json(
-        _api(root, f"repos/{repository}/actions/workflows/ci.yml/runs?head_sha={sha}&event=push&per_page=100", runner)
+        github_api(
+            root, f"repos/{repository}/actions/workflows/ci.yml/runs?head_sha={sha}&event=push&per_page=100", runner
+        )
     )
     if runs.total_count != len(runs.workflow_runs):
         msg = "incomplete CI workflow response"
@@ -198,7 +200,9 @@ def _standards_job_status(
     root: Path, repository: str, run: RunIdentity, runner: ProcessRunner
 ) -> Literal["pending", "skipped", "package", "full"]:
     jobs = _Jobs.model_validate_json(
-        _api(root, f"repos/{repository}/actions/runs/{run.run_id}/attempts/{run.attempt}/jobs?per_page=100", runner)
+        github_api(
+            root, f"repos/{repository}/actions/runs/{run.run_id}/attempts/{run.attempt}/jobs?per_page=100", runner
+        )
     )
     if jobs.total_count != len(jobs.jobs):
         msg = "incomplete CI job response"
@@ -246,7 +250,7 @@ def _artifact_for_run(
     root: Path, repository: str, sha: str, run: RunIdentity, runner: ProcessRunner, *, artifact_name: str
 ) -> TestedArtifact | None:
     artifacts = _Artifacts.model_validate_json(
-        _api(root, f"repos/{repository}/actions/runs/{run.run_id}/artifacts?per_page=100", runner)
+        github_api(root, f"repos/{repository}/actions/runs/{run.run_id}/artifacts?per_page=100", runner)
     )
     if artifacts.total_count != len(artifacts.artifacts):
         msg = "incomplete artifact response"
@@ -273,7 +277,7 @@ def _artifact_for_run(
     return artifact
 
 
-def _api(root: Path, endpoint: str, runner: ProcessRunner) -> str:
+def github_api(root: Path, endpoint: str, runner: ProcessRunner) -> str:
     document = runner(("gh", "api", "--method", "GET", endpoint), cwd=root, capture_output=True).stdout
     parse_unique_json(document)
     return document
@@ -284,7 +288,9 @@ def _require_current_attempt(root: Path, repository: str, verified: VerifiedArti
     if qualification not in {"package", "full"}:
         msg = "exact CI qualification changed while verifying its artifact"
         raise ValueError(msg)
-    current = _Run.model_validate_json(_api(root, f"repos/{repository}/actions/runs/{verified.run.run_id}", runner))
+    current = _Run.model_validate_json(
+        github_api(root, f"repos/{repository}/actions/runs/{verified.run.run_id}", runner)
+    )
     identity = RunIdentity(current.run_id, current.run_attempt, current.head_repository.repository_id)
     allowed = {None, "success", "failure"} if qualification == "package" else {None, "success"}
     if (

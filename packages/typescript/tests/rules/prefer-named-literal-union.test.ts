@@ -86,3 +86,13 @@ ruleTester().run("prefer-named-literal-union", rule, {
     },
   ],
 });
+
+ruleTester().run("two identical literal domains on one named role", rule, {
+  valid: [
+    "interface Policies { routingPolicy: 'enabled' | 'disabled'; notePolicy: 'enabled' | 'disabled' }",
+  ],
+  invalid: [{
+    code: "interface A { status: 'busy' | 'failed' } interface B { status: 'failed' | 'busy' }",
+    errors: [{ messageId: "nameRepeatedUnion" }],
+  }],
+});

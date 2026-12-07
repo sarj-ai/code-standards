@@ -1,0 +1,19 @@
+// vitest: shared-module-graph
+import rule from "../../src/rules/prefer-zod-url-field.js";
+import { ruleTester } from "./_tester.js";
+
+ruleTester().run("prefer-zod-url-field", rule, {
+  valid: [
+    "import { z } from 'zod';\nconst WebhookSchema = z.object({ callbackUrl: z.httpUrl() });\n",
+    { name: "Zod 3 format", code: "import { z } from 'zod/v3'; const S = z.object({ callbackUrl: z.string().url().optional() });" },
+    { name: "relative paths and regex", code: "import { z } from 'zod'; const S = z.object({ statusUrl: StatusPathSchema, assetUri: z.string().regex(/^gs:/u) });" },
+    { name: "special wire protocols", code: "import { z } from 'zod'; const S = z.object({ redirectUrl: z.string(), oauth_redirect_uri: z.string(), databaseUrl: z.string(), sql_uri: z.string(), curl: z.string() });" },
+    { name: "shadowed constructor", code: "import { z } from 'zod'; function make(z) { return z.object({ url: z.string() }); }" },
+    { name: "later spread overrides the field", code: "import { z } from 'zod'; const S = z.object({ url: z.string(), ...urlFields });" },
+  ],
+  invalid: [
+    { code: "import { z } from 'zod';\nconst WebhookSchema = z.object({ callbackUrl: z.string().min(1) });\n", errors: [{"messageId":"urlField"}] },
+    { name: "named imports and quoted field", code: "import { strictObject, string as text } from 'zod/v4'; const S = strictObject({ 'service_uri': text().nullable() });", errors: [{ messageId: "urlField" }] },
+    { name: "unconstrained resource URL", code: "import z from 'zod'; const S = z.object({ downloadURL: z.string().trim().optional() });", errors: [{ messageId: "urlField" }] },
+  ],
+});

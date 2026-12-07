@@ -355,7 +355,7 @@ def test_prepared_bytes_never_bypass_original_resolution_policy(tmp_path: Path, 
 
 
 @pytest.mark.parametrize("requests", [511, 512, 513])
-def test_raw_preloading_does_not_preconsume_ordered_module_budget(tmp_path: Path, requests: int) -> None:
+def test_raw_preloading_and_full_module_cache_still_read_the_provider(tmp_path: Path, requests: int) -> None:
     provider = tmp_path / "provider.py"
     inputs = PreparedSourceInputs()
     inputs.remember_selected(provider, SourceSnapshot(provider, b"class Record: pass\n"))
@@ -364,10 +364,9 @@ def test_raw_preloading_does_not_preconsume_ordered_module_budget(tmp_path: Path
     for index in range(requests - 1):
         assert facts.read_module(tmp_path / f"missing_{index}.py") is None
     module = facts.read_module(provider)
-    assert (module is not None) == (requests <= 512)
+    assert module is not None
+    assert module.source == "class Record: pass\n"
     assert len(facts.cache_keys().modules) == min(requests, 512)
-    if module is not None:
-        assert module.source == "class Record: pass\n"
 
 
 @final
@@ -817,7 +816,7 @@ def test_known_malformed_module_remains_ordinary_failure_in_real_spawn(tmp_path:
 
 @pytest.mark.parametrize("mode", ["modules", "resolutions"])
 @pytest.mark.parametrize("requests", [511, 512, 513])
-def test_real_prepared_spawn_preserves_success_and_failure_quota_boundaries(
+def test_real_prepared_spawn_matches_serial_past_the_cache_size(
     tmp_path: Path,
     mode: str,
     requests: int,
@@ -864,10 +863,8 @@ def test_real_prepared_spawn_preserves_success_and_failure_quota_boundaries(
     ]
     before = {child.pid for child in multiprocessing.active_children()}
     result = parallel_engine.check_parallel([_PreparedQuota], loaded, None, jobs=2, source_inputs=inputs)
-    assert (result is None) == (requests >= 512)
-    if result is not None:
-        assert result == expected
-    assert len(expected) == (1 if requests <= 512 else 0)
+    assert result == expected
+    assert len(expected) == 1
     assert {child.pid for child in multiprocessing.active_children()} == before
 
 
