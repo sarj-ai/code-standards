@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_READONLY_RECORD_FIELDS_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Make proven private record field bindings readonly.",
   rationale: "Readonly bindings preserve the fields a private producer sets together and let the compiler catch later reassignment.",
   remediation: "Declare the record's fields readonly and construct a replacement when it needs to change.",

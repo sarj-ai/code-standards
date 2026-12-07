@@ -7,7 +7,7 @@ export const REQUIRE_EACH_TITLE_PLACEHOLDER_DOCUMENTATION = {
   rationale: "A shared title without a case value gives every row the same name, so a failure cannot identify its input.",
   remediation: "Name each row and include its name in the title with $name, or use a positional format placeholder for meaningful scalar inputs.",
   category: "testing",
-  defaultLevel: "warning",
+  defaultLevel: "error",
   limitations: ["Checks proven Vitest each and for calls with a static title and at least two positions in an inline array table. Dynamic or tagged-template tables, single-row tables and other frameworks are excluded. The rule checks placeholder syntax without proving that row values are distinct."],
   examples: [
     { id: "duplicate-case-titles", title: "The same title is reported for every row", outcome: "match", files: [{ path: "parser.test.ts", source: "import { it } from 'vitest'; it.each([{ input: '1' }, { input: '2' }])('parses the input', ({ input }) => parse(input));" }], focusPath: "parser.test.ts", expectedCount: 1, public: true },

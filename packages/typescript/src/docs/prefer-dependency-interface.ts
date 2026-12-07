@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_DEPENDENCY_INTERFACE_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Annotate retained collaborators with their existing interface when the consumer uses only that contract.",
   rationale: "A concrete annotation can require private implementation identity even when a declared interface covers every consumed operation.",
   remediation: "Use the existing interface on the injected parameter. Keep concrete annotations for implementation-specific capabilities.",

@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_BESPOKE_API_CASE_CONVERSION_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary:
     "Review direct snake_case/camelCase mirror mappings on explicitly API-typed adapter values.",
   rationale:

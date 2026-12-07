@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_NATIVE_FETCH_IN_SERVER_ACTIONS_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Server action modules should call native fetch instead of importing ky.",
   rationale:
     "ky wraps request bodies and responses for browser runtimes; in Next.js server actions it has failed on binary uploads with `ArrayBuffer.slice` errors, and its errors copy the signed request URL into messages and metadata.",

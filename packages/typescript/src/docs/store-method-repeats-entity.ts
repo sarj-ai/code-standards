@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const STORE_METHOD_REPEATS_ENTITY_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Keep store method names focused on their action and qualifier.",
   rationale: "A store name already identifies its entity. Repeating the entity makes common actions less consistent across storage interfaces.",
   remediation: "Keep the verb and any qualifier in the method name. Update the corresponding interface, implementation and callers together.",

@@ -7,7 +7,7 @@ export const FAKES_IN_SHARED_LOCATION_DOCUMENTATION = {
   rationale: "A fake error and its classifier encode the SDK error contract. Keeping duplicate versions in separate tests lets their fields and classification drift.",
   remediation: "Keep the fake error and its classifier together in a shared test-support module, or use the SDK's real testable error value.",
   category: "testing",
-  defaultLevel: "warning",
+  defaultLevel: "error",
   limitations: ["Checks a locally declared top-level named fake that extends the unshadowed Error class and is classified through instanceof inside a Vitest module factory. Shared support and scenario-local error classes fall outside this scope."],
   examples: [
     { id: "local-sdk-error-double", title: "Make the mocked SDK error shape reusable", outcome: "match", files: [{ path: "calls.test.ts", source: "import { vi } from 'vitest'; class FakeApiError extends Error {} vi.mock('sdk', () => ({ isApiError: (error: unknown) => error instanceof FakeApiError }));" }], focusPath: "calls.test.ts", expectedCount: 1, public: true },

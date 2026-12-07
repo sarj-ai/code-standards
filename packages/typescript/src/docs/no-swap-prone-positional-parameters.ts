@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_SWAP_PRONE_POSITIONAL_PARAMETERS_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Distinguish swap-prone positional string and number parameters.",
   rationale: "A type checker accepts reversed arguments when distinct roles share a primitive annotation. Named options or distinct domain types let the call site state each role.",
   remediation: "Group the parameters in a named object and update the callers, or use distinct branded types when the positional calling convention is required.",

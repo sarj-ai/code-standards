@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_ZOD_ARRAY_PARSE_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Validate a homogeneous Zod batch with a collection schema.",
   rationale: "A collection schema makes the element contract and batch failure policy explicit. Mapping parse calls repeats that contract at each consumption site.",
   remediation: "Declare a module-level array schema with the same element schema and parse the collection once. Review indexed issue paths and behavior after the first failure.",

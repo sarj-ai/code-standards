@@ -7,7 +7,7 @@ export const NO_TEST_METHOD_GRAFTING_DOCUMENTATION = {
   rationale: "Assigning a new implementation can hide a change in the collaborator contract and discards the original mock's call history.",
   remediation: "Configure the existing typed mock, or pass a typed fake through the collaborator's dependency port.",
   category: "testing",
-  defaultLevel: "warning",
+  defaultLevel: "error",
   limitations: ["Checks direct replacements of local class methods, object-literal shorthand methods, and existing Vitest mock properties. Arbitrary imported instances, receiver values returned by a factory, and ordinary callable-valued fixture fields are excluded."],
   examples: [
     { id: "replace-typed-mock", title: "Keep the original mock signature and observations", outcome: "match", files: [{ path: "store.test.ts", source: "import { vi } from 'vitest'; const store = { save: vi.fn<Store['save']>() }; store.save = vi.fn();" }], focusPath: "store.test.ts", expectedCount: 1, public: true },

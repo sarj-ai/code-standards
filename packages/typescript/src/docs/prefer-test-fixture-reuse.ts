@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_TEST_FIXTURE_REUSE_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Reuse a requested test fixture instead of constructing another instance of its class.",
   rationale: "A second constructor bypasses the fixture's overrides, caching, configuration and cleanup ownership.",
   remediation: "Use the requested fixture. Supply a typed factory fixture when a test requires different configuration or multiple independent instances.",

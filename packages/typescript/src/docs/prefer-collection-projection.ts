@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_COLLECTION_PROJECTION_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Build a returned array with a direct collection projection.",
   rationale: "An empty array and an adjacent push loop spread a single projection across several statements.",
   remediation: "Use Array.from(iterable, project) for a direct projection. Use a single-pass filter and projection when items can be skipped.",
