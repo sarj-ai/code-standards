@@ -4466,6 +4466,22 @@
       "state": "pending",
       "evidence": "The platform Python corpus at ce1415fc yielded 16 findings in 8 files where both sides resolve to distinct enums; 14 were reviewed true. The 2 false ones convert into a subset already checked for membership, or build a test's expected value.",
       "outcome": "Ship SARJ784 at WARNING. Before promotion, skip conversions guarded by a membership check and conversions inside assertions."
+    },
+    {
+      "task": "rule-audit/python/prefer-zoneinfo-type",
+      "family": "python",
+      "ruleId": "prefer-zoneinfo-type",
+      "state": "pending",
+      "evidence": "The platform Python corpus at 037758f3 yielded 7 findings, the 7 hand timezone validators lane 07 listed (4 Pydantic field or model validators, 3 module functions). All 7 were read: each constructs and discards ZoneInfo on a str input and raises ValueError, so all are true positives. The 2 other ZoneInfoNotFoundError handlers in production (a UTC fallback that returns the zone and a calling-hours check that returns an outcome) are not reported. code-standards itself reports 0.",
+      "outcome": "Ship SARJ761 at WARNING. 7/7 meets the error bar; promote after a warning release."
+    },
+    {
+      "task": "rule-audit/python/no-model-dump-json-default",
+      "family": "python",
+      "ruleId": "no-model-dump-json-default",
+      "state": "pending",
+      "evidence": "The platform Python corpus at 037758f3 yielded 1 finding: agent/salla.py:151, json.dumps(default=pydantic.BaseModel.model_dump), which consolidates the 9 Salla call sites lane 07 counted at 132ee927. It is a true positive: model_dump() defaults to Python mode, so a nested datetime, UUID or Decimal reaches json.dumps unconverted and raises TypeError. No other sarj-ai repository contains the pattern; code-standards itself reports 0.",
+      "outcome": "Ship SARJ762 at WARNING. 1/1 true; the population is too small to promote."
     }
   ]
 }

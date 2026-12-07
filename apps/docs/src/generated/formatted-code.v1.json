@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "91b83b9cf708a4ffde2717f07655d57bac68187b61dfc8b0317cd08e0b1503d1",
-  "cliSha256": "9de1a4558e01447220f6333fa41ce62d30923094e882e47036e89f5e28edd3e2",
+  "catalogSha256": "a1c87ba9bdbee71ea345aa0c03e42f0655a44f61444d4a2367c1f1288b290cf4",
+  "cliSha256": "8283ca9879b7746cbaccc029b82783bcb10ecb53c20161cc88714c5e80041ad4",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -18189,6 +18189,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-model-dump-json-default": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/tools.py",
+              "source": "import pydantic_core\n\n\ndef _dump_tool_json(value: object, *, indent: int | None = None) -> str:\n    return pydantic_core.to_json(value, indent=indent).decode()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/tools.py",
+          "id": "pydantic-core-to-json",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Pydantic serialises the value in JSON mode"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/tools.py",
+              "source": "import json\n\nimport pydantic\n\n\ndef _dump_tool_json(value: object, *, indent: int | None = None) -> str:\n    unescaped = json.dumps(\n        value, ensure_ascii=False, indent=indent, default=pydantic.BaseModel.model_dump\n    )\n    return unescaped.encode(\"utf-8\", \"backslashreplace\").decode(\"utf-8\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/tools.py",
+          "id": "unbound-model-dump-default",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "json.dumps encodes models with BaseModel.model_dump"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-model-dump-revalidate": {
       "examples": [
         {
@@ -26336,6 +26371,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Stream loop assigns and then breaks"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-zoneinfo-type": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/schedule.py",
+              "source": "from typing import Annotated\nfrom zoneinfo import ZoneInfo, ZoneInfoNotFoundError\n\nimport pydantic\n\n\ndef validate_tz(v: str) -> str:\n    try:\n        ZoneInfo(v)\n    except ZoneInfoNotFoundError:\n        msg = f\"Invalid timezone: {v}\"\n        raise ValueError(msg) from None\n    return v\n\n\nTimeZoneName = Annotated[str, pydantic.AfterValidator(validate_tz)]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/schedule.py",
+          "id": "string-timezone-validator",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A str alias validated by constructing ZoneInfo"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/schedule.py",
+              "source": "from zoneinfo import ZoneInfo\n\nimport pydantic\n\n\nclass CallingWindow(pydantic.BaseModel):\n    timezone: ZoneInfo\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/schedule.py",
+          "id": "zoneinfo-field",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The field is typed ZoneInfo"
         }
       ],
       "optionsSchemaSource": null
