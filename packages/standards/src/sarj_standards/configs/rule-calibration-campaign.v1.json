@@ -4216,8 +4216,8 @@
       "family": "python",
       "ruleId": "prefer-secret-field-type",
       "state": "pending",
-      "evidence": "A runtime check reproduced plain-value exposure in Pydantic model representations and masking with SecretStr. An isolated comparison across 64 files at six pinned revisions added 103 warnings and detected all nine existing settings-exposure cases. The rule can also match public values, digests and secret references. Broader consumer calibration remains pending.",
-      "outcome": "Ship SARJ613 at WARNING. Use SecretStr or SecretBytes where credential masking fits the model contract and keep intentional raw serialization explicit."
+      "evidence": "At platform ce1415fc the 64 findings sampled 14/20 true: the false ones hold ciphertext, a credential serialised before encryption, an OAuth response field and an algorithm label. Fields declared on a settings class, or on a model that is a field of one in the same module, sampled 20/20 true (22 findings).",
+      "outcome": "Shipped SARJ613 at WARNING in 9.171.0; the settings tier (22 platform findings) is promoted to ERROR and the other 42 stay at WARNING."
     },
     {
       "task": "rule-audit/python/no-pydantic-validation-opt-out",
@@ -4433,7 +4433,7 @@
       "ruleId": "prefer-named-sql-parameters",
       "state": "pending",
       "evidence": "The platform Python corpus at ce1415fc yielded 83 findings in 32 files. A seeded sample of 20 was 19 true; the false one binds one Python value under two PostgreSQL types on purpose.",
-      "outcome": "Ship SARJ780 at WARNING. Before promotion, require compatible bind contexts for the repeat-only form."
+      "outcome": "Shipped SARJ780 at WARNING in 9.248.0; promoted to ERROR (19/20 meets the error bar). The mixed-bind-type form remains the known false-positive shape."
     },
     {
       "task": "rule-audit/python/prefer-unique-collection-type",
@@ -4441,7 +4441,7 @@
       "ruleId": "prefer-unique-collection-type",
       "state": "pending",
       "evidence": "The platform Python corpus at ce1415fc yielded 6 findings outside Pydantic validator hooks, all reviewed as true positives. Checks whose function returns the checked sequence in order are not reported.",
-      "outcome": "Ship SARJ781 at WARNING, then promote to ERROR after its warning release (6/6 meets the error bar)."
+      "outcome": "Shipped SARJ781 at WARNING in 9.248.0; promoted to ERROR (6/6 meets the error bar)."
     },
     {
       "task": "rule-audit/python/no-optional-nominal-rewrap",
@@ -4450,6 +4450,22 @@
       "state": "pending",
       "evidence": "The platform Python corpus at ce1415fc yielded 23 findings in 17 files. A seeded sample of 20 was 17 true; the 3 false ones wrap raw SDK or request input, or rely on an empty-string sentinel.",
       "outcome": "Ship SARJ782 at WARNING. Before promotion, require a first-party annotation on the wrapped source."
+    },
+    {
+      "task": "rule-audit/python/no-model-fields-set-merge",
+      "family": "python",
+      "ruleId": "no-model-fields-set-merge",
+      "state": "pending",
+      "evidence": "The platform Python corpus at ce1415fc yielded 15 findings in 10 files, all reviewed as true positives: each chooses between the caller's value and a stored or default value by a named model_fields_set test. Generic patch iteration, assertions and JSON Merge Patch bodies governed by SARJ631 are not reported.",
+      "outcome": "Ship SARJ783 at WARNING, then promote to ERROR after its warning release (15/15 meets the error bar)."
+    },
+    {
+      "task": "rule-audit/python/no-enum-value-bridge",
+      "family": "python",
+      "ruleId": "no-enum-value-bridge",
+      "state": "pending",
+      "evidence": "The platform Python corpus at ce1415fc yielded 16 findings in 8 files where both sides resolve to distinct enums; 14 were reviewed true. The 2 false ones convert into a subset already checked for membership, or build a test's expected value.",
+      "outcome": "Ship SARJ784 at WARNING. Before promotion, skip conversions guarded by a membership check and conversions inside assertions."
     }
   ]
 }

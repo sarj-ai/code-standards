@@ -87,6 +87,7 @@
       "no-dynamic-builtins",
       "no-eager-asyncio-task-fanout",
       "no-enum-literal-comparison",
+      "no-enum-value-bridge",
       "no-exception-text-in-500-detail",
       "no-excessive-cognitive-complexity",
       "no-failure-conflated-with-absence",
@@ -118,6 +119,7 @@
       "no-magic-arithmetic",
       "no-mocked-pydantic-value-object",
       "no-model-dump-revalidate",
+      "no-model-fields-set-merge",
       "no-mutating-container-transform",
       "no-mutating-input-with-result",
       "no-nested-pydantic-field-validator",
@@ -882,7 +884,9 @@
       "SARJ773",
       "SARJ780",
       "SARJ781",
-      "SARJ782"
+      "SARJ782",
+      "SARJ783",
+      "SARJ784"
     ],
     "sql": [
       "SARJ101",

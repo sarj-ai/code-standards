@@ -58,7 +58,7 @@ class PreferUniqueCollectionType(Rule):
     id = "prefer-unique-collection-type"
     code = "SARJ781"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Carry collection uniqueness in the type instead of raising on a set length check.",
         rationale="A sequence admits duplicates even when the consumer requires unique values or keys. A unique collection makes the invariant part of the contract.",
         remediation=(
@@ -125,7 +125,7 @@ class PreferUniqueCollectionType(Rule):
                                 node.col_offset + 1,
                                 self.code,
                                 message,
-                                severity=Severity.WARNING,
+                                severity=Severity.ERROR,
                             )
                         )
                     break

@@ -255,6 +255,7 @@ from sarj_python_lint.rules.no_duplicate_type_alias import NoDuplicateTypeAlias
 from sarj_python_lint.rules.no_dynamic_builtins import NoDynamicBuiltins
 from sarj_python_lint.rules.no_eager_asyncio_task_fanout import NoEagerAsyncioTaskFanout
 from sarj_python_lint.rules.no_enum_literal_comparison import NoEnumLiteralComparison
+from sarj_python_lint.rules.no_enum_value_bridge import NoEnumValueBridge
 from sarj_python_lint.rules.no_exception_text_in_500_detail import NoExceptionTextIn500Detail
 from sarj_python_lint.rules.no_failure_conflated_with_absence import NoFailureConflatedWithAbsence
 from sarj_python_lint.rules.no_field_by_field_model_copy import NoFieldByFieldModelCopy
@@ -269,6 +270,7 @@ from sarj_python_lint.rules.no_invalid_pydantic_validator_return import NoInvali
 from sarj_python_lint.rules.no_literal_flag_argument import NoLiteralFlagArgument
 from sarj_python_lint.rules.no_magic_arithmetic import NoMagicArithmetic
 from sarj_python_lint.rules.no_model_dump_revalidate import NoModelDumpRevalidate
+from sarj_python_lint.rules.no_model_fields_set_merge import NoModelFieldsSetMerge
 from sarj_python_lint.rules.no_nominal_rebrand import NoNominalRebrand
 from sarj_python_lint.rules.no_none_passthrough_parameter import NoNonePassthroughParameter
 from sarj_python_lint.rules.no_nonlocal_statement import NoNonlocalStatement
@@ -357,6 +359,8 @@ from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOr
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoEnumValueBridge.id: NoEnumValueBridge,
+        NoModelFieldsSetMerge.id: NoModelFieldsSetMerge,
         NoOptionalNominalRewrap.id: NoOptionalNominalRewrap,
         PreferUniqueCollectionType.id: PreferUniqueCollectionType,
         PreferNamedSqlParameters.id: PreferNamedSqlParameters,

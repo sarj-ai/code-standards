@@ -8,6 +8,24 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-enum-value-bridge"),
+        module="sarj_python_lint.rules.no_enum_value_bridge",
+        class_name="NoEnumValueBridge",
+        code="SARJ784",
+        description="Convert between distinct enums with a shared type or a total mapping.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("no-model-fields-set-merge"),
+        module="sarj_python_lint.rules.no_model_fields_set_merge",
+        class_name="NoModelFieldsSetMerge",
+        code="SARJ783",
+        description="Use a typed patch for field-by-field Pydantic updates.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-optional-nominal-rewrap"),
         module="sarj_python_lint.rules.no_optional_nominal_rewrap",
         class_name="NoOptionalNominalRewrap",

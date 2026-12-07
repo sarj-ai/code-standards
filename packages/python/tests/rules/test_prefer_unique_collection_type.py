@@ -31,7 +31,7 @@ def test_duplicate_branch(comparison: str, branch: str, message: str) -> None:
     prefix = f"def check(xs, /):\n    if {comparison}:\n"
     source = prefix + ("        return\n    else:\n" if branch == "else" else "") + indent(_RAISE, " " * 8)
     [diagnostic] = PreferUniqueCollectionType().check(_PATH, source)
-    assert (diagnostic.line, diagnostic.code, diagnostic.severity) == (2, "SARJ781", Severity.WARNING)
+    assert (diagnostic.line, diagnostic.code, diagnostic.severity) == (2, "SARJ781", Severity.ERROR)
     assert message in diagnostic.message
 
 
