@@ -1,0 +1,54 @@
+import { expect, it } from "vitest";
+
+import { RULES } from "../../src/catalog.js";
+import rule from "../../src/rules/require-hook-memo-justification.js";
+import { verifyRuleExamples } from "../../src/verify-rule-examples.js";
+import { ruleTester } from "./_tester.js";
+
+const HEAD = "import { useMemo, useCallback } from 'react';\n";
+const missing = [{ messageId: "requireMemoJustification" }];
+
+ruleTester({ lang: "tsx" }).run("require-hook-memo-justification", rule, {
+  valid: [
+    { name: "comment above names reference equality", code: `${HEAD}function F() {\n  // Reference equality: Child is memoized on this callback.\n  const go = useCallback(() => 1, []);\n}` },
+    { name: "comment names profiling", code: `${HEAD}function F() {\n  /* Profiled: 30ms on 5k rows. */\n  const rows = useMemo(() => sort(data), [data]);\n}` },
+    { name: "trailing comment on the call line", code: `${HEAD}function F() {\n  const go = useCallback(() => 1, []); // memo: stable identity for the effect\n}` },
+    { name: "comment before the callback", code: `${HEAD}function F() {\n  const rows = useMemo(\n    // why: sorting is slow\n    () => sort(data),\n    [data],\n  );\n}` },
+    { name: "comment above an exported statement", code: `${HEAD}// stable identity for the context value\nexport const value = useMemo(() => 1, []);` },
+    { name: "comment block with a disable line under it", code: `${HEAD}function F() {\n  // Profiled: 30ms on 5k rows.\n  // eslint-disable-next-line react-hooks/exhaustive-deps\n  const rows = useMemo(() => sort(data), [data]);\n}` },
+    { name: "marker on the first line of a two-line comment", code: `${HEAD}function F() {\n  // expensive: sorts 5k rows,\n  // so keep it out of render.\n  const rows = useMemo(() => sort(data), [data]);\n}` },
+    { name: "memo word names the reason", code: `${HEAD}function F() {\n  // Child is wrapped in React.memo, keep the handler stable.\n  const go = useCallback(() => 1, []);\n}` },
+    { name: "perf marker", code: `${HEAD}function F() {\n  // perf: avoids a 40ms recompute\n  const a = useMemo(() => 1, []);\n}` },
+    { name: "callback used in an effect dependency array", code: `${HEAD}function F() { const load = useCallback(() => 1, []); useEffect(() => { load(); }, [load]); }` },
+    { name: "value passed to a context provider", code: `${HEAD}function F() { const value = useMemo(() => ({ a: 1 }), []); return <Ctx.Provider value={value}>x</Ctx.Provider>; }` },
+    { name: "object literal around the memo in a provider value", code: `${HEAD}function F() { const a = useMemo(() => 1, []); return <ThemeProvider value={{ a }}>x</ThemeProvider>; }` },
+    { name: "handler passed to a React.memo child", code: `import { memo, useCallback } from 'react';\nconst Child = memo(function Child(p) { return null; });\nfunction F() { const go = useCallback(() => 1, []); return <Child onPick={go} />; }` },
+    { name: "result returned from a custom hook", code: `${HEAD}function useThing() { return useMemo(() => ({ a: 1 }), []); }` },
+    { name: "memo returned in an object from a custom hook", code: `${HEAD}function useThing() { const api = useCallback(() => 1, []); return { api }; }` },
+    { name: "not from react", code: "import { useMemo } from './local';\nfunction F() { const a = useMemo(() => 1, []); }" },
+    { name: "other hook", code: `${HEAD}function F() { const a = useRef(0); }` },
+    { name: "doc comment above", code: `${HEAD}function F() {\n  /** Profiled: the sort is slow. */\n  const a = useMemo(() => sort(d), [d]);\n}` },
+    { name: "test file", filename: "form.test.tsx", code: `${HEAD}function F() { const a = useMemo(() => 1, []); }` },
+    { name: "custom marker", options: [{ marker: "PERF-\\d+" }], code: `${HEAD}function F() {\n  // PERF-12 measured\n  const a = useMemo(() => 1, []);\n}` },
+  ],
+  invalid: [
+    { name: "bare useMemo", code: `${HEAD}function F() { const a = useMemo(() => 1, []); }`, errors: missing },
+    { name: "bare useCallback", code: `${HEAD}function F() { const a = useCallback(() => 1, []); }`, errors: missing },
+    { name: "comment does not justify", code: `${HEAD}function F() {\n  // compute the total\n  const a = useMemo(() => total(items), [items]);\n}`, errors: missing },
+    { name: "comment too far above", code: `${HEAD}function F() {\n  // Reference equality for the child.\n\n  const a = useMemo(() => total(items), [items]);\n}`, errors: missing },
+    { name: "namespace import", code: "import * as React from 'react';\nfunction F() { const a = React.useMemo(() => 1, []); }", errors: missing },
+    { name: "default React import", code: "import React from 'react';\nfunction F() { const a = React.useCallback(() => 1, []); }", errors: missing },
+    { name: "aliased import", code: "import { useMemo as memoize } from 'react';\nfunction F() { const a = memoize(() => 1, []); }", errors: missing },
+    { name: "justification for another statement", code: `${HEAD}function F() {\n  // Reference equality for b.\n  const b = useMemo(() => 2, []);\n  const a = useMemo(() => 1, []);\n}`, errors: missing },
+    { name: "generic call", code: `${HEAD}function F() { const a = useMemo<number>(() => 1, []); }`, errors: missing },
+    { name: "return statement outside a hook", code: `${HEAD}function compute() { return useMemo(() => ({ a: 1 }), []); }`, errors: missing },
+    { name: "bare identity is not a reason", code: `${HEAD}function F() {\n  // user identity lookup\n  const a = useMemo(() => find(user), [user]);\n}`, errors: missing },
+    { name: "callback passed to a plain component", code: `${HEAD}function F() { const go = useCallback(() => 1, []); return <Plain onPick={go} />; }`, errors: missing },
+    { name: "value passed to a non-provider attribute", code: `${HEAD}function F() { const v = useMemo(() => 1, []); return <Ctx.Provider other={v}>x</Ctx.Provider>; }`, errors: missing },
+    { name: "custom marker rejects default words", options: [{ marker: "PERF-\\d+" }], code: `${HEAD}function F() {\n  // Reference equality\n  const a = useMemo(() => 1, []);\n}`, errors: missing },
+  ],
+});
+
+it("executes the documented examples", async () => {
+  await expect(verifyRuleExamples(RULES["require-hook-memo-justification"])).resolves.toBeGreaterThan(0);
+});
