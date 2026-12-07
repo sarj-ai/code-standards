@@ -8,7 +8,7 @@ import stat
 import tomllib
 from typing import TYPE_CHECKING, Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictBool, StringConstraints
 from pydantic.dataclasses import dataclass as parsed_dataclass
 
 from sarj_standards.libs.filesystem import is_link_like
@@ -23,6 +23,16 @@ type _Name = Annotated[str, StringConstraints(pattern=r"^[a-z0-9-]*[a-z0-9][a-z0
 type _Digest = Annotated[str, StringConstraints(pattern=r"^sha256:[0-9a-f]{64}$")]
 type _Revision = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{40}$")]
 type _Pattern = Annotated[str, StringConstraints(pattern=r"\S")]
+
+
+def _integer(value: object) -> object:
+    if type(value) is not int:
+        msg = "corpus manifest schema must be an integer"
+        raise ValueError(msg)
+    return value
+
+
+type _SchemaVersion = Annotated[Literal[1], BeforeValidator(_integer)]
 
 
 class CorpusKind(StrEnum):
@@ -79,7 +89,7 @@ class _Document(BaseModel):
     model_config = _REDACTED
     corpus: tuple[CorpusSource, ...] = ()
     private: StrictBool = False
-    schema_version: Literal[1] = Field(default=1, alias="schema")
+    schema_version: _SchemaVersion = Field(default=1, alias="schema")
 
 
 def load_manifest(path: Path) -> CorpusManifest:

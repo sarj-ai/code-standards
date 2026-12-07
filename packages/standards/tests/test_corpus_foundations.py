@@ -447,6 +447,14 @@ def test_public_manifest_resolves_symlink_roots_within_its_directory(tmp_path: P
         assert load_manifest(manifest).sources["sample"].root == corpus
 
 
+def test_corpus_manifest_rejects_boolean_schema(tmp_path: Path) -> None:
+    manifest = tmp_path / "corpora.toml"
+    manifest.write_text("schema = true\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="schema must be an integer"):
+        load_manifest(manifest)
+
+
 _ENTRY = f'[[corpus]]\nname = "sample"\nroot = "."\nkind = "local"\ndigest = "{_EMPTY_DIGEST}"\ninclude = ["*"]\n'
 
 

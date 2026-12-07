@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "provenance": {
-    "bundleVersion": "9.285.0",
+    "bundleVersion": "9.288.0",
     "consumerBaseSha": "245c49b80106a00586a4fb690546ad66dd0833b5",
-    "catalogDigest": "09984483da9b7606be8de25d9a6feca2b8efabca7f6aff4d1216c9e0bfab14b2"
+    "catalogDigest": "751ca6172796802c6dd230e2bd1568ab6a8e7ec39e276f6dc75555396bfe2a74"
   },
   "diagnostics": [
     {
@@ -1187,13 +1187,6 @@
       "source": "sarj-python-lint",
       "ruleId": "inline-single-use-local",
       "path": "packages/standards/src/sarj_standards/libs/adoption/upgrade.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "c2fb38f0df00f0399bb777e8716d8a00b7e37dbb16b1ce8eb2887bb5edf1bd8e",
-      "source": "sarj-python-lint",
-      "ruleId": "inline-single-use-local",
-      "path": "packages/standards/src/sarj_standards/libs/corpus/manifest.py",
       "count": 1
     },
     {
@@ -3983,18 +3976,11 @@
       "count": 1
     },
     {
-      "fingerprint": "8d797b1d12d30769f88f63f0bec5f81f7e99d6e28f0c248a78881a210a57e378",
-      "source": "sarj-python-lint",
-      "ruleId": "prefer-explicit-value-model-construction",
-      "path": "packages/standards/src/sarj_standards/libs/adoption/service.py",
-      "count": 2
-    },
-    {
       "fingerprint": "ae9d269bc14b7fd65ff488916cf4e4fa60025971f2a8b79a210d67b8592b6a03",
       "source": "sarj-python-lint",
       "ruleId": "prefer-explicit-value-model-construction",
       "path": "packages/standards/src/sarj_standards/libs/corpus/manifest.py",
-      "count": 2
+      "count": 1
     },
     {
       "fingerprint": "264f612c8c65aa82dd8c9b708ce0a4bfdfcc5bd0607d0197458f287c241e7423",
@@ -4029,7 +4015,7 @@
       "source": "sarj-python-lint",
       "ruleId": "prefer-explicit-value-model-construction",
       "path": "packages/standards/src/sarj_standards/libs/release/release_age.py",
-      "count": 2
+      "count": 1
     },
     {
       "fingerprint": "4ef59377ea2a649835d740c7dcc4bd2dcde00d035c70796626f281ef19317760",
@@ -4051,13 +4037,6 @@
       "ruleId": "prefer-explicit-value-model-construction",
       "path": "packages/standards/src/sarj_standards/libs/rules/capabilities.py",
       "count": 1
-    },
-    {
-      "fingerprint": "71d8bdfce047cda00875857e25c70a054735cec1920bbb27006f06250b682c43",
-      "source": "sarj-python-lint",
-      "ruleId": "prefer-explicit-value-model-construction",
-      "path": "packages/standards/src/sarj_standards/libs/rules/catalog.py",
-      "count": 2
     },
     {
       "fingerprint": "61be15c010730a73ed345648c81618dbec2a6ae7a39745e036dee466d48a9b28",
@@ -5257,13 +5236,6 @@
       "count": 1
     },
     {
-      "fingerprint": "e37d27e698542d92ecf40cfd9bc84e74e4acf4b5942728b3462d2a8f1498beb4",
-      "source": "sarj-python-lint",
-      "ruleId": "prefer-unique-collection-type",
-      "path": "packages/standards/src/sarj_standards/libs/corpus/manifest.py",
-      "count": 1
-    },
-    {
       "fingerprint": "63bada05cd19577c95c7af8bb9ba4343e27f0ca32993d135fc22ebb0d187e428",
       "source": "sarj-python-lint",
       "ruleId": "prefer-unique-collection-type",
@@ -5282,13 +5254,6 @@
       "source": "sarj-python-lint",
       "ruleId": "prefer-unique-collection-type",
       "path": "packages/standards/src/sarj_standards/libs/linting/prepared_devops.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "87e3592ae479e845efe279171bce99896a4a6f8487a958ce0b542a3d675ed59b",
-      "source": "sarj-python-lint",
-      "ruleId": "prefer-unique-collection-type",
-      "path": "packages/standards/src/sarj_standards/libs/rules/capabilities.py",
       "count": 1
     },
     {
@@ -8895,13 +8860,6 @@
       "ruleId": "require-pydantic-for-mapping-shape",
       "path": "packages/standards/src/sarj_standards/libs/adoption/uvtool.py",
       "count": 1
-    },
-    {
-      "fingerprint": "2e65621b58f6a422bb3bfabce89a11a2a70a9ab740ee17fd1eb3edc94366fd77",
-      "source": "sarj-python-lint",
-      "ruleId": "require-pydantic-for-mapping-shape",
-      "path": "packages/standards/src/sarj_standards/libs/corpus/manifest.py",
-      "count": 5
     },
     {
       "fingerprint": "9f9a9e65742b948adbfe0ab17521eee28ca098a0c5a5249d703b102aea4e896c",
