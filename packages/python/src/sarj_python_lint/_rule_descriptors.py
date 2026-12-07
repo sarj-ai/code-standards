@@ -107,6 +107,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("escape-like-pattern-input"),
+        module="sarj_python_lint.rules.escape_like_pattern_input",
+        class_name="EscapeLikePatternInput",
+        code="SARJ731",
+        description="Escape caller input before wrapping it in LIKE wildcards.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-dict-literal-from-dict"),
         module="sarj_python_lint.rules.no_dict_literal_from_dict",
         class_name="NoDictLiteralFromDict",
