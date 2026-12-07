@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "6caabc836cfaa7f001a62a8ec5e7c9d55e1bc61cac40d1f7d32b21a02b9d70fa",
-  "cliSha256": "3ed74327b8dccd963c8bd55a59c7bbf09f9a662247d893f9c418826280771424",
+  "catalogSha256": "e78fc9cba5ff700e07928c7deccc76e2944cfb46f04b3a57cd8aecf89c1adc6c",
+  "cliSha256": "35a4ffad3bdf0baae601562d57540e6e265090d468565b512912dab273f4e60a",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -23722,6 +23722,41 @@
           "files": [
             {
               "path": "app/models.py",
+              "source": "from typing import Annotated\nfrom pydantic import BaseModel, Field, StringConstraints\n\nNonEmptyStr = Annotated[str, StringConstraints(min_length=1)]\n\n\nclass Message(BaseModel):\n    phrase: str = Field(min_length=1, description=\"Spoken text\")\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/models.py",
+              "source": "from typing import Annotated\nfrom pydantic import BaseModel, Field, StringConstraints\n\nNonEmptyStr = Annotated[str, StringConstraints(min_length=1)]\n\n\nclass Message(BaseModel):\n    phrase: NonEmptyStr = Field(description=\"Spoken text\")\n"
+            }
+          ],
+          "focusPath": "app/models.py",
+          "id": "bound-shared-alias",
+          "outcome": "reject",
+          "scenarioId": "bound-shared-alias",
+          "title": "A field repeats min_length=1 although the module binds the shared alias"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from typing import Annotated\nfrom pydantic import BaseModel, Field, StringConstraints\n\nNonEmptyStr = Annotated[str, StringConstraints(min_length=1)]\n\n\nclass Message(BaseModel):\n    phrase: NonEmptyStr = Field(description=\"Spoken text\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "bound-shared-alias-used",
+          "outcome": "accept",
+          "scenarioId": "bound-shared-alias",
+          "title": "The field uses the bound shared alias"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/models.py",
               "source": "from pydantic import BaseModel, Field\n\n\nclass Message(BaseModel):\n    phrase: str = Field(min_length=1)\n"
             }
           ],
@@ -24137,6 +24172,41 @@
     },
     "python:prefer-typed-settings-field": {
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/types.py",
+              "source": "from typing import Annotated\nimport pydantic\n\ntype Count = Annotated[int, pydantic.Field(ge=0)]\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/types.py",
+              "source": "from typing import Annotated\nimport pydantic\n\ntype Count = pydantic.NonNegativeInt\n"
+            }
+          ],
+          "focusPath": "app/types.py",
+          "id": "alias-manual-zero-bound",
+          "outcome": "reject",
+          "scenarioId": "alias-zero-bound",
+          "title": "A count alias spells NonNegativeInt as a Field bound"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/types.py",
+              "source": "from typing import Annotated\nimport pydantic\n\ntype Count = pydantic.NonNegativeInt\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/types.py",
+          "id": "alias-standard-zero-bound",
+          "outcome": "accept",
+          "scenarioId": "alias-zero-bound",
+          "title": "The alias names the standard type"
+        },
         {
           "expectedCount": 1,
           "files": [
