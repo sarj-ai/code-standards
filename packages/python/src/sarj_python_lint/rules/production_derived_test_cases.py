@@ -71,8 +71,7 @@ def _scope_binding_counts(statements: list[ast.stmt]) -> dict[str, int]:
     stack: list[ast.AST] = [*reversed(statements)]
     while stack:
         node = stack.pop()
-        names = _node_binding_names(node)
-        for name in names:
+        for name in _node_binding_names(node):
             counts[name] = counts.get(name, 0) + 1
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
             continue

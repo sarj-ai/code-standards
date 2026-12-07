@@ -110,6 +110,10 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
             "def test_dispatch():\n    dispatcher = Mock(spec=Dispatcher)\n    recorder = Recorder()\n    dispatcher.apply = recorder.apply\n",
             id="specced-mock-receiver",
         ),
+        pytest.param(
+            "async def test_dispatch():\n    dispatcher = Dispatcher()\n    dispatcher.resolve = AsyncMock(wraps=dispatcher.resolve)\n",
+            id="grafted-wrapping-spy",
+        ),
     ],
 )
 def test_reports_proven_method_replacements(source: str) -> None:
@@ -479,4 +483,9 @@ def test_saved_original_restored_to_exact_member_in_finally_is_allowed() -> None
         finally:
             dispatcher.apply = original
     """
+    assert _check(source) == []
+
+
+def test_injected_wrapping_spy_is_not_a_graft() -> None:
+    source = "async def test_dispatch():\n    spy = Mock(spec_set=Dispatcher, wraps=Dispatcher())\n    await spy.resolve('a')\n"
     assert _check(source) == []

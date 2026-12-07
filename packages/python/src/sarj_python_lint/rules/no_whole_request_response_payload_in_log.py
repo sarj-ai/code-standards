@@ -172,8 +172,7 @@ class NoWholeRequestResponsePayloadInLog(Rule):
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         path = context.path
-        tree = context.tree
-        if tree is None:
+        if context.tree is None:
             return []
         calls = [node for node in context.nodes(ast.Call) if _is_logging_call(node)]
         if not calls:

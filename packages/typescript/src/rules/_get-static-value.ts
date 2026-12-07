@@ -7,7 +7,7 @@
  * rule's `ASTUtils.getStaticValue(node, scope)` calls go beyond.
  */
 
-import type { Node, Scope, TsVariable } from "../types.js";
+import type { ESTree, Node, Scope, TsVariable } from "../types.js";
 import { tsVariable } from "../types.js";
 
 type StaticValue = { readonly value: unknown; readonly optional?: true } | null;
@@ -133,7 +133,10 @@ function isBuiltinGlobal(variable: TsVariable | null): boolean {
 
 function canBeConsideredConst(variable: TsVariable): boolean {
   if (variable.defs.length !== 1) return false;
-  const definition = variable.defs[0] as unknown as { parent: { kind?: string } | null; type: string };
+  const definition = variable.defs[0] as unknown as {
+    parent: { kind?: ESTree.VariableDeclaration["kind"] } | null;
+    type: string;
+  };
   return Boolean(definition.parent && definition.type === "Variable" &&
     (definition.parent.kind === "const" || isEffectivelyConst(variable)));
 }

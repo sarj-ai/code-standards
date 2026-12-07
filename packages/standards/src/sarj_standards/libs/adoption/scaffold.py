@@ -248,8 +248,7 @@ def detect(
 ) -> Ecosystems:
     python_root = _override(root, python_dest) or _python_root(root)
     typescript_root = _override(root, typescript_dest) or _typescript_root(root)
-    explicit_swift_root = _validated_swift_override(root, swift_dest)
-    swift_root = explicit_swift_root or _swift_root(root)
+    swift_root = _validated_swift_override(root, swift_dest) or _swift_root(root)
     kotlin_root = _validated_mobile_override(root, kotlin_dest, language="Kotlin") or _kotlin_root(root)
     install_root = packagemanager.workspace_root(typescript_root, root) if typescript_root else None
     client = packagemanager.detect(install_root) if install_root else PackageManager.NPM
@@ -1028,8 +1027,7 @@ def _workflow_supports_mobile(path: Path, *, swift: bool, kotlin: bool) -> bool:
         parsed: object = parse_yaml(path.read_text(encoding="utf-8"))
     except OSError, yaml.YAMLError:
         return False
-    repository = path.parents[2]
-    source_checkout = (repository / "packages" / "standards" / "src" / "sarj_standards").resolve() == Path(
+    source_checkout = (path.parents[2] / "packages" / "standards" / "src" / "sarj_standards").resolve() == Path(
         __file__
     ).parents[2]
     jobs = manifest.table_field(manifest.as_table(parsed), "jobs")
@@ -1388,8 +1386,7 @@ def _plan_python(root: Path, plan: Plan, *, force: bool) -> None:
             plan.errors.append(f"cannot safely wire {pyproject}: {exc}")
             return
         document = manifest.as_table(parsed)
-        project = manifest.table_field(document, "project")
-        requires_python = project.get("requires-python")
+        requires_python = manifest.table_field(document, "project").get("requires-python")
         python_target = _python_target(document)
         if not _validate_python_project(pyproject, document, requires_python, python_target, plan):
             return
@@ -2685,8 +2682,7 @@ def _workflow_runs_standards_check(path: Path, *, source_checkout: bool) -> bool
 
 
 def _run_value_executes_standards_check(command: str, *, source_checkout: bool) -> bool:
-    logical = command.replace("\\\n", " ")
-    for line in logical.splitlines():
+    for line in command.replace("\\\n", " ").splitlines():
         lexer = shlex.shlex(line, posix=True, punctuation_chars=";&|")
         lexer.whitespace_split = True
         lexer.commenters = "#"
@@ -2878,8 +2874,7 @@ def _migrate_legacy_workflow_gate(path: Path) -> str | None:
 def _workflow_run_commands(value: object) -> tuple[str, ...]:
     if is_object_mapping(value):
         commands: list[str] = []
-        table = manifest.as_table(value)
-        for key, item in table.items():
+        for key, item in manifest.as_table(value).items():
             if key == "run" and isinstance(item, str):
                 commands.append(item)
             else:

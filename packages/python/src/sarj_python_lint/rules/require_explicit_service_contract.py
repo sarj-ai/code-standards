@@ -786,8 +786,7 @@ def _resolve_base(
     summary = project.class_for(unit, base)
     if summary is None:
         return None
-    stable = imports.resolved_qualified_name(base)
-    if stable != f"{summary.symbol.module}.{summary.symbol.name}":
+    if imports.resolved_qualified_name(base) != f"{summary.symbol.module}.{summary.symbol.name}":
         return None
     source_unit = project.source_unit(summary.symbol.module)
     if source_unit is None or source_unit.tree is None:

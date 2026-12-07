@@ -87,6 +87,22 @@
       "outcome": "Ship at WARNING. Suggest a named alias for repeated string literal domains, with an automatic replacement when one visible nongeneric alias preserves the full member set. Broader calibration remains pending."
     },
     {
+      "task": "rule-audit/typescript/no-open-status-comparison",
+      "family": "typescript",
+      "ruleId": "no-open-status-comparison",
+      "state": "complete",
+      "evidence": "Three source-verified Oxlint and tsrs replays covered 3,022 authored TypeScript files across cohorts of 1,438, 453 and 1,131 files. Warnings fell from 7/9/14 to 6/9/11 after identifying four additional provider wire fields. All 26 final warnings were true positives, including a seeded 20-hit sample with 15 locations absent from the prototype review. Eight provider near-misses and three executable examples cover the boundaries. Local source and cached dependency types supplied bounded coverage. Over 300 files, three alternating managed-engine runs per setting measured wall medians of 20.918 seconds with the rule off and 18.519 seconds at warning. Paired deltas ranged from -7.405 to +10.563 seconds on the shared VM.",
+      "outcome": "Ship at WARNING. Require a named literal union for owned open-string status members that drive literal comparisons. Qualify any later severity promotion after publication."
+    },
+    {
+      "task": "rule-audit/python/no-duplicate-type-alias",
+      "family": "python",
+      "ruleId": "no-duplicate-type-alias",
+      "state": "pending",
+      "evidence": "Platform python/ at dev 132ee92 has 356 module-level alias definitions with 16 structurally equal groups; 8 groups (17 definitions) also share a name. The rule reports the 9 later copies and all 9 are true duplicates (NonEmptyStr, Port, Mask, Milliseconds, ScenarioIdUUID, ScheduleConfigIdUUID, ReadOrganization, WriteOrganization). Differently named equal structures were not adopted because names such as GroupId and AccountId mark distinct domains.",
+      "outcome": "Ship SARJ644 at WARNING without autofix (new rules enter at warning by release policy; 9/9 supports promotion after a warning release): report a module-level alias equal in name and normalized structure to one in an earlier module of the project."
+    },
+    {
       "task": "rule-audit/python/no-nonlocal-statement",
       "family": "python",
       "ruleId": "no-nonlocal-statement",
@@ -101,6 +117,22 @@
       "state": "pending",
       "evidence": "A bounded lexical Oxlint predicate finds one reviewed structural ownership opportunity across 1,049 immutable private frontend source files. Sixty-three labeled RuleTester cases, three executable examples and a native consecutive-file/suppression/exit contract distinguish complete co-writes from independent writers and escaping setters. Four alternating fresh-process rounds measure rule-only and combined cost; redacted evidence and the 25 distinct audit questions are in packages/standards/benchmarks/state-consolidation-25-pass-20261115.json.",
       "outcome": "Ship at WARNING without autofix. Repeated local bookkeeping is proven; domain intent and runtime defects are not. An intentional mirrored-store control remains non-actionable advice, so reject error promotion. Preserve functional updaters, request identity, retained payloads and independent lifetimes. Broader field calibration remains pending."
+    },
+    {
+      "task": "rule-audit/python/no-per-call-client",
+      "family": "python",
+      "ruleId": "no-per-call-client",
+      "state": "pending",
+      "evidence": "Platform has 24 with items that enter an imported non-stdlib class; all 24 are clients, sessions or pools and 10 are in methods. Excluding HTTPX, the rule reports 3: two in the reviewed canary runner and one deliberate per-request generated client. Matching by class name found 109 sites, 43 of them factories, and was not adopted. 2026-12-06 promotion sample on platform dev 132ee927: all 3 warnings inspected as true positives (a per-request generated embedder client and the canary runner's generated client and LiveKit API).",
+      "outcome": "Promote SARJ634 to ERROR without autofix. Report an imported non-stdlib class constructed and entered by with inside a non-generator method; generators and module-level functions are composition roots and SARJ620 keeps HTTPX."
+    },
+    {
+      "task": "rule-audit/python/no-wide-interface",
+      "family": "python",
+      "ruleId": "no-wide-interface",
+      "state": "pending",
+      "evidence": "Platform has 573 ABC and Protocol declarations outside tests; width is median 1, p95 10, maximum 44. A limit of 12 reports 18. Judged from method lists, 17 mix at least two roles and one single-entity store is debatable. Consumer-subset and signature-type signals occur as often in a 4 to 6 method control group and were not adopted.",
+      "outcome": "Ship SARJ635 at WARNING without autofix. Count abstract methods on an ABC and all methods on a Protocol, with a method and its _many peer counted once. Continue calibration before promotion."
     },
     {
       "task": "rule-audit/python/numeric-literal-separators",
@@ -155,8 +187,8 @@
       "family": "python",
       "ruleId": "prefer-semantic-temporal-types",
       "state": "pending",
-      "evidence": "Focused cases distinguish instants from durations and cover stable native model providers plus rebound, shadowed, mutated and decorated provider near misses. Bounded immutable authoring samples and private motivating snapshots do not establish fleet-wide precision or recall; broader per-rule calibration remains pending. Private sources and identifying provenance remain local.",
-      "outcome": "Keep SARJ573 at WARNING without autofix. Review unit-bearing model fields for datetime or AwareDatetime instants and timedelta durations, preserving protocol-required numeric boundaries and serialized contracts. Complete broader calibration before considering severity promotion."
+      "evidence": "Platform python/ at dev 132ee92: resolving local, imported, type-statement and plain-assignment numeric aliases added 15 findings (DurationSeconds, Milliseconds, WebhookTimeoutMs). A first sample of 20 was 17/20: two Typer CLI options and one playback-offset timestamp_ms. After skipping Typer and Click option parameters and nanosecond units, a fresh sample of 20 durations was 19/20; the false one was a nanosecond helper, now excluded.",
+      "outcome": "Report numeric durations at ERROR and numeric or ISO string instants at WARNING, without autofix. Migration must keep published JSON: a Pydantic timedelta serializes as ISO 8601 by default."
     },
     {
       "task": "rule-audit/python/no-eager-asyncio-task-fanout",
@@ -197,6 +229,22 @@
       "state": "pending",
       "evidence": "Fifty labeled cases and three standalone tests cover import aliases, loop factories, walrus, owned sets/dicts/comprehensions, closure containers in event callbacks, done callbacks, returned/handed-off/TaskGroup tasks, shadowing, reflection, Ruff RUF006 ownership, SARJ536 precedence and suppression. One private application snapshot of 2,481 Python files produced 18 findings; every finding was inspected and one false positive (a coroutine absorbing its own failures) was fixed, leaving 17 true positives. A seeded sample of 12 unreported stored tasks were all observed. History replay matched one earlier fix that joined an owned background-task set. Private sources and identifiers are not recorded. 2026-11-15 separate severity review: see packages/standards/benchmarks/warning-severity-review-20261115.json. Recognition and autofix boundaries are preserved; native corpus findings match after severity normalization. Field-calibration completion is not claimed.",
       "outcome": "Promote to ERROR under the reviewed source policy. A bounded native provenance/control-flow check identifies blocking event-loop work, an unsettled owned lifecycle, an ineffective failure guard, an unobserved task outcome or an invalid SQL format call. Existing exclusions and precise suppressions remain available. Broader field calibration retains its existing state."
+    },
+    {
+      "task": "rule-audit/python/prefer-shared-nonempty-str",
+      "family": "python",
+      "ruleId": "prefer-shared-nonempty-str",
+      "state": "pending",
+      "evidence": "Platform python/ at dev 132ee92 has 184 str fields with min_length=1, 71 with no other constraint. A first sample of 20 was 13/20: strip validators, identifiers and phone_number, which has its own validating type. After skipping other Annotated metadata, id names and names matching a project alias, the rule reports 46 and a fresh sample of 20 was 18/20 (a repr=False token that wants SecretStr and an email field).",
+      "outcome": "Ship SARJ645 at WARNING without autofix (new rules enter at warning by release policy; 18/20 supports promotion after a warning release). The message names a shared alias found by structure, or asks for one NonEmptyStr alias."
+    },
+    {
+      "task": "rule-audit/python/prefer-url-field-type",
+      "family": "python",
+      "ruleId": "prefer-url-field-type",
+      "state": "pending",
+      "evidence": "Platform python/ at dev 132ee92 has 119 str URL-named fields; 101 are on Pydantic models. Pydantic 2.14.4 accepts a Python str for HttpUrl under strict config, adds a trailing slash to bare hosts and returns a Url object. A random sample of 20 of the 91 findings was 18/20 true (a SIP uri and an OAuth redirect_url); redirect_url is now exempt with redirect_uri and DSN names.",
+      "outcome": "Ship SARJ643 at WARNING without autofix (new rules enter at warning by release policy; the 18/20 sample supports promotion after a warning release): report str model fields named url, uri, *_url or *_uri and recommend HttpUrl, AnyWebsocketUrl, AnyUrl or a project alias, or a NewType for relative paths."
     },
     {
       "task": "rule-audit/python/require-hidden-settings-input",
@@ -503,14 +551,6 @@
       "outcome": "Stage SARJ489 at warning severity without autofix. Only closed private native regex/string transformations with identical signatures and bodies in one authored module qualify. Patterns and caller order remain unchanged; unknown effects, escaping references, rebinding, patch targets and independent contracts are retained. Require a manual change that reduces total maintained code and wiring; finite calibration does not establish universal precision. Promotion follow-up 2026-10-12: Enable the supported default at ERROR in Python 1.32.0 / TypeScript 16.7.0 / Standards 8.51.0. Consolidate supported adjacent handlers, closed native transformations or redundant record forwarders. Namespace/frame access, escaping references, provider mutation and independent extension contracts are excluded; manual edits preserve intentional seams. No unsafe autofix; preserve intentional contracts with the documented alternative or exact reasoned exception."
     },
     {
-      "task": "rule-audit/python/repeated-unimplemented-test-contract",
-      "family": "python",
-      "ruleId": "repeated-unimplemented-test-contract",
-      "state": "complete",
-      "evidence": "Focused generic tests and executable documentation cover matching and near-miss contracts, malformed/generated source and suppression. Fresh isolated calibration selects 2,650 Python files across two immutable consumer snapshots in 12 batches of at most 250 files. 5 pattern matches were individually inspected; no duplicate or observed predicate-violation findings. Private source, identities, revisions and digests remain owner-only. Independent or dynamic contracts and total abstraction/wiring savings require manual review; measured corpus precision is bounded evidence. Strict types, formatting and selected analyzer dogfood pass. Forty focused cases include parent/MRO hooks, imported namespace rebinding, quoted type references, method-object identity and aliased builtins.super dispatch; all five corpus matches survive those exclusions and cover 25 repeated fail-fast operations. A separate 250-file, 2,695,549-byte panel compared 138 preexisting rules (with the SARJ443 extension retained) with 142 combined rules in four fresh-process runs per mode. Warm medians were 54.540s baseline and 59.657s combined (+9.38%); combined warm runs ranged 55.976–62.459s under concurrent verification. First measured runs were 54.487s and 52.844s. Imports were excluded, filesystem caches were warm, and these load-sensitive measurements predate the final conservative generic-record exclusion. Per-mode diagnostic digests were stable. This is bounded authoring evidence, not an exact final-source or fleet-wide performance claim. Follow-up 2026-10-12 additional thirty-pass campaign: Five judge rounds review strict typing and maintainability admission; bounded native WARNING tiers preserve runtime special signatures, source-visible model effects, variance/Self and frame/regex lifetime where relevant. Exact verification, corpus controls, sampling, performance and CI gate evidence is recorded in packages/python/benchmarks/error-promotion-next-30-passes.json.",
-      "outcome": "Stage SARJ490 at warning severity without autofix. Only identical typed bare fail-fast implementations of the same resolved abstract operation qualify. Configured behavior, differing defaults, messages, syncness, generators, method identity, MRO and subclass hooks remain leaf-owned. Require a manual change that reduces total maintained code and wiring; finite calibration does not establish universal precision. Promotion follow-up 2026-10-12: Enable the supported default at ERROR in Python 1.33.0 / TypeScript 16.8.0 / Standards 8.52.0. Closed test fake implementations repeat identical typed bare NotImplementedError operations from one ABC; share a typed strict base only when it reduces total code and preserves independent extension contracts. No unsafe autofix or universal semantic-precision claim; preserve required contracts with the documented alternative or reasoned exact-code exception."
-    },
-    {
       "task": "rule-audit/python/require-injectable-retry-sleep",
       "family": "python",
       "ruleId": "require-injectable-retry-sleep",
@@ -539,7 +579,7 @@
       "family": "python",
       "ruleId": "no-test-method-grafting",
       "state": "complete",
-      "evidence": "Five review passes covered pytest setup, collaborator fidelity, rule ownership, imported provenance, false-positive boundaries, and developer experience. The combined rule and CLI integration suite passes 132 cases. The pinned isolated calibration selected 668 tracked pytest files and 7,884,226 bytes across two private local Git corpora in four fresh-process batches capped at 250 files. All three preliminary method findings were inspected as legitimate captured-original spies or saved-original restorations; precise exemptions remove them without suppressing unrelated replacements. The retained corpus has zero method-graft findings. Exact-head validation of the motivating change reproduces both resolved dispatcher grafts. Source and corpus identities remain private. Unknown external type aliases intentionally remain unreported. Final contract regressions distinguish boolean create_autospec spec_set policy from unittest Mock spec_set contract overrides, including keyword order and explicit None; custom class creation is left unreported. Standardized EvaluationCase evaluation covers 65 labeled inputs (26 true positives, 39 true negatives), with zero false positives, false negatives, or duplicate locations; multi-file import cases are covered separately by pytest. Three-run fresh-process medians over the same pinned corpus were 36.143 seconds for the unchanged 108-rule baseline, 38.778 seconds for the 110-rule combined runner, and 11.843 seconds for the candidate pair alone; combined slowdown was 1.073x, within the default 1.25x budget. Median batch peak RSS was 461.31 MiB baseline and 468.64 MiB combined. Filesystem caches were not flushed; timings are local and load-sensitive. Captured pins and raw reports remain in the private evaluation boundary. Reproduce focused checks with packages/python/.venv/bin/pytest -q packages/python/tests/rules/test_no_test_method_grafting.py packages/python/tests/rules/test_no_mocked_pydantic_value_object.py packages/python/tests/test_test_quality_rule_integration.py; verify the repository with make verify. Use maintain rules evaluate --scope corpus with the verified corpus manifest and owner-readable private overlay to reproduce live calibration. These authoring measurements used the earlier 108-rule baseline; current-main integration is checked separately after assigning unclaimed diagnostic codes. Current-main port passes 140 focused and CLI checks, including eight exception/pattern capture regressions. The helper uses the existing unit_or_source API rather than modifying the project-index prefilter; all 131 current Python rules report zero helper/test diagnostics, and Ruff and BasedPyright pass. A current-main candidate-only pass reverified the unchanged private pins and retained the same five reviewed model-data locations and zero graft findings across all 668 files and four fresh-process batches. Additional strict-policy campaign (2026-10-13): pass 4 of 30 is error. Require a scoped patch or declared callback seam for source-resolved methods in tests; preserve intentional interception with an exact exception. Reproducible final calibration, judge and performance evidence is recorded in packages/python/benchmarks/error-promotion-third-30-passes.json.",
+      "evidence": "Five review passes covered pytest setup, collaborator fidelity, rule ownership, imported provenance, false-positive boundaries, and developer experience. The combined rule and CLI integration suite passes 132 cases. The pinned isolated calibration selected 668 tracked pytest files and 7,884,226 bytes across two private local Git corpora in four fresh-process batches capped at 250 files. All three preliminary method findings were inspected as legitimate captured-original spies or saved-original restorations; precise exemptions remove them without suppressing unrelated replacements. The retained corpus has zero method-graft findings. Exact-head validation of the motivating change reproduces both resolved dispatcher grafts. Source and corpus identities remain private. Unknown external type aliases intentionally remain unreported. Final contract regressions distinguish boolean create_autospec spec_set policy from unittest Mock spec_set contract overrides, including keyword order and explicit None; custom class creation is left unreported. Standardized EvaluationCase evaluation covers 65 labeled inputs (26 true positives, 39 true negatives), with zero false positives, false negatives, or duplicate locations; multi-file import cases are covered separately by pytest. Three-run fresh-process medians over the same pinned corpus were 36.143 seconds for the unchanged 108-rule baseline, 38.778 seconds for the 110-rule combined runner, and 11.843 seconds for the candidate pair alone; combined slowdown was 1.073x, within the default 1.25x budget. Median batch peak RSS was 461.31 MiB baseline and 468.64 MiB combined. Filesystem caches were not flushed; timings are local and load-sensitive. Captured pins and raw reports remain in the private evaluation boundary. Reproduce focused checks with packages/python/.venv/bin/pytest -q packages/python/tests/rules/test_no_test_method_grafting.py packages/python/tests/rules/test_no_mocked_pydantic_value_object.py packages/python/tests/test_test_quality_rule_integration.py; verify the repository with make verify. Use maintain rules evaluate --scope corpus with the verified corpus manifest and owner-readable private overlay to reproduce live calibration. These authoring measurements used the earlier 108-rule baseline; current-main integration is checked separately after assigning unclaimed diagnostic codes. Current-main port passes 140 focused and CLI checks, including eight exception/pattern capture regressions. The helper uses the existing unit_or_source API rather than modifying the project-index prefilter; all 131 current Python rules report zero helper/test diagnostics, and Ruff and BasedPyright pass. A current-main candidate-only pass reverified the unchanged private pins and retained the same five reviewed model-data locations and zero graft findings across all 668 files and four fresh-process batches. Additional strict-policy campaign (2026-10-13): pass 4 of 30 is error. Require a scoped patch or declared callback seam for source-resolved methods in tests; preserve intentional interception with an exact exception. Reproducible final calibration, judge and performance evidence is recorded in packages/python/benchmarks/error-promotion-third-30-passes.json. 2026-12-06: `store.upsert = AsyncMock(wraps=store.upsert)` was treated as preserving the original and passed every rule; a mock that wraps the method it replaces is now a graft. Platform findings are unchanged at 2.",
       "outcome": "Promote the default to ERROR under the explicitly requested strict policy. Require a scoped patch or declared callback seam for source-resolved methods in tests; preserve intentional interception with an exact exception. Preserve reasoned exact exceptions; no autofix."
     },
     {
@@ -1241,8 +1281,8 @@
       "family": "python",
       "ruleId": "prefer-str-enum",
       "state": "complete",
-      "evidence": "Three independent reviews ran the original 278 focused cases and scanned up to 8,249 tracked local Python files plus a normalized 443-file Pygments, packaging, and pytest corpus. The original matcher produced 18 broad-fleet findings and 14 popular-corpus findings, including false positives for open plugin and platform vocabularies, already-Literal producers, pure inequality, non-exhaustive matches, shadowed builtins, and constructor forwarding. Post-change validation ran 242 rule cases, 248 combined rule and CLI-severity cases, the 7,316-test Python suite, strict BasedPyright, and dogfood across 93 rules and 456 source files. The final matcher retained three manually confirmed local rejecting dispatches, produced zero popular-corpus findings, and cut the popular-corpus runtime by more than half after a rejection-aware lexical gate and linear dominance scan.",
-      "outcome": "Promoted SARJ006 to error and added uppercase constant membership guards as explicit closed-set evidence. Class fields still require a provenance-safe builtin str annotation plus an associated sibling choice collection; open, external, wire-bound, generated, already-Literal, and suppressed cases abstain. The remedy permits either StrEnum or a named Literal without autofix."
+      "evidence": "Three independent reviews ran the original 278 focused cases and scanned up to 8,249 tracked local Python files plus a normalized 443-file Pygments, packaging, and pytest corpus. The original matcher produced 18 broad-fleet findings and 14 popular-corpus findings, including false positives for open plugin and platform vocabularies, already-Literal producers, pure inequality, non-exhaustive matches, shadowed builtins, and constructor forwarding. Post-change validation ran 242 rule cases, 248 combined rule and CLI-severity cases, the 7,316-test Python suite, strict BasedPyright, and dogfood across 93 rules and 456 source files. The final matcher retained three manually confirmed local rejecting dispatches, produced zero popular-corpus findings, and cut the popular-corpus runtime by more than half after a rejection-aware lexical gate and linear dominance scan. Platform python/ at dev 132ee92 (lane 02, 2026-12-06): all 10 literal-only return and unguarded fixed-lookup findings were true, including two turn-bucket helpers returning first, 2-3 and 4+ that the widened token pattern now admits.",
+      "outcome": "Literal-only string returns and unguarded fixed-mapping lookups are ERROR together with rejecting dispatch and sibling choice collections; fields compared with fixed tokens remain WARNING."
     },
     {
       "task": "rule-audit/python/prefer-struct-over-namedtuple",
@@ -2729,7 +2769,7 @@
       "family": "python",
       "ruleId": "prefer-required-constructor-parameters",
       "state": "complete",
-      "evidence": "Ten independent reviews drove class-suite and descriptor coverage plus scoped, definition-order-aware overload provenance. All 70 labeled fixtures (40 matching, 30 nonmatching) pass without duplicate locations; 139 focused interaction tests cover exclusions, required nullable choices, exact suppression, alias selection, diagnostic precedence, and mutations during default evaluation. Final pinned evaluation scans 2,571 files / 24,865,646 bytes in 13 isolated batches: all four candidate and combined runs retain exactly the previous 403 advisory locations with zero duplicates. A fresh corpus pass after the final scope correction and rebase confirms identical locations and reverified pins. The earlier deterministic inspection of 46 unchanged matches remains applicable: at least 36 were deliberate valid defaults and no correctness defect was established. Fresh-process first-run/warm-median seconds are baseline 4.294/3.138, candidate 5.737/6.001, nearby 6.839/6.865, and combined 7.507/7.152; maximum worker RSS is 87,031,808 bytes. OS caches were not flushed. These selected-rule measurements do not establish a full-runner speedup. Authored __init__ definitions are the supported scope; assigned/generated signatures and arbitrary interprocedural mutation are not inferred, while ambiguous or escaped overload provenance conservatively retains the warning.",
+      "evidence": "Ten independent reviews drove class-suite and descriptor coverage plus scoped, definition-order-aware overload provenance. All 70 labeled fixtures (40 matching, 30 nonmatching) pass without duplicate locations; 139 focused interaction tests cover exclusions, required nullable choices, exact suppression, alias selection, diagnostic precedence, and mutations during default evaluation. Final pinned evaluation scans 2,571 files / 24,865,646 bytes in 13 isolated batches: all four candidate and combined runs retain exactly the previous 403 advisory locations with zero duplicates. A fresh corpus pass after the final scope correction and rebase confirms identical locations and reverified pins. The earlier deterministic inspection of 46 unchanged matches remains applicable: at least 36 were deliberate valid defaults and no correctness defect was established. Fresh-process first-run/warm-median seconds are baseline 4.294/3.138, candidate 5.737/6.001, nearby 6.839/6.865, and combined 7.507/7.152; maximum worker RSS is 87,031,808 bytes. OS caches were not flushed. These selected-rule measurements do not establish a full-runner speedup. Authored __init__ definitions are the supported scope; assigned/generated signatures and arbitrary interprocedural mutation are not inferred, while ambiguous or escaped overload provenance conservatively retains the warning. 2026-12-06: the nullable first-party ABC or Protocol branch moved to SARJ751 no-nullable-collaborator so it can be promoted separately; platform findings drop from 205 to 182.",
       "outcome": "Ship as an architectural warning only: require explicit constructor choices while allowing required nullable domain values. Intentional framework and public-library defaults remain suppressible with a reason. No autofix or general error promotion is justified by this evaluation."
     },
     {
@@ -3121,8 +3161,8 @@
       "family": "python",
       "ruleId": "prefer-typed-settings-field",
       "state": "pending",
-      "evidence": "Fifty labeled cases:18 expected advisories and32 valid controls. Enum/NewType defaults, URL schemes, exact zero bounds, optional/constrained types, ClassVar metadata and settings provenance are covered. The frozen replay contains13 settings-field advisories requiring contract review. The unchanged calibration corpus contains 50 content-pinned files / 639,913 bytes across repository, Pydantic, pytest and private linked-source samples, replayed in fresh processes capped at 250 files. Initial paired measurements against a control with the eight affected rules disabled showed about 17% warm overhead and 2% peak-RSS overhead; prior warm measurements varied 8–26%. These are historical control measurements, not an unchanged shipped-registry comparison. The PR records refreshed complete-base-versus-candidate measurements after cohort integration. Private source, paths and identifying pins remain outside public artifacts. This finite sample does not establish whole-project recall or fleet performance. Field-boundary follow-up adds ClassVar/import-alias,Final,private-attribute,model_config and definition-unit controls. Ordinary public fields remain actionable;typing aliases are traversed with cycle guards. Final annotations are conservatively excluded.",
-      "outcome": "Ship SARJ530 at WARNING without autofix. Retain proven nominal/enum domains, appropriate Pydantic URL types and standard positive/nonnegative types. Field names alone do not prove IDs, secrets or closed choices. Preserve aliases, accepted environment inputs, optionality and SDK conversion; avoid blanket strict mode. Advice is restricted to declared data fields;class metadata and private attributes retain their existing contracts."
+      "evidence": "Platform python/ at dev 132ee92: bounded aliases (type Count = Annotated[int, Field(ge=0)] under Optional, imported and plain-assignment aliases) and provider identifier ints were the two false-positive classes from earlier samples and now abstain. Name tokens measured on 757 record int/float fields: count 20/20, size and bytes 11/11, index 17/17, attempt and retries 20/20, page 15/15, limit 20/20, total 17/17 on int, num 20/20, tokens 20/20; length failed on negative_trigger_length and samples on lag_samples, so signed and temporal tokens are excluded. A random sample of 20 error findings was 19/20 true; the false one was total_duration, now excluded with temporal tokens. 299 count-like int function parameters in 98 files were measured and not checked.",
+      "outcome": "Report count-like plain int fields in models, dataclasses, NamedTuples and TypedDicts, and Field(ge=0), Field(gt=0) or int Field(ge=1) lower bounds on model fields, at ERROR; the bound rewrite is a safe autofix when the standard type is importable without a new import. Other numeric-domain and token-default advice stays at WARNING."
     },
     {
       "task": "rule-audit/python/no-redundant-local-alias",
@@ -3245,14 +3285,6 @@
       "outcome": "Ship SARJ534 at WARNING without autofix. Prefer returning actually validated domain values; do not merely rename TypeGuard to TypeIs or insert casts. Preserve indispensable low-level refinements with an explained exact-code exception."
     },
     {
-      "task": "rule-audit/python/prefer-typed-mapping-get",
-      "family": "python",
-      "ruleId": "prefer-typed-mapping-get",
-      "state": "pending",
-      "evidence": "Known Any/object/JsonValue string mappings, unchecked JSON, local returns, aliases and chained reads have paired controls. Precise maps, TypedDicts, raw normalization callbacks and unproven receivers retain their documented boundaries. The pinned pre-integration record packages/python/benchmarks/typed-python-boundaries.json covers five affected rules with 111 valid labeled cases (51 TP, 60 TN, zero inspected FP/FN) and three explicit malformed-source rejections. Its repeated cold/warm measurements retain their historical source frame; they are not fleet-recall or combined-current-engine performance claims. Private source and identifying pins remain private. Broader field calibration remains pending. Integrated native validation passes all 43 module cases. A deterministic stratified review of the largest warning cluster spans all twelve affected source paths; no safe automatic change to missing-field, default or runtime shape contracts was established. Autofix remains unavailable; broader field calibration remains pending. HTTP scalar coercion and explicitly typed SDK metadata conditions now have native positive, transport/normalization, alias/shadow, mutation and malformed boundaries. Same-input 174-file native evaluation retains all 283 prior diagnostic rows as a privacy-safe multiset and adds 19 expected rows; private fingerprint collisions prevent a claim of unique per-file identity retention. Source-owned shared import and dominance facts are reused. Prototype measurements remain historical after API integration; complete final-engine measurements and independent review remain required.",
-      "outcome": "Ship SARJ535 at WARNING without autofix. Validate external data into named models and use precise trusted internal contracts. Preserve typed get calls and review missing-field/default behavior manually; field calibration remains pending. Keep WARNING with no autofix. Preserve scalar grammar, fallback precedence, defaults and truthiness when introducing a named contract; no generic attribute-name or TypeVar ban is included."
-    },
-    {
       "task": "rule-audit/python/prefer-optional-composite",
       "family": "python",
       "ruleId": "prefer-optional-composite",
@@ -3281,8 +3313,8 @@
       "family": "python",
       "ruleId": "no-recording-store",
       "state": "pending",
-      "evidence": "2026-10-28 bounded SQL/model review. Focused examples and regressions cover source-visible get/upsert contracts, recording implementations, value construction, delegated spies, unknown effects, and exact suppressions. The shared immutable 35-file comparison against published 8.147.0 reports 71 reviewed additions, zero removals or duplicates, and six repaired false-positive controls clear across the affected owners. These aggregate observations are not per-rule precision or recall estimates. Broader field calibration remains pending. Fresh-context ten-pass follow-up 2026-10-29: paired probes cover recording collection/receiver ownership and source-visible constructor effects while preserving delegated or unknown persistence behavior. Existing severity/autofix and calibration state are retained; bounded synthetic and fixture evidence does not establish field precision, recall or fleet performance.",
-      "outcome": "SARJ544: Stage at WARNING without autofix. Prefer isolated PostgreSQL fixtures for recording-only persistence doubles; preserve real delegation, SQL-backed stores, and unsupported contracts. Full campaign completion is not claimed."
+      "evidence": "2026-10-28 bounded SQL/model review. Focused examples and regressions cover source-visible get/upsert contracts, recording implementations, value construction, delegated spies, unknown effects, and exact suppressions. The shared immutable 35-file comparison against published 8.147.0 reports 71 reviewed additions, zero removals or duplicates, and six repaired false-positive controls clear across the affected owners. These aggregate observations are not per-rule precision or recall estimates. Broader field calibration remains pending. Fresh-context ten-pass follow-up 2026-10-29: paired probes cover recording collection/receiver ownership and source-visible constructor effects while preserving delegated or unknown persistence behavior. Existing severity/autofix and calibration state are retained; bounded synthetic and fixture evidence does not establish field precision, recall or fleet performance. 2026-12-06 widening on platform dev 132ee927: the previous predicate (a contract declaring get and upsert, straight-line recording) reported 0 while tests declare 110 Recording* and 28 InMemory* classes; 15 store doubles read by hand await, branch on injected errors or keep dicts. The widened predicate requires a Psql* or Postgres* direct subclass of the contract (or of a test-local base's first base) and a collection built in __init__ and mutated by another method, exempting real-store subclasses and delegating spies. It reports 40; a random sample of 20 was 20 true.",
+      "outcome": "Promote SARJ544 to ERROR without autofix. Report test doubles of PostgreSQL-backed contracts that record calls or keep rows in memory; recommend the real store, or an injected Mock(spec_set=PsqlStore, wraps=store) spy when the interaction matters."
     },
     {
       "task": "rule-audit/python/prefer-application-model-joins",
@@ -3785,14 +3817,6 @@
       "outcome": "SARJ580: Introduce WARNING without autofix. Review locally called plain synchronous helpers that only raise builtin ValueError with an unchanged parameter or literal; preserve methods, decorators, callbacks, generic helpers and computed messages. No consumer activation or severity promotion is included."
     },
     {
-      "task": "rule-audit/python/prefer-pydantic-field-bounds",
-      "family": "python",
-      "ruleId": "prefer-pydantic-field-bounds",
-      "state": "pending",
-      "evidence": "Focused executable boundaries, native positive/negative/malformed cases and same-input baseline/candidate measurements are retained. Only a plain integer field and one pure literal range guard qualify; cross-field validation, floats, transforms, custom errors, hooks and existing metadata remain allowed. Natural calibration produced no new hits and does not establish broad precision or recall.",
-      "outcome": "SARJ582: WARNING without autofix. Prefer declarative field bounds after reviewing default validation, error timing, location and ordering. No model-validator ban, severity promotion or consumer activation is included."
-    },
-    {
       "task": "rule-audit/typescript/prefer-zod-field-bounds",
       "family": "typescript",
       "ruleId": "prefer-zod-field-bounds",
@@ -3829,8 +3853,8 @@
       "family": "python",
       "ruleId": "prefer-named-literal-alias",
       "state": "pending",
-      "evidence": "Executable cases cover inline multi-member Literal annotations in parameters, returns, variables and nested unions, and accept type aliases, single-member discriminator tags, runtime casts, foreign Literal names and exact suppressions. A bounded isolated corpus sample found only inspected true positives; fleet-wide precision is not established.",
-      "outcome": "Stage SARJ586 at WARNING without autofix: name each multi-member Literal domain once with a type alias and reuse it. Promotion requires a separate change after a warning release."
+      "evidence": "Platform python/ at dev 132ee92 has 60 production inline multi-member string Literal domains that repeat; the rule reported 37 because it counted repeats only inside one module. Counting production inline domains across the distribution and its declared dependencies reports 78 including tests; a random sample of 20 was 20/20 true, and a sample of the previous misses was 20/20. Alias-to-alias and alias-to-enum advice was not resampled.",
+      "outcome": "Report repeated inline Literal domains at ERROR without autofix; keep duplicate alias and enum advice at WARNING."
     },
     {
       "task": "rule-audit/python/pytest-test-size-budget",
@@ -3965,8 +3989,8 @@
       "family": "python",
       "ruleId": "prefer-itertools-batched",
       "state": "pending",
-      "evidence": "An immutable baseline of 1,371 Python files produced 3 findings, all inspected as true positives, with zero inspected false positives. Across 52 labeled files this rule yielded 9 TP, 0 FP, 0 FN and 43 TN, with zero duplicate findings. Immutable corpus evaluation took 30.931s and the 52-file labeled evaluation 2.921s. Three alternating fresh-process pairs on six representative files compared one unchanged control rule with and without both additions: first-analysis medians 0.180/0.463s, repeated-analysis medians 0.135/0.429s, and median process peaks 42.9/45.7 MiB. These selected-rule shared-host measurements do not establish whole-repository or fleet performance.",
-      "outcome": "Ship at WARNING without autofix. Prefer itertools.batched for repeated range-step/slice-width chunking; review tuple-dependent consumers. Keep other offset uses, rebinding, nested captures and unsupported shapes outside the detector. Skip declared pre-3.12 targets and omit strict=False in Python 3.12 advice."
+      "evidence": "The platform Python corpus at 132ee927 yielded 8 warnings before this change: 3 true positives on lists and 5 false positives on an array('h') return value, bytes attributes and locals, and a str whose substrings were the point. Requiring list, tuple or Sequence evidence for every binding leaves 3 findings, all inspected as true positives, with 0 false positives.",
+      "outcome": "Promote to ERROR without autofix. Report only names proven to be lists or tuples; skip attribute chains, unannotated parameters and other values because str, bytes, array and ndarray slices keep their type while batched yields tuples."
     },
     {
       "task": "rule-audit/python/prefer-direct-iteration",
@@ -4029,8 +4053,8 @@
       "family": "python",
       "ruleId": "no-per-call-http-client",
       "state": "pending",
-      "evidence": "A platform and banking dev corpus yielded 11 warnings, all inspected as true positives: OAuth token exchange and refresh, workload-identity metadata fetches, per-request health checks and an MCP request helper. The new site in platform #14678 is caught. One known miss: a function that rebinds the same name for a second with block is skipped.",
-      "outcome": "Ship SARJ620 at WARNING without autofix. Report httpx AsyncClient or Client opened in with/async with inside an ordinary function and used only to send requests there; skip escaped clients, generator functions and tests. Continue calibration before promotion."
+      "evidence": "A platform and banking dev corpus yielded 11 warnings, all inspected as true positives: OAuth token exchange and refresh, workload-identity metadata fetches, per-request health checks and an MCP request helper. The new site in platform #14678 is caught. One known miss: a function that rebinds the same name for a second with block is skipped. 2026-12-06 promotion sample on platform dev 132ee927: all 9 warnings inspected, 8 true positives and 1 false positive, an alru_cache(maxsize=1) module function that fetches once per process. Functions decorated with functools.cache, functools.lru_cache or async_lru.alru_cache are now skipped, leaving 8 of 8 true positives.",
+      "outcome": "Promote SARJ620 to ERROR without autofix. Report httpx AsyncClient or Client opened in with/async with inside an ordinary function and used only to send requests there; skip escaped clients, generator functions, cached functions and tests."
     },
     {
       "task": "rule-audit/python/no-per-call-type-adapter",
@@ -4047,14 +4071,6 @@
       "state": "pending",
       "evidence": "Platform and banking dev snapshots yield 308 and 60 warnings: 179 model, 84 before or plain and 75 field validator decorators, matching every grep-located decorator, plus 30 class fields with inline validator metadata, all reviewed as true positives. Messages name the kind-specific remedy; 10 model validators that only test which optional fields are set get the required-field union remedy.",
       "outcome": "Ship SARJ618 at WARNING without autofix. Report import-proven Pydantic validator decorators so invariants move into Literal, Enum, constrained, Annotated or discriminated field types. Continue calibration before promotion."
-    },
-    {
-      "task": "rule-audit/python/no-isinstance-type-error-guard",
-      "family": "python",
-      "ruleId": "no-isinstance-type-error-guard",
-      "state": "pending",
-      "evidence": "Reproduced the review-flagged native runtime guard in a pinned platform pull request. Platform and banking dev snapshots yield 87 and 24 warnings, all reviewed with zero false positives, including TypeIs helpers imported under TYPE_CHECKING and a message assignment before the raise. 29 findings name the guarded parameter. Generated SDK and client sources stay silent.",
-      "outcome": "Ship SARJ619 at WARNING without autofix. Report builtin TypeError raised last on the failure branch of an isinstance or issubclass check, an elif chain's final else, or a wildcard case after class patterns. Continue calibration before promotion."
     },
     {
       "task": "rule-audit/typescript/require-branded-id-schema",
@@ -4103,6 +4119,78 @@
       "state": "pending",
       "evidence": "An in-process FastAPI fixture returned success while retaining the old value after an explicit null. The pinned Python gates passed the broken fixture. SARJ631 found both direct null-filtering variants and left three valid controls and 57 consumer router files clean. The two missed variants used an intermediate mapping or exclude_defaults.",
       "outcome": "Stage SARJ631 as a warning with a manual repair for direct JSON Merge Patch updates on plain local Pydantic models. Keep broader calibration pending."
+    },
+    {
+      "task": "rule-audit/python/no-dict-literal-from-dict",
+      "family": "python",
+      "ruleId": "no-dict-literal-from-dict",
+      "state": "pending",
+      "evidence": "The platform Python corpus yielded 7 findings. All 7 were reviewed as true positives, with 0 false positives.",
+      "outcome": "Ship SARJ633 at WARNING."
+    },
+    {
+      "task": "rule-audit/python/no-fixed-message-property-on-model",
+      "family": "python",
+      "ruleId": "no-fixed-message-property-on-model",
+      "state": "pending",
+      "evidence": "The platform Python corpus at 0fca162d yielded 54 findings. All 54 were reviewed as true positives, with 0 false positives.",
+      "outcome": "Ship SARJ632 at WARNING."
+    },
+    {
+      "task": "rule-audit/python/no-collaborator-factory-parameter",
+      "family": "python",
+      "ruleId": "no-collaborator-factory-parameter",
+      "state": "pending",
+      "evidence": "Platform dev 132ee927 has 67 production constructor parameters typed Callable[[], X] or type[X] or named *_factory, *_cls or *_class. Read by hand: 24 clocks, sleeps and value producers, 22 callbacks, predicates and getters, 10 factories whose product varies, 4 lazy or cycle-breaking factories, 5 called per operation and 2 called once. The rule reports 5, all true positives: four clients or STS sessions entered per operation (including model_catalog/model_probe.py client_factory) and one LiveKit room built once in __init__. The two missed findings take arguments or are not entered by with.",
+      "outcome": "Ship SARJ750 at WARNING without autofix. Report a zero-argument factory constructor parameter called once in __init__ into self, or stored on self and entered as a with item by another method; skip value products, tests and test support. Promote after a warning release."
+    },
+    {
+      "task": "rule-audit/python/no-raising-protocol-method",
+      "family": "python",
+      "ruleId": "no-raising-protocol-method",
+      "state": "pending",
+      "evidence": "Platform dev 132ee927 has 3 production Protocols and 1 test Protocol with methods whose body is raise NotImplementedError. The rule reports all 6 methods in them, all true positives; the safe fix replaces the raise with an ellipsis.",
+      "outcome": "Ship SARJ752 at WARNING with a safe autofix. Recommend an ABC with abstractmethod when every method of the Protocol raises. Promote after a warning release."
+    },
+    {
+      "task": "rule-audit/python/no-nullable-collaborator",
+      "family": "python",
+      "ruleId": "no-nullable-collaborator",
+      "state": "pending",
+      "evidence": "Platform dev 132ee927 has 45 production parameters typed Service, Store, Client or Runner | None; read by hand, 33 stand for a disabled feature a null-object implementation would absorb (43 of 54 None branches), 4 are lazy fallbacks, 4 are meaningful absences and 4 are other. In integration create_app the None and sentinel forms need 8 and 5 identity checks across 3 files, and no absent case changes route registration. The rule reports 92; a random sample of 20 was 18 true. Both false positives are a data model behind a first-party base and a one-shot handle.",
+      "outcome": "Ship SARJ751 at WARNING without autofix and recommend a disabled implementation of the contract. Next narrowing: follow first-party bases transitively for data types. Promote after a warning release."
+    },
+    {
+      "task": "rule-audit/python/no-unimplemented-test-double",
+      "family": "python",
+      "ruleId": "no-unimplemented-test-double",
+      "state": "pending",
+      "evidence": "Platform dev 132ee927 tests have 89 classes with two or more methods raising NotImplementedError, over 65 contracts and 612 stubs; strict all-raising bases are what retired SARJ490 asked authors to share. The rule reports 65; a random sample of 20 was 20 true.",
+      "outcome": "Ship SARJ753 at WARNING without autofix, replacing retired SARJ490. Recommend create_autospec(Contract, instance=True, spec_set=True). Promote after a warning release."
+    },
+    {
+      "task": "rule-audit/python/no-call-recording-double",
+      "family": "python",
+      "ruleId": "no-call-recording-double",
+      "state": "pending",
+      "evidence": "Of 110 Recording* and 28 InMemory* platform test classes, 103 only record calls and 7 return canned data; 96 recorders double non-PostgreSQL contracts no rule reported. The rule reports 33; the first sample of 20 had 2 false positives, both partial overrides of a concrete implementation, now skipped; a fresh sample of 20 was 20 true.",
+      "outcome": "Ship SARJ754 at WARNING without autofix. Report test classes whose methods only append arguments to a list built in __init__ and return a fixed value; SARJ544 keeps PostgreSQL-backed contracts. Promote after a warning release."
+    },
+    {
+      "task": "rule-audit/python/duplicate-module-helper",
+      "family": "python",
+      "ruleId": "duplicate-module-helper",
+      "state": "pending",
+      "evidence": "The platform Python corpus at 132ee927 yielded 10 findings (5 copied pairs). All 10 were reviewed as true positives, with 0 false positives. Across 7,132 production functions, renaming-equivalent copies in different modules are rare (15 groups); the module-level and static-method scope with at least three statements keeps the ones a shared import can replace.",
+      "outcome": "Ship SARJ760 at WARNING."
+    },
+    {
+      "task": "rule-audit/python/store-method-repeats-entity",
+      "family": "python",
+      "ruleId": "store-method-repeats-entity",
+      "state": "pending",
+      "evidence": "The platform Python corpus at 132ee927 yielded 63 findings. A random sample of 20 from the unnarrowed predicate had 19 true positives; the false positive (a set_ method whose noun names a state) is excluded by skipping set_, is_ and has_ methods.",
+      "outcome": "Shipped SARJ730 at WARNING in 9.237.0; promoted to ERROR (19/20 meets the error bar)."
     }
   ]
 }

@@ -663,8 +663,7 @@ def _pyproject_dependencies(path: Path) -> tuple[tuple[Ecosystem, str], ...]:
     lists.extend(
         _string_list(value, f"{path} project.optional-dependencies.{name}") for name, value in optional.items()
     )
-    groups = _table(data.get("dependency-groups"))
-    for name, value in groups.items():
+    for name, value in _table(data.get("dependency-groups")).items():
         lists.append(_dependency_group_list(value, f"{path} dependency-groups.{name}"))
     tool = _table(data.get("tool"))
     poetry = _table(tool.get("poetry"))
