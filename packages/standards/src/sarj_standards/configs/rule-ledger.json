@@ -383,6 +383,7 @@
       "interface-contract-members-private",
       "jsx-no-forbidden-nesting",
       "merge-converging-adjacent-guards",
+      "merge-identical-adjacent-cases",
       "named-child-schema-type",
       "no-adjacent-boolean-parameters",
       "no-bare-return-from-test-catch",

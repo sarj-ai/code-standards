@@ -7,6 +7,7 @@
   ],
   "rules": {
     "@sarj/fakes-in-shared-location": { "level": "warn" },
+    "@sarj/merge-identical-adjacent-cases": { "level": "warn" },
     "@sarj/no-raw-sql-in-tests": { "level": "warn" },
     "@sarj/no-test-method-grafting": { "level": "warn" },
     "@sarj/prefer-msw-over-fetch-stub": { "level": "warn" },

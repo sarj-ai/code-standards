@@ -899,6 +899,7 @@ const RULES = {
   "@sarj/excessive-commentary": "warn",
   "@sarj/iac-source-coupled-test": "error",
   "@sarj/interface-contract-members-private": "error",
+  "@sarj/merge-identical-adjacent-cases": "warn",
   "@sarj/named-child-schema-type": "error",
   "@sarj/no-adjacent-boolean-parameters": "error",
   "@sarj/no-bare-return-from-test-catch": "error",

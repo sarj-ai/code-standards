@@ -3112,6 +3112,14 @@
       "outcome": "Ship SARJ315 at explicitly requested error severity without autofix. Enforce only source-proven Build step dependencies and execution semantics. This is not a complete Cloud Build schema, trigger option, effective identity or runtime-script analysis. Malformed selected YAML is fatal parser coverage, never suppressible semantic debt."
     },
     {
+      "task": "rule-audit/typescript/merge-identical-adjacent-cases",
+      "family": "typescript",
+      "ruleId": "merge-identical-adjacent-cases",
+      "state": "pending",
+      "evidence": "The consumer snapshot sample and focused fixtures cover terminal cases. Future expansion needs proof that merging preserves discriminant narrowing.",
+      "outcome": "Stage at warning for further calibration."
+    },
+    {
       "task": "rule-audit/typescript/named-child-schema-type",
       "family": "typescript",
       "ruleId": "named-child-schema-type",
