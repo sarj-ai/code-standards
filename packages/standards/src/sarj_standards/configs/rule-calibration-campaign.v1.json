@@ -4118,7 +4118,7 @@
       "ruleId": "no-collaborator-factory-parameter",
       "state": "pending",
       "evidence": "Platform dev 132ee927 has 67 production constructor parameters typed Callable[[], X] or type[X] or named *_factory, *_cls or *_class. Read by hand: 24 clocks, sleeps and value producers, 22 callbacks, predicates and getters, 10 factories whose product varies, 4 lazy or cycle-breaking factories, 5 called per operation and 2 called once. The rule reports 5, all true positives: four clients or STS sessions entered per operation (including model_catalog/model_probe.py client_factory) and one LiveKit room built once in __init__. The two missed findings take arguments or are not entered by with.",
-      "outcome": "Ship SARJ750 at WARNING without autofix. Report a zero-argument factory constructor parameter called once in __init__ into self, or stored on self and entered as a with item by another method; skip value products, tests and test support. Promote after a warning release."
+      "outcome": "Shipped SARJ750 at WARNING in 9.236.0; promoted to ERROR. Platform dev 037758f3 resample: 5 findings, 5 true."
     },
     {
       "task": "rule-audit/python/no-raising-protocol-method",
@@ -4126,7 +4126,7 @@
       "ruleId": "no-raising-protocol-method",
       "state": "pending",
       "evidence": "Platform dev 132ee927 has 3 production Protocols and 1 test Protocol with methods whose body is raise NotImplementedError. The rule reports all 6 methods in them, all true positives; the safe fix replaces the raise with an ellipsis.",
-      "outcome": "Ship SARJ752 at WARNING with a safe autofix. Recommend an ABC with abstractmethod when every method of the Protocol raises. Promote after a warning release."
+      "outcome": "Shipped SARJ752 at WARNING with a safe autofix in 9.236.0; promoted to ERROR. Platform dev 037758f3 resample: 6 findings, 6 true."
     },
     {
       "task": "rule-audit/python/no-nullable-collaborator",
@@ -4142,7 +4142,7 @@
       "ruleId": "no-unimplemented-test-double",
       "state": "pending",
       "evidence": "Platform dev 132ee927 tests have 89 classes with two or more methods raising NotImplementedError, over 65 contracts and 612 stubs; strict all-raising bases are what retired SARJ490 asked authors to share. The rule reports 65; a random sample of 20 was 20 true.",
-      "outcome": "Ship SARJ753 at WARNING without autofix, replacing retired SARJ490. Recommend create_autospec(Contract, instance=True, spec_set=True). Promote after a warning release."
+      "outcome": "Shipped SARJ753 at WARNING in 9.236.0, replacing retired SARJ490; promoted to ERROR. Platform dev 037758f3 resample: 65 findings, a random 20 all true."
     },
     {
       "task": "rule-audit/python/no-call-recording-double",
@@ -4150,7 +4150,7 @@
       "ruleId": "no-call-recording-double",
       "state": "pending",
       "evidence": "Of 110 Recording* and 28 InMemory* platform test classes, 103 only record calls and 7 return canned data; 96 recorders double non-PostgreSQL contracts no rule reported. The rule reports 33; the first sample of 20 had 2 false positives, both partial overrides of a concrete implementation, now skipped; a fresh sample of 20 was 20 true.",
-      "outcome": "Ship SARJ754 at WARNING without autofix. Report test classes whose methods only append arguments to a list built in __init__ and return a fixed value; SARJ544 keeps PostgreSQL-backed contracts. Promote after a warning release."
+      "outcome": "Shipped SARJ754 at WARNING in 9.236.0; promoted to ERROR. Platform dev 037758f3 resample: 33 findings, a random 20 all true."
     },
     {
       "task": "rule-audit/python/duplicate-module-helper",
