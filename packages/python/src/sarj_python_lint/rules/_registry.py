@@ -272,6 +272,7 @@ from sarj_python_lint.rules.no_magic_arithmetic import NoMagicArithmetic
 from sarj_python_lint.rules.no_model_dump_json_default import NoModelDumpJsonDefault
 from sarj_python_lint.rules.no_model_dump_revalidate import NoModelDumpRevalidate
 from sarj_python_lint.rules.no_model_fields_set_merge import NoModelFieldsSetMerge
+from sarj_python_lint.rules.no_nested_pool_acquisition import NoNestedPoolAcquisition
 from sarj_python_lint.rules.no_nominal_rebrand import NoNominalRebrand
 from sarj_python_lint.rules.no_none_passthrough_parameter import NoNonePassthroughParameter
 from sarj_python_lint.rules.no_nonlocal_statement import NoNonlocalStatement
@@ -298,6 +299,7 @@ from sarj_python_lint.rules.no_unimplemented_test_double import NoUnimplementedT
 from sarj_python_lint.rules.no_unknown_pydantic_validator_field import NoUnknownPydanticValidatorField
 from sarj_python_lint.rules.no_unobserved_task_exception import NoUnobservedTaskException
 from sarj_python_lint.rules.no_unscoped_async_client_factory import NoUnscopedAsyncClientFactory
+from sarj_python_lint.rules.no_validation_error_text_in_log import NoValidationErrorTextInLog
 from sarj_python_lint.rules.no_value_error_forwarder import NoValueErrorForwarder
 from sarj_python_lint.rules.no_wide_interface import NoWideInterface
 from sarj_python_lint.rules.no_work_verb_get_route import NoWorkVerbGetRoute
@@ -361,6 +363,8 @@ from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOr
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoValidationErrorTextInLog.id: NoValidationErrorTextInLog,
+        NoNestedPoolAcquisition.id: NoNestedPoolAcquisition,
         PreferZoneinfoType.id: PreferZoneinfoType,
         NoModelDumpJsonDefault.id: NoModelDumpJsonDefault,
         NoEnumValueBridge.id: NoEnumValueBridge,

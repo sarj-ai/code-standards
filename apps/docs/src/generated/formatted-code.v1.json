@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "0505153491137fd1572d71e87ffe68c0aed2f8f029b8840f2e5dd7a63221495e",
-  "cliSha256": "75091d2ba94749b631cb5e19301c7cf059b4eb6d714a446b5922939877b16d3e",
+  "catalogSha256": "faf5dcd97e7a3dee1dc394b28d7a41eeb339d0ddfa46dc3c9a8ea7d721e969f7",
+  "cliSha256": "a81372cc92d252d5ea60ddbda021e84b53f234f05997a5f7792cb8d67c9dd0ef",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -18434,6 +18434,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-nested-pool-acquisition": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/orders.py",
+              "source": "async def copy_order(pool, order_id):\n    async with pool.connection() as source:\n        row = await source.execute(\"select 1\")\n        async with pool.connection() as target:\n            await target.execute(\"select 2\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/orders.py",
+          "id": "nested-acquisition",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An inner block waits for a second connection from the same pool"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/orders.py",
+              "source": "async def copy_order(pool, order_id):\n    async with pool.connection() as connection:\n        await connection.execute(\"select 1\")\n        await connection.execute(\"select 2\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/orders.py",
+          "id": "reuse-held-connection",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The inner work reuses the connection already held"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-nested-pydantic-field-validator": {
       "examples": [
         {
@@ -21451,6 +21486,41 @@
           "outcome": "reject",
           "scenarioId": "missing-reason",
           "title": "A scoped suppression still needs an explanation"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-validation-error-text-in-log": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/webhooks.py",
+              "source": "import logging\n\nfrom pydantic import BaseModel, ValidationError\n\nlogger = logging.getLogger(__name__)\n\n\nclass Event(BaseModel):\n    customer_email: str\n\n\ndef parse(payload: dict[str, object]) -> Event | None:\n    try:\n        return Event.model_validate(payload)\n    except ValidationError as exc:\n        logger.warning(\"invalid event: %s\", [error[\"loc\"] for error in exc.errors()])\n        return None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/webhooks.py",
+          "id": "logs-error-locations",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The log keeps the failing locations without the input"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/webhooks.py",
+              "source": "import logging\n\nfrom pydantic import BaseModel, ValidationError\n\nlogger = logging.getLogger(__name__)\n\n\nclass Event(BaseModel):\n    customer_email: str\n\n\ndef parse(payload: dict[str, object]) -> Event | None:\n    try:\n        return Event.model_validate(payload)\n    except ValidationError as exc:\n        logger.warning(\"invalid event: %s\", exc)\n        return None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/webhooks.py",
+          "id": "logs-error-text",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A rejected payload reaches the log through the error text"
         }
       ],
       "optionsSchemaSource": null
