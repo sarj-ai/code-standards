@@ -107,7 +107,7 @@ class NoRepeatedIsinstanceUnwrap(Rule):
     id = "no-repeated-isinstance-unwrap"
     code = "SARJ786"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Normalize generated-client fields in an adapter before repeated use.",
         rationale=(
             "Repeated type-to-None checks spread the generated client's sentinel policy across consumers. "
@@ -175,7 +175,7 @@ class NoRepeatedIsinstanceUnwrap(Rule):
                 line=sites[0].expression.lineno,
                 col=sites[0].expression.col_offset + 1,
                 code=self.code,
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
                 message=(
                     "Repeated generated-client field unwraps spread sentinel handling across functions. "
                     "Convert the SDK record once in its adapter and use the normalized domain fields here."
