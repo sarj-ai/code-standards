@@ -6,23 +6,26 @@ const RULE_TESTER = ruleTester();
 
 RULE_TESTER.run("no-unsafe-test-double-cast", rule, {
   valid: [
-    { name: "keeps mutable mock bindings opaque", filename: "service.test.ts", code: "import { vi } from 'vitest'; let read = vi.fn(); export const client = { read } as unknown as Client;" },
-    { name: "keeps parameter bindings opaque", filename: "service.test.ts", code: "import { vi } from 'vitest'; export function build(read: () => string) { return { read } as unknown as Client; }" },
-    { name: "ignores unrelated configuration chains", filename: "service.test.ts", code: "export const client = { read: builder.fn().mockReturnValue(1) } as unknown as Client;" },
-    { name: "keeps nonconfiguration calls opaque", filename: "service.test.ts", code: "import { vi } from 'vitest'; export const client = { read: vi.fn().bind(null) } as unknown as Client;" },
-    { name: "ignores a parameter named vi", filename: "service.test.ts", code: "function build(vi: LocalBuilder) { return { read: vi.fn() } as unknown as Client; }" },
-    { name: "ignores a local jest object", filename: "service.test.ts", code: "const jest = localBuilder; const client = { read: jest.fn() } as unknown as Client;" },
-    { name: "ignores an unrelated vi import", filename: "service.test.ts", code: "import { vi } from './builder'; const client = { read: vi.fn() } as unknown as Client;" },
-    { name: "ignores a shadowed Vitest import", filename: "service.test.ts", code: "import { vi } from 'vitest'; function build(vi: LocalBuilder) { return { read: vi.fn() } as unknown as Client; }" },
-    { name: "ignores type-only namespaces", filename: "service.test.ts", code: "import type { vi } from 'vitest'; const client = { read: vi.fn() } as unknown as Client;" },
-    { name: "ignores unsupported framework exports", filename: "service.test.ts", code: "import { jest } from 'vitest'; const client = { read: jest.fn() } as unknown as Client;" },
+    { name: "keeps mutable mock bindings opaque", filename: "service.test.ts", code: "import { vi } from 'vitest'; let read = vi.fn(); const fixture = { read }; export const client = fixture as unknown as Client;" },
+    { name: "keeps parameter bindings opaque", filename: "service.test.ts", code: "import { vi } from 'vitest'; export function build(read: () => string) { const fixture = { read }; return fixture as unknown as Client; }" },
+    { name: "ignores unrelated configuration chains", filename: "service.test.ts", code: "export const fixture = { read: builder.fn().mockReturnValue(1) }; const client = fixture as unknown as Client;" },
+    { name: "keeps nonconfiguration calls opaque", filename: "service.test.ts", code: "import { vi } from 'vitest'; export const fixture = { read: vi.fn().bind(null) }; const client = fixture as unknown as Client;" },
+    { name: "ignores a parameter named vi", filename: "service.test.ts", code: "function build(vi: LocalBuilder) { const fixture = { read: vi.fn() }; return fixture as unknown as Client; }" },
+    { name: "ignores a local jest object", filename: "service.test.ts", code: "const jest = localBuilder; const fixture = { read: jest.fn() }; const client = fixture as unknown as Client;" },
+    { name: "ignores an unrelated vi import", filename: "service.test.ts", code: "import { vi } from './builder'; const fixture = { read: vi.fn() }; const client = fixture as unknown as Client;" },
+    { name: "ignores a shadowed Vitest import", filename: "service.test.ts", code: "import { vi } from 'vitest'; function build(vi: LocalBuilder) { const fixture = { read: vi.fn() }; return fixture as unknown as Client; }" },
+    { name: "ignores type-only namespaces", filename: "service.test.ts", code: "import type { vi } from 'vitest'; const fixture = { read: vi.fn() }; const client = fixture as unknown as Client;" },
+    { name: "ignores unsupported framework exports", filename: "service.test.ts", code: "import { jest } from 'vitest'; const fixture = { read: jest.fn() }; const client = fixture as unknown as Client;" },
     { name: "accepts the public typed-fake example", filename: "service.test.ts", code: "const client = { read: async () => ({ id: '1' }) } satisfies Pick<Client, 'read'>;" },
-    { name: "ignores ordinary payload casts", filename: "schema.test.ts", code: "const payload = {} as unknown as Payload;" },
+    { name: "ignores ordinary payload casts", filename: "schema.test.ts", code: "const fixture = readFixture(); const payload = fixture as unknown as Payload;" },
     { name: "ignores a directly typed mock", filename: "service.test.ts", code: "import { vi } from 'vitest'; const read = vi.fn<Client['read']>();" },
-    { name: "ignores production files", filename: "service.ts", code: "import { vi } from 'vitest'; const client = { read: vi.fn() } as unknown as Client;" },
-    { name: "ignores generated files", filename: "tests/generated/service.test.ts", code: "import { vi } from 'vitest'; const client = { read: vi.fn() } as unknown as Client;" },
+    { name: "ignores production files", filename: "service.ts", code: "import { vi } from 'vitest'; const fixture = { read: vi.fn() }; const client = fixture as unknown as Client;" },
+    { name: "ignores generated files", filename: "tests/generated/service.test.ts", code: "import { vi } from 'vitest'; const fixture = { read: vi.fn() }; const client = fixture as unknown as Client;" },
   ],
   invalid: [
+    { name: "reports a plain value-object double cast", filename: "schema.test.ts", code: "const call = { id: 'c1' } as unknown as Call;", output: null, errors: [{ messageId: "unsafeFixtureCast" }] },
+    { name: "reports an object literal asserted to never", filename: "schema.test.ts", code: "accept({ id: 'c1' } as never);", output: null, errors: [{ messageId: "unsafeFixtureCast" }] },
+    { name: "checks a dynamic mock-shaped member independently of mock provenance", filename: "service.test.ts", code: "import { vi } from 'vitest'; const client = { read: vi[auditDynamicMember]() } as unknown as Client;", output: null, errors: [{ messageId: "unsafeFixtureCast" }] },
     { name: "reports mock configuration chains", filename: "service.test.ts", code: "import { vi } from 'vitest'; export const request = { formData: vi.fn().mockResolvedValue(body) } as unknown as Request;", output: null, errors: [{ messageId: "noUnsafeTestDoubleCast" }] },
     { name: "reports const mock bindings in shorthand properties", filename: "service.test.ts", code: "import { vi } from 'vitest'; const getToken = vi.fn().mockRejectedValue(error); export const service = new Adapter({ getToken } as unknown as Services);", output: null, errors: [{ messageId: "noUnsafeTestDoubleCast" }] },
     { name: "reports const mock object bindings", filename: "service.test.ts", code: "import { vi } from 'vitest'; const slack = { post: vi.fn() }; use(slack as unknown as SlackClient);", output: null, errors: [{ messageId: "noUnsafeTestDoubleCast" }] },
@@ -59,7 +62,6 @@ RULE_TESTER.run("no-unsafe-test-double-cast", rule, {
 RULE_TESTER.run("no-unsafe-test-double-cast documented examples", rule, {
   valid: [
     { name: "documented example typed-recording-fake", filename: "./service.test.ts", code: "const client = { read: async () => ({ id: '1' }) } satisfies Pick<Client, 'read'>;" },
-    { name: "documented example mock-backed-double-cast-dynamic-member", filename: "./service.test.ts", code: "import { vi } from 'vitest'; const client = { read: vi[auditDynamicMember]() } as unknown as Client;" },
   ],
   invalid: [
     { name: "documented example mock-backed-double-cast", filename: "./service.test.ts", code: "import { vi } from 'vitest'; const client = { read: vi.fn() } as unknown as Client;", output: null, errors: [{ messageId: "noUnsafeTestDoubleCast" }] },

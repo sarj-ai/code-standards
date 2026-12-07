@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_ZOD_FIELD_BOUNDS_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary:
     "Declare a pure integer field range on its Zod field schema instead of an object refinement.",
   rationale:

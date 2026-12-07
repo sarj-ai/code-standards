@@ -22,11 +22,12 @@ const CONFIG_ROOT = join(PACKAGE_ROOT, "../standards/src/sarj_standards/configs"
 const OXLINT_BIN = join(PACKAGE_ROOT, "node_modules/.bin/oxlint");
 
 const PeerManifestSchema = z.object({ peers: z.record(z.string(), z.string()) });
-const SummariesSchema = z.record(z.string(), z.string().min(1));
+const NonEmptyStringSchema = z.string().min(1);
+const SummariesSchema = z.record(z.string(), NonEmptyStringSchema);
 const NativeRulesSchema = z.array(
   z.object({ scope: z.string(), value: z.string(), fix: z.string(), "docs_url": z.string().startsWith("https://") }),
 );
-const PluginDocsSchema = z.object({ description: z.string().min(1), url: z.string().startsWith("https://") });
+const PluginDocsSchema = z.object({ description: NonEmptyStringSchema, url: z.string().startsWith("https://") });
 
 const CONTEXTS = [
   ["source-ts", "TypeScript source", "src/example.ts"],

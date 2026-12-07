@@ -2958,6 +2958,9 @@
       "source-tsx": "error",
       "source-js": "error",
       "source-jsx": "error",
+      "test-ts": "error",
+      "test-bun-ts": "error",
+      "test-playwright-ts": "error",
       "config-ts": "error",
       "design-system-tsx": "error"
     },
@@ -2965,7 +2968,27 @@
       {
         "assertionStyle": "never"
       }
-    ]
+    ],
+    "optionsByContext": {
+      "test-ts": [
+        {
+          "assertionStyle": "as",
+          "objectLiteralTypeAssertions": "never"
+        }
+      ],
+      "test-bun-ts": [
+        {
+          "assertionStyle": "as",
+          "objectLiteralTypeAssertions": "never"
+        }
+      ],
+      "test-playwright-ts": [
+        {
+          "assertionStyle": "as",
+          "objectLiteralTypeAssertions": "never"
+        }
+      ]
+    }
   },
   "@typescript-eslint/consistent-type-definitions": {
     "kind": "native",
@@ -4025,6 +4048,9 @@
       "source-tsx": "error",
       "source-js": "error",
       "source-jsx": "error",
+      "test-ts": "error",
+      "test-bun-ts": "error",
+      "test-playwright-ts": "error",
       "config-ts": "error",
       "design-system-tsx": "error"
     }
@@ -4325,6 +4351,9 @@
       "source-tsx": "error",
       "source-js": "error",
       "source-jsx": "error",
+      "test-ts": "warn",
+      "test-bun-ts": "warn",
+      "test-playwright-ts": "warn",
       "design-system-tsx": "error"
     }
   },
@@ -4350,6 +4379,9 @@
       "source-tsx": "error",
       "source-js": "error",
       "source-jsx": "error",
+      "test-ts": "error",
+      "test-bun-ts": "error",
+      "test-playwright-ts": "error",
       "design-system-tsx": "error"
     }
   },
