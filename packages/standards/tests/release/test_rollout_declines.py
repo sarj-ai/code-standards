@@ -34,6 +34,14 @@ def test_ambiguous_lookup_cannot_authorize_a_new_managed_pull_request(payload: s
     assert runner.commands[0][:3] == ("gh", "pr", "list")
 
 
+def test_unparseable_lookup_fails_the_consumer_with_the_json_detail() -> None:
+    runner = FakeRolloutRunner([(0, "not-json")])
+
+    outcome = rollout.consumer_outcome(consumer(), lambda item: rollout.apply_one(item, VERSION, runner))
+
+    assert (outcome.state, outcome.detail) == (rollout.OutcomeState.ERROR, "command returned invalid or ambiguous JSON")
+
+
 def test_confirmed_empty_provider_array_is_distinct_from_unknown_lookup() -> None:
     runner = FakeRolloutRunner([(0, "[]")])
     assert rollout.pull_request(consumer(), VERSION, runner) is None

@@ -3,10 +3,12 @@ from __future__ import annotations
 import base64
 import json
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, final
 
 import pytest
 
+from sarj_standards import __version__
 from sarj_standards.libs.release import rollout
 
 from .fakes import FakeRolloutRunner
@@ -30,9 +32,16 @@ def _manifest_response(source: str) -> str:
 
 @final
 class ManifestRunner:
-    def __init__(self, manifest: str, *, clone_error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        manifest: str,
+        *,
+        clone_error: Exception | None = None,
+        files: Mapping[str, bytes] = MappingProxyType({}),
+    ) -> None:
         self.manifest = manifest
         self.clone_error = clone_error
+        self.files = files
         self.fake = FakeRolloutRunner(
             [
                 (0, f"code-standards {_VERSION}"),
@@ -62,6 +71,9 @@ class ManifestRunner:
             repo = Path(command[4])
             repo.mkdir(parents=True)
             (repo / rollout.MANIFEST).write_text(self.manifest, encoding="utf-8")
+            for relative, contents in self.files.items():
+                (repo / relative).parent.mkdir(parents=True, exist_ok=True)
+                (repo / relative).write_bytes(contents)
         return self.fake.run(command, cwd=cwd, check=check, env=env)
 
 
@@ -102,3 +114,31 @@ def test_unrelated_programming_errors_are_not_consumer_validation_failures(error
         rollout.apply(_VERSION, _CONSUMERS, runner)
 
     assert raised.value is failure
+
+
+_RETIREMENT_FIXTURES = Path(__file__).parents[1] / "fixtures" / "retirement"
+
+
+@pytest.mark.parametrize(
+    ("files", "detail"),
+    [
+        pytest.param(
+            {".repo-standards/repository.toml": b"[invalid"},
+            "could not read the consumer's pull-request body policy",
+            id="malformed-body-policy",
+        ),
+        pytest.param(
+            {"guard.py": (_RETIREMENT_FIXTURES / "guard.py.txt").read_bytes()},
+            f"retired suppression planning requires controller {_VERSION}; running {__version__}. "
+            "Run the rollout controller from the exact target bundle.",
+            id="retirement-planned-by-another-controller",
+        ),
+    ],
+)
+def test_consumer_preparation_failure_reports_its_exact_detail(files: Mapping[str, bytes], detail: str) -> None:
+    runner = ManifestRunner('schema = 4\nbundle = "8.0.0"\n', files=files)
+
+    (outcome,) = rollout.apply(_VERSION, _CONSUMERS[:1], runner)
+
+    assert (outcome.state, outcome.detail) == (rollout.OutcomeState.ERROR, detail)
+    assert not any(command[:2] == ("git", "push") for command in runner.fake.commands)
