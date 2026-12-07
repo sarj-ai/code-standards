@@ -82,6 +82,69 @@ def _policy_baseline(diagnostics: tuple[Diagnostic, ...]) -> str:
     )
 
 
+_COVERED_SOURCE = "# ========\nvalue = 10000000\n"
+_COMMENT_RULE = "python:no-comment-cruft"
+
+
+@pytest.fixture
+def baselined_fix_workspace(git_root: Path) -> Path:
+    selected = git_root / "batch"
+    selected.mkdir()
+    for path in (selected / "covered.py", selected / "new.py", git_root / "outside.py"):
+        path.write_text(_COVERED_SOURCE, encoding="utf-8")
+
+    terraform_test = git_root / "module.tftest.hcl"
+    terraform_test.write_text('run "example" {}\n', encoding="utf-8")
+    subprocess.run(("git", "add", terraform_test.name), cwd=git_root, check=True)
+    initial = api.Standards(git_root).analyze(
+        ["batch/covered.py", "outside.py"],
+        mode=api.AnalysisMode.RAW,
+        rules=[_COMMENT_RULE, "python:numeric-literal-separators"],
+    )
+    ledger = git_root / "diagnostic-baseline.json"
+    ledger.write_text(_policy_baseline(initial.diagnostics), encoding="utf-8")
+    (git_root / MANIFEST_NAME).write_text(_manifest(ledger.name).render(), encoding="utf-8")
+    return git_root
+
+
+def test_baseline_fix_limits_edits_and_pruning(baselined_fix_workspace: Path) -> None:
+    root = baselined_fix_workspace
+    ledger = root / "diagnostic-baseline.json"
+    original_budget = baseline.load(ledger)
+    accepted = api.Standards(root).analyze(["batch/covered.py"], mode=api.AnalysisMode.RAW, rules=[_COMMENT_RULE])
+    fingerprint = accepted.diagnostics[0].fingerprint
+    assert fingerprint is not None
+    assert fingerprint in original_budget
+    expected = {key: count for key, count in original_budget.items() if key != fingerprint}
+
+    command = ["--root", str(root), "baseline", "fix", "--rule", _COMMENT_RULE, "batch"]
+    assert cli_main(command) == 0
+    remaining = api.Standards(root).analyze(
+        ["batch", "outside.py"], mode=api.AnalysisMode.RAW, rules=[_COMMENT_RULE, "python:numeric-literal-separators"]
+    )
+    assert {item.location.path for item in remaining.diagnostics if item.rule_id == "no-comment-cruft"} == {
+        "batch/new.py",
+        "outside.py",
+    }
+    assert {item.location.path for item in remaining.diagnostics if item.rule_id == "numeric-literal-separators"} == {
+        "batch/covered.py",
+        "batch/new.py",
+        "outside.py",
+    }
+    assert cli_main(command) == 0
+    assert baseline.load(ledger) == expected
+
+
+def test_baseline_fix_refuses_a_rule_without_a_safe_fix(baselined_fix_workspace: Path) -> None:
+    root = baselined_fix_workspace
+    ledger = root / "diagnostic-baseline.json"
+    original = baseline.load(ledger)
+    assert cli_main(["--root", str(root), "baseline", "fix", "--rule", "python:no-dynamic-builtins", "batch"]) == 2
+    remaining = api.Standards(root).analyze(["batch/covered.py"], mode=api.AnalysisMode.RAW, rules=[_COMMENT_RULE])
+    assert len(remaining.diagnostics) == 1
+    assert baseline.load(ledger) == original
+
+
 @pytest.mark.parametrize("operation", ["merge", "remove"])
 def test_baseline_updates_use_the_validated_snapshot(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str

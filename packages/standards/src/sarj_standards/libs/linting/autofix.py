@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from importlib import import_module
 from pathlib import Path, PurePosixPath
@@ -17,7 +19,10 @@ from .policy import Policy
 
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
+
     from sarj_standards.libs.adoption.lifecycle import Command
+    from sarj_standards.libs.diagnostics import AnalysisReport
 
 
 class _Rule(Protocol):
@@ -70,6 +75,12 @@ class _FixPlan:
 class FixResult:
     status: int
     changed: tuple[Path, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class BaselineFixResult:
+    files: int
+    removed: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,29 +218,117 @@ def fix_paths(
     effective = policy if policy is not None else Policy.from_manifest(repository, manifest.load(repository))
     grouped = runner.group_paths([str(repository / path) for path in paths], policy=effective)
     plan = _plan(repository, effective, grouped, staged=staged, terraform=terraform)
-    changes = plan.changes
-    written: dict[Path, bytes] = {}
-    _assert_inputs(repository, plan, written=written)
-    mutation = transaction.FileTransaction.capture(
-        repository, tuple(change.path for change in changes), mode=transaction.CaptureMode.SOURCE
+    with _applied_plan(repository, plan):
+        return tuple(change.path for change in plan.changes)
+
+
+def fix_baselined(
+    root: Path,
+    paths: Sequence[str],
+    *,
+    selector: str,
+    source: str,
+    analyze: Callable[[Sequence[str]], AnalysisReport],
+) -> BaselineFixResult:
+    from sarj_standards.libs.diagnostics import baseline  # ruff: ignore[import-outside-top-level] -- baseline handling is needed only for this explicit fix.
+
+    adopted = manifest.load(root)
+    if adopted is None or adopted.diagnostic_baseline is None:
+        msg = "the repository must configure a diagnostic baseline"
+        raise ValueError(msg)
+
+    ledger = root / adopted.diagnostic_baseline
+    transaction.validate_targets(root, (ledger,))
+    original_ledger = ledger.read_bytes()
+    plan = _baselined_plan(Policy.from_manifest(root, adopted), paths, ledger=ledger, selector=selector, source=source)
+    transaction.assert_expected(root, ledger, original_ledger)
+    if not plan.changes:
+        return BaselineFixResult(0, 0)
+
+    changed = [str(change.path) for change in plan.changes]
+    before = _rule_counts(root, changed, analyze(changed), selector=selector, source=source)
+    with _applied_plan(root, plan, extra=(ledger,)) as mutation:
+        if mutation.before[ledger].contents != original_ledger:
+            msg = f"diagnostic baseline changed while planning: {ledger}"
+            raise OSError(msg)
+        after = _rule_counts(root, changed, analyze(changed), selector=selector, source=source)
+        for change in plan.changes:
+            transaction.assert_expected(root, change.path, change.replacement)
+        remaining = {
+            fingerprint: after[fingerprint] for fingerprint, count in before.items() if after[fingerprint] < count
+        }
+        transaction.assert_expected(root, ledger, original_ledger)
+        pruned = baseline.prune_resolved(ledger, remaining)
+        if pruned.removed:
+            mutation.write_text(ledger, pruned.contents)
+    return BaselineFixResult(len(changed), pruned.removed)
+
+
+def _baselined_plan(policy: Policy, paths: Sequence[str], *, ledger: Path, selector: str, source: str) -> _FixPlan:
+    from sarj_standards.libs.diagnostics import baseline  # ruff: ignore[import-outside-top-level] -- load ledger selection only for baselined fixes.
+
+    namespace, _, rule = selector.partition(":")
+    grouped = runner.group_paths(paths, policy=policy)
+    engine = next((engine for engine in _engines(grouped, policy.root) if engine.source == source), None)
+    if engine is None or rule not in engine.codes:
+        msg = f"{selector} has no native SAFE autofix for the selected paths"
+        raise ValueError(msg)
+    historical = baseline.historical_paths(
+        ledger, selectors=frozenset({f"{source}:{rule}", f"{source}:{engine.codes[rule]}"})
     )
-    for change in changes:
+    candidates = [path for path in engine.paths if policy.relative(path) in historical]
+    other_rules = frozenset(f"{namespace}:{name}" for name in engine.codes if name != rule)
+    scoped = replace(policy, excluded_rules=policy.excluded_rules | other_rules)
+    return _plan(policy.root, scoped, runner.group_paths(candidates, policy=scoped), staged=False, terraform=False)
+
+
+def _rule_counts(
+    root: Path, paths: Sequence[str], report: AnalysisReport, *, selector: str, source: str
+) -> Counter[str]:
+    from sarj_standards.libs.diagnostics import baseline  # ruff: ignore[import-outside-top-level] -- only baselined fixes compare findings.
+
+    problems = [issue.message for issue in report.issues]
+    problems.extend(coverage.reason for coverage in report.coverage if coverage.blocking)
+    if problems:
+        msg = f"cannot verify {selector} on the selected files: {', '.join(problems)}"
+        raise ValueError(msg)
+    selected = {Path(path).relative_to(root).as_posix() for path in paths}
+    return Counter(
+        diagnostic.fingerprint
+        for diagnostic in report.iter_diagnostics()
+        if diagnostic.source == source
+        and diagnostic.location.path in selected
+        and diagnostic.fingerprint is not None
+        and baseline.is_baselineable(diagnostic)
+    )
+
+
+@contextmanager
+def _applied_plan(
+    root: Path, plan: _FixPlan, *, extra: tuple[Path, ...] = ()
+) -> Generator[transaction.FileTransaction]:
+    written: dict[Path, bytes] = {}
+    _assert_inputs(root, plan, written=written)
+    mutation = transaction.FileTransaction.capture(
+        root, (*extra, *(change.path for change in plan.changes)), mode=transaction.CaptureMode.SOURCE
+    )
+    for change in plan.changes:
         if mutation.before[change.path].contents != change.original:
             msg = f"planned mutation target changed concurrently: {change.path}; rerun the command"
             raise OSError(msg)
-        transaction.assert_expected(repository, change.path, change.original)
+        transaction.assert_expected(root, change.path, change.original)
     try:
-        for change in changes:
-            _assert_inputs(repository, plan, written=written)
+        for change in plan.changes:
+            _assert_inputs(root, plan, written=written)
             mutation.write_bytes(change.path, change.replacement)
             written[change.path] = change.replacement
-        _assert_inputs(repository, plan, written=written)
+        yield mutation
+        _assert_inputs(root, plan, written=written)
     except BaseException as exc:
         report = mutation.rollback()
         if report.issues:
             exc.add_note(str(report))
         raise
-    return tuple(change.path for change in changes)
 
 
 def _plan(root: Path, policy: Policy, grouped: runner.GroupedPaths, *, staged: bool, terraform: bool) -> _FixPlan:

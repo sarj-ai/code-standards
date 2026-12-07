@@ -301,11 +301,13 @@ def load(
     ).fingerprints
 
 
-def historical_paths(path: Path) -> frozenset[str]:
+def historical_paths(path: Path, *, selectors: frozenset[str] | None = None) -> frozenset[str]:
     document = _load_document(path)
+    entries = (_string_object_dict(value, label="diagnostic baseline entry") for value in document.entries)
     return frozenset(
-        _required_text(_string_object_dict(entry, label="diagnostic baseline entry"), "path", index)
-        for index, entry in enumerate(document.entries)
+        _required_text(entry, "path", index)
+        for index, entry in enumerate(entries)
+        if selectors is None or _entry_selected(entry, selectors)
     )
 
 
@@ -523,6 +525,25 @@ def remove_rules(
     return RuleRemoval(
         json.dumps(payload, indent=_existing_json_indent(document.text)) + "\n", len(entries) - len(preserved)
     )
+
+
+def prune_resolved(path: Path, remaining: Mapping[str, int]) -> RuleRemoval:
+    document = _load_document(path)
+    entries: list[dict[str, object]] = []
+    removed = 0
+    for index, value in enumerate(document.entries):
+        entry = _string_object_dict(value, label="diagnostic baseline entry")
+        fingerprint = _required_text(entry, "fingerprint", index)
+        original = document.fingerprints[fingerprint]
+        count = min(original, remaining.get(fingerprint, original))
+        removed += original - count
+        if count:
+            entries.append({**entry, "count": count})
+    if not removed:
+        return RuleRemoval(document.text, 0)
+    payload = _string_object_dict(parse_unique_json(document.text), label="diagnostic baseline")
+    payload["diagnostics"] = entries
+    return RuleRemoval(json.dumps(payload, indent=_existing_json_indent(document.text)) + "\n", removed)
 
 
 def _existing_json_indent(text: str) -> int | str:

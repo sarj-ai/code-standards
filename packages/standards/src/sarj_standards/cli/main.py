@@ -2719,6 +2719,31 @@ def cmd_baseline(args: _Args) -> int:
     return _write_diagnostic_baseline(root, output, rendered, len(eligible))
 
 
+def _fix_diagnostic_baseline(root: Path, files: Sequence[str], rule: str) -> int:
+    from sarj_standards.api import AnalysisMode, Standards  # ruff: ignore[import-outside-top-level] -- load analysis only for this explicit command.
+    from sarj_standards.libs.linting import autofix  # ruff: ignore[import-outside-top-level] -- native fixers run only on explicit request.
+
+    prefix, _, name = rule.partition(":")
+    namespace = _RULE_SOURCE_ALIASES.get(prefix, prefix)
+    source = _BASELINE_RULE_ENGINE_SOURCES.get(namespace)
+    if source is None or not name:
+        print(
+            "error: choose one native rule using a qualified selector such as python:excessive-commentary",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        paths = _selected_paths(root, files)
+        selector = f"{namespace}:{name}"
+        analyze = partial(Standards(root).analyze, mode=AnalysisMode.CORPUS, rules=(selector,))
+        result = autofix.fix_baselined(root, paths, selector=selector, source=source, analyze=analyze)
+    except (OSError, SyntaxError, UnicodeError, ValueError) as exc:
+        print(f"error: cannot fix baselined diagnostics: {exc}", file=sys.stderr)
+        return 2
+    print(f"Fixed {result.files} file(s) and removed {result.removed} accepted diagnostic(s).")
+    return 0
+
+
 def _write_diagnostic_baseline(root: Path, output: Path, rendered: str, recorded: int) -> int:
     try:
         output.parent.mkdir(parents=True, exist_ok=True)
@@ -3128,6 +3153,8 @@ def _dispatch(args: _Args) -> int:
             return cmd_ratchet(args)
         case "baseline":
             return cmd_baseline(args)
+        case "baseline-fix":
+            return _fix_diagnostic_baseline(_resolve_dest(args.dest), args.files, args.baseline_rules[0])
         case "maintain":
             return _cmd_repo(args)
         case _:
@@ -3716,6 +3743,22 @@ def build_app(handler: Callable[[_Args], int] = _dispatch) -> typer.Typer:
                 trust_repository_code=trust_repository_code,
                 baseline_rules=_canonical_baseline_rules(baseline_rules or []),
                 files=files if files is not None else [],
+            )
+        )
+
+    @group_baseline.command("fix", help="apply one native safe autofix and prune the resolved baseline findings")
+    def command_baseline_fix(
+        ctx: typer.Context,
+        *,
+        rule: Annotated[str, typer.Option("--rule", help="qualified native rule selector")],
+        files: Annotated[list[str], typer.Argument(help="files or directories to fix")],
+    ) -> int:
+        return handler(
+            _Args(
+                dest=_command_root(ctx),
+                cmd="baseline-fix",
+                baseline_rules=[rule],
+                files=files,
             )
         )
 
