@@ -365,7 +365,8 @@
       "prefer-text-over-varchar",
       "prefer-timestamp-range-predicate",
       "prefer-uuidv7-default",
-      "require-fk-index"
+      "require-fk-index",
+      "require-fk-on-delete"
     ],
     "iac": [
       "canonical-terraform-declarations",
@@ -977,6 +978,7 @@
       "SARJ129",
       "SARJ130",
       "SARJ132",
+      "SARJ133",
       "SARJ134"
     ],
     "iac": [
