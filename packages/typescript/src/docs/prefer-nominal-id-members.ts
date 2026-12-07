@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_NOMINAL_ID_MEMBERS_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Distinguish identifier roles sharing primitive types in object types.",
   rationale: "A property annotated with a primitive type accepts identifiers from any domain that uses that type. A swap can survive type checking even when callers pass an object with named properties.",
   remediation: "Parse identifiers with distinct branded Zod schemas at the input boundary. Use the schema output types for the corresponding properties in the domain object.",

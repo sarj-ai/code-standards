@@ -4,7 +4,7 @@ import ast
 from typing import TYPE_CHECKING
 
 from sarj_python_lint.rules._local_source import unshadowed_import_namespace
-from sarj_python_lint.rules._opaque_contracts import statement_dominates
+from sarj_python_lint.rules._suite_flow import statement_dominates
 from sarj_python_lint.rules._type_guard_symbols import guard_symbols_ambiguous
 
 
@@ -37,7 +37,7 @@ def sdk_metadata_reads(facts: MappingShapeFacts) -> list[ast.Call]:
     closed: dict[ast.AST, bool] = {}
     found: dict[ast.AST, ast.Call] = {}
     for call in candidates:
-        if facts.raw_boundary(call) or context.suppressions.is_suppressed(call.lineno, "SARJ535"):
+        if facts.raw_boundary(call) or context.suppressions.is_suppressed(call.lineno, "SARJ521"):
             continue
         receiver = call.func
         if not isinstance(receiver, ast.Attribute) or not isinstance(receiver.value, ast.Attribute):
@@ -157,7 +157,7 @@ def _typed_receiver(
         if (
             _same_binding(test.args[0], value, facts)
             and _message_annotation(test.args[1], facts)
-            and statement_dominates(assertion, call, facts.context)
+            and statement_dominates(assertion, call, facts.context.parents)
         ):
             return binding
     return None

@@ -18,8 +18,8 @@ import { isGeneratedFile, isTestFile, scopedFilename } from "../utils/paths.js";
 interface Options { readonly allFiles?: boolean }
 
 const DIRECTIVE = /^(?:eslint(?:-\S+)?\b|(?:biome|oxlint|jshint|jslint|c8|v8|istanbul|vitest|prettier|dprint)\b|@(?:ts-(?:check|nocheck|expect-error|ignore)|vitest-environment|jest-environment|jsx\w*|license|preserve)\b|[#!]\s*__(?:PURE|NO_SIDE_EFFECTS)__|\/\s*<(?:reference|amd-module|amd-dependency)\b)/u;
-const BEHAVIORAL_DIRECTIVE = /(?:[@#]__(?:PURE|NO_SIDE_EFFECTS)__|@vite-ignore\b|\bwebpack(?:ChunkName|Mode|Exports|FetchPriority|Include|Exclude|Prefetch|Preload|Ignore)\s*:)/u;
-const LEGAL = /(?:^|\n)\s*\*?\s*(?:Copyright\b|SPDX-License-Identifier:|Licensed under\b|@license\b|@preserve\b)/iu;
+const BEHAVIORAL_DIRECTIVE = /(?:[@#]__(?:PURE|NO_SIDE_EFFECTS)__|@vite-ignore\b|\bwebpack(?:ChunkName|Mode|Exports|FetchPriority|Include|Exclude|Prefetch|Preload|Ignore|EntryOptions)\s*:)/u;
+const LEGAL = /(?:^|\n)\s*\*?\s*(?:Copyright\b|SPDX-(?:License-Identifier|FileCopyrightText|FileContributor):|Licensed under\b|@license\b|@preserve\b)/iu;
 const TYPE_CONTRACT = /@(?:type|typedef|template|param|returns?|satisfies|callback|overload|implements|extends|augments|enum|this|import)\b/u;
 
 const DETECT_SECRETS_COMMENT_MARKERS = [
@@ -55,7 +55,7 @@ export function ownsTestComments(context: TestCommentFile): boolean {
   return unambiguous || framework;
 }
 
-function legalNoticeComments(comments: readonly Comment[]): ReadonlySet<Comment> {
+export function legalNoticeComments(comments: readonly Comment[]): ReadonlySet<Comment> {
   const legal = new Set<Comment>();
   for (const [index, comment] of comments.entries()) {
     if (legal.has(comment) || comment.type !== "Line" || !LEGAL.test(comment.value)) continue;
@@ -73,10 +73,9 @@ function legalNoticeComments(comments: readonly Comment[]): ReadonlySet<Comment>
   return legal;
 }
 
-/** Directives, legal notices, type contracts and secret-scanner pragmas stay outside frontend sources. */
-function isExempt(comment: Comment, text: string, legal: ReadonlySet<Comment>): boolean {
+export function isDirectiveOrLegalComment(comment: Comment, text: string, legal: ReadonlySet<Comment>): boolean {
   return DIRECTIVE.test(comment.value.trim().replace(/^\*\s*/u, "")) || BEHAVIORAL_DIRECTIVE.test(comment.value) ||
-    LEGAL.test(comment.value) || legal.has(comment) || TYPE_CONTRACT.test(comment.value) || hasDetectSecretsPragma(comment, text);
+    LEGAL.test(comment.value) || legal.has(comment) || hasDetectSecretsPragma(comment, text);
 }
 
 function hasDetectSecretsPragma(comment: Comment, text: string): boolean {
@@ -172,7 +171,7 @@ export default defineRule({
         const comments = sourceCode.getAllComments();
         const legal = frontend ? null : legalNoticeComments(comments);
         for (const comment of comments) {
-          if (legal !== null && isExempt(comment, sourceCode.text, legal)) continue;
+          if (legal !== null && (isDirectiveOrLegalComment(comment, sourceCode.text, legal) || TYPE_CONTRACT.test(comment.value))) continue;
           context.report({
             node: comment,
             messageId: "testComment",

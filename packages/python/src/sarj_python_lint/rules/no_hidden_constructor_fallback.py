@@ -821,8 +821,7 @@ def _module_calls_class(
             continue
         if called_symbol != class_name:
             continue
-        canonical = _canonical_symbol(root, called_module, called_symbol, facts)
-        if canonical == _CanonicalSymbol(target_module, class_name):
+        if _canonical_symbol(root, called_module, called_symbol, facts) == _CanonicalSymbol(target_module, class_name):
             return True
     return False
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 import ctypes
 from enum import StrEnum
 import os
-from pathlib import Path  # ruff: ignore[typing-only-standard-library-import] -- Typer resolves Path at runtime.
+from pathlib import Path
 import signal
 import sys
 import threading

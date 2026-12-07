@@ -11,16 +11,12 @@
     "@sarj/no-shared-mutable-zod-default": { "level": "warn" },
     "@sarj/prefer-monotonic-for-elapsed-time": { "level": "warn" },
     "@sarj/prefer-named-literal-union": { "level": "warn" },
+    "@sarj/no-open-status-comparison": { "level": "warn" },
     "@sarj/merge-converging-adjacent-guards": { "level": "warn" },
     "@sarj/prefer-typed-cli": { "level": "warn" },
-    "@sarj/no-client-server-action-error-inspection": { "level": "warn" },
-    "@sarj/no-search-param-filter-read-outside-parser": { "level": "warn" },
-    "@sarj/no-stale-search-params-in-timer": { "level": "warn" },
-    "@sarj/no-time-derived-list-key": { "level": "warn" },
-    "@sarj/require-draggable-keyboard-alternative": { "level": "warn" },
-    "@sarj/prefer-nominal-id-members": { "level": "warn" },
+    "@sarj/prefer-nominal-id-members": { "level": "error" },
     "@sarj/prefer-total-union-record": { "level": "warn" },
-    "@sarj/require-branded-id-schema": { "level": "warn" },
+    "@sarj/require-branded-id-schema": { "level": "error" },
     "@sarj/no-flake-masking": { "level": "error" },
     "@sarj/no-unsignaled-poll": { "level": "warn" },
     "@sarj/prefer-zod-field-bounds": { "level": "warn" },
@@ -117,7 +113,12 @@
     "typescript/no-unsafe-class-instance-assignment": {"level": "warn", "note": "Detect structurally compatible objects that bypass class construction; begin as a warning."},
     "unicorn-js/prefer-options-parameter": {"level": "warn", "note": "Recommend consolidating optional positional arguments before an existing options object; no automatic API rewrite."},
     "unicorn-js/require-spread-parentheses": {"level": "warn", "note": "Autofix complex spread arguments while preserving comments and formatter convergence."},
-    "unicorn-js/prefer-regexp-exec": {"level": "warn", "files": "JavaScript and syntax-only configuration", "note": "Safely fix non-global regexp matches in JavaScript and syntax-only configuration; the native type-aware owner handles typed source."}
+    "unicorn-js/prefer-regexp-exec": {"level": "warn", "files": "JavaScript and syntax-only configuration", "note": "Safely fix non-global regexp matches in JavaScript and syntax-only configuration; the native type-aware owner handles typed source."},
+    "@sarj/no-client-server-action-error-inspection": { "level": "warn" },
+    "@sarj/no-search-param-filter-read-outside-parser": { "level": "warn" },
+    "@sarj/no-stale-search-params-in-timer": { "level": "warn" },
+    "@sarj/no-time-derived-list-key": { "level": "warn" },
+    "@sarj/require-draggable-keyboard-alternative": { "level": "warn" }
   },
   "later": {
     "@sarj/zustand-require-selector": "port ashStack's zustand/require-selector into @sarj, detecting stores from the zustand create() call"

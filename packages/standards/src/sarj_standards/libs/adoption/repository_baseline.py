@@ -126,6 +126,7 @@ def migrate(contents: bytes, manifest: bytes, *, target_policy_version: int) -> 
     if baseline.policy_version == target_policy_version:
         return contents
     predecessor = {
+        58: 53,
         53: 49,
         49: 42,
         42: 41,
@@ -163,6 +164,7 @@ def migrate(contents: bytes, manifest: bytes, *, target_policy_version: int) -> 
             (41, 42),
             (42, 49),
             (49, 53),
+            (53, 58),
         }
         and not baseline.fingerprints
     )

@@ -31,7 +31,7 @@ class PreferExplicitValueModelConstruction(ProjectRule):
     id = "prefer-explicit-value-model-construction"
     code = "SARJ572"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Prefer declared validation and explicit factories over value-model initialization hooks.",
         rationale=(
             "Handwritten post-initialization hooks hide validation and normalization in a separate construction "
@@ -135,7 +135,7 @@ class PreferExplicitValueModelConstruction(ProjectRule):
                     self.code,
                     f"Value-model hook `{hook.name}` hides a construction phase; use declared field constraints, "
                     "native validators or a named typed factory while preserving its invariants.",
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
                 for hook in hooks
                 if not context.suppressions.is_suppressed(hook.lineno, self.code)

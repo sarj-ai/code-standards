@@ -74,6 +74,7 @@ import noMutatingInputWithResult from "./rules/no-mutating-input-with-result.js"
 import noNegativeOnlyHttpStatusAssertion from "./rules/no-negative-only-http-status-assertion.js";
 import noNumericSearchParamCoercion from "./rules/no-numeric-search-param-coercion.js";
 import noOffsetPagination from "./rules/no-offset-pagination.js";
+import noOpenStatusComparison from "./rules/no-open-status-comparison.js";
 import noOxlintDirective from "./rules/no-oxlint-directive.js";
 import noPartialTypePredicate from "./rules/no-partial-type-predicate.js";
 import noPasswordGetForm from "./rules/no-password-get-form.js";
@@ -263,6 +264,7 @@ const RULES = {
   "no-negative-only-http-status-assertion": noNegativeOnlyHttpStatusAssertion,
   "no-numeric-search-param-coercion": noNumericSearchParamCoercion,
   "no-offset-pagination": noOffsetPagination,
+  "no-open-status-comparison": noOpenStatusComparison,
   "no-oxlint-directive": noOxlintDirective,
   "no-partial-type-predicate": noPartialTypePredicate,
   "no-password-get-form": noPasswordGetForm,

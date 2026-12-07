@@ -122,8 +122,7 @@ def _document_findings(path: Path, document: Node | None, *, selected: bool) -> 
         return []
     if not selected and not _looks_like_build(document):
         return []
-    root = _mapping(document)
-    steps = root.get("steps")
+    steps = _mapping(document).get("steps")
     if not isinstance(steps, SequenceNode):
         return []
     entries = sequence_items(steps)

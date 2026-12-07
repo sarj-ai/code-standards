@@ -16,6 +16,12 @@ if TYPE_CHECKING:
 
 
 P = Path("app/models.py")
+_VERSION_CHECK = (
+    "    def has_version(self):\n        return self.version_id is not None and self.version_number is not None\n"
+)
+_READ_VERSION = (
+    "\ndef has_version(state: State):\n    return state.version_id is not None and state.version_number is not None\n"
+)
 
 
 def _check(source: str, path: Path = P) -> list[Diagnostic]:
@@ -23,11 +29,283 @@ def _check(source: str, path: Path = P) -> list[Diagnostic]:
 
 
 def _model(fields: str, imports: str = "") -> str:
-    return "from pydantic import BaseModel\n" + imports + "class State(BaseModel):\n" + fields
+    return "from pydantic import BaseModel\n" + imports + "class State(BaseModel):\n" + fields + _VERSION_CHECK
 
 
 def test_documented_examples() -> None:
     verify_native_rule(PreferOptionalComposite, analyze)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            """from pydantic import BaseModel
+class SpeechSettings(BaseModel):
+    eot_timeout_ms: int | None = None
+    eot_threshold: float | None = None
+""",
+            id="independent-timeout-and-threshold",
+        ),
+        pytest.param(
+            """from pydantic import BaseModel
+class CallSettings(BaseModel):
+    max_duration_end_call_message: str | None = None
+    max_duration_warning_message: str | None = None
+""",
+            id="independent-message-overrides",
+        ),
+        pytest.param(
+            """from pydantic import BaseModel
+class Activity(BaseModel):
+    tool_calls: int | None
+    tool_errors: int | None
+
+def activity(calls, errors):
+    if calls is None:
+        return Activity(tool_calls=None, tool_errors=None)
+    return Activity(tool_calls=len(calls), tool_errors=len(errors))
+""",
+            id="independent-counts-in-one-constructor",
+        ),
+        pytest.param(
+            """from pydantic import BaseModel
+class Filters(BaseModel):
+    scheduled_from: str | None = None
+    scheduled_to: str | None = None
+
+def bounds(filters: Filters):
+    if filters.scheduled_from is not None:
+        add_lower_bound(filters.scheduled_from)
+    if filters.scheduled_to is not None:
+        add_upper_bound(filters.scheduled_to)
+""",
+            id="one-sided-time-filters",
+        ),
+        pytest.param(
+            """from pydantic import BaseModel, model_validator
+class Route(BaseModel):
+    outbound_setid: int | None
+    inbound_group_id: int | None
+    inbound_auth_username: str | None
+
+    @model_validator(mode="after")
+    def check_route(self):
+        if self.outbound_setid is None and self.inbound_group_id is None and self.inbound_auth_username is None:
+            raise ValueError("provide any route")
+        return self
+""",
+            id="any-route-satisfies-validator",
+        ),
+        pytest.param(
+            """from pydantic import BaseModel
+class Columns(BaseModel):
+    outbound_setid: int | None
+    outbound_auth_username: str | None
+
+def save(columns: Columns):
+    update(outbound_setid=columns.outbound_setid, outbound_auth_username=columns.outbound_auth_username)
+""",
+            id="forwarded-routing-and-auth-columns",
+        ),
+        pytest.param(
+            """from pydantic import BaseModel
+class Columns(BaseModel):
+    livekit_inbound_trunk_id: str | None
+    livekit_outbound_trunk_id: str | None
+
+def columns(config):
+    return Columns(
+        livekit_inbound_trunk_id=None,
+        livekit_outbound_trunk_id=outbound_column(config.livekit_outbound_trunk_id),
+    )
+""",
+            id="independent-trunk-provisioning",
+        ),
+        pytest.param(
+            """from pydantic import BaseModel
+class Row(BaseModel):
+    inbound_group_id: int | None
+    inbound_auth_username: str | None
+
+    def to_config(self):
+        return route(inbound_group_id=self.inbound_group_id, inbound_auth_username=self.inbound_auth_username)
+""",
+            id="independent-row-columns-forwarded-by-method",
+        ),
+        pytest.param(
+            """from pydantic import BaseModel
+class ConnectionState(BaseModel):
+    outbound_registration: str | None
+    outbound_subscriber_present: bool | None
+
+def state(config):
+    return ConnectionState(
+        outbound_registration=registration(config.outbound_auth_username),
+        outbound_subscriber_present=present(config.outbound_auth_username),
+    )
+""",
+            id="independent-provider-observations",
+        ),
+        pytest.param(
+            """from pydantic import BaseModel, model_validator
+class Route(BaseModel):
+    expected_outbound_host: str | None = None
+    expected_outbound_username: str | None = None
+
+    @model_validator(mode="after")
+    def check_host(self):
+        if self.expected_outbound_host is not None and self.expected_outbound_host not in HOSTS:
+            raise ValueError("unexpected host")
+        return self
+""",
+            id="independent-routing-assertions",
+        ),
+    ],
+)
+def test_independent_fields_are_accepted(source: str) -> None:
+    assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            """from dataclasses import dataclass
+@dataclass(frozen=True)
+class Candidate:
+    sip_trunk_id: str | None
+    sip_account_id: int | None
+
+def approved(candidate: Candidate, admission):
+    return candidate.sip_trunk_id == admission.trunk_pin and candidate.sip_account_id == admission.account_pin
+""",
+            id="joint-dispatch-pins",
+        ),
+        pytest.param(
+            """from pydantic import BaseModel
+class Applied(BaseModel):
+    updated_by: str | None
+    updated_at: str | None
+
+def import_version(applied: Applied):
+    return insert_version(saved_by=applied.updated_by, created_at=legacy_time(applied.updated_at))
+""",
+            id="legacy-audit-metadata",
+        ),
+        pytest.param(
+            """from pydantic import BaseModel, model_validator
+class AudioInput(BaseModel):
+    audio_filename: str | None
+    audio_scenario_id: str | None
+
+    @model_validator(mode="after")
+    def check_source(self):
+        if self.audio_filename is not None and self.audio_scenario_id is not None:
+            raise ValueError("pick one input")
+        return self
+""",
+            id="mutually-exclusive-input-sources",
+        ),
+        pytest.param(
+            """from pydantic import BaseModel
+from psycopg import AsyncCursor
+
+class Summary(BaseModel):
+    saved_by: str | None
+    saved_by_name: str | None
+
+class VersionRows:
+    def __init__(self, cursor: AsyncCursor):
+        self._cursor = cursor
+
+    async def read(self):
+        await self._cursor.execute(
+            '''SELECT version.saved_by::text, actor.email AS saved_by_name
+               FROM version LEFT JOIN actor ON actor.id = version.saved_by'''
+        )
+        return Summary.model_validate(await self._cursor.fetchone())
+""",
+            id="joined-version-author",
+        ),
+        pytest.param(
+            """from pydantic import BaseModel
+from psycopg import AsyncCursor
+
+class State(BaseModel):
+    latest_version_id: str | None
+    latest_version_number: int | None
+
+async def read(cursor: AsyncCursor):
+    await cursor.execute(
+        '''SELECT latest.id AS latest_version_id, latest.number AS latest_version_number
+           FROM (SELECT 1) anchor LEFT JOIN LATERAL (
+               SELECT version.id, version.number FROM version ORDER BY version.number DESC LIMIT 1
+           ) latest ON TRUE'''
+    )
+    return State.model_validate(await cursor.fetchone())
+""",
+            id="latest-version-from-one-joined-row",
+        ),
+    ],
+)
+def test_same_module_evidence_is_rejected(source: str) -> None:
+    findings = _check(source)
+    assert len(findings) == 1
+    assert findings[0].severity is Severity.ERROR
+
+
+def test_composed_query_binds_version_columns_to_the_model() -> None:
+    source = """from psycopg import AsyncCursor
+from psycopg.sql import SQL
+from pydantic import BaseModel
+
+class Summary(BaseModel):
+    edited_from_version_id: str | None
+    edited_from_version_number: int | None
+
+COLUMNS = '''SELECT version.edited_from_version_id::text, source.number AS edited_from_version_number'''
+JOIN = '''FROM version LEFT JOIN version source ON source.id = version.edited_from_version_id'''
+HISTORY = SQL("").join((SQL(COLUMNS), SQL(" "), SQL(JOIN)))
+
+async def history(cursor: AsyncCursor):
+    await cursor.execute(HISTORY)
+    rows = await cursor.fetchall()
+    return tuple(Summary.model_validate(row) for row in rows)
+"""
+    assert len(_check(source)) == 1
+    assert (
+        _check(source.replace("Summary.model_validate(row)", "Summary.model_validate(options, context={'row': row})"))
+        == []
+    )
+
+
+def test_joined_actor_and_timestamp_written_together() -> None:
+    source = """from psycopg import AsyncCursor
+from pydantic import BaseModel
+
+class State(BaseModel):
+    in_use_by: str | None
+    in_use_by_email: str | None
+    in_use_since: str | None
+
+async def read(cursor: AsyncCursor):
+    await cursor.execute(
+        '''SELECT s.in_use_by, actor.email AS in_use_by_email, s.in_use_since
+           FROM scenario s LEFT JOIN actor ON actor.id = s.in_use_by'''
+    )
+    return State.model_validate(await cursor.fetchone())
+
+async def apply(cursor: AsyncCursor, actor_id):
+    await cursor.execute(
+        'UPDATE scenario SET in_use_by = %s, in_use_since = NOW()',
+        (actor_id,),
+    )
+"""
+    [finding] = _check(source)
+    assert "`in_use_since`" in finding.message
+    [actor_only] = _check(source.replace(", in_use_since = NOW()", ""))
+    assert "`in_use_since`" not in actor_only.message
 
 
 @pytest.mark.parametrize(
@@ -67,6 +345,8 @@ class CallDetail(pydantic.BaseModel):
     @classmethod
     def validate_flags(cls, values):
         return values
+    def has_version(self):
+        return self.scenario_version_id is not None and self.scenario_version_number is not None
 """
     findings = _check(source)
     assert len(findings) == 1
@@ -77,15 +357,29 @@ class CallDetail(pydantic.BaseModel):
 
 
 @pytest.mark.parametrize(
-    ("prefix", "header"),
+    ("header", "read"),
     [
-        ("", "from dataclasses import dataclass\n@dataclass(frozen=True)\nclass State:\n"),
-        ("", "from typing import TypedDict\nclass State(TypedDict):\n"),
-        ("", "from typing_extensions import TypedDict\nclass State(TypedDict, total=False):\n"),
+        ("from dataclasses import dataclass\n@dataclass(frozen=True)\nclass State:\n", _READ_VERSION),
+        (
+            "from typing import TypedDict\nclass State(TypedDict):\n",
+            (
+                "\ndef has_version(state: State):\n"
+                "    return state['version_id'] is not None and state['version_number'] is not None\n"
+            ),
+        ),
+        (
+            "from typing_extensions import TypedDict\nclass State(TypedDict, total=False):\n",
+            (
+                "\ndef has_version(state: State):\n"
+                "    return 'version_id' in state and 'version_number' in state and (\n"
+                "        state['version_id'] is not None and state['version_number'] is not None\n"
+                "    )\n"
+            ),
+        ),
     ],
 )
-def test_plain_record_families(prefix: str, header: str) -> None:
-    assert len(_check(prefix + header + "    version_id: str | None\n    version_number: int | None\n")) == 1
+def test_plain_record_families(header: str, read: str) -> None:
+    assert len(_check(header + "    version_id: str | None\n    version_number: int | None\n" + read)) == 1
 
 
 @pytest.mark.parametrize(
@@ -140,15 +434,30 @@ def test_metadata_shadowing_rebinding_and_unknown_models(source: str) -> None:
 
 
 def test_one_maximal_group_not_overlapping_nested_prefixes() -> None:
-    source = _model("    in_use_by: str | None\n    in_use_by_name: str | None\n    in_use_since: str | None\n")
+    source = """from pydantic import BaseModel
+class State(BaseModel):
+    in_use_by: str | None
+    in_use_by_name: str | None
+    in_use_since: str | None
+
+def read(usage):
+    return State(
+        in_use_by=usage["id"] if usage else None,
+        in_use_by_name=usage.get("name") if usage else None,
+        in_use_since=usage["since"] if usage else None,
+    )
+"""
     findings = _check(source)
     assert len(findings) == 1
     assert "nullable in_use_ fields" in findings[0].message
 
 
 def test_independent_groups_emit_distinct_anchors() -> None:
-    source = _model(
-        "    version_id: str | None\n    version_number: int | None\n    actor_id: str | None\n    actor_name: str | None\n"
+    source = (
+        _model(
+            "    version_id: str | None\n    version_number: int | None\n    actor_id: str | None\n    actor_name: str | None\n"
+        )
+        + "    def has_actor(self):\n        return self.actor_id is not None and self.actor_name is not None\n"
     )
     findings = _check(source)
     assert [(finding.line, finding.col) for finding in findings] == [(3, 5), (5, 5)]
@@ -195,7 +504,7 @@ def test_class_metadata_sibling_does_not_block_instance_group(annotation: str, i
 def test_init_only_sibling_does_not_block_dataclass_instance_group() -> None:
     source = (
         "from dataclasses import dataclass, InitVar\n@dataclass()\nclass State:\n"
-        "    version_id: str | None\n    version_number: int | None\n    version_label: InitVar[str]\n"
+        "    version_id: str | None\n    version_number: int | None\n    version_label: InitVar[str]\n" + _READ_VERSION
     )
     assert len(_check(source)) == 1
     assert _check(source.replace("InitVar[str]", "str")) == []
@@ -264,7 +573,7 @@ def test_mutated_record_owner_abstains_without_confusing_instance_writes() -> No
     ids=["bare", "bare-alias", "bare-namespace"],
 )
 def test_bare_dataclass_decorators(header: str) -> None:
-    source = header + "    version_id: str | None\n    version_number: int | None\n"
+    source = header + "    version_id: str | None\n    version_number: int | None\n" + _READ_VERSION
     assert len(_check(source)) == 1
 
 
@@ -303,14 +612,14 @@ def test_unrelated_local_owner_name_preserves_model(local: str) -> None:
     header = "from pydantic import BaseModel\nclass State(BaseModel):\n"
     if local == "pydantic":
         header = "import pydantic\nclass State(pydantic.BaseModel):\n"
-    source = header + "    version_id: str | None\n    version_number: int | None\n"
+    source = header + "    version_id: str | None\n    version_number: int | None\n" + _VERSION_CHECK
     assert len(_check(source + f"def helper({local}):\n    return {local}\n")) == 1
 
 
 def test_captured_independent_import_survives_other_owner_name_rebind() -> None:
     source = (
         "from pydantic import BaseModel\nfrom pydantic import BaseModel as Captured\nBaseModel = object\n"
-        "class State(Captured):\n    version_id: str | None\n    version_number: int | None\n"
+        "class State(Captured):\n    version_id: str | None\n    version_number: int | None\n" + _VERSION_CHECK
     )
     assert len(_check(source)) == 1
 
@@ -355,7 +664,7 @@ def test_dataclass_runtime_metadata_wrappers_remain_instance_siblings(annotation
         "from dataclasses import dataclass, InitVar\nfrom typing import ClassVar\n"
         + imports
         + "@dataclass()\nclass State:\n    version_id: str | None\n    version_number: int | None\n"
-        f"    version_label: {annotation} = 'meta'\n"
+        f"    version_label: {annotation} = 'meta'\n" + _READ_VERSION
     )
     assert _check(source) == []
 
@@ -365,7 +674,7 @@ def test_dataclass_bare_runtime_metadata_does_not_block_group(metadata: str) -> 
     source = (
         "from dataclasses import dataclass, InitVar, KW_ONLY\nfrom typing import ClassVar\n"
         "@dataclass()\nclass State:\n    version_id: str | None\n    version_number: int | None\n"
-        f"    version_label: {metadata}\n"
+        f"    version_label: {metadata}\n" + _READ_VERSION
     )
     assert len(_check(source)) == 1
 

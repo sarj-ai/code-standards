@@ -23,8 +23,8 @@ _CALLABLE_ARITY = 2
 
 @dataclass(frozen=True, slots=True)
 class ResolvedWrapper:
-    symbol: "SymbolRef"
-    unit: "SourceUnit"
+    symbol: SymbolRef
+    unit: SourceUnit
     declaration: ast.ClassDef
 
 

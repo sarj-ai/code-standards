@@ -34,7 +34,7 @@ class PreferNextOverSearchLoop(Rule):
     id = "prefer-next-over-search-loop"
     code = "SARJ590"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Replace a first-match search loop with next() over a generator expression.",
         rationale=(
             "A loop whose only job is to return the first matching item, followed by a fallback return, spreads "
@@ -120,7 +120,7 @@ class PreferNextOverSearchLoop(Rule):
                     line=loop.lineno,
                     col=loop.col_offset + 1,
                     code=self.code,
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                     message=f"First-match search loop can be one expression: `{suggestion}`",
                 )
             )

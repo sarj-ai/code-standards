@@ -54,8 +54,7 @@ def fixes(context: PythonFileContext, diagnostic: Diagnostic) -> list[TextEdit]:
     ):
         return []
     lines = StringIO(context.source, newline="").readlines()
-    line = lines[called.func.lineno - 1]
-    prefix = line.encode("utf-8")[: called.func.col_offset].decode("utf-8")
+    prefix = lines[called.func.lineno - 1].encode("utf-8")[: called.func.col_offset].decode("utf-8")
     start = sum(map(len, lines[: called.func.lineno - 1])) + len(prefix)
     return [TextEdit(start, start + len(profile.store.name), profile.factory.name)]
 

@@ -205,8 +205,7 @@ class ResourceProvenance:
         return paths
 
     def _namespace_module_path(self, binding: ast.alias, attributes: tuple[str, ...]) -> Path | None:
-        parent = self.parents.get(binding)
-        match parent:
+        match self.parents.get(binding):
             case ast.Import():
                 prefix = binding.name if binding.asname else binding.name.partition(".")[0]
                 level = 0
