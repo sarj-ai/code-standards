@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "d3d935603c96a71857967f1f2af24900c1ed72fa8044ef217695ad10ed2101af",
-  "cliSha256": "8c758de28a82f4040520699ce301d6c16698a6fa9f0690fe1393d15b2c1fe8dc",
+  "catalogSha256": "83beef7764b8c4cd22518b7f9268139f1311a43fac337bf4af6a5448977e6488",
+  "cliSha256": "741d27396874e443fbbeac1a9bc4adb87d28b012cb1697e84843fc1e33d70259",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -19263,15 +19263,15 @@
           "files": [
             {
               "path": "app/tools.py",
-              "source": "import pydantic_core\n\n\ndef _dump_tool_json(value: object, *, indent: int | None = None) -> str:\n    return pydantic_core.to_json(value, indent=indent).decode()\n"
+              "source": "import json\n\nimport pydantic\n\n\ndef _dump_tool_model(model: pydantic.BaseModel) -> object:\n    dumped = pydantic.BaseModel.model_dump(model)\n    try:\n        json.dumps(dumped)\n    except TypeError:\n        return pydantic.BaseModel.model_dump(model, mode=\"json\")\n    return dumped\n\n\ndef _dump_tool_json(value: object, *, indent: int | None = None) -> str:\n    unescaped = json.dumps(\n        value, ensure_ascii=False, indent=indent, default=_dump_tool_model\n    )\n    return unescaped.encode(\"utf-8\", \"backslashreplace\").decode(\"utf-8\")\n"
             }
           ],
           "fixedFiles": [],
           "focusPath": "app/tools.py",
-          "id": "pydantic-core-to-json",
+          "id": "json-mode-model-dump-default",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "Pydantic serialises the value in JSON mode"
+          "title": "The stdlib encoder retries unsupported model dumps in JSON mode"
         },
         {
           "expectedCount": 1,
@@ -19539,6 +19539,36 @@
     "python:no-none-passthrough-parameter": {
       "examples": [
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/scenario_router.py",
+              "source": "from app.models import CustomScenarioConfig, UpsertCustomScenarioConfig\n\n\nclass ScenarioRouter:\n    async def save(\n        self, config: UpsertCustomScenarioConfig | None, stored: CustomScenarioConfig\n    ) -> None:\n        await self._keep_stored_use_cases(config, stored)\n\n    async def _keep_stored_use_cases(\n        self, config: UpsertCustomScenarioConfig | None, stored: CustomScenarioConfig\n    ) -> None:\n        if config is None:\n            return\n        config.knowledge_base_use_cases = {\n            key: case\n            for key, case in stored.knowledge_base_use_cases.items()\n            if key in config.knowledge_base_ids\n        }\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/scenario_router.py",
+          "id": "caller-owned-config",
+          "outcome": "reject",
+          "scenarioId": "caller-owned-config",
+          "title": "A scenario save awaits a config update that skips absent config"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/scenario_router.py",
+              "source": "from app.models import CustomScenarioConfig, UpsertCustomScenarioConfig\n\n\nclass ScenarioRouter:\n    async def save(\n        self, config: UpsertCustomScenarioConfig | None, stored: CustomScenarioConfig\n    ) -> None:\n        if config is not None:\n            await self._keep_stored_use_cases(config, stored)\n\n    async def _keep_stored_use_cases(\n        self, config: UpsertCustomScenarioConfig, stored: CustomScenarioConfig\n    ) -> None:\n        config.knowledge_base_use_cases = {\n            key: case\n            for key, case in stored.knowledge_base_use_cases.items()\n            if key in config.knowledge_base_ids\n        }\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/scenario_router.py",
+          "id": "guarded-config-update",
+          "outcome": "accept",
+          "scenarioId": "caller-owned-config",
+          "title": "The scenario save checks for config and calls a required-parameter method"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -19551,7 +19581,7 @@
           "id": "required-parameter",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "The helper requires the config and the caller branches"
+          "title": "The helper requires the config"
         },
         {
           "expectedCount": 1,

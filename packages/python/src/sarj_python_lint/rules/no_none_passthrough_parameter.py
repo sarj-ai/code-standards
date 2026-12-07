@@ -47,6 +47,28 @@ _GOOD = _IMPORTS + (
     "        kb_id: case for kb_id, case in stored.knowledge_base_use_cases.items() if kb_id in config.knowledge_base_ids\n"
     "    }\n"
 )
+_ROUTER = _IMPORTS + "class ScenarioRouter:\n"
+_SAVE = "    async def save(self, config: UpsertCustomScenarioConfig | None, stored: CustomScenarioConfig) -> None:\n"
+_USE_CASES = (
+    "        config.knowledge_base_use_cases = {\n"
+    "            key: case for key, case in stored.knowledge_base_use_cases.items() if key in config.knowledge_base_ids\n"
+    "        }\n"
+)
+_DIRECT_AWAIT = (
+    _ROUTER + _SAVE + "        await self._keep_stored_use_cases(config, stored)\n\n"
+    "    async def _keep_stored_use_cases(\n"
+    "        self, config: UpsertCustomScenarioConfig | None, stored: CustomScenarioConfig\n"
+    "    ) -> None:\n"
+    "        if config is None:\n"
+    "            return\n" + _USE_CASES
+)
+_GUARDED_CALL = (
+    _ROUTER + _SAVE + "        if config is not None:\n"
+    "            await self._keep_stored_use_cases(config, stored)\n\n"
+    "    async def _keep_stored_use_cases(\n"
+    "        self, config: UpsertCustomScenarioConfig, stored: CustomScenarioConfig\n"
+    "    ) -> None:\n" + _USE_CASES
+)
 _MAPPED = _IMPORTS + (
     "def schedule_label(config: UpsertCustomScenarioConfig | None) -> str:\n"
     "    if config is None:\n"
@@ -60,6 +82,7 @@ class _Guard:
     statement: ast.If
     name: str
     inner: ast.expr
+    leads_body: bool
 
 
 @final
@@ -67,7 +90,7 @@ class NoNonePassthroughParameter(Rule):
     id = "no-none-passthrough-parameter"
     code = "SARJ773"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Type a parameter as its value instead of X | None when the function returns at once on None.",
         rationale=(
             "A helper that accepts `X | None` only to return immediately when it gets None moves the caller's "
@@ -76,7 +99,8 @@ class NoNonePassthroughParameter(Rule):
         ),
         remediation=(
             "Type the parameter as `X`, drop the guard, and let the caller skip the call when it has no value "
-            "(`if config is not None: keep_stored_use_cases(config, stored)`)."
+            "(`if config is not None: keep_stored_use_cases(config, stored)`). Preserve the evaluation order "
+            "of arguments when moving the guard."
         ),
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
@@ -96,8 +120,36 @@ class NoNonePassthroughParameter(Rule):
                 "parameters are still reported; suppress them with a reason. There is no automatic fix, because "
                 "every caller must be changed."
             ),
+            (
+                "An error requires an exact None guard on an `X | None` parameter as the first executable "
+                "statement of an undecorated private async instance method returning None. Every visible "
+                "reference must be a standalone "
+                "`await self.method(...)` in the owning class, supplying the required positional argument as "
+                "a name or a direct attribute. Complex arguments, indirect references and other guards are "
+                "warnings. The rule checks references in the same file."
+            ),
         ),
         examples=(
+            RuleExample(
+                example_id="caller-owned-config",
+                title="A scenario save awaits a config update that skips absent config",
+                outcome=ExampleOutcome.MATCH,
+                files=(ExampleFile.python(_PATH, _DIRECT_AWAIT),),
+                focus_path=PurePosixPath(_PATH),
+                expected_count=1,
+                public=True,
+                scenario="caller-owned-config",
+            ),
+            RuleExample(
+                example_id="guarded-config-update",
+                title="The scenario save checks for config and calls a required-parameter method",
+                outcome=ExampleOutcome.NO_MATCH,
+                files=(ExampleFile.python(_PATH, _GUARDED_CALL),),
+                focus_path=PurePosixPath(_PATH),
+                expected_count=0,
+                public=True,
+                scenario="caller-owned-config",
+            ),
             RuleExample(
                 example_id="returns-on-none",
                 title="A helper returns at once when its optional config is None",
@@ -109,7 +161,7 @@ class NoNonePassthroughParameter(Rule):
             ),
             RuleExample(
                 example_id="required-parameter",
-                title="The helper requires the config and the caller branches",
+                title="The helper requires the config",
                 outcome=ExampleOutcome.NO_MATCH,
                 files=(ExampleFile.python(_PATH, _GOOD),),
                 focus_path=PurePosixPath(_PATH),
@@ -139,7 +191,7 @@ class NoNonePassthroughParameter(Rule):
                 line=guard.statement.lineno,
                 col=guard.statement.col_offset + 1,
                 code=self.code,
-                severity=Severity.WARNING,
+                severity=Severity.ERROR if _caller_owns_guard(context, function, guard) else Severity.WARNING,
                 message=(
                     f"`{function.name}` returns at once when `{guard.name}` is None; type `{guard.name}` as "
                     f"`{ast.unparse(guard.inner)}` and let the caller skip the call when it has no value."
@@ -182,12 +234,12 @@ def _passthrough_guards(function: _Function) -> Iterator[_Guard]:
             body = rest
         case _:
             pass
-    for statement in body[:_LEADING_STATEMENTS]:
+    for index, statement in enumerate(body[:_LEADING_STATEMENTS]):
         match statement:
             case ast.If(test=test, body=[ast.Return(value=None | ast.Constant(value=None))], orelse=[]):
                 name = _none_tested(test)
                 if name in optional:
-                    yield _Guard(statement, name, optional[name])
+                    yield _Guard(statement, name, optional[name], leads_body=index == 0 and len(body) > 1)
             case _:
                 pass
 
@@ -200,6 +252,111 @@ def _none_tested(test: ast.expr) -> str | None:
             return name
         case _:
             return None
+
+
+def _caller_owns_guard(context: PythonFileContext, function: _Function, guard: _Guard) -> bool:
+    match function, context.parents.get(function), guard.statement.test:
+        case (
+            ast.AsyncFunctionDef(returns=ast.Constant(value=None), name=name) as method,
+            ast.ClassDef(decorator_list=[]) as owner,
+            ast.Compare(),
+        ) if guard.leads_body and name.startswith("_") and not name.startswith("__"):
+            pass
+        case _:
+            return False
+    if _instance_receiver(method) is None:
+        return False
+    positional = [*method.args.posonlyargs, *method.args.args]
+    required = positional[1 : len(positional) - len(method.args.defaults)]
+    return any(
+        parameter.arg == guard.name
+        and isinstance(parameter.annotation, ast.BinOp)
+        and _has_direct_effect_calls(context, owner, method, position, guard.name)
+        for position, parameter in enumerate(required)
+    )
+
+
+def _instance_receiver(function: _Function) -> ast.arg | None:
+    if function.decorator_list:
+        return None
+    match [*function.args.posonlyargs, *function.args.args]:
+        case [ast.arg(arg="self") as receiver, *_]:
+            return receiver
+        case _:
+            return None
+
+
+def _has_direct_effect_calls(
+    context: PythonFileContext, owner: ast.ClassDef, function: ast.AsyncFunctionDef, position: int, name: str
+) -> bool:
+    class_bindings = context.binding_inventory.bindings.get(owner, {})
+    if (
+        context.dynamic_namespace
+        or context.has_wildcard_import
+        or "__getattr__" in class_bindings
+        or "__getattribute__" in class_bindings
+    ):
+        return False
+    if (
+        class_bindings.get(function.name) != (function,)
+        or function.name in context.binding_inventory.reads
+        or any(node.value == function.name for node in context.nodes(ast.Constant))
+        or any(isinstance(node, ast.Yield | ast.YieldFrom) for node in ast.walk(function))
+        or any(
+            node is not function and node.name == function.name
+            for node in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)
+        )
+    ):
+        return False
+    uses = [node for node in context.nodes(ast.Attribute) if node.attr == function.name]
+    return bool(uses) and all(_direct_effect_call(context, owner, use, position, name) for use in uses)
+
+
+def _direct_effect_call(
+    context: PythonFileContext, owner: ast.ClassDef, use: ast.Attribute, position: int, name: str
+) -> bool:
+    call = context.parents.get(use)
+    if not (
+        isinstance(use.value, ast.Name)
+        and isinstance(use.ctx, ast.Load)
+        and isinstance(call, ast.Call)
+        and call.func is use
+        and len(call.args) > position
+        and _direct_argument(call.args[position])
+    ):
+        return False
+    awaited = context.parents.get(call)
+    return (
+        isinstance(awaited, ast.Await)
+        and isinstance(context.parents.get(awaited), ast.Expr)
+        and all(_direct_argument(arg) or isinstance(arg, ast.Constant) for arg in call.args)
+        and all(
+            keyword.arg is not None
+            and keyword.arg != name
+            and (_direct_argument(keyword.value) or isinstance(keyword.value, ast.Constant))
+            for keyword in call.keywords
+        )
+        and _same_instance(context, owner, use.value)
+    )
+
+
+def _direct_argument(argument: ast.expr) -> bool:
+    return isinstance(argument, ast.Name) or (
+        isinstance(argument, ast.Attribute) and isinstance(argument.value, ast.Name)
+    )
+
+
+def _same_instance(context: PythonFileContext, owner: ast.ClassDef, receiver: ast.Name) -> bool:
+    match context.runtime_bindings.lookup(context.binding_inventory.scope(receiver), receiver.id):
+        case [ast.arg() as binding]:
+            caller = context.binding_inventory.scope(binding)
+            return (
+                isinstance(caller, ast.FunctionDef | ast.AsyncFunctionDef)
+                and context.parents.get(caller) is owner
+                and _instance_receiver(caller) is binding
+            )
+        case _:
+            return False
 
 
 def _optional_inner(annotation: ast.expr | None) -> ast.expr | None:

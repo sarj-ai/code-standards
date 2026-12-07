@@ -4785,7 +4785,7 @@
       "ruleId": "no-literal-flag-argument",
       "state": "pending",
       "evidence": "The platform Python corpus at 037758f3 yielded 52 production findings. Of 97 keyword-only bool parameters that an if statement tests, 23 have only literal callers (52 once conditional expressions, while loops and and/or operands count); the rest receive computed facts such as has_consultation or queue_is_busy, which are data rather than flags (a first unnarrowed sample of 20 had 12 to 14 true). A random sample of 20 of the 52 findings was 20 true positives.",
-      "outcome": "Ship SARJ770 at WARNING without autofix. Report keyword-only bool parameters that select a branch only when every production call passing the keyword uses True or False. Promote after a warning release."
+      "outcome": "Promote the released warning to error. The same 52 findings were retained and the seeded sample scored 20/20."
     },
     {
       "task": "rule-audit/python/no-model-dump-revalidate",
@@ -4801,7 +4801,7 @@
       "ruleId": "no-field-by-field-model-copy",
       "state": "pending",
       "evidence": "The platform Python corpus at 037758f3 has 89 calls copying six or more fields from one source. Unnarrowed, a sample of 20 had 6 false positives (plain functions, third-party classes such as OTel ReadableSpan and LiveKit Agent, dependency wiring) and calls adding extra fields that from_attributes cannot supply. Restricting to first-party Pydantic targets where every keyword is a copy yields 16 findings, all 16 inspected as true positives.",
-      "outcome": "Ship SARJ772 at WARNING without autofix. Report only pure copies into first-party Pydantic models; recommend model_validate(source, from_attributes=True), embedding or merging the types. Promote after a warning release."
+      "outcome": "Promote complete projections from a proven distinct producer into an ordinary Pydantic target. The error-tier census scored 4/4 and 12 released findings stay advisory."
     },
     {
       "task": "rule-audit/python/no-none-passthrough-parameter",
@@ -4809,7 +4809,7 @@
       "ruleId": "no-none-passthrough-parameter",
       "state": "pending",
       "evidence": "Platform dev 037758f3 has 123 production guards that return early when an optional parameter is None. A first sample of 20 had 11 true: guards that return a default, an empty collection or a named state are decisions, not pass-throughs. Keeping bare return and return None, and skipping Pydantic validator hooks, leaves 48 findings; a random sample of 20 had 14 true positives. The 6 false positives are boundary parsers of optional CLI, header or metadata input (4), a pagination cursor and a timezone function used as an Annotated validator.",
-      "outcome": "Ship SARJ773 at WARNING without autofix. Next narrowing before promotion: skip functions referenced as Annotated validators (AfterValidator, BeforeValidator) and parsers whose optional parameter is a str read from a request, header or argv boundary."
+      "outcome": "Promote the leading None-guard form in private async methods with direct caller-owned effect calls. The error-tier census scored 4/4 and 44 released findings stay advisory."
     },
     {
       "task": "rule-audit/python/prefer-optional-field-group",
@@ -4873,7 +4873,7 @@
       "ruleId": "no-model-dump-json-default",
       "state": "pending",
       "evidence": "The platform Python corpus at 037758f3 yielded 1 finding: agent/salla.py:151, json.dumps(default=pydantic.BaseModel.model_dump), which consolidates the 9 Salla call sites lane 07 counted at 132ee927. It is a true positive: model_dump() defaults to Python mode, so a nested datetime, UUID or Decimal reaches json.dumps unconverted and raises TypeError. No other sarj-ai repository contains the pattern; code-standards itself reports 0.",
-      "outcome": "Ship SARJ762 at WARNING. 1/1 true; the population is too small to promote."
+      "outcome": "Promote the import-proven BaseModel callback when the payload is not visibly JSON-safe. The one-site census scored 1/1 with verified JSON formatting and escaping behavior. Unresolved and lambda forms stay advisory."
     },
     {
       "task": "rule-audit/python/no-empty-string-absence-default",

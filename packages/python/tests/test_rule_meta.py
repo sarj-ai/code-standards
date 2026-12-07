@@ -64,6 +64,7 @@ _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("fastapi-explicit-openapi-contract", "schema-erasing-response"): Severity.WARNING,
     ("fastapi-explicit-openapi-contract", "unannotated-record-response"): Severity.WARNING,
     ("fastapi-explicit-openapi-contract", "duplicate-operation-id"): Severity.WARNING,
+    ("no-none-passthrough-parameter", "returns-on-none"): Severity.WARNING,
 }
 
 _RENAMED_RULES = {
