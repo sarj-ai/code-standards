@@ -19263,15 +19263,15 @@
           "files": [
             {
               "path": "app/tools.py",
-              "source": "import pydantic_core\n\n\ndef _dump_tool_json(value: object, *, indent: int | None = None) -> str:\n    return pydantic_core.to_json(value, indent=indent).decode()\n"
+              "source": "import json\n\nimport pydantic\n\n\ndef _dump_tool_model(model: pydantic.BaseModel) -> object:\n    dumped = pydantic.BaseModel.model_dump(model)\n    try:\n        json.dumps(dumped)\n    except TypeError:\n        return pydantic.BaseModel.model_dump(model, mode=\"json\")\n    return dumped\n\n\ndef _dump_tool_json(value: object, *, indent: int | None = None) -> str:\n    unescaped = json.dumps(\n        value, ensure_ascii=False, indent=indent, default=_dump_tool_model\n    )\n    return unescaped.encode(\"utf-8\", \"backslashreplace\").decode(\"utf-8\")\n"
             }
           ],
           "fixedFiles": [],
           "focusPath": "app/tools.py",
-          "id": "pydantic-core-to-json",
+          "id": "json-mode-model-dump-default",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "Pydantic serialises the value in JSON mode"
+          "title": "The stdlib encoder retries unsupported model dumps in JSON mode"
         },
         {
           "expectedCount": 1,
@@ -19539,6 +19539,36 @@
     "python:no-none-passthrough-parameter": {
       "examples": [
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/scenario_router.py",
+              "source": "from app.models import CustomScenarioConfig, UpsertCustomScenarioConfig\n\n\nclass ScenarioRouter:\n    async def save(\n        self, config: UpsertCustomScenarioConfig | None, stored: CustomScenarioConfig\n    ) -> None:\n        await self._keep_stored_use_cases(config, stored)\n\n    async def _keep_stored_use_cases(\n        self, config: UpsertCustomScenarioConfig | None, stored: CustomScenarioConfig\n    ) -> None:\n        if config is None:\n            return\n        config.knowledge_base_use_cases = {\n            key: case\n            for key, case in stored.knowledge_base_use_cases.items()\n            if key in config.knowledge_base_ids\n        }\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/scenario_router.py",
+          "id": "caller-owned-config",
+          "outcome": "reject",
+          "scenarioId": "caller-owned-config",
+          "title": "A scenario save awaits a config update that skips absent config"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/scenario_router.py",
+              "source": "from app.models import CustomScenarioConfig, UpsertCustomScenarioConfig\n\n\nclass ScenarioRouter:\n    async def save(\n        self, config: UpsertCustomScenarioConfig | None, stored: CustomScenarioConfig\n    ) -> None:\n        if config is not None:\n            await self._keep_stored_use_cases(config, stored)\n\n    async def _keep_stored_use_cases(\n        self, config: UpsertCustomScenarioConfig, stored: CustomScenarioConfig\n    ) -> None:\n        config.knowledge_base_use_cases = {\n            key: case\n            for key, case in stored.knowledge_base_use_cases.items()\n            if key in config.knowledge_base_ids\n        }\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/scenario_router.py",
+          "id": "guarded-config-update",
+          "outcome": "accept",
+          "scenarioId": "caller-owned-config",
+          "title": "The scenario save checks for config and calls a required-parameter method"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -19551,7 +19581,7 @@
           "id": "required-parameter",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "The helper requires the config and the caller branches"
+          "title": "The helper requires the config"
         },
         {
           "expectedCount": 1,
