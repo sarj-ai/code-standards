@@ -66,7 +66,7 @@ class NoLiteralFlagArgument(ProjectRule):
     id = "no-literal-flag-argument"
     code = "SARJ770"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Split a function whose keyword-only bool flag every caller passes as a literal.",
         rationale=(
             "When every caller writes `flag=True` or `flag=False`, each call site already knows which branch it "
@@ -162,7 +162,7 @@ class NoLiteralFlagArgument(ProjectRule):
                         line=parameter.lineno,
                         col=parameter.col_offset + 1,
                         code=self.code,
-                        severity=Severity.WARNING,
+                        severity=Severity.ERROR,
                         message=(
                             f"Every call passes `{parameter.arg}=` to `{function.name}` as a literal, so the caller "
                             "already chooses the branch; split it into two named functions or pass a StrEnum mode."
