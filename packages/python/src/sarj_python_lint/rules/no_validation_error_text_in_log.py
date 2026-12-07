@@ -134,10 +134,12 @@ class NoValidationErrorTextInLog(Rule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
-        symbols = context.symbol_source
-        if "ValidationError" not in symbols:
-            return []
-        if context.tree is None or context.generated or is_test_path(context.path):
+        if (
+            "ValidationError" not in context.symbol_source
+            or context.tree is None
+            or context.generated
+            or is_test_path(context.path)
+        ):
             return []
         imports = context.imports
         hides_text = "hide_input_in_errors" in context.source
