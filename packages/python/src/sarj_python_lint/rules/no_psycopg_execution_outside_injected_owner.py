@@ -16,10 +16,10 @@ from sarj_python_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
     Severity,
-    is_suppressed,
 )
 from sarj_python_lint.rules._ast_index import comprehension_results, walk as walk_ast
 from sarj_python_lint.rules._imports import ImportIndex
+from sarj_python_lint.rules._suppression_comments import node_is_suppressed as _node_is_suppressed
 
 
 if TYPE_CHECKING:
@@ -919,19 +919,6 @@ def _join_exits(left: dict[str, _Origin] | None, right: dict[str, _Origin] | Non
 
 def _join(left: dict[str, _Origin], right: dict[str, _Origin]) -> dict[str, _Origin]:
     return {name: origin for name, origin in left.items() if right.get(name) is origin}
-
-
-def _node_is_suppressed(source_lines: list[str], node: ast.AST, code: str) -> bool:
-    start = getattr(  # sarj-noqa: SARJ557 -- Generic AST markers may omit optional suppression-range source locations.
-        node, "lineno", 0
-    )
-    end = (
-        getattr(  # sarj-noqa: SARJ557 -- Generic AST markers may omit optional suppression-range source locations.
-            node, "end_lineno", None
-        )
-        or start
-    )
-    return any(is_suppressed(source_lines, line, code) for line in range(start, end + 1))
 
 
 def _subscript_annotation_kind(

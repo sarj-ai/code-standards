@@ -22,7 +22,10 @@ from sarj_sql_lint.rule_base import (
     physical_lines,
     sql_comments,
 )
-from sarj_sql_lint.rules._migration_narration import migration_narration
+from sarj_sql_lint.rules._migration_narration import (
+    is_standalone_comment as _is_standalone_comment,
+    migration_narration,
+)
 
 
 if TYPE_CHECKING:
@@ -505,12 +508,6 @@ def _continues_group(source_lines: list[str], previous: SourceComment, current: 
         and _is_standalone_comment(source_lines, current)
         and _is_standalone_comment(source_lines, previous)
     )
-
-
-def _is_standalone_comment(source_lines: list[str], comment: SourceComment) -> bool:
-    if comment.line < 1 or comment.line > len(source_lines):
-        return False
-    return not source_lines[comment.line - 1][: comment.column - 1].strip()
 
 
 def _banner_finding(effective: list[_CommentLine]) -> _Finding | None:

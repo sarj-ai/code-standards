@@ -18,7 +18,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_semantics import bit_or_members as _bit_union_members
 from sarj_python_lint.rules._imports import ImportIndex
-from sarj_python_lint.rules._paths import is_test_path
+from sarj_python_lint.rules._paths import checkout_root, is_test_path
 
 
 if TYPE_CHECKING:
@@ -712,8 +712,7 @@ def _resolve_imported_module(current: Path, reference: _ImportedSymbol) -> Path 
     if not current.is_absolute():
         return None
     current = current.resolve()
-    checkout = _checkout_root(current)
-    if checkout is None:
+    if (checkout := checkout_root(current, max_ancestors=_MAX_PATH_ANCESTORS)) is None:
         return None
     module_parts = tuple(part for part in reference.module.split(".") if part)
     candidates: set[Path] = set()
@@ -739,15 +738,6 @@ def _module_files(base: Path, checkout: Path) -> frozenset[Path]:
         if target.is_relative_to(checkout):
             resolved.add(target)
     return frozenset(resolved)
-
-
-def _checkout_root(path: Path) -> Path | None:
-    for depth, ancestor in enumerate(path.parents):
-        if depth >= _MAX_PATH_ANCESTORS:
-            break
-        if (ancestor / ".git").exists():
-            return ancestor.resolve()
-    return None
 
 
 def _imported_symbol(tree: ast.Module, local_name: str) -> _ImportedSymbol | None:

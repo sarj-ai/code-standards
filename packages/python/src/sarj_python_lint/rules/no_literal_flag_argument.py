@@ -1,0 +1,240 @@
+from __future__ import annotations
+
+import ast
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING, ClassVar, final, override
+
+from sarj_python_lint.rule_base import (
+    AutofixPolicy,
+    Diagnostic,
+    ExampleFile,
+    ExampleOutcome,
+    ProjectRule,
+    RuleCategory,
+    RuleDocumentation,
+    RuleExample,
+    Severity,
+)
+from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Iterator, Mapping
+
+    from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._project_index import ProjectIndexSet
+
+
+type _Function = ast.FunctionDef | ast.AsyncFunctionDef
+
+_STORE = (
+    "class PromptChangeCheck:\n"
+    "    async def lock_and_check(self, scenario_id: str, *, reject_new_duplicates: bool = False) -> bool:\n"
+    "        try:\n"
+    "            return await self._changed(scenario_id)\n"
+    "        except DuplicateLanguageError:\n"
+    "            if reject_new_duplicates:\n"
+    "                raise\n"
+    "            return True\n"
+)
+_SPLIT_STORE = (
+    "class PromptChangeCheck:\n"
+    "    async def lock_and_check(self, scenario_id: str) -> bool:\n"
+    "        try:\n"
+    "            return await self._changed(scenario_id)\n"
+    "        except DuplicateLanguageError:\n"
+    "            return True\n\n"
+    "    async def lock_and_check_strict(self, scenario_id: str) -> bool:\n"
+    "        return await self._changed(scenario_id)\n"
+)
+_CALLER = (
+    "from app.store import PromptChangeCheck\n\n\n"
+    "async def save(check: PromptChangeCheck, scenario_id: str) -> bool:\n"
+    "    return await check.lock_and_check(scenario_id, reject_new_duplicates={value})\n"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _Index:
+    project: ProjectIndexSet
+    literal: Mapping[str, Mapping[str, bool]]
+
+
+@final
+class NoLiteralFlagArgument(ProjectRule):
+    id = "no-literal-flag-argument"
+    code = "SARJ770"
+    documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
+        default_level=Severity.WARNING,
+        summary="Split a function whose keyword-only bool flag every caller passes as a literal.",
+        rationale=(
+            "When every caller writes `flag=True` or `flag=False`, each call site already knows which branch it "
+            "wants, so the function is two operations behind one name. Readers must trace the flag into the body "
+            "to learn what a call does, and the branches share parameters and tests they do not need."
+        ),
+        remediation=(
+            "Split the function into two named functions, one per branch, sharing a private helper for the common "
+            "part; or, when there are more than two behaviours, pass a StrEnum mode and match on it."
+        ),
+        category=RuleCategory.MAINTAINABILITY,
+        autofix=AutofixPolicy.NONE,
+        limitations=(
+            (
+                "Checks keyword-only parameters annotated `bool` that an `if`, `while` or conditional-expression "
+                "test reads directly, negated, or as an operand of `and`/`or`. Ruff's FBT001 and FBT002 already "
+                "cover positional bool parameters."
+            ),
+            (
+                "Reports only when at least one production call passes the keyword and every production call that "
+                "passes it uses `True` or `False`. Calls are matched by callee name and keyword, not by resolving "
+                "the callee, so another function with the same name and keyword that receives a computed value "
+                "suppresses the finding. Calls that omit the keyword and test calls are ignored."
+            ),
+            (
+                "A flag forwarded unchanged to another function counts as a computed value there. Without a "
+                "project index only the checked file's calls are used. There is no automatic fix."
+            ),
+        ),
+        examples=(
+            RuleExample(
+                example_id="literal-flag-callers",
+                title="Every caller passes the flag as a literal",
+                outcome=ExampleOutcome.MATCH,
+                files=(
+                    ExampleFile.python("app/store.py", _STORE),
+                    ExampleFile.python("app/save.py", _CALLER.format(value="True")),
+                ),
+                focus_path=PurePosixPath("app/store.py"),
+                expected_count=1,
+                public=True,
+            ),
+            RuleExample(
+                example_id="split-operations",
+                title="Each behaviour has its own name",
+                outcome=ExampleOutcome.NO_MATCH,
+                files=(ExampleFile.python("app/store.py", _SPLIT_STORE),),
+                focus_path=PurePosixPath("app/store.py"),
+                expected_count=0,
+                public=True,
+            ),
+            RuleExample(
+                example_id="computed-flag",
+                title="A caller passes a computed fact",
+                outcome=ExampleOutcome.NO_MATCH,
+                files=(
+                    ExampleFile.python("app/store.py", _STORE),
+                    ExampleFile.python("app/save.py", _CALLER.format(value="scenario_id.startswith('v')")),
+                ),
+                focus_path=PurePosixPath("app/store.py"),
+                expected_count=0,
+                public=False,
+            ),
+        ),
+    )
+    description = documentation.summary
+
+    def __init__(self) -> None:
+        self._index: _Index | None = None
+
+    @override
+    def prepare(self, indexes: ProjectIndexSet) -> None:
+        super().prepare(indexes)
+        self._index = None
+
+    @override
+    def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        if context.tree is None or not _production(context.path, context.source) or "bool" not in context.source:
+            return []
+        literal = self._literal_calls(context.tree)
+        findings: list[Diagnostic] = []
+        for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
+            if function.name.startswith("test_"):
+                continue
+            for parameter in _tested_flags(function):
+                if not literal.get(function.name, {}).get(parameter.arg) or context.suppressions.is_suppressed(
+                    parameter.lineno, self.code
+                ):
+                    continue
+                findings.append(
+                    Diagnostic(
+                        path=context.path,
+                        line=parameter.lineno,
+                        col=parameter.col_offset + 1,
+                        code=self.code,
+                        severity=Severity.WARNING,
+                        message=(
+                            f"Every call passes `{parameter.arg}=` to `{function.name}` as a literal, so the caller "
+                            "already chooses the branch; split it into two named functions or pass a StrEnum mode."
+                        ),
+                    )
+                )
+        return findings
+
+    def _literal_calls(self, tree: ast.Module) -> Mapping[str, Mapping[str, bool]]:
+        project = self.project_indexes
+        if project is None:
+            return _literal_keywords([tree])
+        if self._index is None or self._index.project is not project:
+            trees = (
+                unit.tree
+                for unit in project.source_units
+                if unit.tree is not None and _production(unit.path, unit.source)
+            )
+            self._index = _Index(project, _literal_keywords(trees))
+        return self._index.literal
+
+
+def _production(path: Path, source: str) -> bool:
+    return not (path.suffix == ".pyi" or is_test_path(path) or is_test_support_path(path) or is_generated(path, source))
+
+
+def _literal_keywords(trees: Iterable[ast.Module]) -> Mapping[str, Mapping[str, bool]]:
+    literal: dict[str, dict[str, bool]] = {}
+    for tree in trees:
+        for node in ast.walk(tree):
+            match node:
+                case ast.Call(func=ast.Attribute(attr=name) | ast.Name(id=name), keywords=keywords):
+                    passed = literal.setdefault(name, {})
+                    for keyword in keywords:
+                        if keyword.arg is not None:
+                            passed[keyword.arg] = passed.get(keyword.arg, True) and _is_bool_literal(keyword.value)
+                case _:
+                    pass
+    return literal
+
+
+def _is_bool_literal(value: ast.expr) -> bool:
+    match value:
+        case ast.Constant(value=bool()):
+            return True
+        case _:
+            return False
+
+
+def _tested_flags(function: _Function) -> Iterator[ast.arg]:
+    flags = {
+        parameter.arg: parameter
+        for parameter in function.args.kwonlyargs
+        if isinstance(parameter.annotation, ast.Name) and parameter.annotation.id == "bool"
+    }
+    if not flags:
+        return
+    tested = {
+        name
+        for node in ast.walk(function)
+        if isinstance(node, ast.If | ast.IfExp | ast.While)
+        for name in _test_names(node.test)
+    }
+    yield from (parameter for name, parameter in flags.items() if name in tested)
+
+
+def _test_names(test: ast.expr) -> Iterator[str]:
+    match test:
+        case ast.Name(id=name) | ast.UnaryOp(op=ast.Not(), operand=ast.Name(id=name)):
+            yield name
+        case ast.BoolOp(values=values):
+            for value in values:
+                yield from _test_names(value)
+        case _:
+            pass

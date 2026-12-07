@@ -1,0 +1,119 @@
+/** @fileoverview no-magic-arithmetic — Name nontrivial numeric factors and timing limits. */
+
+import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
+import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { docsUrl } from "../utils/docs-url.js";
+import { hasLocalValueBinding } from "../utils/has-local-value-binding.js";
+import { importSpecifierName } from "../utils/import-specifier-name.js";
+import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { findVariable, getPropertyName } from "../utils/static-string.js";
+
+const NAME = "no-magic-arithmetic";
+const SUMMARY = "Name nontrivial numeric factors and timing limits.";
+const TRIVIAL: ReadonlySet<number> = new Set([-2, -1, 0, 1, 2]);
+const NAMED_CONSTANT = /^_?[A-Z][A-Z0-9_]*$/u;
+const TIMER_NAMES: ReadonlySet<string> = new Set(["setTimeout", "setInterval"]);
+
+function timingExpression(expression: Node, source: Readonly<SourceCode>): boolean {
+  let value = expression;
+  let parent = parentOf(value);
+  while (parent !== null && multiplication(parent)) {
+    value = outerExpression(parent);
+    parent = parentOf(value);
+  }
+  if (parent?.type === "CallExpression") return timerDelay(parent, source) === value;
+  if (value.type !== "BinaryExpression" ||
+    !(multiplication(unwrapExpression(value.left)) || multiplication(unwrapExpression(value.right))) ||
+    parent?.type !== "BinaryExpression" || (parent.operator !== "+" && parent.operator !== "-")) return false;
+  const timestamp = outerExpression(parent);
+  const date = parentOf(timestamp);
+  return date?.type === "NewExpression" && date.arguments[0] === timestamp &&
+    date.callee.type === "Identifier" && date.callee.name === "Date" && !hasLocalValueBinding(source, date.callee);
+}
+
+function multiplication(node: Node | null) {
+  return node?.type === "BinaryExpression" && node.operator === "*";
+}
+
+function timerDelay(call: ESTree.CallExpression, source: Readonly<SourceCode>): Node | undefined {
+  if (call.optional) return undefined;
+  const callee = unwrapExpression(call.callee);
+  if (callee.type === "Identifier") {
+    const index = timerArgument(callee, source);
+    return index === undefined ? undefined : call.arguments[index];
+  }
+  if (callee.type !== "MemberExpression" || callee.optional || callee.object.type !== "Identifier" ||
+    hasLocalValueBinding(source, callee.object)) return undefined;
+  const method = getPropertyName(callee);
+  if (callee.object.name === "AbortSignal" && method === "timeout") return call.arguments[0];
+  if (callee.object.name === "globalThis" && method !== null && TIMER_NAMES.has(method)) return call.arguments[1];
+  return undefined;
+}
+
+function timerArgument(callee: Extract<Node, { type: "Identifier" }>, source: Readonly<SourceCode>): 0 | 1 | undefined {
+  if (TIMER_NAMES.has(callee.name) && !hasLocalValueBinding(source, callee)) return 1;
+  const binding = findVariable(source.getScope(callee), callee.name);
+  const definition = binding?.defs[0]?.node;
+  if (binding?.defs.length !== 1 || definition?.type !== "ImportSpecifier" || definition.importKind === "type") return undefined;
+  const declaration = parentOf(definition);
+  if (declaration?.type !== "ImportDeclaration" || declaration.importKind === "type" ||
+    !TIMER_NAMES.has(importSpecifierName(definition))) return undefined;
+  if (declaration.source.value === "node:timers/promises" || declaration.source.value === "timers/promises") return 0;
+  if (declaration.source.value === "node:timers" || declaration.source.value === "timers") return 1;
+  return undefined;
+}
+
+function runtimeUse(expression: Node): boolean {
+  let child = expression;
+  for (let parent = parentOf(child); parent !== null; parent = parentOf(child)) {
+    switch (parent.type) {
+      case "VariableDeclarator":
+        if (parent.init === child && parent.id.type === "Identifier" && NAMED_CONSTANT.test(parent.id.name)) {
+          const declaration = parentOf(parent);
+          if (declaration?.type === "VariableDeclaration" && declaration.kind === "const") return false;
+        }
+        break;
+      case "TSAsExpression":
+      case "TSTypeAssertion":
+        if (parent.typeAnnotation.type === "TSTypeReference" && parent.typeAnnotation.typeName.type === "Identifier" &&
+          parent.typeAnnotation.typeName.name === "const") return false;
+        break;
+      case "ClassDeclaration":
+      case "ClassExpression":
+        return false;
+      case "FunctionDeclaration":
+      case "FunctionExpression":
+      case "ArrowFunctionExpression":
+        return parent.body === child;
+    }
+    child = parent;
+  }
+  return false;
+}
+
+export default defineRule({
+  meta: {
+    type: "suggestion",
+    docs: { description: SUMMARY, url: docsUrl(NAME) },
+    schema: [],
+    messages: { nameNumericFactor: "Name this numeric factor or timing limit with its purpose and units." },
+  },
+  createOnce(context) {
+    return {
+      before() {
+        const path = { filename: context.filename, cwd: context.cwd };
+        if (isTestFile(path) || isGeneratedFile(path, context.sourceCode.text)) return false;
+        return undefined;
+      },
+      Literal(node) {
+        if (typeof node.value !== "number" || TRIVIAL.has(node.value)) return;
+        let expression = outerExpression(node);
+        const unary = parentOf(expression);
+        if (unary?.type === "UnaryExpression" && (unary.operator === "+" || unary.operator === "-")) expression = outerExpression(unary);
+        if (timingExpression(expression, context.sourceCode) && runtimeUse(expression)) {
+          context.report({ node: expression, messageId: "nameNumericFactor" });
+        }
+      },
+    };
+  },
+});

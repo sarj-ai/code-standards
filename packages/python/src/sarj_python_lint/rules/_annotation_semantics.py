@@ -180,17 +180,6 @@ def _bound_names(statement: ast.stmt) -> frozenset[str]:
     return names
 
 
-def _target_names(node: ast.expr) -> set[str]:
-    match node:
-        case ast.Name():
-            return {node.id}
-        case ast.List() | ast.Tuple():
-            return {name for item in node.elts for name in _target_names(item)}
-        case _:
-            pass
-    return set()
-
-
 class _ScopeBindings(ast.NodeVisitor):
     def __init__(self) -> None:
         self.names: set[str] = set()

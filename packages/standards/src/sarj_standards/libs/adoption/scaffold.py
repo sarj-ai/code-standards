@@ -900,7 +900,9 @@ def _plan_repository_baseline(
         rescoped = (
             contents if previous is None else repository_baseline.rescope(contents, previous, configured, retired)
         )
-        migrated = repository_baseline.migrate(rescoped, configured, target_policy_version=SarjPolicy.policy_version)
+        migrated = repository_baseline.migrate(
+            rescoped, configured, target_policy_version=SarjPolicy.policy_version, root=root
+        )
     except (OSError, TypeError, ValueError) as exc:
         plan.errors.append(f"invalid Repo Standards baseline migration: {exc}")
         return

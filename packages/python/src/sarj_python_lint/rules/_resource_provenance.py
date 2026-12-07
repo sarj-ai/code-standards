@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, final
 from weakref import ReferenceType, ref
 
 from sarj_python_lint.rules._ast_index import has_own_yield
+from sarj_python_lint.rules._ast_names import root_name as _root_name
 
 
 if TYPE_CHECKING:
@@ -522,12 +523,6 @@ def _owner_attribute_targets(node: ast.Attribute, origins: dict[str, set[str]]) 
         return frozenset()
     suffix = ".".join(reversed(parts))
     return frozenset(f"{origin}.{suffix}" for origin in origins.get(current.id, ()))
-
-
-def _root_name(node: ast.expr) -> str | None:
-    while isinstance(node, ast.Attribute):
-        node = node.value
-    return node.id if isinstance(node, ast.Name) else None
 
 
 def import_name_for_binding(expression: ast.expr, binding: ast.alias, parent: ast.AST | None) -> str | None:

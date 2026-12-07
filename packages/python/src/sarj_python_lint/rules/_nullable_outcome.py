@@ -9,6 +9,8 @@ from sarj_python_lint.rules._pydantic_field_contract import unique_members
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator, Set as AbstractSet
+
     from sarj_python_lint._file_context import PythonFileContext
 
 
@@ -77,10 +79,20 @@ def nullable_outcome_diagnostics(context: PythonFileContext, code: str) -> list[
     if not any(name in context.symbol_source for name in _ERROR_FIELDS):
         return []
     facts = AnnotationOrigins(context)
+    records = _records(context.tree, facts, context)
+    fields = {model.name: record_fields(model, facts) for model in records}
+    flagged = {
+        model.name: first for model in records if (first := nullable_outcome_field(model, fields[model.name], facts))
+    }
+    migrated = _migration_tags(context.tree)
     findings: list[Diagnostic] = []
-    for model in _records(context.tree, facts):
-        first = nullable_outcome_field(model, record_fields(model, facts), facts)
-        if first is None or context.suppressions.is_suppressed(first.lineno, code):
+    for model in records:
+        first = flagged.get(model.name)
+        if (
+            first is None
+            or context.suppressions.is_suppressed(first.lineno, code)
+            or _legacy_reader(model, fields[model.name], migrated, flagged.keys() | {model.name}, fields)
+        ):
             continue
         findings.append(
             Diagnostic(
@@ -117,20 +129,100 @@ def nullable_outcome_field(
     return errors[0] if flags or finite_tag or payload or named_result else None
 
 
-def _records(tree: ast.Module, facts: AnnotationOrigins) -> list[ast.ClassDef]:
+def _records(tree: ast.Module, facts: AnnotationOrigins, context: PythonFileContext) -> list[ast.ClassDef]:
     classes = [node for node in tree.body if isinstance(node, ast.ClassDef)]
     names = {model.name for model in classes if _record(model, facts)}
-    inherited = {
+    inherited = _single_bases(classes, names)
+    while extended := {name for name, base in inherited.items() if base in names and name not in names}:
+        names |= extended
+    local = {model.name for model in classes}
+    names |= _imported_records({name for name, base in inherited.items() if base not in local}, context)
+    return [model for model in classes if model.name in names]
+
+
+def _single_bases(classes: list[ast.ClassDef], records: set[str]) -> dict[str, str]:
+    return {
         model.name: base.id
         for model in classes
-        if model.name not in names
+        if model.name not in records
         and not model.decorator_list
         and len(model.bases) == 1
         and isinstance(base := model.bases[0], ast.Name)
     }
-    while extended := {name for name, base in inherited.items() if base in names and name not in names}:
-        names |= extended
-    return [model for model in classes if model.name in names]
+
+
+def _imported_records(candidates: set[str], context: PythonFileContext) -> set[str]:
+    project = context.session.project
+    unit = project.unit(context.path) if project is not None else None
+    if project is None or unit is None:
+        return set()
+    return {name for name in candidates if project.class_inherits_from(unit, name, _RECORD_BASES)}
+
+
+def _migration_tags(tree: ast.Module) -> set[tuple[str, str]]:
+    hooks = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        and any(_migrating(decorator) for decorator in node.decorator_list)
+    ]
+    return {
+        item for hook in hooks for node in ast.walk(hook) if isinstance(node, ast.Dict) for item in _string_items(node)
+    }
+
+
+def _string_items(node: ast.Dict) -> Iterator[tuple[str, str]]:
+    for key, value in zip(node.keys, node.values, strict=True):
+        match key, value:
+            case ast.Constant(value=str() as name), ast.Constant(value=str() as tag):
+                yield name, tag
+            case _:
+                pass
+
+
+def _migrating(decorator: ast.expr) -> bool:
+    return isinstance(decorator, ast.Call) and any(
+        keyword.arg == "mode" and isinstance(keyword.value, ast.Constant) and keyword.value.value in {"before", "wrap"}
+        for keyword in decorator.keywords
+    )
+
+
+def _legacy_reader(
+    model: ast.ClassDef,
+    fields: dict[str, ast.AnnAssign],
+    migrated: set[tuple[str, str]],
+    flagged: AbstractSet[str],
+    records: dict[str, dict[str, ast.AnnAssign]],
+) -> bool:
+    if any(
+        isinstance(field.value, ast.Constant) and (name, field.value.value) in migrated
+        for name, field in fields.items()
+    ):
+        return True
+    errors = {name for name in fields if name in _ERROR_FIELDS}
+    targets = records.keys() - flagged
+    return any(_upgrades(method, targets, errors) for method in model.body)
+
+
+def _upgrades(method: ast.stmt, targets: AbstractSet[str], errors: set[str]) -> bool:
+    if not (isinstance(method, ast.FunctionDef) and isinstance(method.returns, ast.Name)):
+        return False
+    target = method.returns.id
+    return target in targets and any(
+        isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Name)
+        and call.func.id == target
+        and any(_self_attribute(node) in errors for keyword in call.keywords for node in ast.walk(keyword.value))
+        for call in ast.walk(method)
+    )
+
+
+def _self_attribute(node: ast.AST) -> str | None:
+    match node:
+        case ast.Attribute(value=ast.Name(id="self"), attr=attribute):
+            return attribute
+        case _:
+            return None
 
 
 def record_fields(model: ast.ClassDef, facts: AnnotationOrigins) -> dict[str, ast.AnnAssign]:

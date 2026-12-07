@@ -247,7 +247,7 @@ def _frozen_diagnostics(
 
     if session.project is not None and not session.project.value_origins_complete:
         return None
-    frozen = FrozenResolutions(resolutions, session.local_source.cache_keys().modules)
+    frozen = FrozenResolutions(resolutions)
     return check_parallel(
         [type(rule) for rule in rules],
         remaining,
@@ -331,6 +331,8 @@ _DIAGNOSTIC_PRECEDENCE = MappingProxyType(
         "SARJ643": frozenset({"SARJ530"}),
     }
 )
+
+_ADVISORY_PRECEDENCE = frozenset({("SARJ611", "SARJ530")})
 
 _DOCSTRING_PRECEDENCE_CODES = frozenset(
     {"SARJ050", "SARJ084", "SARJ085", "SARJ086", "SARJ087", "SARJ088", "SARJ092", "SARJ099"}
@@ -529,7 +531,11 @@ def _precedence_suppressions(codes: dict[str, set[Severity]]) -> set[tuple[str, 
         specific_severities = codes[specific]
         for generic in generics:
             for generic_severity in codes.get(generic, set()):
-                if generic_severity is Severity.WARNING or Severity.ERROR in specific_severities:
+                if (
+                    generic_severity is Severity.WARNING
+                    or Severity.ERROR in specific_severities
+                    or (specific, generic) in _ADVISORY_PRECEDENCE
+                ):
                     suppressed.add((generic, generic_severity))
     return suppressed
 
@@ -607,7 +613,9 @@ def _baseline_counts(diags: list[Diagnostic]) -> dict[str, dict[str, int]]:
     return counts
 
 
-def _baseline_path(path: Path, *, root: Path | None = None) -> str:
+def _baseline_path(  # sarj-noqa: SARJ760 -- sarj-iac-lint has its own CLI and does not depend on sarj-python-lint.
+    path: Path, *, root: Path | None = None
+) -> str:
     try:
         return path.resolve().relative_to((Path.cwd() if root is None else root).resolve()).as_posix()
     except ValueError:
