@@ -139,8 +139,7 @@ class PreferAutospecForCallableMock(Rule):
             return []
         provenance = context.static_resource_provenance
         findings: list[Diagnostic] = []
-        scopes = [tree, *context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)]
-        for scope in scopes:
+        for scope in [tree, *context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)]:
             findings.extend(_scope_findings(scope, specs, context, provenance, self.code))
         return findings
 

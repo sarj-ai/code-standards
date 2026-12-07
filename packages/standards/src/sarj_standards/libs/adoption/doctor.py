@@ -951,8 +951,7 @@ def _check_ruff_file_policy(root: Path, path: Path) -> Iterator[Finding]:
             "doctor.ruff.replaces-policy",
             f"replace `{key}` with `extend-{key}`",
         )
-    tidy_imports = manifest.as_table(lint.get("flake8-tidy-imports"))
-    if "banned-api" in tidy_imports:
+    if "banned-api" in manifest.as_table(lint.get("flake8-tidy-imports")):
         yield Finding(
             Level.DRIFT,
             f"{path.relative_to(root)}: [{table}.flake8-tidy-imports.banned-api]",

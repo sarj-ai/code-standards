@@ -181,8 +181,7 @@ def _directory_records(
             continue
         if source is None:
             continue
-        comments = _comments(language, source)
-        for line, kind, value in comments:
+        for line, kind, value in _comments(language, source):
             yield {
                 "repository": resolved_root.name,
                 "path": relative.as_posix().removeprefix("./"),

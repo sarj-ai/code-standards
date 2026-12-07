@@ -17,8 +17,8 @@ _TRANSFER_LITERAL = 'Literal["domestic", "internal"]'
 _CARD_LITERAL = 'Literal["charge", "debit", "prepaid"]'
 
 
-def _lines(source: str) -> list[int]:
-    return [item.line for item in PreferNamedLiteralAlias().check(Path("app/case.py"), source)]
+def _lines(source: str, path: Path) -> list[int]:
+    return sorted(item.line for item in PreferNamedLiteralAlias().check(path, source))
 
 
 def test_documented_examples() -> None:
@@ -26,20 +26,34 @@ def test_documented_examples() -> None:
 
 
 @pytest.mark.parametrize(
-    ("source", "line"),
+    ("source", "second", "first_line"),
     [
-        ('from typing import Literal\ndef f() -> Literal["a", "b"] | None: ...\n', 2),
-        ('import typing\ndef f(x: list[typing.Literal["a", "b"]]) -> None: ...\n', 2),
-        ("from typing_extensions import Literal as L\nasync def f(*args: L[1, 2]) -> None: ...\n", 2),
-        ('from typing import Literal\nstatus: Literal["played", "skipped"]\n', 2),
-        ('from typing import Literal, Optional\nclass Event:\n    status: Optional[Literal["played", "skipped"]]\n', 3),
-        ("from typing_extensions import Literal\ndef f(x: \"Literal['a', 'b']\") -> None: ...\n", 2),
-        ("from typing import Literal, Optional\ndef f(x: Optional[\"Literal['a', 'b']\"]) -> None: ...\n", 2),
+        ('from typing import Literal\ndef f() -> Literal["a", "b"] | None: ...\n', 'Literal["b", "a"]', 2),
+        ('import typing\ndef f(x: list[typing.Literal["a", "b"]]) -> None: ...\n', 'typing.Literal["a", "b"]', 2),
+        ("from typing_extensions import Literal as L\nasync def f(*args: L[-1, 2]) -> None: ...\n", "L[2, -1]", 2),
+        ('from typing import Literal\nstatus: Literal["played", "skipped"]\n', 'Literal["played", "skipped"]', 2),
+        (
+            'from typing import Literal, Optional\nclass Event:\n    status: Optional[Literal["played", "skipped"]]\n',
+            'Literal["played", "skipped"]',
+            3,
+        ),
+        (
+            "from typing_extensions import Literal\ndef f(x: \"Literal['a', 'b']\") -> None: ...\n",
+            'Literal["a", "b"]',
+            2,
+        ),
+        (
+            "from typing import Literal, Optional\ndef f(x: Optional[\"Literal['a', 'b']\"]) -> None: ...\n",
+            'Literal["a", "b"]',
+            2,
+        ),
     ],
     ids=["nullable-return", "nested-parameter", "aliased-import-vararg", "variable", "field", "quoted", "nested-quote"],
 )
-def test_reports_inline_multi_member_literal(source: str, line: int) -> None:
-    assert _lines(source) == [line]
+def test_reports_only_repeated_inline_literals(tmp_path: Path, source: str, second: str, first_line: int) -> None:
+    path = tmp_path / "case.py"
+    assert _lines(source, path) == []
+    assert _lines(f"{source}other: {second}\n", path) == [first_line, first_line + 1]
 
 
 @pytest.mark.parametrize(
@@ -54,6 +68,10 @@ def test_reports_inline_multi_member_literal(source: str, line: int) -> None:
         'from typing import Literal\ndef f(x: Literal["Literal[1, 2]"]) -> None: ...\n',
         'from typing import Annotated, Literal\ndef f(x: Annotated[str, "Literal[1, 2]"]) -> None: ...\n',
         (
+            "from typing import Literal\n"
+            'def route_field(name: Literal["is_default", "transfer_to", "transfer_cases"]) -> object: ...\n'
+        ),
+        (
             'from typing import Literal\ndef f(x: Literal["a", "b"]) -> None: ...  '
             "# sarj-noqa: SARJ586 -- Wire contract mirrors an external schema.\n"
         ),
@@ -67,11 +85,12 @@ def test_reports_inline_multi_member_literal(source: str, line: int) -> None:
         "invalid-quote",
         "literal-string",
         "metadata-string",
+        "one-use-route-field",
         "suppressed",
     ],
 )
-def test_accepts_named_or_single_member_literal(source: str) -> None:
-    assert _lines(source) == []
+def test_accepts_named_or_single_member_literal(tmp_path: Path, source: str) -> None:
+    assert _lines(source, tmp_path / "case.py") == []
 
 
 def _write(root: Path, files: dict[str, str]) -> list[Path]:
@@ -126,20 +145,34 @@ def test_inline_literal_suggests_the_existing_alias(tmp_path: Path) -> None:
     assert "Reuse the existing Literal alias `TransferType` from `app.models`" in item.message
 
 
-@pytest.mark.parametrize("declaration", ["type Source = {literal}", "def report(source: {literal}): ..."])
-def test_literal_mirrors_the_unique_enum(tmp_path: Path, declaration: str) -> None:
-    literal = 'Literal["collected_data", "standard", "variable"]'
-    [item] = _distribution(
+def test_inline_literal_does_not_import_another_tests_alias(tmp_path: Path) -> None:
+    assert (
+        _distribution(
+            tmp_path,
+            {
+                "tests/test_caller_turn.py": 'from typing import Literal\ntype _ChatRole = Literal["assistant", "user"]\n',
+                "tests/test_reply.py": (
+                    'from typing import Literal\ndef check_reply(role: Literal["assistant", "user"]): ...\n'
+                ),
+            },
+        )
+        == []
+    )
+
+
+@pytest.mark.parametrize("declaration", ["type CallerGender = {literal}", "def report(caller: {literal}): ..."])
+def test_equal_enum_values_do_not_establish_literal_reuse(tmp_path: Path, declaration: str) -> None:
+    literal = 'Literal["male", "female"]'
+    items = _distribution(
         tmp_path,
         {
             "src/app/message.py": "from typing import Literal\n" + declaration.format(literal=literal),
-            "src/app/report_column.py": (
-                "from enum import StrEnum\nclass ColumnSource(StrEnum):\n"
-                '    STANDARD = "standard"\n    VARIABLE = "variable"\n    COLLECTED_DATA = "collected_data"\n'
+            "src/app/gender.py": (
+                'from enum import StrEnum\nclass Gender(StrEnum):\n    MALE = "male"\n    FEMALE = "female"\n'
             ),
         },
     )
-    assert "mirrors `ColumnSource` from `app.report_column`" in item.message
+    assert items == []
 
 
 @pytest.mark.parametrize(
@@ -205,8 +238,8 @@ def test_accepts_an_alias_in_the_modules_own_stub(tmp_path: Path) -> None:
     assert _distribution(tmp_path, {"src/app/cards.py": alias, "src/app/cards.pyi": alias}) == []
 
 
-def test_ambiguous_aliases_keep_the_generic_inline_warning(tmp_path: Path) -> None:
-    [item] = _distribution(
+def test_ambiguous_aliases_do_not_prove_inline_reuse(tmp_path: Path) -> None:
+    items = _distribution(
         tmp_path,
         {
             "src/app/cards.py": f"from typing import Literal\ntype CardKind = {_CARD_LITERAL}\n",
@@ -215,8 +248,7 @@ def test_ambiguous_aliases_keep_the_generic_inline_warning(tmp_path: Path) -> No
             "src/app/wire.py": f"from typing import Literal\ncard: {_CARD_LITERAL}\n",
         },
     )
-    assert item.path.name == "wire.py"
-    assert "Name this Literal domain" in item.message
+    assert items == []
 
 
 def test_ambiguous_enums_do_not_match_an_alias(tmp_path: Path) -> None:
@@ -318,9 +350,7 @@ def test_cross_distribution_inline_requires_a_public_dependency(
             "app/src/app/worker.py": f"from typing import Literal\nvalue: {_TRANSFER_LITERAL}\n",
         },
     )
-    [item] = analyze([PreferNamedLiteralAlias.id], paths[-2:])
-    assert item.path == paths[-1]
-    assert "Name this Literal domain" in item.message
+    assert analyze([PreferNamedLiteralAlias.id], paths[-2:]) == []
 
 
 def test_http_verbs_do_not_link_unrelated_protocol_domains(tmp_path: Path) -> None:
@@ -336,8 +366,7 @@ def test_http_verbs_do_not_link_unrelated_protocol_domains(tmp_path: Path) -> No
             "app/src/app/report.py": 'from typing import Literal\nmethod: Literal["GET", "POST"]\n',
         },
     )
-    [item] = analyze([PreferNamedLiteralAlias.id], paths[-2:])
-    assert "Name this Literal domain" in item.message
+    assert analyze([PreferNamedLiteralAlias.id], paths[-2:]) == []
 
 
 def test_excludes_nested_setup_distribution(tmp_path: Path) -> None:
@@ -369,3 +398,25 @@ def test_suppresses_a_duplicate_alias(tmp_path: Path) -> None:
         )
         == []
     )
+
+
+def test_inline_domain_repeated_in_another_module_is_an_error(tmp_path: Path) -> None:
+    items = _distribution(
+        tmp_path,
+        {
+            "src/app/verification.py": (
+                "from typing import Literal\n"
+                "class Evidence:\n"
+                '    completion_status: Literal["complete", "partial"] | None = None\n'
+            ),
+            "src/app/latency.py": (
+                'from typing import Literal\ndef read(status: list[Literal["partial", "complete"]]) -> None: ...\n'
+            ),
+            "src/app/other.py": 'from typing import Literal\ndef once(kind: Literal["a", "b"]) -> None: ...\n',
+            "tests/test_latency.py": 'from typing import Literal\ndef stub(kind: Literal["a", "b"]) -> None: ...\n',
+        },
+    )
+    assert sorted((item.path.name, item.line, item.severity) for item in items) == [
+        ("latency.py", 2, Severity.ERROR),
+        ("verification.py", 3, Severity.ERROR),
+    ]

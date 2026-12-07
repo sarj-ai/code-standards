@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "81313e0530e319832be0cc4866755eca528aebdd8a18ba447c198cc1f1497252",
-  "cliSha256": "040e02c583aa2a79a310ea03e4dd619e7c95e88b1e9a18436d47bd9abc7776cd",
+  "catalogSha256": "5ebe7237befdbd23f3a4550a7f6a354a17043e966b88c51aabaa4dc0a0258884",
+  "cliSha256": "6e7513c101236c3b5cd49d13b983b78102d91479f96054ab1c6fea09cbcb4ce0",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -5616,6 +5616,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not page by offset"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-open-status-comparison": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "flags.ts",
+              "source": "type FlagsState = { status: \"loading\" } | { status: \"loaded\"; flags: string[] };\ndeclare const state: FlagsState;\nexport const flags = state.status === \"loaded\" ? state.flags : [];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "flags.ts",
+          "id": "closed-flags-status",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use a closed status for scenario flags"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "preview.ts",
+              "source": "declare const changed: { state: string } | undefined;\nif (changed?.state === \"succeeded\") publish();\ndeclare function publish(): void;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "preview.ts",
+          "id": "open-preview-state",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Reject open state on a saved preview"
         }
       ],
       "optionsSchemaSource": null
@@ -12456,6 +12491,49 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:duplicate-module-helper": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/schedules.py",
+              "source": "from zoneinfo import ZoneInfo, ZoneInfoNotFoundError\n\n\ndef validate_tz(value: str) -> str:\n    try:\n        ZoneInfo(value)\n    except ZoneInfoNotFoundError:\n        raise ValueError(value) from None\n    return value\n"
+            },
+            {
+              "path": "app/windows.py",
+              "source": "from zoneinfo import ZoneInfo, ZoneInfoNotFoundError\n\n\ndef _validate_timezone(value: str) -> str:\n    try:\n        ZoneInfo(value)\n    except ZoneInfoNotFoundError:\n        raise ValueError(value) from None\n    return value\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/windows.py",
+          "id": "copied-timezone-check",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Two modules carry the same timezone check"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/schedules.py",
+              "source": "from zoneinfo import ZoneInfo, ZoneInfoNotFoundError\n\n\ndef validate_tz(value: str) -> str:\n    try:\n        ZoneInfo(value)\n    except ZoneInfoNotFoundError:\n        raise ValueError(value) from None\n    return value\n"
+            },
+            {
+              "path": "app/windows.py",
+              "source": "from app.schedules import validate_tz\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/windows.py",
+          "id": "imported-timezone-check",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "One module owns the check and the other imports it"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:duplicate-pytest-fixture-params": {
       "examples": [
         {
@@ -13279,6 +13357,36 @@
           "title": "PostgreSQL performs an operational existence lookup"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/document_store.py",
+              "source": "from psycopg.sql import SQL\n\n\ndef title_filter(conditions: list[SQL]) -> None:\n    conditions.append(SQL(\"d.title = %s\"))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/document_store.py",
+          "id": "postgres-exact-filter",
+          "outcome": "accept",
+          "scenarioId": "pattern-matching",
+          "title": "A PostgreSQL store filters on an exact indexed value"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/document_store.py",
+              "source": "from psycopg.sql import SQL\n\n\ndef title_filter(conditions: list[SQL]) -> None:\n    conditions.append(SQL(\"d.title ILIKE %s\"))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/document_store.py",
+          "id": "postgres-ilike-search",
+          "outcome": "reject",
+          "scenarioId": "pattern-matching",
+          "title": "A PostgreSQL store composes a substring search filter"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -13726,6 +13834,100 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-call-recording-double": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/notifier.py",
+              "source": "from abc import ABC, abstractmethod\n\n\nclass Notifier(ABC):\n    @abstractmethod\n    async def send(self, text: str) -> bool: ...\n"
+            },
+            {
+              "path": "tests/__init__.py",
+              "source": "\"\"\"Tests.\"\"\"\n"
+            },
+            {
+              "path": "tests/test_notifier.py",
+              "source": "from unittest.mock import create_autospec\n\nfrom app.notifier import Notifier\n\n\nasync def test_send(make_service) -> None:\n    notifier = create_autospec(Notifier, instance=True, spec_set=True)\n    notifier.send.return_value = True\n    await make_service(notifier).run()\n    notifier.send.assert_awaited_once_with(\"done\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_notifier.py",
+          "id": "autospec",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The test asserts calls on a spec-checked mock"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/notifier.py",
+              "source": "from abc import ABC, abstractmethod\n\n\nclass Notifier(ABC):\n    @abstractmethod\n    async def send(self, text: str) -> bool: ...\n"
+            },
+            {
+              "path": "tests/__init__.py",
+              "source": "\"\"\"Tests.\"\"\"\n"
+            },
+            {
+              "path": "tests/recording.py",
+              "source": "from app.notifier import Notifier\n\n\nclass RecordingNotifier(Notifier):\n    def __init__(self) -> None:\n        self.sent: list[str] = []\n\n    async def send(self, text: str) -> bool:\n        self.sent.append(text)\n        return True\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/recording.py",
+          "id": "call-recorder",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A test class records calls to a contract"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-collaborator-factory-parameter": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/model_probe.py",
+              "source": "from collections.abc import Callable\n\nimport httpx\n\n\nclass ModelProbe:\n    def __init__(self, *, client_factory: Callable[[], httpx.AsyncClient]) -> None:\n        self.client_factory = client_factory\n\n    async def check(self, url: str) -> int:\n        async with self.client_factory() as client:\n            return (await client.get(url)).status_code\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/model_probe.py",
+          "id": "client-factory",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A probe opens a client from a factory on every check"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/model_probe.py",
+              "source": "import httpx\n\n\nclass ModelProbe:\n    def __init__(self, *, client: httpx.AsyncClient) -> None:\n        self.client = client\n\n    async def check(self, url: str) -> int:\n        return (await self.client.get(url)).status_code\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/model_probe.py",
+          "id": "injected-client",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The probe receives the client"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-comment-cruft": {
       "examples": [
         {
@@ -14099,6 +14301,36 @@
           "expectedCount": 0,
           "files": [
             {
+              "path": "app/targets.py",
+              "source": "from collections.abc import Mapping\nfrom dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass Endpoint:\n    url: str\n\n\nclass Targets:\n    def __init__(\n        self, default: tuple[str, Endpoint], extras: Mapping[str, Endpoint]\n    ) -> None:\n        self.default = default\n        self._by_name = {default[0]: default[1], **extras}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/targets.py",
+          "id": "constructor-keyed-targets",
+          "outcome": "accept",
+          "scenarioId": "constructor-invariants",
+          "title": "A mapping keyed by name cannot hold duplicates"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/targets.py",
+              "source": "from collections.abc import Sequence\nfrom dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass Target:\n    name: str\n\n\nclass Targets:\n    def __init__(self, default: Target, extras: Sequence[Target]) -> None:\n        targets = (default, *extras)\n        names = [target.name for target in targets]\n        if len(set(names)) != len(names):\n            msg = f\"Target names must be unique: {names}\"\n            raise ValueError(msg)\n        self.default = default\n        self._by_name = {target.name: target for target in targets}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/targets.py",
+          "id": "constructor-unique-names",
+          "outcome": "reject",
+          "scenarioId": "constructor-invariants",
+          "title": "A constructor rejects duplicate names its sequence parameter admits"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
               "path": "app/outcomes.py",
               "source": "from typing import Annotated, Literal\nfrom pydantic import BaseModel, Field\n\n\nclass Success[T](BaseModel):\n    kind: Literal[\"success\"] = \"success\"\n    value: T\n\n\nclass Error[E](BaseModel):\n    kind: Literal[\"error\"] = \"error\"\n    error: E\n\n\ntype Result[T, E] = Annotated[Success[T] | Error[E], Field(discriminator=\"kind\")]\n"
             },
@@ -14128,6 +14360,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A local marker hides a domain outcome outside the return contract"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/flags.py",
+              "source": "class UnknownFlagError(LookupError):\n    def __init__(self, key: str) -> None:\n        self.key = key\n        super().__init__(f\"feature flag {key} is not in this catalog\")\n\n\ndef entry(entries: dict[str, bool], key: str) -> bool:\n    try:\n        return entries[key]\n    except KeyError:\n        raise UnknownFlagError(key) from None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/flags.py",
+          "id": "exception-class-nobody-catches",
+          "outcome": "reject",
+          "scenarioId": "unnamed-exception-class",
+          "title": "No handler anywhere names the class"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/flags.py",
+              "source": "def entry(entries: dict[str, bool], key: str) -> bool:\n    return entries[key]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/flags.py",
+          "id": "exception-propagates",
+          "outcome": "accept",
+          "scenarioId": "unnamed-exception-class",
+          "title": "The lookup error propagates unchanged"
         },
         {
           "expectedCount": 1,
@@ -14291,6 +14553,36 @@
           "outcome": "reject",
           "scenarioId": "validated-construction",
           "title": "Typed record guards belong at construction"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/router.py",
+              "source": "from dataclasses import dataclass\nfrom enum import StrEnum\nfrom typing import assert_never\nfrom fastapi import HTTPException\n\n\nclass ProbeRejection(StrEnum):\n    NOT_FOUND = \"not_found\"\n    RATE_LIMITED = \"rate_limited\"\n\n\n@dataclass(frozen=True)\nclass Accepted:\n    model_id: str\n\n\n@dataclass(frozen=True)\nclass Rejected:\n    reason: ProbeRejection\n\n\nasync def check(model_id: str) -> Accepted | Rejected: ...\n\n\n_STATUS = {ProbeRejection.NOT_FOUND: 422, ProbeRejection.RATE_LIMITED: 502}\n\n\nasync def create(model_id: str) -> str:\n    match await check(model_id):\n        case Accepted(model_id=accepted):\n            return accepted\n        case Rejected(reason=reason):\n            raise HTTPException(status_code=_STATUS[reason], detail=reason)\n        case other:\n            assert_never(other)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/router.py",
+          "id": "probe-outcome-reason",
+          "outcome": "accept",
+          "scenarioId": "translated-first-party-outcomes",
+          "title": "The probe returns one failure variant with a closed reason the router maps"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/router.py",
+              "source": "from enum import StrEnum\nfrom fastapi import HTTPException\n\n\nclass ModelNotFoundAtProviderError(Exception):\n    pass\n\n\nclass ModelProviderRateLimitedError(Exception):\n    pass\n\n\nclass Code(StrEnum):\n    NOT_FOUND = \"not_found\"\n    RATE_LIMITED = \"rate_limited\"\n\n\nasync def check(model_id: str) -> None: ...\nasync def create(model_id: str) -> None:\n    try:\n        await check(model_id)\n    except ModelNotFoundAtProviderError as exc:\n        raise HTTPException(status_code=422, detail=Code.NOT_FOUND) from exc\n    except ModelProviderRateLimitedError as exc:\n        raise HTTPException(status_code=502, detail=Code.RATE_LIMITED) from exc\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/router.py",
+          "id": "probe-outcomes-translated",
+          "outcome": "reject",
+          "scenarioId": "translated-first-party-outcomes",
+          "title": "Each probe outcome is its own exception class translated at the router"
         },
         {
           "expectedCount": 0,
@@ -14555,6 +14847,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Construct the desired mapping directly"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-dict-literal-from-dict": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "case.py",
+              "source": "Body.from_dict({\"name\": name, \"settings\": {\"type\": \"disable\"}})\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "case.py",
+          "id": "dict-literal-through-from-dict",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A dict literal hides the constructor fields from the type checker"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "case.py",
+              "source": "Body(name=name, settings=Settings(type=SettingsType.DISABLE))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "case.py",
+          "id": "typed-constructor",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The typed constructor exposes field names and value types"
         }
       ],
       "optionsSchemaSource": null
@@ -14890,6 +15217,57 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "One validator names every field that shares the rule"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-duplicate-type-alias": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/types.py",
+              "source": "from typing import Annotated\nfrom pydantic import StringConstraints\n\nNonEmptyStr = Annotated[str, StringConstraints(min_length=1)]\n"
+            },
+            {
+              "path": "app/verifier.py",
+              "source": "from app.types import NonEmptyStr\n\n\ndef verify(token: NonEmptyStr) -> None: ...\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/verifier.py",
+          "id": "imported-alias",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The second module imports the shared alias"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/types.py",
+              "source": "from typing import Annotated\nfrom pydantic import StringConstraints\n\nNonEmptyStr = Annotated[str, StringConstraints(min_length=1)]\n"
+            },
+            {
+              "path": "app/verifier.py",
+              "source": "from typing import Annotated\nimport pydantic\n\nNonEmptyStr = Annotated[str, pydantic.StringConstraints(min_length=1)]\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/verifier.py",
+          "id": "redeclared-alias",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A second module redeclares a shared alias"
         }
       ],
       "optionsSchemaSource": null
@@ -15348,6 +15726,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Service imports a public helper"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-fixed-message-property-on-model": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from typing import Literal\nfrom pydantic import BaseModel\n\n\nclass Failure(BaseModel):\n    code: Literal[\"x\", \"y\"]\n\n    @property\n    def message(self) -> str:\n        if self.code == \"x\":\n            return \"Sentence one\"\n        return \"Sentence two\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "fixed-text-on-model",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A model property returns fixed sentences"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/formatting.py",
+              "source": "from collections.abc import Mapping\nfrom typing import Literal\n\ntype Reason = Literal[\"x\", \"y\"]\n_TEXT: Mapping[Reason, str] = {\"x\": \"Sentence one\", \"y\": \"Sentence two\"}\n\n\ndef text(reason: Reason) -> str:\n    return _TEXT[reason]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/formatting.py",
+          "id": "formatter-with-typed-mapping",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A formatter looks up text by its tag"
         }
       ],
       "optionsSchemaSource": null
@@ -16246,41 +16659,6 @@
       ],
       "optionsSchemaSource": null
     },
-    "python:no-isinstance-type-error-guard": {
-      "examples": [
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/ports.py",
-              "source": "def port(value: int) -> int:\n    return value\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/ports.py",
-          "id": "declared-type",
-          "outcome": "accept",
-          "scenarioId": "primary",
-          "title": "The signature admits only the accepted type"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app/ports.py",
-              "source": "def port(value: object) -> int:\n    if not isinstance(value, int):\n        raise TypeError(value)\n    return value\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/ports.py",
-          "id": "runtime-type-guard",
-          "outcome": "reject",
-          "scenarioId": "primary",
-          "title": "A parameter accepts a type the function rejects"
-        }
-      ],
-      "optionsSchemaSource": null
-    },
     "python:no-loguru-exc-info": {
       "examples": [
         {
@@ -16631,6 +17009,57 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-nullable-collaborator": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/canary.py",
+              "source": "from abc import ABC, abstractmethod\n\n\nclass CanaryService(ABC):\n    @abstractmethod\n    async def run(self) -> None: ...\n"
+            },
+            {
+              "path": "app/create_app.py",
+              "source": "from app.canary import CanaryService\n\n\ndef create_app(*, canary_service: CanaryService | None = None) -> object:\n    return {\"canary\": canary_service}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/create_app.py",
+          "id": "nullable-service",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An application factory accepts a nullable service"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/canary.py",
+              "source": "from abc import ABC, abstractmethod\n\n\nclass CanaryService(ABC):\n    @abstractmethod\n    async def run(self) -> None: ...\n"
+            },
+            {
+              "path": "app/create_app.py",
+              "source": "from app.canary import CanaryService\n\n\ndef create_app(*, canary_service: CanaryService) -> object:\n    return {\"canary\": canary_service}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/create_app.py",
+          "id": "required-service",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The factory requires the service; a disabled implementation stands for off"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-nullable-dependency-fallback": {
       "examples": [
         {
@@ -16826,6 +17255,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-per-call-client": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/service.py",
+              "source": "from sdk import Client\n\n\nclass Service:\n    def __init__(self, client: Client):\n        self._client = client\n\n    def send(self):\n        return self._client.send()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/service.py",
+          "id": "injected-client",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Inject a client owned by the composition root"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/service.py",
+              "source": "from sdk import Client\n\n\nclass Service:\n    def send(self):\n        with Client() as client:\n            return client.send()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/service.py",
+          "id": "per-call-client",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Construct and close a client in one method"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-per-call-http-client": {
       "examples": [
         {
@@ -16879,6 +17343,21 @@
           "title": "Reuse a module-level adapter"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/parse.py",
+              "source": "from pydantic import RootModel\n\n\nclass Ints(RootModel[list[int]]):\n    pass\n\n\ndef parse(raw):\n    return Ints.model_validate_json(raw).root\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/parse.py",
+          "id": "module-root-model",
+          "outcome": "accept",
+          "scenarioId": "root-model",
+          "title": "Reuse a module-level root model subclass"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -16892,6 +17371,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not build an adapter on every call"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/parse.py",
+              "source": "from pydantic import RootModel\n\n\ndef parse(raw):\n    return RootModel[list[int]].model_validate_json(raw).root\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/parse.py",
+          "id": "per-call-root-model",
+          "outcome": "reject",
+          "scenarioId": "root-model",
+          "title": "Parametrize a root model on every call"
         }
       ],
       "optionsSchemaSource": null
@@ -17173,7 +17667,7 @@
           "files": [
             {
               "path": "app/models.py",
-              "source": "from typing import Literal\n\nfrom pydantic import BaseModel\n\n\nclass Order(BaseModel):\n    status: Literal[\"open\", \"closed\"]\n"
+              "source": "from typing import Annotated\n\nfrom pydantic import BaseModel, Field, StringConstraints\n\nNonEmptyStr = Annotated[str, StringConstraints(pattern=r\"\\S\")]\n\n\nclass PostTurnMapping(BaseModel):\n    response: Annotated[NonEmptyStr, Field(max_length=500)]\n"
             }
           ],
           "fixedFiles": [],
@@ -17181,14 +17675,14 @@
           "id": "precise-type",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "The field type admits only valid values"
+          "title": "A shared non-blank alias states the invariant in the type"
         },
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "app/models.py",
-              "source": "from pydantic import BaseModel, field_validator\n\n\nclass Order(BaseModel):\n    status: str\n\n    @field_validator(\"status\")\n    @classmethod\n    def known(cls, status: str) -> str:\n        if status not in {\"open\", \"closed\"}:\n            raise ValueError(status)\n        return status\n"
+              "source": "from typing import Annotated\n\nfrom pydantic import BaseModel, Field, field_validator\n\n\nclass PostTurnMapping(BaseModel):\n    response: Annotated[str, Field(min_length=1, max_length=500)]\n\n    @field_validator(\"response\")\n    @classmethod\n    def validate_response(cls, response: str) -> str:\n        if not response.strip():\n            raise ValueError(\"A response is required\")\n        return response\n"
             }
           ],
           "fixedFiles": [],
@@ -17196,7 +17690,47 @@
           "id": "validator-hook",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "A validator rejects values the field type accepts"
+          "title": "A validator rejects blank text the field type accepts"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-raising-protocol-method": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/lifecycle.py",
+              "source": "from abc import ABC, abstractmethod\n\n\nclass ConnectionPool(ABC):\n    @abstractmethod\n    async def open(self) -> None: ...\n\n    @abstractmethod\n    async def close(self) -> None: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/lifecycle.py",
+          "id": "abstract-base-class",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Implementations inherit an ABC with abstract methods"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/lifecycle.py",
+              "source": "from typing import Protocol\n\n\nclass ConnectionPool(Protocol):\n    async def open(self) -> None:\n        raise NotImplementedError\n\n    def stats(self) -> dict[str, int]: ...\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/lifecycle.py",
+              "source": "from typing import Protocol\n\n\nclass ConnectionPool(Protocol):\n    async def open(self) -> None: ...\n\n    def stats(self) -> dict[str, int]: ...\n"
+            }
+          ],
+          "focusPath": "app/lifecycle.py",
+          "id": "raising-protocol-method",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A Protocol method raises NotImplementedError"
         }
       ],
       "optionsSchemaSource": null
@@ -17342,31 +17876,63 @@
           "expectedCount": 0,
           "files": [
             {
-              "path": "tests/fakes/store.py",
-              "source": "class Store:\n    def get(self, key): ...\n    def upsert(self, item): ...\n\n\nclass Recording(Store):\n    def __init__(self):\n        self.writes = []\n\n    def upsert(self, item):\n        self.writes.append(item)\n        return super().upsert(item)\n"
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/contract.py",
+              "source": "from abc import ABC, abstractmethod\n\n\nclass TaskStore(ABC):\n    @abstractmethod\n    async def upsert(self, task: str) -> None: ...\n"
+            },
+            {
+              "path": "app/psql.py",
+              "source": "from app.contract import TaskStore\n\n\nclass PsqlTaskStore(TaskStore):\n    def __init__(self, pool) -> None:\n        self.pool = pool\n\n    async def upsert(self, task: str) -> None:\n        await self.pool.execute(task)\n"
+            },
+            {
+              "path": "tests/__init__.py",
+              "source": "\"\"\"Tests.\"\"\"\n"
+            },
+            {
+              "path": "tests/test_task_store.py",
+              "source": "from unittest.mock import Mock\n\nfrom app.psql import PsqlTaskStore\n\n\nasync def test_schedule(pool, scheduler_for) -> None:\n    spy = Mock(spec_set=PsqlTaskStore, wraps=PsqlTaskStore(pool))\n    await scheduler_for(spy).schedule(\"task\")\n    spy.upsert.assert_awaited_once_with(\"task\")\n"
             }
           ],
           "fixedFiles": [],
-          "focusPath": "tests/fakes/store.py",
-          "id": "delegating-spy",
+          "focusPath": "tests/test_task_store.py",
+          "id": "injected-spy",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "A spy retains actual persistence"
+          "title": "The test spies on the real store"
         },
         {
           "expectedCount": 1,
           "files": [
             {
-              "path": "tests/fakes/store.py",
-              "source": "class Store:\n    def get(self, key): ...\n    def upsert(self, item): ...\n\n\nclass Recording(Store):\n    def __init__(self):\n        self.writes = []\n\n    def upsert(self, item):\n        self.writes.append(item)\n        return item\n"
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/contract.py",
+              "source": "from abc import ABC, abstractmethod\n\n\nclass TaskStore(ABC):\n    @abstractmethod\n    async def upsert(self, task: str) -> None: ...\n"
+            },
+            {
+              "path": "app/psql.py",
+              "source": "from app.contract import TaskStore\n\n\nclass PsqlTaskStore(TaskStore):\n    def __init__(self, pool) -> None:\n        self.pool = pool\n\n    async def upsert(self, task: str) -> None:\n        await self.pool.execute(task)\n"
+            },
+            {
+              "path": "tests/__init__.py",
+              "source": "\"\"\"Tests.\"\"\"\n"
+            },
+            {
+              "path": "tests/task_store.py",
+              "source": "from app.contract import TaskStore\n\n\nclass RecordingTaskStore(TaskStore):\n    def __init__(self) -> None:\n        self.upserts: list[str] = []\n\n    async def upsert(self, task: str) -> None:\n        self.upserts.append(task)\n"
             }
           ],
           "fixedFiles": [],
-          "focusPath": "tests/fakes/store.py",
+          "focusPath": "tests/task_store.py",
           "id": "recording-persistence",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "Recording replaces persistence"
+          "title": "A recording class replaces the PostgreSQL store"
         }
       ],
       "optionsSchemaSource": null
@@ -18724,6 +19290,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-unimplemented-test-double": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_dispatch.py",
+              "source": "from unittest.mock import create_autospec\n\nfrom app.dispatch import CallStore\n\n\ndef test_dispatch() -> None:\n    store = create_autospec(CallStore, instance=True, spec_set=True)\n    store.get.return_value = \"call\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_dispatch.py",
+          "id": "autospec",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The test configures a spec-checked mock"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_dispatch.py",
+              "source": "from app.dispatch import CallStore\n\n\nclass FakeCallStore(CallStore):\n    async def get(self, call_id: str) -> str:\n        return call_id\n\n    async def upsert(self, call: str) -> None:\n        raise NotImplementedError\n\n    async def delete(self, call_id: str) -> None:\n        raise NotImplementedError\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_dispatch.py",
+          "id": "stubbed-test-double",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A fake stubs two contract methods"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-unique-violation-message-match": {
       "examples": [
         {
@@ -19320,6 +19921,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Whole response payload passed to a logger"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-wide-interface": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/contract.py",
+              "source": "from abc import ABC, abstractmethod\n\n\nclass Contract(ABC):\n    @abstractmethod\n    def operation_1(self) -> None: ...\n\n    @abstractmethod\n    def operation_2(self) -> None: ...\n\n    @abstractmethod\n    def operation_3(self) -> None: ...\n\n    @abstractmethod\n    def operation_4(self) -> None: ...\n\n    @abstractmethod\n    def operation_5(self) -> None: ...\n\n    @abstractmethod\n    def operation_6(self) -> None: ...\n\n    @abstractmethod\n    def operation_7(self) -> None: ...\n\n    @abstractmethod\n    def operation_8(self) -> None: ...\n\n    @abstractmethod\n    def operation_9(self) -> None: ...\n\n    @abstractmethod\n    def operation_10(self) -> None: ...\n\n    @abstractmethod\n    def operation_11(self) -> None: ...\n\n    @abstractmethod\n    def operation_12(self) -> None: ...\n\n    @abstractmethod\n    def operation_13(self) -> None: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/contract.py",
+          "id": "thirteen-abstract-operations",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An ABC declares thirteen operations"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/contract.py",
+              "source": "from abc import ABC, abstractmethod\n\n\nclass Contract(ABC):\n    @abstractmethod\n    def operation_1(self) -> None: ...\n\n    @abstractmethod\n    def operation_2(self) -> None: ...\n\n    @abstractmethod\n    def operation_3(self) -> None: ...\n\n    @abstractmethod\n    def operation_4(self) -> None: ...\n\n    @abstractmethod\n    def operation_5(self) -> None: ...\n\n    @abstractmethod\n    def operation_6(self) -> None: ...\n\n    @abstractmethod\n    def operation_7(self) -> None: ...\n\n    @abstractmethod\n    def operation_8(self) -> None: ...\n\n    @abstractmethod\n    def operation_9(self) -> None: ...\n\n    @abstractmethod\n    def operation_10(self) -> None: ...\n\n    @abstractmethod\n    def operation_11(self) -> None: ...\n\n    @abstractmethod\n    def operation_12(self) -> None: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/contract.py",
+          "id": "twelve-abstract-operations",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "An ABC declares twelve operations"
         }
       ],
       "optionsSchemaSource": null
@@ -19997,21 +20633,6 @@
     "python:prefer-declarative-batch-validation": {
       "examples": [
         {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app/batches.py",
-              "source": "from pydantic import BaseModel\n\n\nclass Item(BaseModel):\n    value: int\n\n\ndef load(rows: list[object]):\n    return [Item.model_validate(row) for row in rows]\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/batches.py",
-          "id": "homogeneous-validation-comprehension",
-          "outcome": "reject",
-          "scenarioId": "primary",
-          "title": "Declare collection validation once"
-        },
-        {
           "expectedCount": 0,
           "files": [
             {
@@ -20025,6 +20646,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "A named collection schema owns the batch"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/sinks.py",
+              "source": "from pydantic import BaseModel\n\n\nclass Update(BaseModel):\n    name: str\n\n\nclass Field(BaseModel):\n    name: str\n\n\ndef convert(updates: list[Update]):\n    return [Field.model_validate(update.model_dump()) for update in updates]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/sinks.py",
+          "id": "per-item-dump-revalidation",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Each item is dumped and re-validated as another model"
         }
       ],
       "optionsSchemaSource": null
@@ -20305,6 +20941,36 @@
           "outcome": "reject",
           "scenarioId": "constant-replacement",
           "title": "A generic CLI replacement hides the original failure"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/embedding.py",
+              "source": "import numpy as np\n\n\nclass EmbedderError(Exception):\n    pass\n\n\ndef vectors(raw: list[list[float]]) -> np.ndarray:\n    try:\n        return np.asarray(raw, dtype=np.float32)\n    except ValueError as error:\n        raise EmbedderError(str(error)) from error\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/embedding.py",
+          "id": "first-party-relabel",
+          "outcome": "reject",
+          "scenarioId": "first-party-relabel",
+          "title": "A field-less first-party class only relabels the caught error"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/embedding.py",
+              "source": "import numpy as np\n\n\ndef vectors(raw: list[list[float]]) -> np.ndarray:\n    return np.asarray(raw, dtype=np.float32)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/embedding.py",
+          "id": "first-party-relabel-removed",
+          "outcome": "accept",
+          "scenarioId": "first-party-relabel",
+          "title": "The conversion error reaches the caller unchanged"
         },
         {
           "expectedCount": 1,
@@ -20796,7 +21462,7 @@
           "files": [
             {
               "path": "batches.py",
-              "source": "from itertools import batched\n\n\ndef run(files, size):\n    for batch in batched(files, size, strict=False):\n        consume(batch)\n"
+              "source": "from itertools import batched\n\n\ndef run(files: list[str], size: int):\n    for batch in batched(files, size, strict=False):\n        consume(batch)\n"
             }
           ],
           "fixedFiles": [],
@@ -20811,7 +21477,7 @@
           "files": [
             {
               "path": "batches.py",
-              "source": "def run(files, size):\n    for offset in range(0, len(files), size):\n        consume(files[offset : offset + size])\n"
+              "source": "def run(files: list[str], size: int):\n    for offset in range(0, len(files), size):\n        consume(files[offset : offset + size])\n"
             }
           ],
           "fixedFiles": [],
@@ -21878,6 +22544,36 @@
           "expectedCount": 1,
           "files": [
             {
+              "path": "app/message.py",
+              "source": "from typing import NewType\nfrom pydantic import BaseModel\n\nSipTrunkId = NewType(\"SipTrunkId\", str)\n\n\nclass RunOutboundTestMessage(BaseModel):\n    sip_trunk_id: str | None = None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/message.py",
+          "id": "project-nominal-field",
+          "outcome": "reject",
+          "scenarioId": "project-nominal-field",
+          "title": "A message field erases the project's trunk identifier type"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/message.py",
+              "source": "from typing import NewType\nfrom pydantic import BaseModel\n\nSipTrunkId = NewType(\"SipTrunkId\", str)\n\n\nclass RunOutboundTestMessage(BaseModel):\n    sip_trunk_id: SipTrunkId | None = None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/message.py",
+          "id": "project-nominal-field-typed",
+          "outcome": "accept",
+          "scenarioId": "project-nominal-field",
+          "title": "The message field keeps the trunk identifier type"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
               "path": "app/services/files.py",
               "source": "def move(file_id: str, parent_folder_id: str) -> None: ...\n"
             }
@@ -21914,7 +22610,7 @@
           "files": [
             {
               "path": "app/service.py",
-              "source": "class Report:\n    timings: dict[str, float]\n"
+              "source": "def timings(setup: float, run: float) -> dict[str, float]:\n    return {\"setup\": setup, \"run\": run}\n"
             }
           ],
           "fixedFiles": [],
@@ -21984,7 +22680,7 @@
           "files": [
             {
               "path": "app/models.py",
-              "source": "from pydantic import BaseModel\n\n\nclass State(BaseModel):\n    in_use_by: str | None\n    in_use_by_name: str | None\n    in_use_since: str | None\n"
+              "source": "from pydantic import BaseModel\n\n\nclass State(BaseModel):\n    in_use_by: str | None\n    in_use_by_name: str | None\n    in_use_since: str | None\n\n\ndef from_usage(usage: dict[str, str] | None) -> State:\n    return State(\n        in_use_by=usage[\"id\"] if usage is not None else None,\n        in_use_by_name=usage.get(\"name\") if usage is not None else None,\n        in_use_since=usage[\"since\"] if usage is not None else None,\n    )\n"
             }
           ],
           "fixedFiles": [],
@@ -22054,7 +22750,7 @@
           "files": [
             {
               "path": "app/models.py",
-              "source": "from pydantic import BaseModel\n\n\nclass AudioResult(BaseModel):\n    passed: bool = False\n    error: str | None = None\n    value: bytes | None = None\n"
+              "source": "from enum import StrEnum\n\nfrom pydantic import BaseModel, JsonValue\n\n\nclass TaskStatus(StrEnum):\n    PENDING = \"pending\"\n    DONE = \"done\"\n    FAILED = \"failed\"\n\n\nclass JobStatus(BaseModel):\n    id: str\n    status: TaskStatus\n    result: dict[str, JsonValue] | None = None\n    error: str | None = None\n"
             }
           ],
           "fixedFiles": [],
@@ -22062,7 +22758,7 @@
           "id": "nullable-outcome-record",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "A nullable error and success flag admit contradictory outcomes"
+          "title": "A job status holds a nullable result beside a nullable error"
         },
         {
           "expectedCount": 1,
@@ -22084,7 +22780,7 @@
           "files": [
             {
               "path": "app/models.py",
-              "source": "from typing import Literal\nfrom pydantic import BaseModel\n\n\nclass RunSuccess(BaseModel):\n    passed: Literal[True] = True\n    value: bytes\n\n\nclass RunError(BaseModel):\n    passed: Literal[False] = False\n    error: str\n\n\ntype RunResult = RunSuccess | RunError\n"
+              "source": "from typing import Annotated, Literal\n\nfrom pydantic import BaseModel, Field, JsonValue\n\n\nclass Success[T](BaseModel, frozen=True):\n    kind: Literal[\"success\"] = \"success\"\n    value: T\n\n\nclass Failure[E](BaseModel, frozen=True):\n    kind: Literal[\"failure\"] = \"failure\"\n    error: E\n\n\ntype Result[T, E] = Annotated[Success[T] | Failure[E], Field(discriminator=\"kind\")]\n\n\nclass PendingJob(BaseModel, frozen=True):\n    kind: Literal[\"pending\"] = \"pending\"\n\n\nclass JobStatus(BaseModel, frozen=True):\n    id: str\n    outcome: Annotated[\n        PendingJob | Success[dict[str, JsonValue]] | Failure[str],\n        Field(discriminator=\"kind\"),\n    ]\n"
             }
           ],
           "fixedFiles": [],
@@ -22092,7 +22788,7 @@
           "id": "separate-outcome-variants",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "Success and error variants have non-null payloads"
+          "title": "Success and failure variants carry non-null payloads under one Result alias"
         }
       ],
       "optionsSchemaSource": null
@@ -22104,30 +22800,30 @@
           "files": [
             {
               "path": "app.py",
-              "source": "from collections.abc import Callable\nfrom types import ModuleType\n\n\ndef load(import_module: Callable[[str], ModuleType]): ...\n"
+              "source": "def parse(raw: object) -> str:\n    if not isinstance(raw, str):\n        raise TypeError\n    return raw\n"
             }
           ],
           "fixedFiles": [],
           "focusPath": "app.py",
-          "id": "module-contract",
+          "id": "opaque-input",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "A module result has its standard type"
+          "title": "The parser checks an unknown input"
         },
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "app.py",
-              "source": "from collections.abc import Callable\n\n\ndef load(import_module: Callable[[str], object]): ...\n"
+              "source": "def receipt() -> dict[str, object]:\n    return {\"accepted\": True, \"id\": \"call\"}\n"
             }
           ],
           "fixedFiles": [],
           "focusPath": "app.py",
-          "id": "opaque-importer",
+          "id": "owned-record",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "The importer erases its module result"
+          "title": "The producer erases a known record shape"
         },
         {
           "expectedCount": 0,
@@ -22163,41 +22859,6 @@
           "outcome": "reject",
           "scenarioId": "private-literal-truthiness",
           "title": "Existing source proof permits a narrow convergent fix"
-        }
-      ],
-      "optionsSchemaSource": null
-    },
-    "python:prefer-pydantic-field-bounds": {
-      "examples": [
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/model.py",
-              "source": "from pydantic import BaseModel, Field\n\n\nclass Count(BaseModel):\n    value: int = Field(ge=1)\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/model.py",
-          "id": "declared-field-bound",
-          "outcome": "accept",
-          "scenarioId": "primary",
-          "title": "The field schema declares its range"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app/model.py",
-              "source": "from pydantic import BaseModel, model_validator\n\n\nclass Count(BaseModel):\n    value: int\n\n    @model_validator(mode=\"after\")\n    def positive(self):\n        if self.value < 1:\n            raise ValueError(\"must be positive\")\n        return self\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/model.py",
-          "id": "model-wide-integer-bound",
-          "outcome": "reject",
-          "scenarioId": "primary",
-          "title": "A field range is hidden in a model-wide guard"
         }
       ],
       "optionsSchemaSource": null
@@ -22872,7 +23533,7 @@
           "files": [
             {
               "path": "app/rows.py",
-              "source": "from dataclasses import dataclass\n\n\nclass ParsingError(Exception):\n    pass\n\n\n@dataclass(frozen=True, slots=True)\nclass Success[T]:\n    value: T\n\n\n@dataclass(frozen=True, slots=True)\nclass Failure[E: BaseException]:\n    error: E\n\n\ntype Result[T, E: BaseException] = Success[T] | Failure[E]\n\n\ndef validate(row: dict[str, str]) -> Result[dict[str, str], ParsingError]:\n    return Success(row) if row else Failure(ParsingError(\"empty row\"))\n"
+              "source": "from dataclasses import dataclass\nfrom typing import Literal\n\n\nclass ParsingError(Exception):\n    pass\n\n\n@dataclass(frozen=True, slots=True)\nclass Success[T]:\n    value: T\n    kind: Literal[\"success\"] = \"success\"\n\n\n@dataclass(frozen=True, slots=True)\nclass Failure[E: BaseException]:\n    error: E\n    kind: Literal[\"failure\"] = \"failure\"\n\n\ntype Result[T, E: BaseException] = Success[T] | Failure[E]\n\n\ndef validate(row: dict[str, str]) -> Result[dict[str, str], ParsingError]:\n    return Success(row) if row else Failure(ParsingError(\"empty row\"))\n"
             }
           ],
           "fixedFiles": [],
@@ -23061,16 +23722,16 @@
           "expectedCount": 2,
           "files": [
             {
-              "path": "app/models.py",
-              "source": "from pydantic import BaseModel\n\n\nclass CacheEntry(BaseModel):\n    created_ms: int\n    ttl_seconds: float = 60\n"
+              "path": "app/message.py",
+              "source": "from typing import Annotated\nfrom pydantic import BaseModel, Field\n\ntype DurationSeconds = Annotated[float, Field(ge=0, allow_inf_nan=False)]\n\n\nclass PollPolicy(BaseModel):\n    poll_interval_s: DurationSeconds = 5.0\n    poll_timeout_s: DurationSeconds = 60.0\n"
             }
           ],
           "fixedFiles": [],
-          "focusPath": "app/models.py",
-          "id": "epoch-instant",
+          "focusPath": "app/message.py",
+          "id": "numeric-duration-alias",
           "outcome": "reject",
-          "scenarioId": "primary",
-          "title": "An epoch instant erases its temporal type"
+          "scenarioId": "duration-alias",
+          "title": "A duration hides a float behind an alias"
         },
         {
           "expectedCount": 1,
@@ -23088,19 +23749,19 @@
           "title": "A native settings model retains an epoch integer"
         },
         {
-          "expectedCount": 2,
+          "expectedCount": 0,
           "files": [
             {
-              "path": "app/models.py",
-              "source": "from pydantic import BaseModel\n\n\nclass CacheEntry(BaseModel):\n    queued_at: str\n\n\ndef flush(timeout_seconds: float | None) -> None:\n    pass\n"
+              "path": "app/message.py",
+              "source": "from datetime import timedelta\nfrom pydantic import BaseModel\n\n\nclass PollPolicy(BaseModel):\n    poll_interval: timedelta = timedelta(seconds=5)\n    poll_timeout: timedelta = timedelta(seconds=60)\n"
             }
           ],
           "fixedFiles": [],
-          "focusPath": "app/models.py",
-          "id": "primitive-temporal-boundaries",
-          "outcome": "reject",
-          "scenarioId": "temporal-boundaries",
-          "title": "A model instant and a function timeout use primitives"
+          "focusPath": "app/message.py",
+          "id": "timedelta-duration",
+          "outcome": "accept",
+          "scenarioId": "duration-alias",
+          "title": "The durations are timedeltas"
         },
         {
           "expectedCount": 0,
@@ -23116,36 +23777,6 @@
           "outcome": "accept",
           "scenarioId": "settings-provider",
           "title": "The native settings model declares an aware instant"
-        },
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/models.py",
-              "source": "from datetime import timedelta\nfrom pydantic import AwareDatetime, BaseModel\n\n\nclass CacheEntry(BaseModel):\n    queued_at: AwareDatetime\n\n\ndef flush(timeout: timedelta | None) -> None:\n    pass\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/models.py",
-          "id": "typed-temporal-boundaries",
-          "outcome": "accept",
-          "scenarioId": "temporal-boundaries",
-          "title": "A model instant and a function timeout retain their types"
-        },
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/models.py",
-              "source": "from datetime import timedelta\nfrom pydantic import BaseModel, AwareDatetime\n\n\nclass CacheEntry(BaseModel):\n    created_at: AwareDatetime\n    ttl: timedelta\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/models.py",
-          "id": "typed-temporal-values",
-          "outcome": "accept",
-          "scenarioId": "primary",
-          "title": "Instants and durations retain distinct types"
         }
       ],
       "optionsSchemaSource": null
@@ -23185,6 +23816,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Set overlap is expressed without allocating an intersection"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-shared-nonempty-str": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from pydantic import BaseModel, Field\n\n\nclass Message(BaseModel):\n    phrase: str = Field(min_length=1)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "one-off-min-length",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A field repeats min_length=1"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from typing import Annotated\nfrom pydantic import BaseModel, StringConstraints\n\nNonEmptyStr = Annotated[str, StringConstraints(min_length=1)]\n\n\nclass Message(BaseModel):\n    phrase: NonEmptyStr\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "shared-nonempty-alias",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The field uses the shared alias"
         }
       ],
       "optionsSchemaSource": null
@@ -23307,6 +23973,21 @@
           "title": "A generic parameter does not become the builtin string type"
         },
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/voice_canary.py",
+              "source": "def classify_canary_lane(provider: str, custom: bool) -> str:\n    if custom:\n        return \"custom\"\n    if provider == \"fast-provider\":\n        return \"fast\"\n    return \"slow\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/voice_canary.py",
+          "id": "literal-only-return",
+          "outcome": "reject",
+          "scenarioId": "literal-return",
+          "title": "A classifier returns only fixed lane tokens"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -23410,6 +24091,21 @@
           "outcome": "accept",
           "scenarioId": "choice-field",
           "title": "Closed domain represented by a string enum"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/voice_canary.py",
+              "source": "from enum import StrEnum\n\n\nclass CanaryLane(StrEnum):\n    SLOW = \"slow\"\n    FAST = \"fast\"\n    CUSTOM = \"custom\"\n\n\ndef classify_canary_lane(provider: str, custom: bool) -> CanaryLane:\n    if custom:\n        return CanaryLane.CUSTOM\n    if provider == \"fast-provider\":\n        return CanaryLane.FAST\n    return CanaryLane.SLOW\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/voice_canary.py",
+          "id": "string-enum-return",
+          "outcome": "accept",
+          "scenarioId": "literal-return",
+          "title": "The classifier returns a named lane enum"
         },
         {
           "expectedCount": 0,
@@ -23544,177 +24240,6 @@
       ],
       "optionsSchemaSource": null
     },
-    "python:prefer-typed-mapping-get": {
-      "examples": [
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app/router.py",
-              "source": "from fastapi import Request\n\n\ndef attempt(request: Request) -> int:\n    return int(request.headers.get(\"x-delivery-attempt\", \"1\"))\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/router.py",
-          "id": "http-header-coercion",
-          "outcome": "reject",
-          "scenarioId": "http-header-contract",
-          "title": "Name the parsed HTTP header contract"
-        },
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/router.py",
-              "source": "from typing import Annotated\nfrom fastapi import Header\n\n\ndef attempt(value: Annotated[int, Header(alias=\"x-delivery-attempt\")] = 1) -> int:\n    return value\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/router.py",
-          "id": "http-header-contract",
-          "outcome": "accept",
-          "scenarioId": "http-header-contract",
-          "title": "FastAPI owns the typed header admission"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app/__init__.py",
-              "source": "# package\n"
-            },
-            {
-              "path": "app/parser.py",
-              "source": "import json\n\n\ndef parse(text: str) -> dict[str, object]:\n    return json.loads(text)\n"
-            },
-            {
-              "path": "app/state.py",
-              "source": "from .parser import parse\n\n\ndef name(text: str):\n    return parse(text).get(\"name\")\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/state.py",
-          "id": "imported-parser-contract",
-          "outcome": "reject",
-          "scenarioId": "imported-return",
-          "title": "Imported parsing helpers keep their raw mapping contract"
-        },
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/__init__.py",
-              "source": "# package\n"
-            },
-            {
-              "path": "app/parser.py",
-              "source": "from pydantic import BaseModel\n\n\nclass State(BaseModel):\n    labels: dict[str, str]\n\n\ndef parse(text: str) -> State:\n    return State.model_validate_json(text)\n"
-            },
-            {
-              "path": "app/state.py",
-              "source": "from .parser import parse\n\n\ndef name(text: str):\n    return parse(text).labels.get(\"name\")\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/state.py",
-          "id": "imported-validated-model",
-          "outcome": "accept",
-          "scenarioId": "imported-return",
-          "title": "An imported parser validates a named model"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app/state.py",
-              "source": "def service_name(state: dict[str, object]):\n    return state.get(\"name\")\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/state.py",
-          "id": "opaque-get",
-          "outcome": "reject",
-          "scenarioId": "primary",
-          "title": "The field has no declared type"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app/messages.py",
-              "source": "from livekit.agents.llm import ChatMessage\n\n\ndef enabled(message: ChatMessage) -> bool:\n    if message.extra.get(\"enabled\"):\n        return True\n    return False\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/messages.py",
-          "id": "sdk-metadata-condition",
-          "outcome": "reject",
-          "scenarioId": "sdk-metadata-contract",
-          "title": "Name the interpreted SDK metadata fields"
-        },
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/messages.py",
-              "source": "from typing import Annotated\nfrom livekit.agents.llm import ChatMessage\nfrom pydantic import BaseModel, BeforeValidator\n\n\nclass Flags(BaseModel):\n    enabled: Annotated[bool, BeforeValidator(bool)] = False\n\n\ndef enabled(message: ChatMessage) -> bool:\n    return Flags.model_validate(message.extra).enabled\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/messages.py",
-          "id": "sdk-metadata-model",
-          "outcome": "accept",
-          "scenarioId": "sdk-metadata-contract",
-          "title": "Parse a metadata flag while preserving truthiness"
-        },
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/state.py",
-              "source": "from typing import TypedDict\n\n\nclass State(TypedDict):\n    name: str\n\n\ndef service_name(state: State) -> str | None:\n    return state.get(\"name\")\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/state.py",
-          "id": "typed-get",
-          "outcome": "accept",
-          "scenarioId": "primary",
-          "title": "TypedDict retains the field contract"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app/state.py",
-              "source": "import json\n\n\ndef name(text: str):\n    state = json.loads(text)\n    return state.get(\"name\")\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/state.py",
-          "id": "unchecked-json",
-          "outcome": "reject",
-          "scenarioId": "decoded-json",
-          "title": "Decoded JSON still needs validation"
-        },
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/state.py",
-              "source": "from pydantic import BaseModel\n\n\nclass State(BaseModel):\n    name: str\n\n\ndef name(text: str) -> str:\n    return State.model_validate_json(text).name\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/state.py",
-          "id": "validated-json",
-          "outcome": "accept",
-          "scenarioId": "decoded-json",
-          "title": "Validate JSON before reading its fields"
-        }
-      ],
-      "optionsSchemaSource": null
-    },
     "python:prefer-typed-settings-field": {
       "examples": [
         {
@@ -23746,6 +24271,26 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The field retains its domain type"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from typing import Annotated\nimport pydantic\n\nMAX_CALL_LIMIT = 10\n\n\nclass CallRequest(pydantic.BaseModel):\n    call_limit: Annotated[int, pydantic.Field(ge=1, le=MAX_CALL_LIMIT)] | None = None\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/models.py",
+              "source": "from typing import Annotated\nimport pydantic\n\nMAX_CALL_LIMIT = 10\n\n\nclass CallRequest(pydantic.BaseModel):\n    call_limit: (\n        Annotated[pydantic.PositiveInt, pydantic.Field(le=MAX_CALL_LIMIT)] | None\n    ) = None\n"
+            }
+          ],
+          "focusPath": "app/models.py",
+          "id": "manual-positive-bound",
+          "outcome": "reject",
+          "scenarioId": "manual-zero-bound",
+          "title": "A positive limit is spelled as a Field lower bound"
         },
         {
           "expectedCount": 0,
@@ -23796,6 +24341,51 @@
           "expectedCount": 0,
           "files": [
             {
+              "path": "app/search.py",
+              "source": "from typing import NamedTuple\nfrom pydantic import NonNegativeInt\n\n\nclass ScoredDocument(NamedTuple):\n    document_index: NonNegativeInt\n    score: float\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/search.py",
+          "id": "record-count-declared",
+          "outcome": "accept",
+          "scenarioId": "record-count-domain",
+          "title": "The index declares a nonnegative domain"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/search.py",
+              "source": "from typing import NamedTuple\n\n\nclass ScoredDocument(NamedTuple):\n    document_index: int\n    score: float\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/search.py",
+          "id": "record-count-unbounded",
+          "outcome": "reject",
+          "scenarioId": "record-count-domain",
+          "title": "A NamedTuple index has no declared domain"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from typing import Annotated\nimport pydantic\n\nMAX_CALL_LIMIT = 10\n\n\nclass CallRequest(pydantic.BaseModel):\n    call_limit: (\n        Annotated[pydantic.PositiveInt, pydantic.Field(le=MAX_CALL_LIMIT)] | None\n    ) = None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "standard-positive-bound",
+          "outcome": "accept",
+          "scenarioId": "manual-zero-bound",
+          "title": "PositiveInt keeps the upper bound in Field"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
               "path": "app/models.py",
               "source": "from dataclasses import dataclass\nfrom typing import Literal\n\ntype Status = Literal[\"queued\", \"completed\"]\n\n\n@dataclass\nclass Session:\n    status: Status = \"completed\"\n"
             }
@@ -23836,6 +24426,41 @@
           "outcome": "reject",
           "scenarioId": "numeric-model-domain",
           "title": "A measurement has no declared numeric domain"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-url-field-type": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from pydantic import BaseModel\n\n\nclass JobAccepted(BaseModel):\n    job_id: str\n    status_url: str\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "str-url-field",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A URL field accepts any text"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from typing import NewType\nfrom pydantic import BaseModel\n\nApiPath = NewType(\"ApiPath\", str)\n\n\nclass JobAccepted(BaseModel):\n    job_id: str\n    status_url: ApiPath\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "typed-url-field",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A relative status path has a named path type"
         }
       ],
       "optionsSchemaSource": null
@@ -24611,49 +25236,6 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Share managed test-client assembly"
-        }
-      ],
-      "optionsSchemaSource": null
-    },
-    "python:repeated-unimplemented-test-contract": {
-      "examples": [
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "tests/__init__.py",
-              "source": "# Example test package.\n"
-            },
-            {
-              "path": "tests/test_store.py",
-              "source": "from abc import ABC, abstractmethod\n\n\nclass Store(ABC):\n    @abstractmethod\n    def read(self, key: str) -> str:\n        pass\n\n\nclass First(Store):\n    def read(self, key: str) -> str:\n        raise NotImplementedError\n\n\nclass Second(Store):\n    def read(self, key: str) -> str:\n        return key\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "tests/test_store.py",
-          "id": "configured-operation",
-          "outcome": "accept",
-          "scenarioId": "primary",
-          "title": "Configured fake behavior belongs to the leaf"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "tests/__init__.py",
-              "source": "# Example test package.\n"
-            },
-            {
-              "path": "tests/test_store.py",
-              "source": "from abc import ABC, abstractmethod\n\n\nclass Store(ABC):\n    @abstractmethod\n    def read(self, key: str) -> str:\n        pass\n\n\nclass First(Store):\n    def read(self, key: str) -> str:\n        raise NotImplementedError\n\n\nclass Second(Store):\n    def read(self, key: str) -> str:\n        raise NotImplementedError\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "tests/test_store.py",
-          "id": "repeated-strict-operation",
-          "outcome": "reject",
-          "scenarioId": "primary",
-          "title": "Two test fakes repeat one unconfigured operation"
         }
       ],
       "optionsSchemaSource": null
@@ -25437,6 +26019,82 @@
           "expectedCount": 1,
           "files": [
             {
+              "path": "app/router.py",
+              "source": "from fastapi import Request\n\n\ndef attempt(request: Request) -> int:\n    return int(request.headers.get(\"x-delivery-attempt\", \"1\"))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/router.py",
+          "id": "http-header-coercion",
+          "outcome": "reject",
+          "scenarioId": "http-header-contract",
+          "title": "Name the parsed HTTP header contract"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/router.py",
+              "source": "from typing import Annotated\nfrom fastapi import Header\n\n\ndef attempt(value: Annotated[int, Header(alias=\"x-delivery-attempt\")] = 1) -> int:\n    return value\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/router.py",
+          "id": "http-header-contract",
+          "outcome": "accept",
+          "scenarioId": "http-header-contract",
+          "title": "FastAPI owns the typed header admission"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "# package\n"
+            },
+            {
+              "path": "app/parser.py",
+              "source": "import json\n\n\ndef parse(text: str) -> dict[str, object]:\n    return json.loads(text)\n"
+            },
+            {
+              "path": "app/state.py",
+              "source": "from .parser import parse\n\n\ndef name(text: str):\n    return parse(text).get(\"name\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/state.py",
+          "id": "imported-parser-contract",
+          "outcome": "reject",
+          "scenarioId": "imported-return",
+          "title": "Imported parsing helpers keep their raw mapping contract"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "# package\n"
+            },
+            {
+              "path": "app/parser.py",
+              "source": "from pydantic import BaseModel\n\n\nclass State(BaseModel):\n    labels: dict[str, str]\n\n\ndef parse(text: str) -> State:\n    return State.model_validate_json(text)\n"
+            },
+            {
+              "path": "app/state.py",
+              "source": "from .parser import parse\n\n\ndef name(text: str):\n    return parse(text).labels.get(\"name\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/state.py",
+          "id": "imported-validated-model",
+          "outcome": "accept",
+          "scenarioId": "imported-return",
+          "title": "An imported parser validates a named model"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
               "path": "app/claims.py",
               "source": "def verified(raw: dict[str, object]) -> bool:\n    match raw.get(\"factor_age\"):\n        case [int(), int(age)] if not isinstance(age, bool):\n            return age >= 0\n        case _:\n            return False\n"
             }
@@ -25447,6 +26105,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A match statement parses an opaque field by hand"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/state.py",
+              "source": "def service_name(state: dict[str, object]):\n    return state.get(\"name\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/state.py",
+          "id": "opaque-get",
+          "outcome": "reject",
+          "scenarioId": "fixed-field-read",
+          "title": "The field has no declared type"
         },
         {
           "expectedCount": 1,
@@ -25477,6 +26150,111 @@
           "outcome": "accept",
           "scenarioId": "json-value-input",
           "title": "Generic JSON forwarding does not invent a record contract"
+        },
+        {
+          "expectedCount": 3,
+          "files": [
+            {
+              "path": "app/snapshot.py",
+              "source": "import json\nfrom pydantic import RootModel\n\n\ndef decode_case(value: dict[str, object]) -> dict[str, object]:\n    data = dict(value)\n    if \"tags\" in value:\n        data[\"tags\"] = (\n            RootModel[frozenset[str]]\n            .model_validate_json(json.dumps(value[\"tags\"]), strict=True)\n            .root\n        )\n    if \"task_id\" in value:\n        data[\"task_id\"] = (\n            RootModel[str]\n            .model_validate_json(json.dumps(value[\"task_id\"]), strict=True)\n            .root\n        )\n    if \"passed\" in value:\n        data[\"passed\"] = (\n            RootModel[bool]\n            .model_validate_json(json.dumps(value[\"passed\"]), strict=True)\n            .root\n        )\n    return data\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/snapshot.py",
+          "id": "per-key-decode",
+          "outcome": "reject",
+          "scenarioId": "per-key-validation",
+          "title": "Declare a contract for fields validated separately"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/messages.py",
+              "source": "from livekit.agents.llm import ChatMessage\n\n\ndef enabled(message: ChatMessage) -> bool:\n    if message.extra.get(\"enabled\"):\n        return True\n    return False\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/messages.py",
+          "id": "sdk-metadata-condition",
+          "outcome": "reject",
+          "scenarioId": "sdk-metadata-contract",
+          "title": "Name the interpreted SDK metadata fields"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/messages.py",
+              "source": "from typing import Annotated\nfrom livekit.agents.llm import ChatMessage\nfrom pydantic import BaseModel, BeforeValidator\n\n\nclass Flags(BaseModel):\n    enabled: Annotated[bool, BeforeValidator(bool)] = False\n\n\ndef enabled(message: ChatMessage) -> bool:\n    return Flags.model_validate(message.extra).enabled\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/messages.py",
+          "id": "sdk-metadata-model",
+          "outcome": "accept",
+          "scenarioId": "sdk-metadata-contract",
+          "title": "Parse a metadata flag while preserving truthiness"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/snapshot.py",
+              "source": "import json\nfrom pydantic import RootModel\n\n\ndef decode_case(value: dict[str, object]) -> dict[str, object]:\n    data = dict(value)\n    if \"tags\" in value:\n        data[\"tags\"] = (\n            RootModel[frozenset[str]]\n            .model_validate_json(json.dumps(value[\"tags\"]), strict=True)\n            .root\n        )\n    if \"task_id\" in value:\n        data[\"task_id\"] = (\n            RootModel[str]\n            .model_validate_json(json.dumps(value[\"task_id\"]), strict=True)\n            .root\n        )\n    return data\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/snapshot.py",
+          "id": "two-key-decode",
+          "outcome": "accept",
+          "scenarioId": "per-key-validation",
+          "title": "Two separately validated keys stay below the threshold"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/state.py",
+              "source": "from typing import TypedDict\n\n\nclass State(TypedDict):\n    name: str\n\n\ndef service_name(state: State) -> str | None:\n    return state.get(\"name\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/state.py",
+          "id": "typed-get",
+          "outcome": "accept",
+          "scenarioId": "fixed-field-read",
+          "title": "TypedDict retains the field contract"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/state.py",
+              "source": "import json\n\n\ndef name(text: str):\n    state = json.loads(text)\n    return state.get(\"name\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/state.py",
+          "id": "unchecked-json",
+          "outcome": "reject",
+          "scenarioId": "decoded-json",
+          "title": "Decoded JSON still needs validation"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/state.py",
+              "source": "from pydantic import BaseModel\n\n\nclass State(BaseModel):\n    name: str\n\n\ndef name(text: str) -> str:\n    return State.model_validate_json(text).name\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/state.py",
+          "id": "validated-json",
+          "outcome": "accept",
+          "scenarioId": "decoded-json",
+          "title": "Validate JSON before reading its fields"
         }
       ],
       "optionsSchemaSource": null
@@ -26161,6 +26939,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:store-method-repeats-entity": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/invoice_line_store.py",
+              "source": "import abc\n\n\nclass InvoiceLineStore(abc.ABC):\n    @abc.abstractmethod\n    async def update(self, line_id: str, amount: int) -> None: ...\n    @abc.abstractmethod\n    async def list_for_invoice(self, invoice_id: str) -> list[str]: ...\n    @abc.abstractmethod\n    async def list_refunds_for_line(self, line_id: str) -> list[str]: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/invoice_line_store.py",
+          "id": "store-method-names-verb-and-qualifier",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Store methods name the verb and qualifier only"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/invoice_line_store.py",
+              "source": "import abc\n\n\nclass InvoiceLineStore(abc.ABC):\n    @abc.abstractmethod\n    async def update_line(self, line_id: str, amount: int) -> None: ...\n    @abc.abstractmethod\n    async def list_lines_for_invoice(self, invoice_id: str) -> list[str]: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/invoice_line_store.py",
+          "id": "store-method-repeats-entity",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Store methods repeat the store's entity"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:subprocess-kill-without-reap": {
       "examples": [
         {
@@ -26203,7 +27016,7 @@
           "files": [
             {
               "path": "tests/test_delivery.py",
-              "source": "def test_delivery(sender):\n    deliver(\"hello\", sender)\n    assert sender.messages == [\"hello\"]\n"
+              "source": "from delivery import receipt\n\n\ndef test_delivery_returns_receipt():\n    result = receipt(\"hello\")\n    assert result.sent\n"
             }
           ],
           "fixedFiles": [],
@@ -26211,14 +27024,14 @@
           "id": "observed-effect",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "The assertion distinguishes a missing delivery"
+          "title": "The assertion checks the receipt"
         },
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "tests/test_delivery.py",
-              "source": "def test_delivery():\n    deliver(\"hello\")\n"
+              "source": "from delivery import receipt\n\n\ndef test_delivery_returns_receipt():\n    receipt(\"hello\")\n"
             }
           ],
           "fixedFiles": [],
@@ -26226,7 +27039,7 @@
           "id": "unobserved-effect",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "Observe whether the requested side effect occurred"
+          "title": "Observe the returned value"
         }
       ],
       "optionsSchemaSource": null

@@ -877,7 +877,7 @@ class _NoGuardContracts:
 class _GuardContractsReady:
     kind: ClassVar[Literal["ready"]] = "ready"
     report: ClassVar[None] = None
-    contracts: "GuardContracts"
+    contracts: GuardContracts
 
 
 @dataclass(frozen=True)

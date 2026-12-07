@@ -232,8 +232,7 @@ class PreferFstringOverConcat(Rule):
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         path = context.path
-        source = context.source
-        if "+" not in source or context.generated:
+        if "+" not in context.source or context.generated:
             return []
         tree = context.tree
         if tree is None:

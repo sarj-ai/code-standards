@@ -12,6 +12,11 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+_VERSION_READ = (
+    "\ndef has_version(state: State):\n    return state.version_id is not None and state.version_number is not None\n"
+)
+
+
 @pytest.mark.parametrize(
     ("rule_id", "code", "source", "status"),
     [
@@ -19,7 +24,7 @@ if TYPE_CHECKING:
             RuleId("prefer-optional-composite"),
             "SARJ541",
             "from dataclasses import dataclass\n@dataclass\nclass State:\n"
-            "    version_id: str | None\n    version_number: int | None\n",
+            "    version_id: str | None\n    version_number: int | None\n" + _VERSION_READ,
             1,
             id="optional-composite-blocks",
         ),
@@ -28,7 +33,7 @@ if TYPE_CHECKING:
             "SARJ541",
             "from dataclasses import dataclass\n@dataclass\nclass State:\n"
             "    version_id: str | None  # sarj-noqa: SARJ541 -- Preserve the established wire schema.\n"
-            "    version_number: int | None\n",
+            "    version_number: int | None\n" + _VERSION_READ,
             0,
             id="optional-composite-reviewed-exception",
         ),

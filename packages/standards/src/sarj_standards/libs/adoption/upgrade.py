@@ -200,8 +200,7 @@ def _load_upgrade_manifest(root: Path) -> manifest.Manifest:
 
 def _validate_upgrade_version(adopted: manifest.Manifest) -> None:
     executing_version = Version(manifest.adopted_version())
-    declared_version = Version(adopted.version)
-    if declared_version > executing_version:
+    if Version(adopted.version) > executing_version:
         msg = (
             f"repository uses newer standards {adopted.version}; executing bundle is "
             f"{manifest.adopted_version()}. Install the newer code-standards release and rerun update"
@@ -514,8 +513,7 @@ def apply(
 ) -> int:
     if Version(plan.adopted.version) > Version(manifest.adopted_version()):
         return 2
-    blockers = unsafe_retired_findings(plan)
-    if blockers and not allow_retired_debt:
+    if unsafe_retired_findings(plan) and not allow_retired_debt:
         return 2
     try:
         if preserve_baselines and baseline_and_suppression_changes(plan):

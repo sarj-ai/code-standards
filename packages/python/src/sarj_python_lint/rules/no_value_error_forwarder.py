@@ -27,7 +27,7 @@ class NoValueErrorForwarder(Rule):
     id = "no-value-error-forwarder"
     code = "SARJ580"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Raise ValueError at the failure boundary instead of forwarding through a helper.",
         rationale="A helper that only forwards a message into ValueError hides the failure behind another call and stack frame without expressing a domain operation.",
         remediation="Review whether callers can raise ValueError directly. Preserve error messages, chaining and externally used callable contracts; shared error formatting can still deserve a helper.",
@@ -84,7 +84,7 @@ class NoValueErrorForwarder(Rule):
                 function.col_offset + 1,
                 self.code,
                 "This helper only raises ValueError with an unchanged message; review raising it directly at the failure boundary while preserving callable contracts.",
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
             )
             for function in context.nodes(ast.FunctionDef)
             if _forwarder(function, facts) and not context.suppressions.is_suppressed(function.lineno, self.code)

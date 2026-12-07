@@ -770,8 +770,7 @@ def _contains_any(
     parsed = semantics.parse(node)
     if parsed is None or _expression_root(parsed) in shadowed:
         return False
-    imports = semantics.imports
-    if imports.resolves(parsed, sources=_TYPING_SOURCES, symbol="Any"):
+    if semantics.imports.resolves(parsed, sources=_TYPING_SOURCES, symbol="Any"):
         return True
     if isinstance(parsed, ast.Name) and parsed.id in semantics.aliases and parsed.id not in seen:
         return _contains_any(semantics.aliases[parsed.id], semantics, seen=seen | {parsed.id})

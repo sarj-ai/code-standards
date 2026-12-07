@@ -5,7 +5,7 @@ from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._file_context import PythonFileContext
-from sarj_python_lint.rule_base import Severity
+from sarj_python_lint.rule_base import Diagnostic, Severity
 from sarj_python_lint.rules.prefer_exception_propagation import PreferExceptionPropagation
 
 
@@ -150,3 +150,66 @@ def test_multiline_header_keeps_its_exact_formatter_stable_exception(code: str, 
         "    raise ValueError('Failed') from error\n"
     )
     assert len(PreferExceptionPropagation().check(Path("app.py"), source)) == expected
+
+
+_EMBEDDER = (
+    "class EmbedderError(Exception):\n    pass\n"
+    "def embed(values: list[str]) -> list[float]:\n"
+    "    try:\n        return [float(value) for value in values]\n"
+    "    except ValueError as error:\n        raise EmbedderError(str(error)) from error\n"
+)
+
+
+def _project(tmp_path: Path, files: dict[str, str]) -> list[Diagnostic]:
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'fixture'\nversion = '0.0.0'\n")
+    package = tmp_path / "app"
+    package.mkdir()
+    (package / "__init__.py").touch()
+    for name, source in files.items():
+        (package / name).write_text(source)
+    return analyze([PreferExceptionPropagation.id], sorted(package.glob("*.py")))
+
+
+def test_relabel_that_a_caller_handles_should_return_a_result(tmp_path: Path) -> None:
+    caller = (
+        "from app.embedding import EmbedderError, embed\n"
+        "def search(values: list[str]) -> list[float]:\n    try:\n        return embed(values)\n"
+        "    except EmbedderError:\n        return []\n"
+    )
+    [finding] = _project(tmp_path, {"embedding.py": _EMBEDDER, "search.py": caller})
+    assert finding.line == 6
+    assert finding.severity is Severity.ERROR
+    assert "typed result variant" in finding.message
+
+
+def test_relabel_that_no_handler_names_should_propagate(tmp_path: Path) -> None:
+    [finding] = _project(tmp_path, {"embedding.py": _EMBEDDER})
+    assert "Remove the handler so the original exception propagates" in finding.message
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("class EmbedderError(Exception):\n    pass\n", "class EmbedderError(Exception):\n    retriable = True\n"),
+        ("EmbedderError(str(error))", "EmbedderError(str(error), values)"),
+        ("EmbedderError(str(error))", "EmbedderError(f'{len(values)} values: {error}')"),
+        ("EmbedderError(str(error))", "EmbedderError(message=str(error))"),
+        ("from error", "from other"),
+        ("        raise EmbedderError", "        log(error)\n        raise EmbedderError"),
+    ],
+)
+def test_relabel_with_data_or_context_is_allowed(old: str, new: str) -> None:
+    assert PreferExceptionPropagation().check(Path("app/embedding.py"), _EMBEDDER.replace(old, new)) == []
+
+
+def test_relabel_without_the_project_names_both_remedies() -> None:
+    [finding] = PreferExceptionPropagation().check(Path("app/embedding.py"), _EMBEDDER)
+    assert "propagate, or return a typed result variant" in finding.message
+
+
+def test_relabel_into_an_application_mapped_class_is_the_http_protocol(tmp_path: Path) -> None:
+    app = (
+        "from fastapi import FastAPI\nfrom app.embedding import EmbedderError\napp = FastAPI()\n"
+        "@app.exception_handler(EmbedderError)\nasync def unavailable(request, error):\n    return None\n"
+    )
+    assert _project(tmp_path, {"embedding.py": _EMBEDDER, "main.py": app}) == []
