@@ -233,8 +233,7 @@ def _ignores(addopts: JsonValue, option: str) -> tuple[str, ...]:
 
 
 def _toml_settings(source: str) -> _Settings | None:
-    pytest = _pytest_table(source)
-    if pytest is None:
+    if (pytest := _pytest_table(source)) is None:
         return None
     options = _mapping(pytest.get("ini_options")) or pytest
     return _settings(options)
