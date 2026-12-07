@@ -5,13 +5,11 @@ from collections import defaultdict
 from dataclasses import dataclass
 from enum import StrEnum
 from itertools import pairwise
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -128,169 +126,126 @@ class PreferCollectionComprehension(Rule):
                 "remain imperative."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="prepared-ordered-filters",
+        examples={
+            "prepared-ordered-filters": RuleExample(
                 scenario="prepared-list",
                 title="Preparation and ordered continue guards still build one fresh list",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/records.py",
-                        "def records(rows):\n    result = []\n    allowed = {'ready'}\n    for row in rows:\n        if row.kind not in allowed:\n            continue\n        if row.hidden:\n            continue\n        result.append(Record(row.value))\n    return result\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/records.py"),
+                files={
+                    "app/records.py": "def records(rows):\n    result = []\n    allowed = {'ready'}\n    for row in rows:\n        if row.kind not in allowed:\n            continue\n        if row.hidden:\n            continue\n        result.append(Record(row.value))\n    return result\n"
+                },
+                focus_path="app/records.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="prepared-list-escapes",
+            "prepared-list-escapes": RuleExample(
                 scenario="prepared-list",
                 title="An observed list must retain its incremental construction",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/records.py",
-                        "def records(rows):\n    result = []\n    observed = register(result)\n    for row in rows:\n        if row.hidden:\n            continue\n        if row.deleted:\n            continue\n        result.append(Record(row.value))\n    return result\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/records.py"),
+                files={
+                    "app/records.py": "def records(rows):\n    result = []\n    observed = register(result)\n    for row in rows:\n        if row.hidden:\n            continue\n        if row.deleted:\n            continue\n        result.append(Record(row.value))\n    return result\n"
+                },
+                focus_path="app/records.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="constructor-dict-projection-loop",
+            "constructor-dict-projection-loop": RuleExample(
                 title="Build constructor-valued dictionaries directly",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/views.py",
-                        "def views(rows, labels):\n"
-                        "    result = {}\n"
-                        "    for key, row in rows:\n"
-                        "        result[key] = EntryView(id=key, label=labels.get(key))\n"
-                        "    return result\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/views.py"),
+                files={
+                    "app/views.py": "def views(rows, labels):\n"
+                    "    result = {}\n"
+                    "    for key, row in rows:\n"
+                    "        result[key] = EntryView(id=key, label=labels.get(key))\n"
+                    "    return result\n"
+                },
+                focus_path="app/views.py",
                 expected_count=1,
                 public=True,
                 scenario="constructor-dict",
             ),
-            RuleExample(
-                example_id="constructor-dict-comprehension",
+            "constructor-dict-comprehension": RuleExample(
                 title="Keep constructor-valued dictionaries declarative",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/views.py",
-                        "def views(rows, labels):\n"
-                        "    return {key: EntryView(id=key, label=labels.get(key)) for key, row in rows}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/views.py"),
+                files={
+                    "app/views.py": "def views(rows, labels):\n"
+                    "    return {key: EntryView(id=key, label=labels.get(key)) for key, row in rows}\n"
+                },
+                focus_path="app/views.py",
                 expected_count=0,
                 public=True,
                 scenario="constructor-dict",
             ),
-            RuleExample(
-                example_id="derived-dict-projection-loop",
+            "derived-dict-projection-loop": RuleExample(
                 title="Build a projected dictionary directly",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/capacity.py",
-                        "def organization_caps(rows):\n"
-                        "    caps: dict[str, int] = {}\n"
-                        "    for key, row in rows:\n"
-                        "        caps[key] = row.organization_cap\n"
-                        "    return caps\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/capacity.py"),
+                files={
+                    "app/capacity.py": "def organization_caps(rows):\n"
+                    "    caps: dict[str, int] = {}\n"
+                    "    for key, row in rows:\n"
+                    "        caps[key] = row.organization_cap\n"
+                    "    return caps\n"
+                },
+                focus_path="app/capacity.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="computed-filtered-list-loop",
+            "computed-filtered-list-loop": RuleExample(
                 title="Compute and filter a list candidate directly",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/intervals.py",
-                        "def clipped(items, bounds):\n"
-                        "    result: list[Interval] = []\n"
-                        "    for item in items:\n"
-                        "        value = item.clipped(bounds)\n"
-                        "        if value is not None:\n"
-                        "            result.append(value)\n"
-                        "    return result\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/intervals.py"),
+                files={
+                    "app/intervals.py": "def clipped(items, bounds):\n"
+                    "    result: list[Interval] = []\n"
+                    "    for item in items:\n"
+                    "        value = item.clipped(bounds)\n"
+                    "        if value is not None:\n"
+                    "            result.append(value)\n"
+                    "    return result\n"
+                },
+                focus_path="app/intervals.py",
                 expected_count=1,
                 public=True,
                 scenario="computed-filter",
             ),
-            RuleExample(
-                example_id="computed-filtered-list-comprehension",
+            "computed-filtered-list-comprehension": RuleExample(
                 title="Keep a computed filtered list declarative",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/intervals.py",
-                        "def clipped(items, bounds):\n"
-                        "    return [\n"
-                        "        value\n"
-                        "        for item in items\n"
-                        "        if (value := item.clipped(bounds)) is not None\n"
-                        "    ]\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/intervals.py"),
+                files={
+                    "app/intervals.py": "def clipped(items, bounds):\n"
+                    "    return [\n"
+                    "        value\n"
+                    "        for item in items\n"
+                    "        if (value := item.clipped(bounds)) is not None\n"
+                    "    ]\n"
+                },
+                focus_path="app/intervals.py",
                 expected_count=0,
                 public=True,
                 scenario="computed-filter",
             ),
-            RuleExample(
-                example_id="direct-dict-comprehension",
+            "direct-dict-comprehension": RuleExample(
                 title="Keep the collection projection declarative",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/capacity.py",
-                        "def organization_caps(rows):\n    return {key: row.organization_cap for key, row in rows}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/capacity.py"),
+                files={
+                    "app/capacity.py": "def organization_caps(rows):\n    return {key: row.organization_cap for key, row in rows}\n"
+                },
+                focus_path="app/capacity.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="safe-autofix-subset",
+            "safe-autofix-subset": RuleExample(
                 title="A proven subset has a convergent automatic fix",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        (
-                            "def values():\n    result = {}\n    for key, row in [('a', 1), ('b', 2), ('a', 3)]:\n        result[key] = (row,)\n    return result\n"
-                        ),
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        (
-                            "def values():\n    result = {key: (row,) for (key, row) in [('a', 1), ('b', 2), ('a', 3)]}\n    return result\n"
-                        ),
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "def values():\n    result = {}\n    for key, row in [('a', 1), ('b', 2), ('a', 3)]:\n        result[key] = (row,)\n    return result\n"
+                },
+                fixed_files={
+                    "app/service.py": "def values():\n    result = {key: (row,) for (key, row) in [('a', 1), ('b', 2), ('a', 3)]}\n    return result\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -38,36 +36,28 @@ class RequireConstrainedApiInteger(Rule):
             "Dependency/body/header/cookie injections, noninteger types, aliases, tests and generated sources are excluded. Query/Path defaults and Annotated metadata are recognized; cross-module aliases and custom validators are not interpreted.",
             "No automatic PositiveInt substitution is offered because zero, negative sentinels and signed domains need deliberate decisions.",
         ),
-        examples=(
-            RuleExample(
-                example_id="unbounded-history-limit",
+        examples={
+            "unbounded-history-limit": RuleExample(
                 title="The history API accepts any signed integer",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "api.py",
-                        "from fastapi import APIRouter\nrouter = APIRouter()\n@router.get('/versions')\ndef versions(limit: int = 25):\n    return limit\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("api.py"),
+                files={
+                    "api.py": "from fastapi import APIRouter\nrouter = APIRouter()\n@router.get('/versions')\ndef versions(limit: int = 25):\n    return limit\n"
+                },
+                focus_path="api.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="positive-history-limit",
+            "positive-history-limit": RuleExample(
                 title="Declare the valid numeric domain",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "api.py",
-                        "from fastapi import APIRouter\nfrom pydantic import PositiveInt\nrouter = APIRouter()\n@router.get('/versions')\ndef versions(limit: PositiveInt = 25):\n    return limit\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("api.py"),
+                files={
+                    "api.py": "from fastapi import APIRouter\nfrom pydantic import PositiveInt\nrouter = APIRouter()\n@router.get('/versions')\ndef versions(limit: PositiveInt = 25):\n    return limit\n"
+                },
+                focus_path="api.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -165,9 +165,8 @@ def test_rule_retains_warning_and_no_autofix_policy() -> None:
 
 @illustrative_examples(PreferImmutableModuleConstant)
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    focus = example.focus_file
 
-    findings = PreferImmutableModuleConstant().check(Path(focus.path), focus.source)
+    findings = PreferImmutableModuleConstant().check(Path(example.focus_path), example.focus_source)
 
     assert len(findings) == example.expected_count
 

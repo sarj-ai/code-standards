@@ -1,13 +1,11 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -52,79 +50,59 @@ class NoTestComments(Rule):
             "Generated files, malformed source, legal notices, shebangs, encoding declarations and tool directives are excluded. Existing comment rules retain their own diagnostic ownership.",
             "This is an explicitly requested style policy, enforced as an error. Safe fixes reuse the existing ordered-narration proof only when every line in the complete standalone paragraph is an unsuppressed finding owned by this rule and exactly repeats its corresponding flat zero-argument action or the closed accumulation shape. Every removed comment retains its blank line; all other rationale remains manual.",
         ),
-        examples=(
-            RuleExample(
-                example_id="flat-test-action-narration",
+        examples={
+            "flat-test-action-narration": RuleExample(
                 scenario="flat-test-action-narration",
                 title="Remove only test prose proved by the existing ordered-action contract",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_activation.py",
-                        "def test_activation():\n"
-                        "    # Load current account profile activation settings\n"
-                        "    # Build current account profile activation response\n"
-                        "    load_current_account_profile_activation_settings()\n"
-                        "    return build_current_account_profile_activation_response()\n",
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "tests/test_activation.py",
-                        "def test_activation():\n\n\n"
-                        "    load_current_account_profile_activation_settings()\n"
-                        "    return build_current_account_profile_activation_response()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_activation.py"),
+                files={
+                    "tests/test_activation.py": "def test_activation():\n"
+                    "    # Load current account profile activation settings\n"
+                    "    # Build current account profile activation response\n"
+                    "    load_current_account_profile_activation_settings()\n"
+                    "    return build_current_account_profile_activation_response()\n"
+                },
+                fixed_files={
+                    "tests/test_activation.py": "def test_activation():\n\n\n"
+                    "    load_current_account_profile_activation_settings()\n"
+                    "    return build_current_account_profile_activation_response()\n"
+                },
+                focus_path="tests/test_activation.py",
                 expected_count=2,
                 public=True,
             ),
-            RuleExample(
-                example_id="flat-test-action-narration-fixed",
+            "flat-test-action-narration-fixed": RuleExample(
                 scenario="flat-test-action-narration",
                 title="The exact action sequence needs no test prose",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_activation.py",
-                        "def test_activation():\n\n\n"
-                        "    load_current_account_profile_activation_settings()\n"
-                        "    return build_current_account_profile_activation_response()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_activation.py"),
+                files={
+                    "tests/test_activation.py": "def test_activation():\n\n\n"
+                    "    load_current_account_profile_activation_settings()\n"
+                    "    return build_current_account_profile_activation_response()\n"
+                },
+                focus_path="tests/test_activation.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="comment-narrates-test",
+            "comment-narrates-test": RuleExample(
                 title="Name the tested behavior",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_save.py",
-                        "def test_save():\n    # A stale save is rejected.\n    assert save_is_rejected()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_save.py"),
+                files={
+                    "tests/test_save.py": "def test_save():\n    # A stale save is rejected.\n    assert save_is_rejected()\n"
+                },
+                focus_path="tests/test_save.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="behavior-in-test-name",
+            "behavior-in-test-name": RuleExample(
                 title="The assertion documents the behavior",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_save.py", "def test_stale_save_is_rejected():\n    assert save_is_rejected()\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_save.py"),
+                files={"tests/test_save.py": "def test_stale_save_is_rejected():\n    assert save_is_rejected()\n"},
+                focus_path="tests/test_save.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

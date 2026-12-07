@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -49,26 +47,24 @@ class SubprocessKillWithoutReap(Rule):
             "Visible os child-reaper imports/calls and SIGCHLD ownership exclude the file. Later internal Popen cleanup helpers are recognized conservatively, without recommending private APIs.",
             "Visible namespace APIs, frame/module introspection, code mutation and bound attribute setters invalidate the file's provenance proof.",
         ),
-        examples=(
-            RuleExample(
-                example_id="unreaped-child",
+        examples={
+            "unreaped-child": RuleExample(
                 title="Killing does not complete cleanup",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/processes.py", _BAD),),
-                focus_path=PurePosixPath("app/processes.py"),
+                files={"app/processes.py": _BAD},
+                focus_path="app/processes.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="reaped-child",
+            "reaped-child": RuleExample(
                 title="Drain and wait after killing",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/processes.py", _BAD + "        process.communicate()\n"),),
-                focus_path=PurePosixPath("app/processes.py"),
+                files={"app/processes.py": _BAD + "        process.communicate()\n"},
+                focus_path="app/processes.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

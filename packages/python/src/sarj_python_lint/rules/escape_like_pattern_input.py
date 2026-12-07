@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -69,26 +67,24 @@ class EscapeLikePatternInput(Rule):
                 "concatenation, `str.format` and SQL-side `'%' || value` are not inferred."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="unescaped-like-input",
+        examples={
+            "unescaped-like-input": RuleExample(
                 title="Caller input becomes a LIKE pattern unescaped",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/document_store.py", _BAD),),
-                focus_path=PurePosixPath("app/document_store.py"),
+                files={"app/document_store.py": _BAD},
+                focus_path="app/document_store.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="escaped-like-input",
+            "escaped-like-input": RuleExample(
                 title="Caller input is escaped before the wildcards are added",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/document_store.py", _GOOD),),
-                focus_path=PurePosixPath("app/document_store.py"),
+                files={"app/document_store.py": _GOOD},
+                focus_path="app/document_store.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

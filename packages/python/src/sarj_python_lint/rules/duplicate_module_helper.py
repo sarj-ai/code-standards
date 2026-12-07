@@ -1,16 +1,13 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Mapping
 import copy
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -19,13 +16,14 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
-from sarj_python_lint.rules._project_index import ProjectIndexSet
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
+    from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._project_index import ProjectIndexSet
 
 
 type _Function = ast.FunctionDef | ast.AsyncFunctionDef
@@ -77,32 +75,30 @@ class DuplicateModuleHelper(ProjectRule):
             "Bodies are compared after renaming parameters and local names in order of first use and dropping annotations, docstrings and the function name. Constants, attribute names and called names must match exactly, so a copy that changed one literal is not reported.",
             "Both copies must be production sources in the analysed project; tests, test support, stubs and generated files are neither reported nor used as evidence. Without a project index there is no second module and nothing is reported. Every copy is reported, and there is no automatic fix.",
         ),
-        examples=(
-            RuleExample(
-                example_id="copied-timezone-check",
+        examples={
+            "copied-timezone-check": RuleExample(
                 title="Two modules carry the same timezone check",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python("app/schedules.py", _IMPORTS + _HELPER.format(name="validate_tz")),
-                    ExampleFile.python("app/windows.py", _IMPORTS + _HELPER.format(name="_validate_timezone")),
-                ),
-                focus_path=PurePosixPath("app/windows.py"),
+                files={
+                    "app/schedules.py": _IMPORTS + _HELPER.format(name="validate_tz"),
+                    "app/windows.py": _IMPORTS + _HELPER.format(name="_validate_timezone"),
+                },
+                focus_path="app/windows.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="imported-timezone-check",
+            "imported-timezone-check": RuleExample(
                 title="One module owns the check and the other imports it",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python("app/schedules.py", _IMPORTS + _HELPER.format(name="validate_tz")),
-                    ExampleFile.python("app/windows.py", "from app.schedules import validate_tz\n"),
-                ),
-                focus_path=PurePosixPath("app/windows.py"),
+                files={
+                    "app/schedules.py": _IMPORTS + _HELPER.format(name="validate_tz"),
+                    "app/windows.py": "from app.schedules import validate_tz\n",
+                },
+                focus_path="app/windows.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

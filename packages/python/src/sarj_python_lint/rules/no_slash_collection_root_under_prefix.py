@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -49,38 +47,30 @@ class NoSlashCollectionRootUnderPrefix(Rule):
                 "accepted there. Tests and generated files are excluded."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="slash-root",
+        examples={
+            "slash-root": RuleExample(
                 title="The collection root is registered as a slash",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "api.py",
-                        "from fastapi import APIRouter\n\nrouter = APIRouter(prefix='/tasks')\n\n"
-                        "@router.get('/')\nasync def list_tasks() -> list[str]:\n    return []\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("api.py"),
+                files={
+                    "api.py": "from fastapi import APIRouter\n\nrouter = APIRouter(prefix='/tasks')\n\n"
+                    "@router.get('/')\nasync def list_tasks() -> list[str]:\n    return []\n"
+                },
+                focus_path="api.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="empty-root",
+            "empty-root": RuleExample(
                 title="The collection root is registered as an empty path",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "api.py",
-                        "from fastapi import APIRouter\n\nrouter = APIRouter(prefix='/tasks')\n\n"
-                        "@router.get('')\nasync def list_tasks() -> list[str]:\n    return []\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("api.py"),
+                files={
+                    "api.py": "from fastapi import APIRouter\n\nrouter = APIRouter(prefix='/tasks')\n\n"
+                    "@router.get('')\nasync def list_tasks() -> list[str]:\n    return []\n"
+                },
+                focus_path="api.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

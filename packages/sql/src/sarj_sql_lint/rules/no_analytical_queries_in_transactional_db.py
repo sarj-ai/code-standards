@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -15,7 +14,6 @@ from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -210,103 +208,84 @@ class NoAnalyticalQueriesInTransactionalDb(Rule):
             "PostgreSQL pg_catalog aggregates and lowercase quoted built-ins retain native identity. Unknown schemas and distinct quoted uppercase PostgreSQL function names abstain. Executing EXPLAIN ANALYZE is analyzed; plan-only EXPLAIN and unsupported PostgreSQL EXPLAIN options abstain.",
             "Tests, generated files, and content-identified database dumps are excluded. Malformed statements, procedural bodies, dynamic grammar, ORM expressions, and user-defined aggregates are not inferred. No automatic datastore migration is safe.",
         ),
-        examples=(
-            RuleExample(
-                example_id="transactional-deduplication",
+        examples={
+            "transactional-deduplication": RuleExample(
                 title="Transactional SQL deduplicates reporting rows",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.sql("queries/events.sql", "SELECT DISTINCT team_id FROM event;\n"),),
-                focus_path=PurePosixPath("queries/events.sql"),
+                files={"queries/events.sql": "SELECT DISTINCT team_id FROM event;\n"},
+                focus_path="queries/events.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="commented-grouping",
+            "commented-grouping": RuleExample(
                 scenario="commented-grouping",
                 title="Comments between GROUP and BY preserve the grouping operation",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql("queries/events.sql", "SELECT team_id FROM event GROUP/* rollup */BY team_id;\n"),
-                ),
-                focus_path=PurePosixPath("queries/events.sql"),
+                files={"queries/events.sql": "SELECT team_id FROM event GROUP/* rollup */BY team_id;\n"},
+                focus_path="queries/events.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="quoted-grouping-spelling",
+            "quoted-grouping-spelling": RuleExample(
                 scenario="commented-grouping",
                 title="Quoted grouping text remains an ordinary identifier",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.sql("queries/events.sql", 'SELECT "GROUP/* rollup */BY" FROM event;\n'),),
-                focus_path=PurePosixPath("queries/events.sql"),
+                files={"queries/events.sql": 'SELECT "GROUP/* rollup */BY" FROM event;\n'},
+                focus_path="queries/events.sql",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="temporary-table-deduplication",
+            "temporary-table-deduplication": RuleExample(
                 scenario="temporary-table",
                 title="A temporary table does not exempt a transactional reporting query",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "queries/events.sql",
-                        "CREATE TEMP TABLE report ON COMMIT DROP AS WITH rows AS (SELECT DISTINCT team_id FROM event) SELECT team_id FROM rows;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("queries/events.sql"),
+                files={
+                    "queries/events.sql": "CREATE TEMP TABLE report ON COMMIT DROP AS WITH rows AS (SELECT DISTINCT team_id FROM event) SELECT team_id FROM rows;\n"
+                },
+                focus_path="queries/events.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="temporary-table-operational-read",
+            "temporary-table-operational-read": RuleExample(
                 scenario="temporary-table",
                 title="A temporary table can materialize an operational row lookup",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "queries/events.sql",
-                        "CREATE TEMP TABLE report ON COMMIT DROP AS WITH rows AS (SELECT team_id FROM event WHERE id = $1) SELECT team_id FROM rows;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("queries/events.sql"),
+                files={
+                    "queries/events.sql": "CREATE TEMP TABLE report ON COMMIT DROP AS WITH rows AS (SELECT team_id FROM event WHERE id = $1) SELECT team_id FROM rows;\n"
+                },
+                focus_path="queries/events.sql",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="analytical-rollup",
+            "analytical-rollup": RuleExample(
                 title="ClickHouse owns a reporting rollup",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "queries/events.sql",
-                        "-- dialect: clickhouse\nSELECT team_id, COUNT(*) FROM event GROUP BY team_id;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("queries/events.sql"),
+                files={
+                    "queries/events.sql": "-- dialect: clickhouse\nSELECT team_id, COUNT(*) FROM event GROUP BY team_id;\n"
+                },
+                focus_path="queries/events.sql",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="operational-existence",
+            "operational-existence": RuleExample(
                 scenario="operational-read",
                 title="A transactional existence check uses an indexed predicate",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.sql("queries/events.sql", "SELECT EXISTS(SELECT 1 FROM event WHERE id = $1);\n"),),
-                focus_path=PurePosixPath("queries/events.sql"),
+                files={"queries/events.sql": "SELECT EXISTS(SELECT 1 FROM event WHERE id = $1);\n"},
+                focus_path="queries/events.sql",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="operational-count",
+            "operational-count": RuleExample(
                 scenario="operational-read",
                 title="A transactional count still violates the datastore policy",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.sql("queries/events.sql", "SELECT COUNT(*) FROM event WHERE id = $1;\n"),),
-                focus_path=PurePosixPath("queries/events.sql"),
+                files={"queries/events.sql": "SELECT COUNT(*) FROM event WHERE id = $1;\n"},
+                focus_path="queries/events.sql",
                 expected_count=1,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

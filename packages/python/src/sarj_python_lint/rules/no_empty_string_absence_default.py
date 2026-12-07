@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ast
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -10,7 +10,6 @@ from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -98,26 +97,24 @@ class NoEmptyStringAbsenceDefault(ProjectRule):
                 "literal and zip is followed. A string that treats empty as a meaningful value may still match."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="logto-empty-google-credentials",
+        examples={
+            "logto-empty-google-credentials": RuleExample(
                 title="Empty strings stand in for missing Logto connector credentials",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python(_EXAMPLE_PATH, _REJECT),),
-                focus_path=PurePosixPath(_EXAMPLE_PATH),
+                files={_EXAMPLE_PATH: _REJECT},
+                focus_path=_EXAMPLE_PATH,
                 expected_count=2,
                 public=True,
             ),
-            RuleExample(
-                example_id="logto-optional-google-credentials",
+            "logto-optional-google-credentials": RuleExample(
                 title="A nullable credentials group represents the missing connector",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python(_EXAMPLE_PATH, _ACCEPT),),
-                focus_path=PurePosixPath(_EXAMPLE_PATH),
+                files={_EXAMPLE_PATH: _ACCEPT},
+                focus_path=_EXAMPLE_PATH,
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

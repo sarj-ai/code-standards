@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 import pytest
-from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
+from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, relative_path
 
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.prefer_discriminated_model_union import PreferDiscriminatedModelUnion
@@ -30,7 +30,7 @@ def _case(case_id: str, setup: str, metadata: str, *, match: bool = False) -> Ev
         Language.PYTHON,
         _BASE + setup + f"type Access = Annotated[{_UNION}, {metadata}]\n",
         ExpectedOutcome.MATCH if match else ExpectedOutcome.NO_MATCH,
-        path=PurePosixPath("app/access.py"),
+        path=relative_path("app/access.py"),
     )
 
 
@@ -44,7 +44,7 @@ _FALSE_POSITIVE_CASES = (
         .replace("Discriminator(scope)", "pt.Discriminator(scope)")
         .replace("Tag('", "pt.Tag('"),
         ExpectedOutcome.NO_MATCH,
-        path=PurePosixPath("app/access.py"),
+        path=relative_path("app/access.py"),
     ),
     _case(
         "fp-03-annotated-reusable-field-info",

@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -55,126 +53,96 @@ class PreferSemanticTemporalTypes(ProjectRule):
             "Parameters declared as Typer or Click options or arguments are skipped because those parsers read numbers, not timedelta. Numeric durations are errors; numeric instants and ISO string instants are warnings, because a name such as timestamp_ms can hold an offset rather than an instant. Convert numeric or ISO datetime values at external boundaries or use an explained local exception where the primitive is required. The rule has no autofix because a change can affect accepted values, timezone semantics, or JSON representation.",
             "When selected together, this temporal advice supersedes the generic SARJ530 numeric-domain warning at the same field. Exact-code suppressions retain the generic warning when temporal advice is suppressed.",
         ),
-        examples=(
-            RuleExample(
-                example_id="numeric-duration-alias",
+        examples={
+            "numeric-duration-alias": RuleExample(
                 scenario="duration-alias",
                 title="A duration hides a float behind an alias",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/message.py",
-                        "from typing import Annotated\nfrom pydantic import BaseModel, Field\n"
-                        "type DurationSeconds = Annotated[float, Field(ge=0, allow_inf_nan=False)]\n"
-                        "class PollPolicy(BaseModel):\n    poll_interval_s: DurationSeconds = 5.0\n    poll_timeout_s: DurationSeconds = 60.0\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/message.py"),
+                files={
+                    "app/message.py": "from typing import Annotated\nfrom pydantic import BaseModel, Field\n"
+                    "type DurationSeconds = Annotated[float, Field(ge=0, allow_inf_nan=False)]\n"
+                    "class PollPolicy(BaseModel):\n    poll_interval_s: DurationSeconds = 5.0\n    poll_timeout_s: DurationSeconds = 60.0\n"
+                },
+                focus_path="app/message.py",
                 expected_count=2,
                 public=True,
             ),
-            RuleExample(
-                example_id="timedelta-duration",
+            "timedelta-duration": RuleExample(
                 scenario="duration-alias",
                 title="The durations are timedeltas",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/message.py",
-                        "from datetime import timedelta\nfrom pydantic import BaseModel\n"
-                        "class PollPolicy(BaseModel):\n    poll_interval: timedelta = timedelta(seconds=5)\n    poll_timeout: timedelta = timedelta(seconds=60)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/message.py"),
+                files={
+                    "app/message.py": "from datetime import timedelta\nfrom pydantic import BaseModel\n"
+                    "class PollPolicy(BaseModel):\n    poll_interval: timedelta = timedelta(seconds=5)\n    poll_timeout: timedelta = timedelta(seconds=60)\n"
+                },
+                focus_path="app/message.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="primitive-temporal-boundaries",
+            "primitive-temporal-boundaries": RuleExample(
                 scenario="temporal-boundaries",
                 title="A model instant and a function timeout use primitives",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        _HEADER + "    queued_at: str\n\ndef flush(timeout_seconds: float | None) -> None:\n    pass\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": _HEADER
+                    + "    queued_at: str\n\ndef flush(timeout_seconds: float | None) -> None:\n    pass\n"
+                },
+                focus_path="app/models.py",
                 expected_count=2,
                 public=False,
             ),
-            RuleExample(
-                example_id="typed-temporal-boundaries",
+            "typed-temporal-boundaries": RuleExample(
                 scenario="temporal-boundaries",
                 title="A model instant and a function timeout retain their types",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from datetime import timedelta\nfrom pydantic import AwareDatetime, BaseModel\nclass CacheEntry(BaseModel):\n    queued_at: AwareDatetime\n\ndef flush(timeout: timedelta | None) -> None:\n    pass\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from datetime import timedelta\nfrom pydantic import AwareDatetime, BaseModel\nclass CacheEntry(BaseModel):\n    queued_at: AwareDatetime\n\ndef flush(timeout: timedelta | None) -> None:\n    pass\n"
+                },
+                focus_path="app/models.py",
                 expected_count=0,
                 public=False,
             ),
-            RuleExample(
-                example_id="epoch-instant",
+            "epoch-instant": RuleExample(
                 title="An epoch instant erases its temporal type",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python("app/models.py", _HEADER + "    created_ms: int\n    ttl_seconds: float = 60\n"),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={"app/models.py": _HEADER + "    created_ms: int\n    ttl_seconds: float = 60\n"},
+                focus_path="app/models.py",
                 expected_count=2,
                 public=False,
             ),
-            RuleExample(
-                example_id="typed-temporal-values",
+            "typed-temporal-values": RuleExample(
                 title="Instants and durations retain distinct types",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from datetime import timedelta\nfrom pydantic import BaseModel, AwareDatetime\nclass CacheEntry(BaseModel):\n    created_at: AwareDatetime\n    ttl: timedelta\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from datetime import timedelta\nfrom pydantic import BaseModel, AwareDatetime\nclass CacheEntry(BaseModel):\n    created_at: AwareDatetime\n    ttl: timedelta\n"
+                },
+                focus_path="app/models.py",
                 expected_count=0,
                 public=False,
             ),
-            RuleExample(
-                example_id="numeric-settings-instant",
+            "numeric-settings-instant": RuleExample(
                 scenario="settings-provider",
                 title="A native settings model retains an epoch integer",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/settings.py",
-                        "import pydantic_settings as ps\nclass Settings(ps.BaseSettings):\n    created_ms: int\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/settings.py"),
+                files={
+                    "app/settings.py": "import pydantic_settings as ps\nclass Settings(ps.BaseSettings):\n    created_ms: int\n"
+                },
+                focus_path="app/settings.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="typed-settings-instant",
+            "typed-settings-instant": RuleExample(
                 scenario="settings-provider",
                 title="The native settings model declares an aware instant",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/settings.py",
-                        "import pydantic_settings as ps\nfrom pydantic import AwareDatetime\nclass Settings(ps.BaseSettings):\n    created_at: AwareDatetime\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/settings.py"),
+                files={
+                    "app/settings.py": "import pydantic_settings as ps\nfrom pydantic import AwareDatetime\nclass Settings(ps.BaseSettings):\n    created_at: AwareDatetime\n"
+                },
+                focus_path="app/settings.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

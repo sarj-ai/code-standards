@@ -31,11 +31,11 @@ def _check(source: str, path: str = "app/routes.py"):
 
 @pytest.mark.parametrize(
     "example",
-    NoDualShapeModelFieldReader.public_examples(),
-    ids=[example.example_id for example in NoDualShapeModelFieldReader.public_examples()],
+    tuple(NoDualShapeModelFieldReader.public_examples().values()),
+    ids=tuple(NoDualShapeModelFieldReader.public_examples()),
 )
 def test_public_examples(example: RuleExample) -> None:
-    assert len(_check(example.focus_file.source)) == example.expected_count
+    assert len(_check(example.focus_source)) == example.expected_count
 
 
 def test_reports_model_mapping_reader_once_for_multiple_fixed_fields() -> None:

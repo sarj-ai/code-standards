@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -344,53 +342,45 @@ class PreferLibraryFake(Rule):
             "Generated files, application-owned ports, thin response seams without provider envelopes, and structurally injected clocks are excluded.",
             "A matching unconditional module-level maintained-tool import suppresses that service family.",
         ),
-        examples=(
-            RuleExample(
-                example_id="hand-rolled-s3-client",
+        examples={
+            "hand-rolled-s3-client": RuleExample(
                 title="Test defines its own S3 client",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/fakes/s3.py",
-                        "class FakeS3Client:\n"
-                        "    def __init__(self):\n"
-                        "        self.objects = {}\n\n"
-                        "    def put_object(self, Bucket, Key, Body):\n"
-                        "        self.objects[(Bucket, Key)] = Body\n"
-                        '        return {"ResponseMetadata": {"HTTPStatusCode": 200}}\n\n'
-                        "    def get_object(self, Bucket, Key):\n"
-                        '        return {"Body": self.objects[(Bucket, Key)]}\n\n'
-                        "    def delete_object(self, Bucket, Key):\n"
-                        "        self.objects.pop((Bucket, Key), None)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/fakes/s3.py"),
+                files={
+                    "tests/fakes/s3.py": "class FakeS3Client:\n"
+                    "    def __init__(self):\n"
+                    "        self.objects = {}\n\n"
+                    "    def put_object(self, Bucket, Key, Body):\n"
+                    "        self.objects[(Bucket, Key)] = Body\n"
+                    '        return {"ResponseMetadata": {"HTTPStatusCode": 200}}\n\n'
+                    "    def get_object(self, Bucket, Key):\n"
+                    '        return {"Body": self.objects[(Bucket, Key)]}\n\n'
+                    "    def delete_object(self, Bucket, Key):\n"
+                    "        self.objects.pop((Bucket, Key), None)\n"
+                },
+                focus_path="tests/fakes/s3.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="maintained-s3-fake",
+            "maintained-s3-fake": RuleExample(
                 title="Test uses the maintained AWS fake",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_upload.py",
-                        "import boto3\n"
-                        "from moto import mock_aws\n\n"
-                        "@mock_aws\n"
-                        "def test_upload():\n"
-                        '    client = boto3.client("s3", region_name="us-east-1")\n'
-                        '    client.create_bucket(Bucket="uploads")\n'
-                        '    upload(client, bucket="uploads", key="avatar", body=b"image")\n'
-                        '    result = client.get_object(Bucket="uploads", Key="avatar")\n'
-                        '    assert result["Body"].read() == b"image"\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_upload.py"),
+                files={
+                    "tests/test_upload.py": "import boto3\n"
+                    "from moto import mock_aws\n\n"
+                    "@mock_aws\n"
+                    "def test_upload():\n"
+                    '    client = boto3.client("s3", region_name="us-east-1")\n'
+                    '    client.create_bucket(Bucket="uploads")\n'
+                    '    upload(client, bucket="uploads", key="avatar", body=b"image")\n'
+                    '    result = client.get_object(Bucket="uploads", Key="avatar")\n'
+                    '    assert result["Body"].read() == b"image"\n'
+                },
+                focus_path="tests/test_upload.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

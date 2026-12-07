@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -48,74 +46,62 @@ class NoTestMethodGrafting(ProjectRule):
             "Wrappers visibly forwarding a captured original of the same receiver and member, and matching saved-original restorations in finally, are excluded. A mock that wraps the method it replaces, such as `store.upsert = AsyncMock(wraps=store.upsert)`, is reported: inject `Mock(spec_set=Store, wraps=store)` instead.",
             "Unknown types, ambiguous bindings, unresolved decorators or inheritance, and dynamically chosen members are left unreported; canonical typing.final class decorators are transparent.",
         ),
-        examples=(
-            RuleExample(
-                example_id="method-implementation-assignment",
+        examples={
+            "method-implementation-assignment": RuleExample(
                 title="A test replaces a mock's resolved collaborator method",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_delivery.py",
-                        "from unittest.mock import Mock\n\n"
-                        "class Sender:\n"
-                        "    def send(self, text: str) -> None:\n"
-                        "        pass\n\n"
-                        "def test_delivery():\n"
-                        "    sender = Mock(spec=Sender)\n"
-                        "    messages = []\n"
-                        "    def record(text: str) -> None:\n"
-                        "        messages.append(text)\n"
-                        "    sender.send = record\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_delivery.py"),
+                files={
+                    "tests/test_delivery.py": "from unittest.mock import Mock\n\n"
+                    "class Sender:\n"
+                    "    def send(self, text: str) -> None:\n"
+                    "        pass\n\n"
+                    "def test_delivery():\n"
+                    "    sender = Mock(spec=Sender)\n"
+                    "    messages = []\n"
+                    "    def record(text: str) -> None:\n"
+                    "        messages.append(text)\n"
+                    "    sender.send = record\n"
+                },
+                focus_path="tests/test_delivery.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="mock-method-side-effect",
+            "mock-method-side-effect": RuleExample(
                 title="Configure behavior through an existing mock method",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_delivery.py",
-                        "from unittest.mock import create_autospec\n\n"
-                        "class Sender:\n"
-                        "    def send(self, text: str) -> None:\n"
-                        "        pass\n\n"
-                        "def test_delivery():\n"
-                        "    sender = create_autospec(Sender, instance=True, spec_set=True)\n"
-                        "    messages = []\n"
-                        "    sender.send.side_effect = messages.append\n"
-                        "    sender.send('hello')\n"
-                        "    sender.send.assert_called_once_with('hello')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_delivery.py"),
+                files={
+                    "tests/test_delivery.py": "from unittest.mock import create_autospec\n\n"
+                    "class Sender:\n"
+                    "    def send(self, text: str) -> None:\n"
+                    "        pass\n\n"
+                    "def test_delivery():\n"
+                    "    sender = create_autospec(Sender, instance=True, spec_set=True)\n"
+                    "    messages = []\n"
+                    "    sender.send.side_effect = messages.append\n"
+                    "    sender.send('hello')\n"
+                    "    sender.send.assert_called_once_with('hello')\n"
+                },
+                focus_path="tests/test_delivery.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="callable-data-field",
+            "callable-data-field": RuleExample(
                 title="Callback fields remain valid configuration",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_pool.py",
-                        "from collections.abc import Callable\n\n"
-                        "class Pool:\n"
-                        "    on_close: Callable[[], None] | None = None\n\n"
-                        "def test_pool():\n"
-                        "    pool = Pool()\n"
-                        "    events = []\n"
-                        "    pool.on_close = lambda: events.append('closed')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_pool.py"),
+                files={
+                    "tests/test_pool.py": "from collections.abc import Callable\n\n"
+                    "class Pool:\n"
+                    "    on_close: Callable[[], None] | None = None\n\n"
+                    "def test_pool():\n"
+                    "    pool = Pool()\n"
+                    "    events = []\n"
+                    "    pool.on_close = lambda: events.append('closed')\n"
+                },
+                focus_path="tests/test_pool.py",
                 expected_count=0,
                 public=False,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

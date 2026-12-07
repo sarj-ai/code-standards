@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -9,7 +8,6 @@ from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -52,75 +50,64 @@ class NoTerraformComments(Rule):
             "One finding is emitted per comment token, including block comments and tool directives. This rule cannot suppress itself with another comment.",
             "This is an explicit team style policy, not a claim that explanatory comments are a correctness defect. Conditional safe fixes replace empty ordinary line comments and empty block comments on one physical line with spaces, preserving executable tokens and LF/CRLF boundaries. Nonempty comments, directives, template comments, multiline block comments, generated and malformed sources remain manual.",
         ),
-        examples=(
-            RuleExample(
-                example_id="empty-line-comment",
+        examples={
+            "empty-line-comment": RuleExample(
                 scenario="empty-line-comment",
                 title="Remove an empty Terraform line comment",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.iac("main.tf", "#\nlocals { value = 1 }\n"),),
-                fixed_files=(ExampleFile.iac("main.tf", " \nlocals { value = 1 }\n"),),
-                focus_path=PurePosixPath("main.tf"),
+                files={"main.tf": "#\nlocals { value = 1 }\n"},
+                fixed_files={"main.tf": " \nlocals { value = 1 }\n"},
+                focus_path="main.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="empty-line-comment-fixed",
+            "empty-line-comment-fixed": RuleExample(
                 scenario="empty-line-comment",
                 title="The executable Terraform remains unchanged",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.iac("main.tf", " \nlocals { value = 1 }\n"),),
-                focus_path=PurePosixPath("main.tf"),
+                files={"main.tf": " \nlocals { value = 1 }\n"},
+                focus_path="main.tf",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="empty-inline-comment",
+            "empty-inline-comment": RuleExample(
                 scenario="empty-inline-comment",
                 title="Keep operators separated when removing an empty block comment",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.iac("main.tf", "locals { value = 1/**/+2 }\n"),),
-                fixed_files=(ExampleFile.iac("main.tf", "locals { value = 1    +2 }\n"),),
-                focus_path=PurePosixPath("main.tf"),
+                files={"main.tf": "locals { value = 1/**/+2 }\n"},
+                fixed_files={"main.tf": "locals { value = 1    +2 }\n"},
+                focus_path="main.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="empty-inline-comment-fixed",
+            "empty-inline-comment-fixed": RuleExample(
                 scenario="empty-inline-comment",
                 title="Whitespace preserves the original Terraform operators",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.iac("main.tf", "locals { value = 1    +2 }\n"),),
-                focus_path=PurePosixPath("main.tf"),
+                files={"main.tf": "locals { value = 1    +2 }\n"},
+                focus_path="main.tf",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="commented-intent",
+            "commented-intent": RuleExample(
                 title="A Terraform comment duplicates executable intent",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac("main.tf", '# Keep this bucket private.\nresource "example_bucket" "private" {}\n'),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={"main.tf": '# Keep this bucket private.\nresource "example_bucket" "private" {}\n'},
+                focus_path="main.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="named-intent",
+            "named-intent": RuleExample(
                 title="A resource name and description express intent",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'resource "example_bucket" "private" {\n  description = "Private application storage"\n}\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'resource "example_bucket" "private" {\n  description = "Private application storage"\n}\n'
+                },
+                focus_path="main.tf",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

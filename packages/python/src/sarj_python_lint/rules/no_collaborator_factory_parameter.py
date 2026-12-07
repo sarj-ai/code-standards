@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -97,26 +95,24 @@ class NoCollaboratorFactoryParameter(Rule):
                 "support are skipped."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="client-factory",
+        examples={
+            "client-factory": RuleExample(
                 title="A probe opens a client from a factory on every check",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python(_PATH, _BAD),),
-                focus_path=PurePosixPath(_PATH),
+                files={_PATH: _BAD},
+                focus_path=_PATH,
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="injected-client",
+            "injected-client": RuleExample(
                 title="The probe receives the client",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python(_PATH, _GOOD),),
-                focus_path=PurePosixPath(_PATH),
+                files={_PATH: _GOOD},
+                focus_path=_PATH,
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

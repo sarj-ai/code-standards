@@ -26,8 +26,8 @@ def test_walrus_preferences_preserve_declared_legacy_support(
         f"[project]\nname = 'legacy-example'\nversion = '1.0.0'\nrequires-python = '{requires_python}'\n"
     )
     rule_type = REGISTRY[rule_id]
-    example = next(example for example in rule_type.public_examples() if example.expected_count)
-    assert rule_type().check(tmp_path / example.focus_path, example.focus_file.source) == []
+    example = next(example for example in rule_type.public_examples().values() if example.expected_count)
+    assert rule_type().check(tmp_path / example.focus_path, example.focus_source) == []
 
 
 @pytest.mark.parametrize(

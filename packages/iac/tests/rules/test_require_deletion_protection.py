@@ -21,13 +21,12 @@ def _check(source: str, name: str = "main.tf") -> list[Diagnostic]:
 
 @pytest.mark.parametrize(
     "example",
-    _PUBLIC_EXAMPLES,
-    ids=tuple(example.example_id for example in _PUBLIC_EXAMPLES),
+    tuple(_PUBLIC_EXAMPLES.values()),
+    ids=tuple(_PUBLIC_EXAMPLES),
 )
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    focus = example.focus_file
 
-    findings = RequireDeletionProtection().check(Path(focus.path), focus.source)
+    findings = RequireDeletionProtection().check(Path(example.focus_path), example.focus_source)
 
     assert len(findings) == example.expected_count
 

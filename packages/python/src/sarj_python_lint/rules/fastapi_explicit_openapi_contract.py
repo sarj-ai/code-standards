@@ -3,7 +3,6 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 from http import HTTPStatus
-from pathlib import PurePosixPath
 import re
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, override
@@ -11,7 +10,6 @@ from typing import TYPE_CHECKING, ClassVar, NamedTuple, override
 from sarj_python_lint.rule_base import (
     Diagnostic,
     DiagnosticSubject,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -127,171 +125,134 @@ class FastapiExplicitOpenapiContract(Rule):
             ),
             "Imported dependency aliases are followed only through unique, nonsymlinked relative or same-package modules inside the detected checkout; traversal is bounded and ambiguity remains diagnostic.",
         ),
-        examples=(
-            RuleExample(
-                example_id="undocumented-raised-status",
+        examples={
+            "undocumented-raised-status": RuleExample(
                 title="Onboarding operation raises an undocumented 400",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("api.py", _ONBOARDING_SCENARIO_EXAMPLE.format(responses="")),),
-                focus_path=PurePosixPath("api.py"),
+                files={"api.py": _ONBOARDING_SCENARIO_EXAMPLE.format(responses="")},
+                focus_path="api.py",
                 expected_count=1,
                 scenario="raised-status",
                 public=True,
             ),
-            RuleExample(
-                example_id="documented-raised-status",
+            "documented-raised-status": RuleExample(
                 title="Onboarding operation documents its 400 response",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "api.py",
-                        _ONBOARDING_SCENARIO_EXAMPLE.format(
-                            responses='    responses={400: {"description": "No home organization"}},\n',
-                        ),
-                    ),
-                ),
-                focus_path=PurePosixPath("api.py"),
+                files={
+                    "api.py": _ONBOARDING_SCENARIO_EXAMPLE.format(
+                        responses='    responses={400: {"description": "No home organization"}},\n',
+                    )
+                },
+                focus_path="api.py",
                 expected_count=0,
                 scenario="raised-status",
                 public=True,
             ),
-            RuleExample(
-                example_id="missing-operation-metadata",
+            "missing-operation-metadata": RuleExample(
                 title="Visible operation without an explicit success status",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "api.py",
-                        "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n@router.get('/users')\nasync def users() -> list[UserResponse]:\n    return []\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("api.py"),
+                files={
+                    "api.py": "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n@router.get('/users')\nasync def users() -> list[UserResponse]:\n    return []\n"
+                },
+                focus_path="api.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="documented-operation",
+            "documented-operation": RuleExample(
                 title="Operation with an explicit OpenAPI contract",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "api.py",
-                        "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n@router.get('/users', status_code=200)\nasync def read_users() -> list[UserResponse]:\n    return []\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("api.py"),
+                files={
+                    "api.py": "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n@router.get('/users', status_code=200)\nasync def read_users() -> list[UserResponse]:\n    return []\n"
+                },
+                focus_path="api.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="schema-erasing-response",
+            "schema-erasing-response": RuleExample(
                 title="A bare mapping erases the generated response schema",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "api.py",
-                        "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n"
-                        "@router.get('/users', status_code=200)\n"
-                        "async def read_users() -> dict:\n    return {}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("api.py"),
+                files={
+                    "api.py": "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n"
+                    "@router.get('/users', status_code=200)\n"
+                    "async def read_users() -> dict:\n    return {}\n"
+                },
+                focus_path="api.py",
                 expected_count=1,
                 scenario="schema-integrity",
                 public=True,
             ),
-            RuleExample(
-                example_id="typed-response-model",
+            "typed-response-model": RuleExample(
                 title="A named response type preserves a concrete schema",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "api.py",
-                        "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n"
-                        "@router.get('/users', status_code=200)\n"
-                        "async def read_users() -> list[UserResponse]:\n    return []\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("api.py"),
+                files={
+                    "api.py": "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n"
+                    "@router.get('/users', status_code=200)\n"
+                    "async def read_users() -> list[UserResponse]:\n    return []\n"
+                },
+                focus_path="api.py",
                 expected_count=0,
                 scenario="schema-integrity",
                 public=True,
             ),
-            RuleExample(
-                example_id="unannotated-record-response",
+            "unannotated-record-response": RuleExample(
                 title="Unnamed record leaves the response schema implicit",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "api.py",
-                        "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n"
-                        "@router.get('/health', status_code=200)\n"
-                        "async def health():\n    return {'status': 'ok'}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("api.py"),
+                files={
+                    "api.py": "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n"
+                    "@router.get('/health', status_code=200)\n"
+                    "async def health():\n    return {'status': 'ok'}\n"
+                },
+                focus_path="api.py",
                 expected_count=1,
                 scenario="unannotated-record",
                 public=True,
             ),
-            RuleExample(
-                example_id="named-record-response",
+            "named-record-response": RuleExample(
                 title="Named response type documents the record",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "api.py",
-                        "from fastapi import APIRouter\nfrom pydantic import BaseModel\n\n"
-                        "class HealthResponse(BaseModel):\n    status: str\n\n"
-                        "router = APIRouter()\n\n@router.get('/health', status_code=200)\n"
-                        "async def health() -> HealthResponse:\n"
-                        "    return HealthResponse(status='ok')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("api.py"),
+                files={
+                    "api.py": "from fastapi import APIRouter\nfrom pydantic import BaseModel\n\n"
+                    "class HealthResponse(BaseModel):\n    status: str\n\n"
+                    "router = APIRouter()\n\n@router.get('/health', status_code=200)\n"
+                    "async def health() -> HealthResponse:\n"
+                    "    return HealthResponse(status='ok')\n"
+                },
+                focus_path="api.py",
                 expected_count=0,
                 scenario="unannotated-record",
                 public=True,
             ),
-            RuleExample(
-                example_id="duplicate-operation-id",
+            "duplicate-operation-id": RuleExample(
                 title="Two operations reuse one client method identifier",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "api.py",
-                        "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n"
-                        "@router.get('/items', status_code=200, operation_id='items')\n"
-                        "async def read_items() -> ItemsResponse: ...\n\n"
-                        "@router.post('/items', status_code=201, operation_id='items')\n"
-                        "async def create_item() -> ItemResponse: ...\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("api.py"),
+                files={
+                    "api.py": "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n"
+                    "@router.get('/items', status_code=200, operation_id='items')\n"
+                    "async def read_items() -> ItemsResponse: ...\n\n"
+                    "@router.post('/items', status_code=201, operation_id='items')\n"
+                    "async def create_item() -> ItemResponse: ...\n"
+                },
+                focus_path="api.py",
                 expected_count=1,
                 scenario="operation-id",
                 public=True,
             ),
-            RuleExample(
-                example_id="unique-operation-ids",
+            "unique-operation-ids": RuleExample(
                 title="Each operation has a distinct client method identifier",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "api.py",
-                        "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n"
-                        "@router.get('/items', status_code=200, operation_id='read_items')\n"
-                        "async def read_items() -> ItemsResponse: ...\n\n"
-                        "@router.post('/items', status_code=201, operation_id='create_item')\n"
-                        "async def create_item() -> ItemResponse: ...\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("api.py"),
+                files={
+                    "api.py": "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n"
+                    "@router.get('/items', status_code=200, operation_id='read_items')\n"
+                    "async def read_items() -> ItemsResponse: ...\n\n"
+                    "@router.post('/items', status_code=201, operation_id='create_item')\n"
+                    "async def create_item() -> ItemResponse: ...\n"
+                },
+                focus_path="api.py",
                 expected_count=0,
                 scenario="operation-id",
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

@@ -3,13 +3,11 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 from enum import StrEnum
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -89,36 +87,28 @@ class NoPsycopgExecutionOutsideInjectedOwner(Rule):
             "Straightforward constructor injection, connection and cursor context managers, aliases, rebindings, and conservative control-flow joins are followed. Mutated module namespaces and class-local annotation shadows abstain. Cursor parameters of class methods have unknown interprocedural ownership and do not establish an external execution origin.",
             "Collected test modules, conftest.py, migrations, generated files, conventional operational-script roots, and literal SELECT 1 probes are excluded. Shared test-support helpers must use an injected owner.",
         ),
-        examples=(
-            RuleExample(
-                example_id="free-psycopg-helper",
+        examples={
+            "free-psycopg-helper": RuleExample(
                 title="Do not execute persistence operations in a free helper",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/retry_rows.py",
-                        "from psycopg_pool import AsyncConnectionPool\n\nasync def mark(pool: AsyncConnectionPool):\n    async with pool.connection() as conn:\n        await conn.execute('UPDATE call SET retry = true')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/retry_rows.py"),
+                files={
+                    "app/retry_rows.py": "from psycopg_pool import AsyncConnectionPool\n\nasync def mark(pool: AsyncConnectionPool):\n    async with pool.connection() as conn:\n        await conn.execute('UPDATE call SET retry = true')\n"
+                },
+                focus_path="app/retry_rows.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="injected-store-psycopg",
+            "injected-store-psycopg": RuleExample(
                 title="Execute through an injected persistence owner",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/store.py",
-                        "from psycopg_pool import AsyncConnectionPool\n\nclass Store:\n    def __init__(self, pool: AsyncConnectionPool):\n        self.pool = pool\n\n    async def save(self):\n        async with self.pool.connection() as conn:\n            await conn.execute('UPDATE call SET retry = true')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/store.py"),
+                files={
+                    "app/store.py": "from psycopg_pool import AsyncConnectionPool\n\nclass Store:\n    def __init__(self, pool: AsyncConnectionPool):\n        self.pool = pool\n\n    async def save(self):\n        async with self.pool.connection() as conn:\n            await conn.execute('UPDATE call SET retry = true')\n"
+                },
+                focus_path="app/store.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

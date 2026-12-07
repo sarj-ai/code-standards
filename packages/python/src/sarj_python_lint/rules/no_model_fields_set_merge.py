@@ -2,14 +2,12 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -29,7 +27,7 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
 
-_EXAMPLE_PATH = PurePosixPath("app/scenario_config.py")
+_EXAMPLE_PATH = "app/scenario_config.py"
 _BAD = """\
 from __future__ import annotations
 
@@ -104,26 +102,24 @@ class NoModelFieldsSetMerge(Rule):
             "Follows one local Boolean flag and positional SQL UPDATE CASE fallbacks with a matching field parameter.",
             "Ignores generic iteration, assertions, and Annotated FastAPI JSON Merge Patch body parameters.",
         ),
-        examples=(
-            RuleExample(
-                example_id="scenario-field-preserved-by-membership",
+        examples={
+            "scenario-field-preserved-by-membership": RuleExample(
                 title="A scenario update preserves a calling window by testing field presence",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python(_EXAMPLE_PATH, _BAD),),
+                files={_EXAMPLE_PATH: _BAD},
                 focus_path=_EXAMPLE_PATH,
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="scenario-field-carried-by-patch",
+            "scenario-field-carried-by-patch": RuleExample(
                 title="A scenario patch carries the caller's fields",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python(_EXAMPLE_PATH, _GOOD),),
+                files={_EXAMPLE_PATH: _GOOD},
                 focus_path=_EXAMPLE_PATH,
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

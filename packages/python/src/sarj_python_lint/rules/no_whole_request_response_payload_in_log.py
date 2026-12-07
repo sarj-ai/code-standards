@@ -2,16 +2,13 @@ from __future__ import annotations
 
 import ast
 from collections import Counter
-from collections.abc import Mapping
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint._secret_names import identifier_tokens, is_secret_name
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -25,6 +22,7 @@ from sarj_python_lint.rules._logging import LOG_METHODS, is_logger_expr
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -136,36 +134,28 @@ class NoWholeRequestResponsePayloadInLog(Rule):
             "Detection follows direct request/response body, content, data, JSON, payload, and text references through stable same-block aliases, interpolation, and immutable literal logging mappings.",
             "Generic request or response objects, unrelated body/payload values, explicitly sanitized summaries, mutated or branch-dependent aliases, dynamic containers, and interprocedural flows are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="response-payload-logged",
+        examples={
+            "response-payload-logged": RuleExample(
                 title="Whole response payload passed to a logger",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service.py",
-                        "response_body = response.json()\nlogger.error('provider failed', response_body=response_body)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service.py"),
+                files={
+                    "service.py": "response_body = response.json()\nlogger.error('provider failed', response_body=response_body)\n"
+                },
+                focus_path="service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="response-metadata-logged",
+            "response-metadata-logged": RuleExample(
                 title="Only explicit response metadata is logged",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service.py",
-                        "logger.error('provider failed', request_id=request.id, response_status=response.status_code)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service.py"),
+                files={
+                    "service.py": "logger.error('provider failed', request_id=request.id, response_status=response.status_code)\n"
+                },
+                focus_path="service.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

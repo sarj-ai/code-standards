@@ -18,8 +18,8 @@ def test_documented_examples() -> None:
     assert documentation is not None
     assert documentation.default_level is Severity.ERROR
     assert verify_native_rule(NoOptionalNominalRewrap, analyze) == 2
-    reject = documentation.examples[0].focus_file
-    findings = NoOptionalNominalRewrap().check(Path(reject.path), reject.source)
+    reject = next(iter(documentation.examples.values()))
+    findings = NoOptionalNominalRewrap().check(Path(reject.focus_path), reject.focus_source)
     assert [item.severity for item in findings] == [Severity.ERROR]
 
 

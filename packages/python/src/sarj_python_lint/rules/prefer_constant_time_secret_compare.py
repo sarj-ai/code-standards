@@ -3,14 +3,12 @@ from __future__ import annotations
 import ast
 from itertools import pairwise
 from operator import itemgetter
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, override
 
 from sarj_python_lint._secret_names import identifier_tokens, is_secret_name, leading_word
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -121,55 +119,40 @@ class PreferConstantTimeSecretCompare(Rule):
             "`compare_digest` requires compatible ASCII string or bytes-like operands and may still reveal type or length.",
             "Automatic fixes require a closed private nested synchronous helper whose two required local operands are forwarded directly from its containing function parameters. Three existing defaults must already capture canonical compare_digest, type and bytes; every closed call omits those defaults. Only captured exact-type guards, the equality return and False fallback are allowed; unknown calls, attribute/subscript reads, imports, mutations, frame escapes, comments and type-parameter shadows abstain. No bindings, captures or imports are added; the intended timing behavior changes.",
         ),
-        examples=(
-            RuleExample(
-                example_id="request-api-key-equality",
+        examples={
+            "request-api-key-equality": RuleExample(
                 title="Request API key uses ordinary equality",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "auth.py",
-                        'def authenticated(request, settings):\n    return request.headers["X-API-Key"] == settings.api_key\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("auth.py"),
+                files={
+                    "auth.py": 'def authenticated(request, settings):\n    return request.headers["X-API-Key"] == settings.api_key\n'
+                },
+                focus_path="auth.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="guarded-bytes-autofix",
+            "guarded-bytes-autofix": RuleExample(
                 title="Reuse a captured canonical comparison after exact bytes guards",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/auth.py",
-                        'from hmac import compare_digest\ncompare_digest(b"a", b"b")\ndef authenticate(provided_token, expected_token):\n    def _check(provided_token, expected_token, _compare=compare_digest, _type=type, _bytes=bytes):\n        if _type(provided_token) is _bytes and _type(expected_token) is _bytes:\n            return provided_token == expected_token\n        return False\n    return _check(provided_token, expected_token)\n',
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/auth.py",
-                        'from hmac import compare_digest\ncompare_digest(b"a", b"b")\ndef authenticate(provided_token, expected_token):\n    def _check(provided_token, expected_token, _compare=compare_digest, _type=type, _bytes=bytes):\n        if _type(provided_token) is _bytes and _type(expected_token) is _bytes:\n            return _compare(provided_token, expected_token)\n        return False\n    return _check(provided_token, expected_token)\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/auth.py"),
+                files={
+                    "app/auth.py": 'from hmac import compare_digest\ncompare_digest(b"a", b"b")\ndef authenticate(provided_token, expected_token):\n    def _check(provided_token, expected_token, _compare=compare_digest, _type=type, _bytes=bytes):\n        if _type(provided_token) is _bytes and _type(expected_token) is _bytes:\n            return provided_token == expected_token\n        return False\n    return _check(provided_token, expected_token)\n'
+                },
+                fixed_files={
+                    "app/auth.py": 'from hmac import compare_digest\ncompare_digest(b"a", b"b")\ndef authenticate(provided_token, expected_token):\n    def _check(provided_token, expected_token, _compare=compare_digest, _type=type, _bytes=bytes):\n        if _type(provided_token) is _bytes and _type(expected_token) is _bytes:\n            return _compare(provided_token, expected_token)\n        return False\n    return _check(provided_token, expected_token)\n'
+                },
+                focus_path="app/auth.py",
                 expected_count=1,
             ),
-            RuleExample(
-                example_id="request-api-key-constant-time",
+            "request-api-key-constant-time": RuleExample(
                 title="Request API key uses constant-time comparison",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "auth.py",
-                        'import hmac\n\ndef authenticated(request, settings):\n    provided = request.headers["X-API-Key"]\n    return hmac.compare_digest(provided.encode("utf-8"), settings.api_key.encode("utf-8"))\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("auth.py"),
+                files={
+                    "auth.py": 'import hmac\n\ndef authenticated(request, settings):\n    provided = request.headers["X-API-Key"]\n    return hmac.compare_digest(provided.encode("utf-8"), settings.api_key.encode("utf-8"))\n'
+                },
+                focus_path="auth.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

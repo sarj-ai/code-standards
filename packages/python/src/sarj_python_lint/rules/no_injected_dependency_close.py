@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -84,48 +82,40 @@ class NoInjectedDependencyClose(Rule):
                 "ownership and is skipped. Tests, test support and generated files are excluded."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="consumer-closes-injected-client",
+        examples={
+            "consumer-closes-injected-client": RuleExample(
                 title="A consumer closes the client it was given",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "speech/synthesizer.py",
-                        _CONSUMER.format(
-                            cleanup=(
-                                "    async def aclose(self) -> None:\n"
-                                "        async with AsyncExitStack() as cleanup:\n"
-                                "            cleanup.push_async_callback(self._client.close)"
-                            )
-                        ),
-                    ),
-                ),
-                focus_path=PurePosixPath("speech/synthesizer.py"),
+                files={
+                    "speech/synthesizer.py": _CONSUMER.format(
+                        cleanup=(
+                            "    async def aclose(self) -> None:\n"
+                            "        async with AsyncExitStack() as cleanup:\n"
+                            "            cleanup.push_async_callback(self._client.close)"
+                        )
+                    )
+                },
+                focus_path="speech/synthesizer.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="owner-closes-client",
+            "owner-closes-client": RuleExample(
                 title="The owner that constructs the client registers its cleanup",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "speech/synthesizer.py",
-                        _CONSUMER.format(
-                            cleanup=(
-                                "\nasync def serve(stack: AsyncExitStack) -> Synthesizer:\n"
-                                "    client = await stack.enter_async_context(AsyncOpenAI())\n"
-                                "    return Synthesizer(client=client)"
-                            )
-                        ),
-                    ),
-                ),
-                focus_path=PurePosixPath("speech/synthesizer.py"),
+                files={
+                    "speech/synthesizer.py": _CONSUMER.format(
+                        cleanup=(
+                            "\nasync def serve(stack: AsyncExitStack) -> Synthesizer:\n"
+                            "    client = await stack.enter_async_context(AsyncOpenAI())\n"
+                            "    return Synthesizer(client=client)"
+                        )
+                    )
+                },
+                focus_path="speech/synthesizer.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

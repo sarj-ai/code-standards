@@ -1,12 +1,10 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, override
 
 from sarj_python_lint.rule_base import (
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -69,95 +67,70 @@ class NoTautologicalExpect(Rule):
             "Ruff owns asserted strings and tuples, literal comparisons and identity, and unittest-style assertion methods.",
             "Generated files, always-failing assertions, deliberate match-arm success markers, and runtime-value comparisons are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="unconsumed-generator",
+        examples={
+            "unconsumed-generator": RuleExample(
                 scenario="deferred-condition",
                 title="A generator object does not check the yielded conditions",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_service.py",
-                        "def test_values(rows):\n    checks = (row.is_valid for row in rows)\n    assert checks\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_service.py"),
+                files={
+                    "tests/test_service.py": "def test_values(rows):\n    checks = (row.is_valid for row in rows)\n    assert checks\n"
+                },
+                focus_path="tests/test_service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="consumed-generator",
+            "consumed-generator": RuleExample(
                 scenario="deferred-condition",
                 title="Consume the conditions when the contract requires every row to be valid",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_service.py",
-                        "def test_values(rows):\n    checks = (row.is_valid for row in rows)\n    assert all(checks)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_service.py"),
+                files={
+                    "tests/test_service.py": "def test_values(rows):\n    checks = (row.is_valid for row in rows)\n    assert all(checks)\n"
+                },
+                focus_path="tests/test_service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="setup-only-oracle",
+            "setup-only-oracle": RuleExample(
                 scenario="setup-only",
                 title="A test asserts only on its own fixed setup",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_service.py", "def test_service():\n    status = 'ok'\n    assert status == 'ok'\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_service.py"),
+                files={"tests/test_service.py": "def test_service():\n    status = 'ok'\n    assert status == 'ok'\n"},
+                focus_path="tests/test_service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="produced-scalar-oracle",
+            "produced-scalar-oracle": RuleExample(
                 scenario="setup-only",
                 title="Assert on a value returned by the application",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_service.py",
-                        "def test_service():\n    status = service_status()\n    assert status == 'ok'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_service.py"),
+                files={
+                    "tests/test_service.py": "def test_service():\n    status = service_status()\n    assert status == 'ok'\n"
+                },
+                focus_path="tests/test_service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="condition-in-message-slot",
+            "condition-in-message-slot": RuleExample(
                 title="The intended condition became an assertion message",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_service.py",
-                        "def test_service(response):\n    assert True, response.status_code == 200\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_service.py"),
+                files={
+                    "tests/test_service.py": "def test_service(response):\n    assert True, response.status_code == 200\n"
+                },
+                focus_path="tests/test_service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="runtime-value-assertion",
+            "runtime-value-assertion": RuleExample(
                 title="Assertion checks runtime output",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_service.py",
-                        "def test_service(response):\n    assert response.status_code == 200\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_service.py"),
+                files={
+                    "tests/test_service.py": "def test_service(response):\n    assert response.status_code == 200\n"
+                },
+                focus_path="tests/test_service.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

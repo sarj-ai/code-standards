@@ -2,12 +2,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from itertools import pairwise
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
 from sarj_standards.libs.linting.text_rule_base import Finding, Rule, RuleMeta
-from sarj_standards.libs.rules import DefaultLevel, ExampleFile, ExpectedOutcome, Language, RuleCategory, RuleExample
+from sarj_standards.libs.rules import DefaultLevel, ExpectedOutcome, Language, RuleCategory, RuleExample
 
 
 if TYPE_CHECKING:
@@ -25,7 +24,7 @@ _HISTORY_NAME = re.compile(r"^(?:changelog|history|news|releases?)\b", re.IGNORE
 _BRANCH = re.compile(r"^\s*\{%-?\s*(?:else|elif|endif)\b")
 _INDENTED = re.compile(r"^(?: {4,}|\t)")
 _PROMPT_SUFFIXES = frozenset({".txt", ".j2", ".jinja", ".jinja2"})
-_EXAMPLE_PATH = PurePosixPath("AGENTS.md")
+_EXAMPLE_PATH = "AGENTS.md"
 _RULE_TEXT = "Always run the focused test suite for the changed package before asking anyone for a review."
 _BAD = f"# Rules\n\n{_RULE_TEXT}\n\n## Review\n\n{_RULE_TEXT}\n"
 _GOOD = f"# Rules\n\n{_RULE_TEXT}\n\n## Review\n\nRequest review once the focused tests pass.\n"
@@ -69,26 +68,24 @@ class RepeatedInstructionText(Rule):
             ),
             "Compares within one file only; repetition across files is not checked.",
         ),
-        examples=(
-            RuleExample(
-                example_id="repeated-sentence",
+        examples={
+            "repeated-sentence": RuleExample(
                 title="The same instruction appears twice in one file",
                 outcome=ExpectedOutcome.MATCH,
-                files=(ExampleFile(path=_EXAMPLE_PATH, source=_BAD),),
+                files={_EXAMPLE_PATH: _BAD},
                 focus_path=_EXAMPLE_PATH,
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="distinct-instructions",
+            "distinct-instructions": RuleExample(
                 title="Each instruction appears once",
                 outcome=ExpectedOutcome.NO_MATCH,
-                files=(ExampleFile(path=_EXAMPLE_PATH, source=_GOOD),),
+                files={_EXAMPLE_PATH: _GOOD},
                 focus_path=_EXAMPLE_PATH,
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
 
     @override

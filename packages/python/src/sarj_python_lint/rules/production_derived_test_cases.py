@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from collections import Counter
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -424,66 +422,50 @@ class ProductionDerivedTestCases(Rule):
             "Collected-test oracles must read the imported production binding without parameter/local shadowing. Expected tuple bindings may be module-level or local and must be assigned once; fresh local literal lists/sets are accepted only when their sole read is the assertion.",
             "Unchanged same-name default captures of production imports or immutable expected tuples, and single direct local reimports of the exact absolute module and symbol, retain provenance. Class-scope default shadowing, later writes, and imports after the assertion do not prove a production read.",
         ),
-        examples=(
-            RuleExample(
-                example_id="shadowed-membership-oracle",
+        examples={
+            "shadowed-membership-oracle": RuleExample(
                 scenario="oracle-lexical-bindings",
                 title="A fixture equality does not observe the imported production collection",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/tests/test_models.py",
-                        "import pytest\nfrom app.models import ELIGIBLE_MODELS\n\ndef test_membership(ELIGIBLE_MODELS):\n    assert ELIGIBLE_MODELS == ('a', 'b')\n\n@pytest.mark.parametrize('model', ELIGIBLE_MODELS)\ndef test_model(model):\n    assert build(model)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/tests/test_models.py"),
+                files={
+                    "app/tests/test_models.py": "import pytest\nfrom app.models import ELIGIBLE_MODELS\n\ndef test_membership(ELIGIBLE_MODELS):\n    assert ELIGIBLE_MODELS == ('a', 'b')\n\n@pytest.mark.parametrize('model', ELIGIBLE_MODELS)\ndef test_model(model):\n    assert build(model)\n"
+                },
+                focus_path="app/tests/test_models.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="local-independent-membership-oracle",
+            "local-independent-membership-oracle": RuleExample(
                 scenario="oracle-lexical-bindings",
                 title="A fresh local expected table observes the actual production collection",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/tests/test_models.py",
-                        "import pytest\nfrom app.models import ELIGIBLE_MODELS\n\ndef test_membership():\n    expected = ['a', 'b']\n    assert ELIGIBLE_MODELS == expected\n\n@pytest.mark.parametrize('model', ELIGIBLE_MODELS)\ndef test_model(model):\n    assert build(model)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/tests/test_models.py"),
+                files={
+                    "app/tests/test_models.py": "import pytest\nfrom app.models import ELIGIBLE_MODELS\n\ndef test_membership():\n    expected = ['a', 'b']\n    assert ELIGIBLE_MODELS == expected\n\n@pytest.mark.parametrize('model', ELIGIBLE_MODELS)\ndef test_model(model):\n    assert build(model)\n"
+                },
+                focus_path="app/tests/test_models.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="independent-model-cases",
+            "independent-model-cases": RuleExample(
                 title="Drive behavior from an independent expected table",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/tests/test_models.py",
-                        "import pytest\nfrom app.models import ELIGIBLE_MODELS\n\nEXPECTED_MODELS = ('a', 'b')\n\ndef test_model_membership():\n    assert ELIGIBLE_MODELS == EXPECTED_MODELS\n\n@pytest.mark.parametrize('model', EXPECTED_MODELS)\ndef test_model(model):\n    assert build(model).tier == 'priority'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/tests/test_models.py"),
+                files={
+                    "app/tests/test_models.py": "import pytest\nfrom app.models import ELIGIBLE_MODELS\n\nEXPECTED_MODELS = ('a', 'b')\n\ndef test_model_membership():\n    assert ELIGIBLE_MODELS == EXPECTED_MODELS\n\n@pytest.mark.parametrize('model', EXPECTED_MODELS)\ndef test_model(model):\n    assert build(model).tier == 'priority'\n"
+                },
+                focus_path="app/tests/test_models.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="production-derived-model-cases",
+            "production-derived-model-cases": RuleExample(
                 title="Do not derive cases from production eligibility",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/tests/test_models.py",
-                        "import pytest\nfrom app.models import ELIGIBLE_MODELS\n\n@pytest.mark.parametrize('model', ELIGIBLE_MODELS)\ndef test_model(model):\n    assert build(model).tier == 'priority'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/tests/test_models.py"),
+                files={
+                    "app/tests/test_models.py": "import pytest\nfrom app.models import ELIGIBLE_MODELS\n\n@pytest.mark.parametrize('model', ELIGIBLE_MODELS)\ndef test_model(model):\n    assert build(model).tier == 'priority'\n"
+                },
+                focus_path="app/tests/test_models.py",
                 expected_count=1,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

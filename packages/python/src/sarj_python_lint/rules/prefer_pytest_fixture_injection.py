@@ -3,13 +3,11 @@ from __future__ import annotations
 import ast
 from collections import Counter
 from functools import cached_property
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -104,87 +102,64 @@ class PreferPytestFixtureInjection(Rule):
             "Tests with statically visible callable references in any scope are excluded; scope-ambiguous references are handled conservatively.",
             "Command-line conftest discovery overrides and external pytest plugin registrations are not inferred.",
         ),
-        examples=(
-            RuleExample(
-                example_id="manual-shared-generic-pool",
+        examples={
+            "manual-shared-generic-pool": RuleExample(
                 title="A test calls shared generic pool setup",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python("tests/conftest.py", _SUPPORT_SOURCE),
-                    ExampleFile.python(
-                        "tests/test_app.py",
-                        "from tests.conftest import pool\n\n"
-                        "def test_app():\n    resource = pool()\n    app = Application(resource)\n    assert app\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_app.py"),
+                files={
+                    "tests/conftest.py": _SUPPORT_SOURCE,
+                    "tests/test_app.py": "from tests.conftest import pool\n\n"
+                    "def test_app():\n    resource = pool()\n    app = Application(resource)\n    assert app\n",
+                },
+                focus_path="tests/test_app.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="manual-pool-with-application-lifespan",
+            "manual-pool-with-application-lifespan": RuleExample(
                 scenario="application-lifecycle",
                 title="Application-owned lifecycle still uses a fixture dependency",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/conftest.py", _SUPPORT_SOURCE.replace("ConnectionPool", "AsyncConnectionPool")
-                    ),
-                    ExampleFile.python(
-                        "tests/test_app.py",
-                        "from tests.conftest import pool\n\n"
-                        "async def test_app():\n    resource = pool()\n    app = Application(resource)\n"
-                        "    async with lifespan(app):\n        assert not resource.closed\n"
-                        "    assert resource.closed\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_app.py"),
+                files={
+                    "tests/conftest.py": _SUPPORT_SOURCE.replace("ConnectionPool", "AsyncConnectionPool"),
+                    "tests/test_app.py": "from tests.conftest import pool\n\n"
+                    "async def test_app():\n    resource = pool()\n    app = Application(resource)\n"
+                    "    async with lifespan(app):\n        assert not resource.closed\n"
+                    "    assert resource.closed\n",
+                },
+                focus_path="tests/test_app.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="allocation-fixture-keeps-application-lifespan",
+            "allocation-fixture-keeps-application-lifespan": RuleExample(
                 scenario="application-lifecycle",
                 title="An unopened fixture leaves open and close ownership with the application",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/conftest.py",
-                        "import pytest\nfrom psycopg_pool import AsyncConnectionPool\n\n"
-                        "@pytest.fixture\ndef pool() -> AsyncConnectionPool[object]:\n"
-                        "    return AsyncConnectionPool[object](open=False)\n",
-                    ),
-                    ExampleFile.python(
-                        "tests/test_app.py",
-                        "async def test_app(pool):\n    app = Application(pool)\n    assert pool.closed\n"
-                        "    async with lifespan(app):\n        assert not pool.closed\n"
-                        "    assert pool.closed\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_app.py"),
+                files={
+                    "tests/conftest.py": "import pytest\nfrom psycopg_pool import AsyncConnectionPool\n\n"
+                    "@pytest.fixture\ndef pool() -> AsyncConnectionPool[object]:\n"
+                    "    return AsyncConnectionPool[object](open=False)\n",
+                    "tests/test_app.py": "async def test_app(pool):\n    app = Application(pool)\n    assert pool.closed\n"
+                    "    async with lifespan(app):\n        assert not pool.closed\n"
+                    "    assert pool.closed\n",
+                },
+                focus_path="tests/test_app.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="injected-generic-pool",
+            "injected-generic-pool": RuleExample(
                 title="A test requests its shared resource",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/conftest.py",
-                        "import pytest\nfrom psycopg_pool import ConnectionPool\n\n"
-                        "@pytest.fixture\ndef pool() -> ConnectionPool[object]:\n"
-                        "    return ConnectionPool[object](open=False)\n",
-                    ),
-                    ExampleFile.python(
-                        "tests/test_app.py", "def test_app(pool):\n    app = Application(pool)\n    assert app\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_app.py"),
+                files={
+                    "tests/conftest.py": "import pytest\nfrom psycopg_pool import ConnectionPool\n\n"
+                    "@pytest.fixture\ndef pool() -> ConnectionPool[object]:\n"
+                    "    return ConnectionPool[object](open=False)\n",
+                    "tests/test_app.py": "def test_app(pool):\n    app = Application(pool)\n    assert app\n",
+                },
+                focus_path="tests/test_app.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

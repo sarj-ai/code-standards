@@ -3,7 +3,6 @@ from __future__ import annotations
 from bisect import bisect_right
 from functools import lru_cache
 from itertools import chain
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -15,7 +14,6 @@ from sarj_sql_lint._postgres_ctas import mask_copy_input
 from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -89,72 +87,56 @@ class PreferTextOverVarchar(Rule):
             "MySQL and SQLite sources are excluded because their VARCHAR behavior differs.",
             "Complete parseable PostgreSQL statements distinguish bounded builtin types from function names and custom schema types, including exact lower-case quoted varchar and pg_catalog qualification. Fragments and unsupported procedural syntax retain unquoted lexical detection.",
         ),
-        examples=(
-            RuleExample(
-                example_id="safe-literal-under-text-boundary",
+        examples={
+            "safe-literal-under-text-boundary": RuleExample(
                 title="An existing text boundary preserves the short literal contract",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "queries/literal.sql",
-                        "SELECT CAST(CAST('abc' AS pg_catalog.varchar(8)) AS pg_catalog.text) AS name;\n",
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.sql(
-                        "queries/literal.sql",
-                        "SELECT CAST(CAST('abc' AS pg_catalog.text) AS pg_catalog.text) AS name;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("queries/literal.sql"),
+                files={
+                    "queries/literal.sql": "SELECT CAST(CAST('abc' AS pg_catalog.varchar(8)) AS pg_catalog.text) AS name;\n"
+                },
+                fixed_files={
+                    "queries/literal.sql": "SELECT CAST(CAST('abc' AS pg_catalog.text) AS pg_catalog.text) AS name;\n"
+                },
+                focus_path="queries/literal.sql",
                 expected_count=1,
             ),
-            RuleExample(
-                example_id="bounded-varchar-column",
+            "bounded-varchar-column": RuleExample(
                 title="Length-limited VARCHAR column",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql("migrations/001_users.sql", "CREATE TABLE users (name VARCHAR(255) NOT NULL);\n"),
-                ),
-                focus_path=PurePosixPath("migrations/001_users.sql"),
+                files={"migrations/001_users.sql": "CREATE TABLE users (name VARCHAR(255) NOT NULL);\n"},
+                focus_path="migrations/001_users.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="text-with-length-check",
+            "text-with-length-check": RuleExample(
                 title="Text column with an explicit length constraint",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/001_users.sql",
-                        "CREATE TABLE users (name TEXT NOT NULL CHECK (char_length(name) <= 255));\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/001_users.sql"),
+                files={
+                    "migrations/001_users.sql": "CREATE TABLE users (name TEXT NOT NULL CHECK (char_length(name) <= 255));\n"
+                },
+                focus_path="migrations/001_users.sql",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="quoted-builtin-varchar",
+            "quoted-builtin-varchar": RuleExample(
                 title="A quoted builtin still declares a bounded VARCHAR column",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.sql("migrations/001_users.sql", 'CREATE TABLE users (name "varchar"(255));\n'),),
-                focus_path=PurePosixPath("migrations/001_users.sql"),
+                files={"migrations/001_users.sql": 'CREATE TABLE users (name "varchar"(255));\n'},
+                focus_path="migrations/001_users.sql",
                 expected_count=1,
                 public=True,
                 scenario="type-name-ownership",
             ),
-            RuleExample(
-                example_id="qualified-function-varchar",
+            "qualified-function-varchar": RuleExample(
                 title="A schema-qualified function keeps its own contract",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.sql("queries/name.sql", "SELECT app.varchar(255);\n"),),
-                focus_path=PurePosixPath("queries/name.sql"),
+                files={"queries/name.sql": "SELECT app.varchar(255);\n"},
+                focus_path="queries/name.sql",
                 expected_count=0,
                 public=True,
                 scenario="type-name-ownership",
             ),
-        ),
+        },
     )
     description = documentation.summary
 

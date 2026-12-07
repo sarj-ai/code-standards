@@ -41,10 +41,9 @@ def test_lambda_walrus_binding_does_not_reference_module_helper() -> None:
 _PUBLIC_EXAMPLES = Stepdown.public_examples()
 
 
-@pytest.mark.parametrize("example", _PUBLIC_EXAMPLES, ids=tuple(e.example_id for e in _PUBLIC_EXAMPLES))
+@pytest.mark.parametrize("example", tuple(_PUBLIC_EXAMPLES.values()), ids=tuple(_PUBLIC_EXAMPLES))
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(_check(focus.source, str(focus.path))) == example.expected_count
+    assert len(_check(example.focus_source, str(example.focus_path))) == example.expected_count
 
 
 def test_clean_stepdown_module():

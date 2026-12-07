@@ -9,7 +9,6 @@ from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -55,40 +54,34 @@ class NoUnusedModuleInputs(Rule):
             "Generated declarations require changes at their generator; this rule does not rewrite generated sources or their callers.",
             "This rule starts as a warning. Warnings remain visible and do not block checks; a separately reviewed promotion is required for error enforcement.",
         ),
-        examples=(
-            RuleExample(
-                example_id="forwarded-to-unused-local",
+        examples={
+            "forwarded-to-unused-local": RuleExample(
                 title="A local reference does not establish effective consumption",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac(
-                        ".sarj-standards.toml", '[iac.no-unused-module-outputs]\ninternal_modules = ["child"]\n'
-                    ),
-                    ExampleFile.iac("main.tf", 'module "child" {\n source = "./child"\n region = "west"\n}\n'),
-                    ExampleFile.iac("child/variables.tf", 'variable "region" { type = string }\n'),
-                    ExampleFile.iac("child/main.tf", "locals { unused = var.region }\n"),
-                ),
-                focus_path=PurePosixPath("child/variables.tf"),
+                files={
+                    ".sarj-standards.toml": '[iac.no-unused-module-outputs]\ninternal_modules = ["child"]\n',
+                    "main.tf": 'module "child" {\n source = "./child"\n region = "west"\n}\n',
+                    "child/variables.tf": 'variable "region" { type = string }\n',
+                    "child/main.tf": "locals { unused = var.region }\n",
+                },
+                focus_path="child/variables.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="resource-consumes-input",
+            "resource-consumes-input": RuleExample(
                 title="A resource argument consumes the forwarded value",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.iac(
-                        ".sarj-standards.toml", '[iac.no-unused-module-outputs]\ninternal_modules = ["child"]\n'
-                    ),
-                    ExampleFile.iac("main.tf", 'module "child" {\n source = "./child"\n region = "west"\n}\n'),
-                    ExampleFile.iac("child/variables.tf", 'variable "region" { type = string }\n'),
-                    ExampleFile.iac("child/main.tf", 'resource "example" "service" { region = var.region }\n'),
-                ),
-                focus_path=PurePosixPath("child/variables.tf"),
+                files={
+                    ".sarj-standards.toml": '[iac.no-unused-module-outputs]\ninternal_modules = ["child"]\n',
+                    "main.tf": 'module "child" {\n source = "./child"\n region = "west"\n}\n',
+                    "child/variables.tf": 'variable "region" { type = string }\n',
+                    "child/main.tf": 'resource "example" "service" { region = var.region }\n',
+                },
+                focus_path="child/variables.tf",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

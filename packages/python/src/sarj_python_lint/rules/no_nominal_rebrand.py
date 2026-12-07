@@ -4,7 +4,6 @@ import ast
 from collections import defaultdict
 from dataclasses import dataclass
 from functools import cached_property
-from pathlib import PurePosixPath
 import sys
 from typing import TYPE_CHECKING, ClassVar, final, override
 
@@ -12,7 +11,6 @@ from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -60,30 +58,24 @@ class NoNominalRebrand(Rule):
             "Checks direct declarations using typing.NewType or typing_extensions.NewType with supported builtin carriers, uuid.UUID or a same-module class. Both declarations must resolve in current or accessible first-party source.",
             "Checks explicitly annotated parameters, locals and direct class fields. Type inference, re-exports, nested nominal declarations, inherited fields, unknown carriers and ambiguous bindings are outside the source proof.",
         ),
-        examples=(
-            RuleExample(
-                example_id="organization-key-is-used-as-user-key",
+        examples={
+            "organization-key-is-used-as-user-key": RuleExample(
                 title="Keep organization and user keys distinct",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/identities.py", _EXAMPLE),),
-                focus_path=PurePosixPath("app/identities.py"),
+                files={"app/identities.py": _EXAMPLE},
+                focus_path="app/identities.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="user-key-is-created-from-raw-input",
+            "user-key-is-created-from-raw-input": RuleExample(
                 title="Introduce a user key from its raw carrier",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/identities.py", _EXAMPLE.replace("organization: OrgId", "organization: str")
-                    ),
-                ),
-                focus_path=PurePosixPath("app/identities.py"),
+                files={"app/identities.py": _EXAMPLE.replace("organization: OrgId", "organization: str")},
+                focus_path="app/identities.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -1,12 +1,10 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, override
 
 from sarj_python_lint.rule_base import (
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -71,58 +69,50 @@ class RepeatedKwargHeavyCallInTest(Rule):
             "Mapping construction, data-record helpers, mock assertions, fixtures, nested closures, generated files, and dynamic callees are allowed.",
         ),
         aliases=("kwarg-heavy-construction-in-test",),
-        examples=(
-            RuleExample(
-                example_id="repeated-wide-construction",
+        examples={
+            "repeated-wide-construction": RuleExample(
                 title="Tests repeat incidental order setup",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_call.py",
-                        "def test_pending_order():\n"
-                        "    request = CreateOrderRequest(\n"
-                        '        organization_id="org-1", actor_id="user-1", currency="SAR",\n'
-                        '        locale="ar-SA", channel="web", notify_customer=True, retry_limit=3,\n'
-                        '        status="pending",\n'
-                        "    )\n"
-                        '    assert request.status == "pending"\n\n'
-                        "def test_completed_order():\n"
-                        "    request = CreateOrderRequest(\n"
-                        '        organization_id="org-1", actor_id="user-1", currency="SAR",\n'
-                        '        locale="ar-SA", channel="web", notify_customer=True, retry_limit=3,\n'
-                        '        status="completed",\n'
-                        "    )\n"
-                        '    assert request.status == "completed"\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_call.py"),
+                files={
+                    "tests/test_call.py": "def test_pending_order():\n"
+                    "    request = CreateOrderRequest(\n"
+                    '        organization_id="org-1", actor_id="user-1", currency="SAR",\n'
+                    '        locale="ar-SA", channel="web", notify_customer=True, retry_limit=3,\n'
+                    '        status="pending",\n'
+                    "    )\n"
+                    '    assert request.status == "pending"\n\n'
+                    "def test_completed_order():\n"
+                    "    request = CreateOrderRequest(\n"
+                    '        organization_id="org-1", actor_id="user-1", currency="SAR",\n'
+                    '        locale="ar-SA", channel="web", notify_customer=True, retry_limit=3,\n'
+                    '        status="completed",\n'
+                    "    )\n"
+                    '    assert request.status == "completed"\n'
+                },
+                focus_path="tests/test_call.py",
                 expected_count=2,
                 public=True,
             ),
-            RuleExample(
-                example_id="construction-through-builder",
+            "construction-through-builder": RuleExample(
                 title="Tests keep incidental order defaults in one helper",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_call.py",
-                        "ORDER_DEFAULTS = {\n"
-                        '    "organization_id": "org-1", "actor_id": "user-1", "currency": "SAR",\n'
-                        '    "locale": "ar-SA", "channel": "web", "notify_customer": True, "retry_limit": 3,\n'
-                        "}\n\n"
-                        "def make_order(status):\n"
-                        "    return CreateOrderRequest(**ORDER_DEFAULTS, status=status)\n\n"
-                        "def test_pending_order():\n"
-                        '    assert make_order("pending").status == "pending"\n\n'
-                        "def test_completed_order():\n"
-                        '    assert make_order("completed").status == "completed"\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_call.py"),
+                files={
+                    "tests/test_call.py": "ORDER_DEFAULTS = {\n"
+                    '    "organization_id": "org-1", "actor_id": "user-1", "currency": "SAR",\n'
+                    '    "locale": "ar-SA", "channel": "web", "notify_customer": True, "retry_limit": 3,\n'
+                    "}\n\n"
+                    "def make_order(status):\n"
+                    "    return CreateOrderRequest(**ORDER_DEFAULTS, status=status)\n\n"
+                    "def test_pending_order():\n"
+                    '    assert make_order("pending").status == "pending"\n\n'
+                    "def test_completed_order():\n"
+                    '    assert make_order("completed").status == "completed"\n'
+                },
+                focus_path="tests/test_call.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

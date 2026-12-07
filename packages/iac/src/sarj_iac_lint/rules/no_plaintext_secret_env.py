@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from itertools import chain
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -17,7 +16,6 @@ from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -68,13 +66,12 @@ class NoPlaintextSecretEnv(Rule):
             "Empty literal values are not reported.",
             "Public Secret Manager names, homogeneous metadata branches, metadata-only templates and format calls are allowed; a metadata reference does not exempt other dynamic values in the same expression.",
         ),
-        examples=tuple(
-            RuleExample(
-                example_id=example_id,
+        examples={
+            example_id: RuleExample(
                 title=title,
                 outcome=outcome,
-                files=(ExampleFile.iac("main.tf", source),),
-                focus_path=PurePosixPath("main.tf"),
+                files={"main.tf": source},
+                focus_path="main.tf",
                 expected_count=count,
                 public=True,
                 scenario=(
@@ -131,7 +128,7 @@ class NoPlaintextSecretEnv(Rule):
                     0,
                 ),
             )
-        ),
+        },
     )
     description = documentation.summary
 

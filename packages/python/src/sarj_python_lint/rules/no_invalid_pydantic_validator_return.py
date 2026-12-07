@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -63,58 +61,47 @@ class NoInvalidPydanticValidatorReturn(Rule):
             "Every targeted field must exist; unknown-field diagnostics belong to their existing owner. Multiple validators are excluded because a later validator can repair an intermediate value. One diagnostic identifies all contradictory fields for the returned literal.",
             "Generated and vendor files are excluded; authored tests remain checked. No autofix changes validation phase, chooses domain values or narrows a public contract.",
         ),
-        examples=(
-            RuleExample(
-                example_id="invalid-after-output",
+        examples={
+            "invalid-after-output": RuleExample(
                 title="An after validator stores an incompatible primitive unchanged",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/models.py", _BAD),),
-                focus_path=PurePosixPath("app/models.py"),
+                files={"app/models.py": _BAD},
+                focus_path="app/models.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="valid-after-output",
+            "valid-after-output": RuleExample(
                 title="The validator output satisfies the stored field contract",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py", _BAD.replace("-> int", "-> str").replace("return 3", "return 'ready'")
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={"app/models.py": _BAD.replace("-> int", "-> str").replace("return 3", "return 'ready'")},
+                focus_path="app/models.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="plain-output-is-not-revalidated",
+            "plain-output-is-not-revalidated": RuleExample(
                 scenario="validation-phase",
                 title="A plain validator also bypasses subsequent field validation",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/models.py", _BAD.replace("mode='after'", "mode='plain'")),),
-                focus_path=PurePosixPath("app/models.py"),
+                files={"app/models.py": _BAD.replace("mode='after'", "mode='plain'")},
+                focus_path="app/models.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="before-output-is-revalidated",
+            "before-output-is-revalidated": RuleExample(
                 scenario="validation-phase",
                 title="Input conversion is followed by ordinary field validation",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        _BAD.replace("text: str", "text: int")
-                        .replace("mode='after'", "mode='before'")
-                        .replace("-> int", "-> str")
-                        .replace("return 3", "return '3'"),
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": _BAD.replace("text: str", "text: int")
+                    .replace("mode='after'", "mode='before'")
+                    .replace("-> int", "-> str")
+                    .replace("return 3", "return '3'")
+                },
+                focus_path="app/models.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

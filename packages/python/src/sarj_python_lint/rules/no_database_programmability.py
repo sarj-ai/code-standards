@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -49,26 +47,24 @@ class NoDatabaseProgrammability(Rule):
             "SQL comments, quoted values, and dollar-quoted bodies are masked. Standalone example strings and Python functions are not SQL execution.",
             "Runtime builders, SQL passed through named variables without SQL constructors, and dynamically generated DDL inside procedural bodies are not inferred. Non-PostgreSQL execution APIs are not distinguished.",
         ),
-        examples=(
-            RuleExample(
-                example_id="trigger-fault",
+        examples={
+            "trigger-fault": RuleExample(
                 title="Procedural fault fixture",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("tests/fakes/batch_fault.py", _BAD),),
-                focus_path=PurePosixPath("tests/fakes/batch_fault.py"),
+                files={"tests/fakes/batch_fault.py": _BAD},
+                focus_path="tests/fakes/batch_fault.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="constraint-fault",
+            "constraint-fault": RuleExample(
                 title="Declarative failure in a disposable database",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("tests/fakes/batch_fault.py", _GOOD),),
-                focus_path=PurePosixPath("tests/fakes/batch_fault.py"),
+                files={"tests/fakes/batch_fault.py": _GOOD},
+                focus_path="tests/fakes/batch_fault.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

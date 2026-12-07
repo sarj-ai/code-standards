@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import ast
 from io import StringIO
-from pathlib import PurePosixPath
 import re
 import tokenize
 from typing import TYPE_CHECKING, ClassVar, override
@@ -11,7 +10,6 @@ from sarj_python_lint.rule_base import (
     AutofixPolicy,
     ColumnEncoding,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -458,65 +456,53 @@ class NoCommentCruft(Rule):
             "Standalone comments and unprotected prose trailing a single-line exception header are classified; other trailing comments, docstrings, directives, and referenced notes are excluded.",
             "Generated files, license headers, doctests, grammar illustrations, and Sphinx configuration banners are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="prefixed-section-label",
+        examples={
+            "prefixed-section-label": RuleExample(
                 scenario="editorial-prefixes",
                 title="An editorial prefix does not add meaning to a section label",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("service.py", "# NOTE: Type aliases\ntype UserId = str\n"),),
-                fixed_files=(ExampleFile.python("service.py", "\ntype UserId = str\n"),),
-                focus_path=PurePosixPath("service.py"),
+                files={"service.py": "# NOTE: Type aliases\ntype UserId = str\n"},
+                fixed_files={"service.py": "\ntype UserId = str\n"},
+                focus_path="service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="prefixed-constraint",
+            "prefixed-constraint": RuleExample(
                 scenario="editorial-prefixes",
                 title="An editorial prefix may still carry a real constraint",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service.py", "# NOTE: Keep this order because the registry caches it.\nregister()\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("service.py"),
+                files={"service.py": "# NOTE: Keep this order because the registry caches it.\nregister()\n"},
+                focus_path="service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="commented-out-code",
+            "commented-out-code": RuleExample(
                 title="Dead code preserved as a comment",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("service.py", "value = load()\n# return value\nsave(value)\n"),),
-                focus_path=PurePosixPath("service.py"),
+                files={"service.py": "value = load()\n# return value\nsave(value)\n"},
+                focus_path="service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="rationale-comment",
+            "rationale-comment": RuleExample(
                 title="Comment records an external constraint",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service.py",
-                        "value = load()\n# Keep this ordering because Clerk caches the first lookup.\nsave(value)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service.py"),
+                files={
+                    "service.py": "value = load()\n# Keep this ordering because Clerk caches the first lookup.\nsave(value)\n"
+                },
+                focus_path="service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="safe-autofix-subset",
+            "safe-autofix-subset": RuleExample(
                 title="A proven subset has a convergent automatic fix",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/service.py", ("# --------\nvalue = 1\n")),),
-                fixed_files=(ExampleFile.python("app/service.py", ("\nvalue = 1\n")),),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": "# --------\nvalue = 1\n"},
+                fixed_files={"app/service.py": "\nvalue = 1\n"},
+                focus_path="app/service.py",
                 expected_count=1,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

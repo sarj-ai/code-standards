@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -86,26 +84,24 @@ class RequireOauthCallbackErrorParams(Rule):
             ),
             "Tests and generated files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="required-code",
+        examples={
+            "required-code": RuleExample(
                 title="A callback that requires `code` rejects a denied authorization",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/oauth.py", _BAD),),
-                focus_path=PurePosixPath("app/oauth.py"),
+                files={"app/oauth.py": _BAD},
+                focus_path="app/oauth.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="optional-code-with-error",
+            "optional-code-with-error": RuleExample(
                 title="The callback accepts both the success and the error response",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/oauth.py", _GOOD),),
-                focus_path=PurePosixPath("app/oauth.py"),
+                files={"app/oauth.py": _GOOD},
+                focus_path="app/oauth.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

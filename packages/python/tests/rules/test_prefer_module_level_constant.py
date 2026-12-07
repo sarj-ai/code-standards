@@ -23,20 +23,19 @@ def _check(source: str, path: str = SRC_PATH) -> list[Diagnostic]:
 _PUBLIC_EXAMPLES = PreferModuleLevelConstant.public_examples()
 
 
-@pytest.mark.parametrize("example", _PUBLIC_EXAMPLES, ids=tuple(e.example_id for e in _PUBLIC_EXAMPLES))
+@pytest.mark.parametrize("example", tuple(_PUBLIC_EXAMPLES.values()), ids=tuple(_PUBLIC_EXAMPLES))
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(_check(focus.source, str(focus.path))) == example.expected_count
+    assert len(_check(example.focus_source, str(example.focus_path))) == example.expected_count
 
 
 def test_public_accept_example_is_immutable_and_preserves_unhashable_membership() -> None:
-    example = next(example for example in _PUBLIC_EXAMPLES if example.expected_count == 0)
-    source = example.focus_file.source
+    example = next(example for example in _PUBLIC_EXAMPLES.values() if example.expected_count == 0)
+    source = example.focus_source
     namespace: dict[str, object] = {}
 
     exec(  # ruff: ignore[exec-builtin] - executable rule fixture
         compile(  # sarj-noqa: SARJ557 -- Compile reviewed fixtures to validate compiler behavior and transformation equivalence.
-            source, str(example.focus_file.path), "exec"
+            source, str(example.focus_path), "exec"
         ),
         namespace,
     )
@@ -44,7 +43,7 @@ def test_public_accept_example_is_immutable_and_preserves_unhashable_membership(
     handle = namespace["handle"]
     assert callable(handle)
     assert handle([]) is False
-    assert PreferImmutableModuleConstant().check(Path(example.focus_file.path), source) == []
+    assert PreferImmutableModuleConstant().check(Path(example.focus_path), source) == []
 
 
 def _fn(body: str) -> str:
@@ -184,12 +183,11 @@ def test_dictionary_hoisting_recommends_final_without_claiming_frozen_contents()
 
 
 def test_public_final_dictionary_example_preserves_lookup_and_satisfies_both_rules() -> None:
-    example = next(example for example in _PUBLIC_EXAMPLES if example.example_id == "final-module-lookup")
-    focus = example.focus_file
+    example = _PUBLIC_EXAMPLES["final-module-lookup"]
     namespace: dict[str, object] = {}
     exec(  # ruff: ignore[exec-builtin] - executable rule fixture
         compile(  # sarj-noqa: SARJ557 -- Compile reviewed fixtures to validate compiler behavior and transformation equivalence.
-            focus.source, str(focus.path), "exec"
+            example.focus_source, str(example.focus_path), "exec"
         ),
         namespace,
     )
@@ -197,8 +195,8 @@ def test_public_final_dictionary_example_preserves_lookup_and_satisfies_both_rul
     assert callable(handle)
     assert handle("a") == 1
     assert handle("missing") is None
-    assert _check(focus.source) == []
-    assert PreferImmutableModuleConstant().check(Path(focus.path), focus.source) == []
+    assert _check(example.focus_source) == []
+    assert PreferImmutableModuleConstant().check(Path(example.focus_path), example.focus_source) == []
 
 
 def test_line_and_col():

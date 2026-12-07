@@ -1,12 +1,12 @@
 from itertools import count
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import subprocess
 import sys
 from textwrap import indent
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, RuleProblem
+from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, RuleProblem, problem_key, relative_path
 
 from sarj_python_lint.__main__ import analyze, main
 from sarj_python_lint.rule_base import AutofixPolicy, Severity
@@ -39,10 +39,10 @@ _FILES = {
     "sample/factory.py": "def build_app(*, resource):\n    return object()\n",
 }
 _PROBLEM = RuleProblem(
-    key="prefer-pytest-fixture-injection",
+    key=problem_key("prefer-pytest-fixture-injection"),
     summary="Inject a shared pool fixture instead of manually constructing its resource in a pytest test.",
     harm="Shared dependency setup stays outside pytest fixture discovery, overrides, and dependency graph.",
-    languages=frozenset({Language.PYTHON}),
+    languages=(Language.PYTHON,),
     bad_examples=(_BASE,),
     good_examples=(_INJECTED,),
     exclusions=(
@@ -59,7 +59,7 @@ def _case(
     expected: ExpectedOutcome = ExpectedOutcome.NO_MATCH,
     path: str = "tests/test_service.py",
 ) -> EvaluationCase:
-    return EvaluationCase(case_id, Language.PYTHON, source, expected, PurePosixPath(path))
+    return EvaluationCase(case_id, Language.PYTHON, source, expected, relative_path(path))
 
 
 _CASES = (
@@ -391,11 +391,10 @@ def test_labeled_cases(case: EvaluationCase, project: Callable[[str, Mapping[str
     assert all(finding.code == "SARJ476" and finding.severity is Severity.ERROR for finding in findings)
 
 
-@pytest.mark.parametrize("example", PreferPytestFixtureInjection.public_examples())
+@pytest.mark.parametrize("example", tuple(PreferPytestFixtureInjection.public_examples().values()))
 def test_public_examples(example: RuleExample, project: Callable[[str, Mapping[str, str]], Path]) -> None:
-    files = {item.path.as_posix(): item.source for item in example.files}
-    path = project(example.focus_path.as_posix(), files)
-    assert len(PreferPytestFixtureInjection().check(path, example.focus_file.source)) == example.expected_count
+    path = project(example.focus_path, example.files)
+    assert len(PreferPytestFixtureInjection().check(path, example.focus_source)) == example.expected_count
 
 
 def test_metadata_anchor_and_no_autofix(project: Callable[[str, Mapping[str, str]], Path]) -> None:

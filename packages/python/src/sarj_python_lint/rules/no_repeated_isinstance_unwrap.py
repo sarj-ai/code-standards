@@ -3,13 +3,11 @@ from __future__ import annotations
 import ast
 from collections import defaultdict
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -131,26 +129,24 @@ class NoRepeatedIsinstanceUnwrap(Rule):
             ),
             "Uses bare, unshadowed isinstance, a literal None fallback, and identical direct attributes on simple names.",
         ),
-        examples=(
-            RuleExample(
-                example_id="telephony-retry-client-fields",
+        examples={
+            "telephony-retry-client-fields": RuleExample(
                 title="Retry and cancellation evidence repeatedly unwrap SDK fields",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("canary.py", _REJECT),),
-                focus_path=PurePosixPath("canary.py"),
+                files={"canary.py": _REJECT},
+                focus_path="canary.py",
                 expected_count=2,
                 public=True,
             ),
-            RuleExample(
-                example_id="telephony-client-adapter",
+            "telephony-client-adapter": RuleExample(
                 title="Evidence uses normalized records from the client adapter",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("canary.py", _ACCEPT), ExampleFile.python("call_adapter.py", _ADAPTER)),
-                focus_path=PurePosixPath("canary.py"),
+                files={"canary.py": _ACCEPT, "call_adapter.py": _ADAPTER},
+                focus_path="canary.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

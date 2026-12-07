@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -96,34 +94,24 @@ class NoNullableCollaborator(ProjectRule):
                 "implementation has to be written for the contract."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="nullable-service",
+        examples={
+            "nullable-service": RuleExample(
                 title="An application factory accepts a nullable service",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python("app/__init__.py", '"""Application."""\n'),
-                    ExampleFile.python("app/canary.py", _CONTRACT),
-                    ExampleFile.python(_PATH, _BAD),
-                ),
-                focus_path=PurePosixPath(_PATH),
+                files={"app/__init__.py": '"""Application."""\n', "app/canary.py": _CONTRACT, _PATH: _BAD},
+                focus_path=_PATH,
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="required-service",
+            "required-service": RuleExample(
                 title="The factory requires the service; a disabled implementation stands for off",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python("app/__init__.py", '"""Application."""\n'),
-                    ExampleFile.python("app/canary.py", _CONTRACT),
-                    ExampleFile.python(_PATH, _GOOD),
-                ),
-                focus_path=PurePosixPath(_PATH),
+                files={"app/__init__.py": '"""Application."""\n', "app/canary.py": _CONTRACT, _PATH: _GOOD},
+                focus_path=_PATH,
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

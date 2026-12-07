@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -76,36 +74,34 @@ class NoCallRecordingDouble(ProjectRule):
                 "contracts with a PostgreSQL implementation. No autofix."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="call-recorder",
+        examples={
+            "call-recorder": RuleExample(
                 title="A test class records calls to a contract",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python("app/__init__.py", '"""Application."""\n'),
-                    ExampleFile.python("app/notifier.py", _CONTRACT),
-                    ExampleFile.python("tests/__init__.py", '"""Tests."""\n'),
-                    ExampleFile.python("tests/recording.py", _BAD),
-                ),
-                focus_path=PurePosixPath("tests/recording.py"),
+                files={
+                    "app/__init__.py": '"""Application."""\n',
+                    "app/notifier.py": _CONTRACT,
+                    "tests/__init__.py": '"""Tests."""\n',
+                    "tests/recording.py": _BAD,
+                },
+                focus_path="tests/recording.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="autospec",
+            "autospec": RuleExample(
                 title="The test asserts calls on a spec-checked mock",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python("app/__init__.py", '"""Application."""\n'),
-                    ExampleFile.python("app/notifier.py", _CONTRACT),
-                    ExampleFile.python("tests/__init__.py", '"""Tests."""\n'),
-                    ExampleFile.python("tests/test_notifier.py", _GOOD),
-                ),
-                focus_path=PurePosixPath("tests/test_notifier.py"),
+                files={
+                    "app/__init__.py": '"""Application."""\n',
+                    "app/notifier.py": _CONTRACT,
+                    "tests/__init__.py": '"""Tests."""\n',
+                    "tests/test_notifier.py": _GOOD,
+                },
+                focus_path="tests/test_notifier.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

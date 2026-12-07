@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import math
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 from pydantic import BaseModel, Field, ValidationError
 import pytest
-from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
+from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, relative_path
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze, check_source
@@ -193,7 +193,7 @@ def test_labeled_cases(label: str, declaration: str, *, matches: bool) -> None:
         language=Language.PYTHON,
         source=_PREFIX + f"class Model(BaseModel):\n    {declaration}\n",
         expected=ExpectedOutcome.MATCH if matches else ExpectedOutcome.NO_MATCH,
-        path=PurePosixPath("app/models.py"),
+        path=relative_path("app/models.py"),
     )
     findings = NoImpossiblePydanticFieldBounds().check(Path(case.path), case.source)
     assert len(findings) == int(case.expected is ExpectedOutcome.MATCH)

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from bisect import bisect_right
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
@@ -11,7 +10,6 @@ from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -132,76 +130,57 @@ class CombineAlterTable(Rule):
             "Analysis stops at an executable COPY FROM STDIN command because raw data framing is unsupported; later statements are not checked.",
             "Autofix replaces statement separators and removes repeated table headers while preserving comments and physical line endings. A comment inside a repeated header requires a manual fix. Existing DDL event triggers may observe statement boundaries; an intentional boundary needs an exact, explained rule exception.",
         ),
-        examples=(
-            RuleExample(
-                example_id="combine-related-drops",
+        examples={
+            "combine-related-drops": RuleExample(
                 title="Drop a legacy foreign key and its column together",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_retire_version.sql",
-                        "ALTER TABLE call DROP CONSTRAINT IF EXISTS call_scenario_version_fkey;\n"
-                        "ALTER TABLE call DROP COLUMN IF EXISTS scenario_version_id;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_retire_version.sql"),
+                files={
+                    "supabase/migrations/001_retire_version.sql": "ALTER TABLE call DROP CONSTRAINT IF EXISTS call_scenario_version_fkey;\n"
+                    "ALTER TABLE call DROP COLUMN IF EXISTS scenario_version_id;\n"
+                },
+                focus_path="supabase/migrations/001_retire_version.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="drop-before-replica-identity",
+            "drop-before-replica-identity": RuleExample(
                 title="Drop a generated column before enabling full replica identity",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_replica_identity.sql",
-                        "ALTER TABLE public.item DROP COLUMN IF EXISTS derived_value;\n"
-                        "ALTER TABLE public.item REPLICA IDENTITY FULL;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_replica_identity.sql"),
+                files={
+                    "supabase/migrations/001_replica_identity.sql": "ALTER TABLE public.item DROP COLUMN IF EXISTS derived_value;\n"
+                    "ALTER TABLE public.item REPLICA IDENTITY FULL;\n"
+                },
+                focus_path="supabase/migrations/001_replica_identity.sql",
                 expected_count=1,
-                fixed_files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_replica_identity.sql",
-                        "ALTER TABLE public.item DROP COLUMN IF EXISTS derived_value,\n    REPLICA IDENTITY FULL;\n",
-                    ),
-                ),
+                fixed_files={
+                    "supabase/migrations/001_replica_identity.sql": "ALTER TABLE public.item DROP COLUMN IF EXISTS derived_value,\n    REPLICA IDENTITY FULL;\n"
+                },
                 public=True,
                 scenario="replica-identity",
             ),
-            RuleExample(
-                example_id="combined-replica-identity",
+            "combined-replica-identity": RuleExample(
                 title="One statement drops the column before changing replica identity",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_replica_identity.sql",
-                        "ALTER TABLE public.item DROP COLUMN IF EXISTS derived_value, REPLICA IDENTITY FULL;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_replica_identity.sql"),
+                files={
+                    "supabase/migrations/001_replica_identity.sql": "ALTER TABLE public.item DROP COLUMN IF EXISTS derived_value, REPLICA IDENTITY FULL;\n"
+                },
+                focus_path="supabase/migrations/001_replica_identity.sql",
                 expected_count=0,
                 public=True,
                 scenario="replica-identity",
             ),
-            RuleExample(
-                example_id="combined-drops",
+            "combined-drops": RuleExample(
                 title="One statement retains the drop order and guards",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_retire_version.sql",
-                        "ALTER TABLE call\n"
-                        "    DROP CONSTRAINT IF EXISTS call_scenario_version_fkey,\n"
-                        "    DROP COLUMN IF EXISTS scenario_version_id;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_retire_version.sql"),
+                files={
+                    "supabase/migrations/001_retire_version.sql": "ALTER TABLE call\n"
+                    "    DROP CONSTRAINT IF EXISTS call_scenario_version_fkey,\n"
+                    "    DROP COLUMN IF EXISTS scenario_version_id;\n"
+                },
+                focus_path="supabase/migrations/001_retire_version.sql",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

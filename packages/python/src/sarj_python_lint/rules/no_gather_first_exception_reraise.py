@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -77,48 +75,40 @@ class NoGatherFirstExceptionReraise(Rule):
             ),
             "Tests, test support and generated files are excluded. No automatic rewrite is offered.",
         ),
-        examples=(
-            RuleExample(
-                example_id="first-cleanup-failure",
+        examples={
+            "first-cleanup-failure": RuleExample(
                 title="Only the first cleanup failure is raised",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "storage/cleanup.py",
-                        _LOOP.format(
-                            handling=(
-                                "    for result in results:\n"
-                                "        if isinstance(result, BaseException):\n"
-                                "            raise result"
-                            )
-                        ),
-                    ),
-                ),
-                focus_path=PurePosixPath("storage/cleanup.py"),
+                files={
+                    "storage/cleanup.py": _LOOP.format(
+                        handling=(
+                            "    for result in results:\n"
+                            "        if isinstance(result, BaseException):\n"
+                            "            raise result"
+                        )
+                    )
+                },
+                focus_path="storage/cleanup.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="every-cleanup-failure",
+            "every-cleanup-failure": RuleExample(
                 title="Every cleanup failure is raised together",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "storage/cleanup.py",
-                        _LOOP.format(
-                            handling=(
-                                "    failures = [result for result in results if isinstance(result, Exception)]\n"
-                                "    if failures:\n"
-                                '        raise ExceptionGroup("cleanup failed", failures)'
-                            )
-                        ),
-                    ),
-                ),
-                focus_path=PurePosixPath("storage/cleanup.py"),
+                files={
+                    "storage/cleanup.py": _LOOP.format(
+                        handling=(
+                            "    failures = [result for result in results if isinstance(result, Exception)]\n"
+                            "    if failures:\n"
+                            '        raise ExceptionGroup("cleanup failed", failures)'
+                        )
+                    )
+                },
+                focus_path="storage/cleanup.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

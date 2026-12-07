@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -60,44 +58,36 @@ class NoFoldedBadRequestNotFound(Rule):
             "Statuses held in variables or named constants other than the HTTPStatus and Starlette names are not resolved.",
             "Test modules are excluded because parametrized cases list statuses together.",
         ),
-        examples=(
-            RuleExample(
-                example_id="folded-membership",
+        examples={
+            "folded-membership": RuleExample(
                 title="A 400 is treated as not found",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "client/records.py",
-                        "def fetch(response):\n"
-                        "    if response.status_code in (400, 404):\n"
-                        "        return None\n"
-                        "    return response.json()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("client/records.py"),
+                files={
+                    "client/records.py": "def fetch(response):\n"
+                    "    if response.status_code in (400, 404):\n"
+                    "        return None\n"
+                    "    return response.json()\n"
+                },
+                focus_path="client/records.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="separate-branches",
+            "separate-branches": RuleExample(
                 title="Not found and bad request are separate outcomes",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "client/records.py",
-                        "def fetch(response):\n"
-                        "    if response.status_code == 404:\n"
-                        "        return None\n"
-                        "    if response.status_code == 400:\n"
-                        "        raise ValueError(response.text)\n"
-                        "    return response.json()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("client/records.py"),
+                files={
+                    "client/records.py": "def fetch(response):\n"
+                    "    if response.status_code == 404:\n"
+                    "        return None\n"
+                    "    if response.status_code == 400:\n"
+                    "        raise ValueError(response.text)\n"
+                    "    return response.json()\n"
+                },
+                focus_path="client/records.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

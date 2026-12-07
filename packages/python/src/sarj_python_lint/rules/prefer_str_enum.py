@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 import re
 from types import MappingProxyType
 from typing import TYPE_CHECKING, NamedTuple, final, override
@@ -11,7 +10,6 @@ from weakref import WeakKeyDictionary
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -224,259 +222,193 @@ class PreferStrEnum(ProjectRule):
             "A uniquely declared raw-string field compared with multiple short tokens in its module receives a warning. Conflicting annotations in the same distribution and fields already reported by rejecting dispatch or choice collections abstain.",
             "Generated code, external vocabularies, open-ended name domains, and test-only comparison clusters are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="safe-autofix",
+        examples={
+            "safe-autofix": RuleExample(
                 title="Reuse an existing finite private domain with reachable rejection",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        'from typing import Literal\ntype Mode = Literal["text", "image", "reserved"]\ndef outer() -> str:\n    def _render(kind: str) -> str:\n        match kind:\n            case "text":\n                return "Text"\n            case "image":\n                return "Image"\n            case _:\n                raise ValueError("unsupported kind")\n    return _render("text")\n',
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        'from typing import Literal\ntype Mode = Literal["text", "image", "reserved"]\ndef outer() -> str:\n    def _render(kind: Mode) -> str:\n        match kind:\n            case "text":\n                return "Text"\n            case "image":\n                return "Image"\n            case _:\n                raise ValueError("unsupported kind")\n    return _render("text")\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": 'from typing import Literal\ntype Mode = Literal["text", "image", "reserved"]\ndef outer() -> str:\n    def _render(kind: str) -> str:\n        match kind:\n            case "text":\n                return "Text"\n            case "image":\n                return "Image"\n            case _:\n                raise ValueError("unsupported kind")\n    return _render("text")\n'
+                },
+                fixed_files={
+                    "app/service.py": 'from typing import Literal\ntype Mode = Literal["text", "image", "reserved"]\ndef outer() -> str:\n    def _render(kind: Mode) -> str:\n        match kind:\n            case "text":\n                return "Text"\n            case "image":\n                return "Image"\n            case _:\n                raise ValueError("unsupported kind")\n    return _render("text")\n'
+                },
+                focus_path="app/service.py",
                 expected_count=1,
             ),
-            RuleExample(
-                example_id="tabbed-rejecting-match",
+            "tabbed-rejecting-match": RuleExample(
                 scenario="tabbed-match-admission",
                 title="Tab-separated matching keeps the closed string domain",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/render.py",
-                        'def render(kind: str) -> str:\n    match\tkind:\n        case\t"text":\n            return "Text"\n        case\t"image":\n            return "Image"\n        case\t_:\n            raise ValueError("unsupported kind")\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/render.py"),
+                files={
+                    "app/render.py": 'def render(kind: str) -> str:\n    match\tkind:\n        case\t"text":\n            return "Text"\n        case\t"image":\n            return "Image"\n        case\t_:\n            raise ValueError("unsupported kind")\n'
+                },
+                focus_path="app/render.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="tabbed-open-match",
+            "tabbed-open-match": RuleExample(
                 scenario="tabbed-match-admission",
                 title="An open tab-separated match keeps string dispatch",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/render.py",
-                        'def render(kind: str) -> str:\n    match\tkind:\n        case\t"text":\n            return "Text"\n        case\t"image":\n            return "Image"\n        case\t_:\n            return kind\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/render.py"),
+                files={
+                    "app/render.py": 'def render(kind: str) -> str:\n    match\tkind:\n        case\t"text":\n            return "Text"\n        case\t"image":\n            return "Image"\n        case\t_:\n            return kind\n'
+                },
+                focus_path="app/render.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="parenthesized-rejecting-membership",
+            "parenthesized-rejecting-membership": RuleExample(
                 scenario="membership-admission",
                 title="Parentheses do not open a rejecting string domain",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/render.py",
-                        'def render(kind: str) -> str:\n    if kind not in ({r"text", r"image"}):\n        raise ValueError("unsupported kind")\n    return kind\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/render.py"),
+                files={
+                    "app/render.py": 'def render(kind: str) -> str:\n    if kind not in ({r"text", r"image"}):\n        raise ValueError("unsupported kind")\n    return kind\n'
+                },
+                focus_path="app/render.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="parenthesized-open-membership",
+            "parenthesized-open-membership": RuleExample(
                 scenario="membership-admission",
                 title="Membership data without rejection keeps strings",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/render.py", 'def render(kind: str) -> str:\n    return kind in ({r"text", r"image"})\n'
-                    ),
-                ),
-                focus_path=PurePosixPath("app/render.py"),
+                files={"app/render.py": 'def render(kind: str) -> str:\n    return kind in ({r"text", r"image"})\n'},
+                focus_path="app/render.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="literal-only-return",
+            "literal-only-return": RuleExample(
                 title="A classifier returns only fixed lane tokens",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/voice_canary.py",
-                        "def classify_canary_lane(provider: str, custom: bool) -> str:\n"
-                        '    if custom:\n        return "custom"\n'
-                        '    if provider == "fast-provider":\n        return "fast"\n'
-                        '    return "slow"\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/voice_canary.py"),
+                files={
+                    "app/voice_canary.py": "def classify_canary_lane(provider: str, custom: bool) -> str:\n"
+                    '    if custom:\n        return "custom"\n'
+                    '    if provider == "fast-provider":\n        return "fast"\n'
+                    '    return "slow"\n'
+                },
+                focus_path="app/voice_canary.py",
                 expected_count=1,
                 public=True,
                 scenario="literal-return",
             ),
-            RuleExample(
-                example_id="string-enum-return",
+            "string-enum-return": RuleExample(
                 title="The classifier returns a named lane enum",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/voice_canary.py",
-                        "from enum import StrEnum\n\nclass CanaryLane(StrEnum):\n"
-                        '    SLOW = "slow"\n    FAST = "fast"\n    CUSTOM = "custom"\n\n'
-                        "def classify_canary_lane(provider: str, custom: bool) -> CanaryLane:\n"
-                        "    if custom:\n        return CanaryLane.CUSTOM\n"
-                        '    if provider == "fast-provider":\n        return CanaryLane.FAST\n'
-                        "    return CanaryLane.SLOW\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/voice_canary.py"),
+                files={
+                    "app/voice_canary.py": "from enum import StrEnum\n\nclass CanaryLane(StrEnum):\n"
+                    '    SLOW = "slow"\n    FAST = "fast"\n    CUSTOM = "custom"\n\n'
+                    "def classify_canary_lane(provider: str, custom: bool) -> CanaryLane:\n"
+                    "    if custom:\n        return CanaryLane.CUSTOM\n"
+                    '    if provider == "fast-provider":\n        return CanaryLane.FAST\n'
+                    "    return CanaryLane.SLOW\n"
+                },
+                focus_path="app/voice_canary.py",
                 expected_count=0,
                 public=True,
                 scenario="literal-return",
             ),
-            RuleExample(
-                example_id="raw-string-choice-field",
+            "raw-string-choice-field": RuleExample(
                 title="String field backed by a closed choice collection",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/order.py",
-                        'class Order:\n    statuses = ("pending", "shipped")\n    status: str = "pending"\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/order.py"),
+                files={
+                    "app/order.py": 'class Order:\n    statuses = ("pending", "shipped")\n    status: str = "pending"\n'
+                },
+                focus_path="app/order.py",
                 expected_count=1,
                 public=True,
                 scenario="choice-field",
             ),
-            RuleExample(
-                example_id="string-enum-field",
+            "string-enum-field": RuleExample(
                 title="Closed domain represented by a string enum",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/order.py",
-                        'from enum import StrEnum\n\nclass Status(StrEnum):\n    PENDING = "pending"\n    SHIPPED = "shipped"\n\nclass Order:\n    status: Status = Status.PENDING\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/order.py"),
+                files={
+                    "app/order.py": 'from enum import StrEnum\n\nclass Status(StrEnum):\n    PENDING = "pending"\n    SHIPPED = "shipped"\n\nclass Order:\n    status: Status = Status.PENDING\n'
+                },
+                focus_path="app/order.py",
                 expected_count=0,
                 public=True,
                 scenario="choice-field",
             ),
-            RuleExample(
-                example_id="rejecting-string-dispatch",
+            "rejecting-string-dispatch": RuleExample(
                 title="Dispatch rejects every unlisted string",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/render.py",
-                        "def render(kind: str) -> str:\n"
-                        "    match kind:\n"
-                        '        case "text":\n'
-                        '            return "Text"\n'
-                        '        case "image":\n'
-                        '            return "Image"\n'
-                        "        case _:\n"
-                        '            raise ValueError("unsupported kind")\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/render.py"),
+                files={
+                    "app/render.py": "def render(kind: str) -> str:\n"
+                    "    match kind:\n"
+                    '        case "text":\n'
+                    '            return "Text"\n'
+                    '        case "image":\n'
+                    '            return "Image"\n'
+                    "        case _:\n"
+                    '            raise ValueError("unsupported kind")\n'
+                },
+                focus_path="app/render.py",
                 expected_count=1,
                 public=True,
                 scenario="rejecting-dispatch",
             ),
-            RuleExample(
-                example_id="open-string-dispatch",
+            "open-string-dispatch": RuleExample(
                 title="Dispatch forwards unlisted strings",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/render.py",
-                        "def render(kind: str) -> str:\n"
-                        '    if kind == "text":\n'
-                        '        return "Text"\n'
-                        '    if kind == "image":\n'
-                        '        return "Image"\n'
-                        "    return render_plugin(kind)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/render.py"),
+                files={
+                    "app/render.py": "def render(kind: str) -> str:\n"
+                    '    if kind == "text":\n'
+                    '        return "Text"\n'
+                    '    if kind == "image":\n'
+                    '        return "Image"\n'
+                    "    return render_plugin(kind)\n"
+                },
+                focus_path="app/render.py",
                 expected_count=0,
                 public=True,
                 scenario="rejecting-dispatch",
             ),
-            RuleExample(
-                example_id="generic-string-binding",
+            "generic-string-binding": RuleExample(
                 scenario="provider-identity",
                 title="A generic parameter does not become the builtin string type",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py", "class Order[str]:\n    statuses = ('pending', 'shipped')\n    status: str\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": "class Order[str]:\n    statuses = ('pending', 'shipped')\n    status: str\n"},
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="generic-builtin-string",
+            "generic-builtin-string": RuleExample(
                 scenario="provider-identity",
                 title="An unrelated generic parameter preserves the builtin string field",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py", "class Order[T]:\n    statuses = ('pending', 'shipped')\n    status: str\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": "class Order[T]:\n    statuses = ('pending', 'shipped')\n    status: str\n"},
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="compared-record-field",
+            "compared-record-field": RuleExample(
                 scenario="compared-record-field",
                 title="A string field is compared with fixed tokens in several functions",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/render.py",
-                        "class Frame:\n    interpolation: str\n"
-                        "def holds(frame: Frame) -> bool:\n    return frame.interpolation == 'hold'\n"
-                        "def eases(frame: Frame) -> bool:\n    return frame.interpolation == 'cubic'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/render.py"),
+                files={
+                    "app/render.py": "class Frame:\n    interpolation: str\n"
+                    "def holds(frame: Frame) -> bool:\n    return frame.interpolation == 'hold'\n"
+                    "def eases(frame: Frame) -> bool:\n    return frame.interpolation == 'cubic'\n"
+                },
+                focus_path="app/render.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="named-record-field",
+            "named-record-field": RuleExample(
                 scenario="compared-record-field",
                 title="A named field domain preserves the choices",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/render.py",
-                        "from typing import Literal\ntype Interpolation = Literal['hold', 'cubic']\n"
-                        "class Frame:\n    interpolation: Interpolation\n"
-                        "def holds(frame: Frame) -> bool:\n    return frame.interpolation == 'hold'\n"
-                        "def eases(frame: Frame) -> bool:\n    return frame.interpolation == 'cubic'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/render.py"),
+                files={
+                    "app/render.py": "from typing import Literal\ntype Interpolation = Literal['hold', 'cubic']\n"
+                    "class Frame:\n    interpolation: Interpolation\n"
+                    "def holds(frame: Frame) -> bool:\n    return frame.interpolation == 'hold'\n"
+                    "def eases(frame: Frame) -> bool:\n    return frame.interpolation == 'cubic'\n"
+                },
+                focus_path="app/render.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -1,16 +1,13 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Mapping
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -25,6 +22,7 @@ from sarj_python_lint.rules._namespace_access import dynamic_namespace_access
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -91,82 +89,56 @@ class NoAnyMappingTypes(Rule):
             "Proven override method signatures and direct BaseModel.model_dump return contracts are excluded; local annotations, casts and TypeAdapter targets remain checked.",
             "Ambiguous type-import origins, attribute mutations, escaped canonical type namespaces and dynamic namespace access cause conservative file abstention.",
         ),
-        examples=(
-            RuleExample(
-                example_id="safe-autofix",
+        examples={
+            "safe-autofix": RuleExample(
                 title="Retain an unused private mapping parameter as opaque objects",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "from collections.abc import Mapping\nfrom typing import Any\ndef identity(value: Any) -> Any:\n    return value\ndef outer() -> int:\n    def _accept(payload: Mapping[str, Any]) -> int:\n        return 1\n    return _accept({'key': 1})\n",
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "from collections.abc import Mapping\nfrom typing import Any\ndef identity(value: Any) -> Any:\n    return value\ndef outer() -> int:\n    def _accept(payload: Mapping[str, object]) -> int:\n        return 1\n    return _accept({'key': 1})\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "from collections.abc import Mapping\nfrom typing import Any\ndef identity(value: Any) -> Any:\n    return value\ndef outer() -> int:\n    def _accept(payload: Mapping[str, Any]) -> int:\n        return 1\n    return _accept({'key': 1})\n"
+                },
+                fixed_files={
+                    "app/service.py": "from collections.abc import Mapping\nfrom typing import Any\ndef identity(value: Any) -> Any:\n    return value\ndef outer() -> int:\n    def _accept(payload: Mapping[str, object]) -> int:\n        return 1\n    return _accept({'key': 1})\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
             ),
-            RuleExample(
-                example_id="any-valued-mapping-annotation",
+            "any-valued-mapping-annotation": RuleExample(
                 title="An Any-valued mapping erases the record schema",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/offers.py", "from typing import Any\ndef details() -> dict[str, Any]: ...\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("app/offers.py"),
+                files={"app/offers.py": "from typing import Any\ndef details() -> dict[str, Any]: ...\n"},
+                focus_path="app/offers.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="typed-dictionary-annotation",
+            "typed-dictionary-annotation": RuleExample(
                 title="A TypedDict preserves the record schema",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/offers.py",
-                        "from typing import TypedDict\nclass OfferDetails(TypedDict):\n    id: str\ndef details() -> OfferDetails: ...\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/offers.py"),
+                files={
+                    "app/offers.py": "from typing import TypedDict\nclass OfferDetails(TypedDict):\n    id: str\ndef details() -> OfferDetails: ...\n"
+                },
+                focus_path="app/offers.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="generic-any-binding",
+            "generic-any-binding": RuleExample(
                 scenario="provider-identity",
                 title="A generic parameter named Any keeps its own identity",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py", "from typing import Any\nclass Rows[Any]:\n    rows: dict[str, Any]\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": "from typing import Any\nclass Rows[Any]:\n    rows: dict[str, Any]\n"},
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="generic-typing-any",
+            "generic-typing-any": RuleExample(
                 scenario="provider-identity",
                 title="An unrelated generic parameter preserves actual Any erasure",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py", "from typing import Any\nclass Rows[T]:\n    rows: dict[str, Any]\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": "from typing import Any\nclass Rows[T]:\n    rows: dict[str, Any]\n"},
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

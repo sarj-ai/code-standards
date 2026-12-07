@@ -16,11 +16,11 @@ def _check(source: str, path: str = "app/models.py") -> list[Diagnostic]:
 
 @pytest.mark.parametrize(
     "example",
-    NoAnyMappingTypes.public_examples(),
-    ids=[example.example_id for example in NoAnyMappingTypes.public_examples()],
+    tuple(NoAnyMappingTypes.public_examples().values()),
+    ids=tuple(NoAnyMappingTypes.public_examples()),
 )
 def test_public_examples_are_executable(example: RuleExample) -> None:
-    assert len(_check(example.focus_file.source, str(example.focus_file.path))) == example.expected_count
+    assert len(_check(example.focus_source, str(example.focus_path))) == example.expected_count
 
 
 @pytest.mark.parametrize(

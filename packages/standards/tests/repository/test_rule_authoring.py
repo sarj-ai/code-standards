@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import importlib
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import shutil
 import sys
 from types import ModuleType
@@ -11,7 +11,7 @@ import pytest
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.no_dunder_all import NoDunderAll
 from sarj_python_lint.rules.redundant_module_docstring import RedundantModuleDocstring
-from sarj_rule_contracts import ExampleFile, ExpectedOutcome, RuleExample
+from sarj_rule_contracts import ExpectedOutcome, RuleExample
 from sarj_rule_contracts.examples import ExampleFinding, verify_examples, verify_native_rule
 from sarj_sql_lint.rules.prefer_text_over_varchar import PreferTextOverVarchar
 
@@ -381,11 +381,10 @@ def test_dummy_rule_from_scaffold_through_owning_analyzer(
 
 
 def test_multifile_examples_refresh_generated_classification_between_cases() -> None:
-    focus = PurePosixPath("client/models/app.py")
-    source = ExampleFile(focus, "__all__ = ['value']\nvalue = 1\n")
-    examples = tuple(
-        RuleExample(
-            example_id=label,
+    focus = "client/models/app.py"
+    source = {focus: "__all__ = ['value']\nvalue = 1\n"}
+    examples = {
+        label: RuleExample(
             title=label,
             outcome=ExpectedOutcome.MATCH if count else ExpectedOutcome.NO_MATCH,
             files=files,
@@ -394,16 +393,11 @@ def test_multifile_examples_refresh_generated_classification_between_cases() -> 
             public=public,
         )
         for label, files, count, public in (
-            ("first-source", (source,), 1, True),
-            (
-                "generated-source",
-                (source, ExampleFile(PurePosixPath("client/codegen.yml"), "generator: fixture\n")),
-                0,
-                True,
-            ),
-            ("fresh-source", (source,), 1, False),
+            ("first-source", source, 1, True),
+            ("generated-source", {**source, "client/codegen.yml": "generator: fixture\n"}, 0, True),
+            ("fresh-source", source, 1, False),
         )
-    )
+    }
 
     def run(_root: Path, path: Path) -> list[ExampleFinding]:
         return [ExampleFinding(d.path, d.line, d.col, d.code) for d in analyze(["no-dunder-all"], [path])]

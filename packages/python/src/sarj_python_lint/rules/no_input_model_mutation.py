@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -38,80 +36,60 @@ class NoInputModelMutation(ProjectRule):
             "Recursive or deeply nested annotation traversal is bounded. Constructor argument aliases are not propagated through potentially custom validation.",
             "Builtin list/dict/set mutators require a known container shape. Generated/vendor sources are excluded; maintained tests are checked. No automatic copying or validation rewrite is offered.",
         ),
-        examples=(
-            RuleExample(
-                example_id="input-field-write",
+        examples={
+            "input-field-write": RuleExample(
                 title="A transformation changes its caller's model",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/records.py",
-                        "from pydantic import BaseModel\nclass Record(BaseModel):\n    name: str\ndef rename(record: Record):\n    record.name = 'new'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/records.py"),
+                files={
+                    "app/records.py": "from pydantic import BaseModel\nclass Record(BaseModel):\n    name: str\ndef rename(record: Record):\n    record.name = 'new'\n"
+                },
+                focus_path="app/records.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="copied-list-shares-models",
+            "copied-list-shares-models": RuleExample(
                 title="Copying a list retains its model elements",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/records.py",
-                        "from pydantic import BaseModel\nclass Record(BaseModel):\n    name: str\ndef rename(records: list[Record]):\n    copied = list(records)\n    for record in copied:\n        record.name = 'new'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/records.py"),
+                files={
+                    "app/records.py": "from pydantic import BaseModel\nclass Record(BaseModel):\n    name: str\ndef rename(records: list[Record]):\n    copied = list(records)\n    for record in copied:\n        record.name = 'new'\n"
+                },
+                focus_path="app/records.py",
                 expected_count=1,
                 public=False,
             ),
-            RuleExample(
-                example_id="shallow-model-shares-child",
+            "shallow-model-shares-child": RuleExample(
                 title="A shallow model copy shares a nested model",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/records.py",
-                        "from pydantic import BaseModel\nclass Attachment(BaseModel):\n    url: str\nclass Record(BaseModel):\n    attachment: Attachment\ndef sign(record: Record):\n    copied = record.model_copy()\n    copied.attachment.url = 'signed'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/records.py"),
+                files={
+                    "app/records.py": "from pydantic import BaseModel\nclass Attachment(BaseModel):\n    url: str\nclass Record(BaseModel):\n    attachment: Attachment\ndef sign(record: Record):\n    copied = record.model_copy()\n    copied.attachment.url = 'signed'\n"
+                },
+                focus_path="app/records.py",
                 expected_count=1,
                 public=True,
                 scenario="nested-copy",
             ),
-            RuleExample(
-                example_id="returned-replacement",
+            "returned-replacement": RuleExample(
                 title="Return a trusted replacement",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/records.py",
-                        "from pydantic import BaseModel\nclass Record(BaseModel):\n    name: str\ndef rename(record: Record):\n    return record.model_copy(update={'name': 'new'})\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/records.py"),
+                files={
+                    "app/records.py": "from pydantic import BaseModel\nclass Record(BaseModel):\n    name: str\ndef rename(record: Record):\n    return record.model_copy(update={'name': 'new'})\n"
+                },
+                focus_path="app/records.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="copy-changed-ancestors",
+            "copy-changed-ancestors": RuleExample(
                 title="Replace the nested value and its parent",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/records.py",
-                        "from pydantic import BaseModel\nclass Attachment(BaseModel):\n    url: str\nclass Record(BaseModel):\n    attachment: Attachment\ndef sign(record: Record):\n    attachment = record.attachment.model_copy(update={'url': 'signed'})\n    return record.model_copy(update={'attachment': attachment})\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/records.py"),
+                files={
+                    "app/records.py": "from pydantic import BaseModel\nclass Attachment(BaseModel):\n    url: str\nclass Record(BaseModel):\n    attachment: Attachment\ndef sign(record: Record):\n    attachment = record.attachment.model_copy(update={'url': 'signed'})\n    return record.model_copy(update={'attachment': attachment})\n"
+                },
+                focus_path="app/records.py",
                 expected_count=0,
                 public=True,
                 scenario="nested-copy",
             ),
-        ),
+        },
     )
     description = documentation.summary
 

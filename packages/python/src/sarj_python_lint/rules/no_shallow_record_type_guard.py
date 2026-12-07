@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -74,46 +72,42 @@ class NoShallowRecordTypeGuard(Rule):
             "Constrained input types, public overload contracts, content validators and helpers are not inferred. This rule proves missing shape; it does not claim that key presence alone validates field contents.",
             "Authored tests remain checked; generated and vendor files are excluded. No autofix invents validation or changes narrowing at callers.",
         ),
-        examples=(
-            RuleExample(
-                example_id="unchecked-required-key",
+        examples={
+            "unchecked-required-key": RuleExample(
                 title="A dictionary check does not prove a required key",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/guards.py", _BAD),),
-                focus_path=PurePosixPath("app/guards.py"),
+                files={"app/guards.py": _BAD},
+                focus_path="app/guards.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="honest-container-contract",
+            "honest-container-contract": RuleExample(
                 title="Unchecked contents retain a container contract",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/guards.py", _GOOD),),
-                focus_path=PurePosixPath("app/guards.py"),
+                files={"app/guards.py": _GOOD},
+                focus_path="app/guards.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="unchecked-named-attribute",
+            "unchecked-named-attribute": RuleExample(
                 scenario="named-tuple-shape",
                 title="Tuple membership does not establish a named record",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/guards.py", _NAMED),),
-                focus_path=PurePosixPath("app/guards.py"),
+                files={"app/guards.py": _NAMED},
+                focus_path="app/guards.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="nominal-named-tuple-membership",
+            "nominal-named-tuple-membership": RuleExample(
                 scenario="named-tuple-shape",
                 title="Check the actual named tuple class for nominal membership",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/guards.py", _NAMED.replace("value, tuple", "value, Payload")),),
-                focus_path=PurePosixPath("app/guards.py"),
+                files={"app/guards.py": _NAMED.replace("value, tuple", "value, Payload")},
+                focus_path="app/guards.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -12,18 +12,16 @@ def _check(source: str):
     return PreferWalrusAwaitedNoneGuard().check(Path("service.py"), textwrap.dedent(source))
 
 
-def _example_id(example: RuleExample) -> str:
-    return example.example_id
-
-
 @pytest.mark.parametrize(
     "example",
-    PreferWalrusAwaitedNoneGuard.public_examples(),
-    ids=_example_id,
+    tuple(PreferWalrusAwaitedNoneGuard.public_examples().values()),
+    ids=tuple(PreferWalrusAwaitedNoneGuard.public_examples()),
 )
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(PreferWalrusAwaitedNoneGuard().check(Path(focus.path), focus.source)) == example.expected_count
+    assert (
+        len(PreferWalrusAwaitedNoneGuard().check(Path(example.focus_path), example.focus_source))
+        == example.expected_count
+    )
 
 
 def test_flags_compact_awaited_none_guard() -> None:

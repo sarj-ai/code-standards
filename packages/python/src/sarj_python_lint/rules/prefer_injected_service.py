@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -57,26 +55,24 @@ class PreferInjectedService(ProjectRule):
             "Inherited implementations, decorated methods, class-level state or descriptors, resource lifecycles, generators, instance-field reassignment, expanded arguments, reexports, unknown constructors and ambiguous bindings abstain. Local construction followed by later local-variable use is not inferred.",
             "Source inspection cannot establish every ownership or lifetime requirement. Review warning findings before changing composition; no automatic rewrite is offered.",
         ),
-        examples=(
-            RuleExample(
-                example_id="constructs-service-during-operation",
+        examples={
+            "constructs-service-during-operation": RuleExample(
                 title="The consumer hardwires a collaborator using an existing dependency",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/service.py", _BAD),),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": _BAD},
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="injects-composed-service",
+            "injects-composed-service": RuleExample(
                 title="The composition boundary supplies the collaborator",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/service.py", _GOOD),),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": _GOOD},
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

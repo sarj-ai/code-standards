@@ -3,13 +3,11 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 import math
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -77,26 +75,24 @@ class NanHiddenByBuiltinMin(Rule):
             "Requires a finite-capable first operand and a distinct later NaN-capable origin. Integer-only inputs, repeated aliases of the same floating origin, a known NaN first operand, custom key/comparators, mutation/escape and unknown numeric types abstain.",
             "Any preceding finiteness check in the same function causes abstention rather than attempting arbitrary validator/control-flow equivalence. Dynamic namespaces, import mutations/escapes, test and generated files are excluded. The warning concerns an ineffective finiteness subcheck; it does not prove every other acceptance condition is satisfiable. Control-transferring enclosing finalizers abstain. There is no automatic rewrite or rule against deliberate NaN-ignoring APIs.",
         ),
-        examples=(
-            RuleExample(
-                example_id="nan-hidden-before-finite-check",
+        examples={
+            "nan-hidden-before-finite-check": RuleExample(
                 title="Do not validate only the reduced value",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/export_validation.py", _BAD),),
-                focus_path=PurePosixPath("app/export_validation.py"),
+                files={"app/export_validation.py": _BAD},
+                focus_path="app/export_validation.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="candidates-checked-first",
+            "candidates-checked-first": RuleExample(
                 title="Validate each floating candidate",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/export_validation.py", _GOOD),),
-                focus_path=PurePosixPath("app/export_validation.py"),
+                files={"app/export_validation.py": _GOOD},
+                focus_path="app/export_validation.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

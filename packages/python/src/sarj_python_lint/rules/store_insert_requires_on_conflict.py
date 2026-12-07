@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -89,38 +87,30 @@ class StoreInsertRequiresOnConflict(Rule):
             "Dynamic SQL policy composition and ordinary create, seed, migration, schedule, and upsert methods are excluded.",
             "Target AS aliases and OVERRIDING clauses preserve INSERT detection. Conflict detection remains lexical within one SQL statement; per-CTE ownership is not established by this embedded-SQL rule.",
         ),
-        examples=(
-            RuleExample(
-                example_id="insert-without-duplicate-policy",
+        examples={
+            "insert-without-duplicate-policy": RuleExample(
                 title="Replay-named store callable omits duplicate behavior",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/task_store.py",
-                        "def ensure_task(cursor, task_id):\n"
-                        '    cursor.execute("INSERT INTO task (id) VALUES (%s)", (task_id,))\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/task_store.py"),
+                files={
+                    "app/task_store.py": "def ensure_task(cursor, task_id):\n"
+                    '    cursor.execute("INSERT INTO task (id) VALUES (%s)", (task_id,))\n'
+                },
+                focus_path="app/task_store.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="insert-with-duplicate-policy",
+            "insert-with-duplicate-policy": RuleExample(
                 title="Replay-named store callable declares duplicate behavior",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/task_store.py",
-                        "def ensure_task(cursor, task_id):\n"
-                        '    cursor.execute("INSERT INTO task (id) VALUES (%s) ON CONFLICT DO NOTHING", (task_id,))\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/task_store.py"),
+                files={
+                    "app/task_store.py": "def ensure_task(cursor, task_id):\n"
+                    '    cursor.execute("INSERT INTO task (id) VALUES (%s) ON CONFLICT DO NOTHING", (task_id,))\n'
+                },
+                focus_path="app/task_store.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

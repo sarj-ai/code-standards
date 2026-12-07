@@ -2,11 +2,9 @@ from __future__ import annotations
 
 import ast
 from collections import Counter
-from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from functools import cached_property
 from itertools import chain
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, ClassVar, Literal, TypeGuard, final, override
 
@@ -14,7 +12,6 @@ from sarj_python_lint._source import symbol_prefilter_source
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -29,17 +26,18 @@ from sarj_python_lint.rules._ast_index import nodes, parent_map, walk as walk_as
 from sarj_python_lint.rules._declared_contracts import MODEL_BASES, SETTINGS_BASES, DeclaredClass, DeclaredContracts
 from sarj_python_lint.rules._imports import ABC_SOURCES
 from sarj_python_lint.rules._inherited_contract import inherited_contract
-from sarj_python_lint.rules._literal_domains import StringDomain
 from sarj_python_lint.rules._nominal_project import NominalSource
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._ast_index import NodeIndex
     from sarj_python_lint.rules._imports import ImportIndex
+    from sarj_python_lint.rules._literal_domains import StringDomain
     from sarj_python_lint.rules._project_index import NominalType
 
 
@@ -227,253 +225,191 @@ class PreferNominalIdTypes(ProjectRule):
             "Fields of Pydantic models, dataclasses, NamedTuples and TypedDicts are errors when their bare str, int or UUID annotation erases a project type for that field name: a NewType, or an Annotated alias with a validator or pattern, whose snake-case name equals the field name, or else the one such type that other fields and parameters of that exact name already use when both names end in the same two role tokens. The index spans every analyzed project module; test and script modules neither declare nor use project types, ambiguous names abstain, and settings models, test and script code and fields already reported for another reason are skipped. Scripts often mirror third-party payloads whose ids only share a name with a project type, such as an identity provider's connector_id. Length- or range-only aliases are refinements, not identities, and do not count.",
             "A NewType over str leaves the JSON schema and accepted wire values unchanged, so models that mirror LLM structured output or an external payload still use the nominal type. A validating alias such as a normalizing phone-number type changes the input a field accepts; that is the intent, but it is a behaviour change, so there is no automatic rewrite.",
         ),
-        examples=(
-            RuleExample(
-                example_id="project-nominal-field",
+        examples={
+            "project-nominal-field": RuleExample(
                 scenario="project-nominal-field",
                 title="A message field erases the project's trunk identifier type",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/message.py",
-                        "from typing import NewType\nfrom pydantic import BaseModel\nSipTrunkId = NewType('SipTrunkId', str)\n"
-                        "class RunOutboundTestMessage(BaseModel):\n    sip_trunk_id: str | None = None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/message.py"),
+                files={
+                    "app/message.py": "from typing import NewType\nfrom pydantic import BaseModel\nSipTrunkId = NewType('SipTrunkId', str)\n"
+                    "class RunOutboundTestMessage(BaseModel):\n    sip_trunk_id: str | None = None\n"
+                },
+                focus_path="app/message.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="project-nominal-field-typed",
+            "project-nominal-field-typed": RuleExample(
                 scenario="project-nominal-field",
                 title="The message field keeps the trunk identifier type",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/message.py",
-                        "from typing import NewType\nfrom pydantic import BaseModel\nSipTrunkId = NewType('SipTrunkId', str)\n"
-                        "class RunOutboundTestMessage(BaseModel):\n    sip_trunk_id: SipTrunkId | None = None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/message.py"),
+                files={
+                    "app/message.py": "from typing import NewType\nfrom pydantic import BaseModel\nSipTrunkId = NewType('SipTrunkId', str)\n"
+                    "class RunOutboundTestMessage(BaseModel):\n    sip_trunk_id: SipTrunkId | None = None\n"
+                },
+                focus_path="app/message.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="erased-domain-argument",
+            "erased-domain-argument": RuleExample(
                 scenario="domain-flow",
                 title="A caller retains the established domain",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "from typing import Literal\nEnvironment = Literal['sandbox', 'live']\ndef save(environment: Environment) -> None: ...\ndef run(value: str) -> None:\n    save(value)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "from typing import Literal\nEnvironment = Literal['sandbox', 'live']\ndef save(environment: Environment) -> None: ...\ndef run(value: str) -> None:\n    save(value)\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="preserved-domain-argument",
+            "preserved-domain-argument": RuleExample(
                 scenario="domain-flow",
                 title="A typed caller preserves the closed domain",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "from typing import Literal\nEnvironment = Literal['sandbox', 'live']\ndef save(environment: Environment) -> None: ...\ndef run(value: Environment) -> None:\n    save(value)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "from typing import Literal\nEnvironment = Literal['sandbox', 'live']\ndef save(environment: Environment) -> None: ...\ndef run(value: Environment) -> None:\n    save(value)\n"
+                },
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="established-string-domain",
+            "established-string-domain": RuleExample(
                 scenario="canonical-role",
                 title="A matching string role preserves its declared domain",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "from enum import StrEnum\n"
-                        "class DeliveryMode(StrEnum):\n"
-                        "    IMMEDIATE = 'immediate'\n"
-                        "    SCHEDULED = 'scheduled'\n"
-                        "def dispatch(delivery_mode: str | None) -> None: ...\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "from enum import StrEnum\n"
+                    "class DeliveryMode(StrEnum):\n"
+                    "    IMMEDIATE = 'immediate'\n"
+                    "    SCHEDULED = 'scheduled'\n"
+                    "def dispatch(delivery_mode: str | None) -> None: ...\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="preserved-string-domain",
+            "preserved-string-domain": RuleExample(
                 scenario="canonical-role",
                 title="A typed parameter keeps the declared string domain",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "from typing import Literal\n"
-                        "type DeliveryMode = Literal['immediate', 'scheduled']\n"
-                        "def dispatch(delivery_mode: DeliveryMode | None) -> None: ...\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "from typing import Literal\n"
+                    "type DeliveryMode = Literal['immediate', 'scheduled']\n"
+                    "def dispatch(delivery_mode: DeliveryMode | None) -> None: ...\n"
+                },
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="owned-abstract-contract-id-roles",
+            "owned-abstract-contract-id-roles": RuleExample(
                 scenario="owned-contract",
                 title="Abstract contracts declare their own nominal ID boundary",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/contracts.py",
-                        "from abc import ABC, abstractmethod\n"
-                        "class FilePort(ABC):\n"
-                        "    @abstractmethod\n"
-                        "    def move(self, file_id: str, folder_id: str) -> None: ...\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/contracts.py"),
+                files={
+                    "app/contracts.py": "from abc import ABC, abstractmethod\n"
+                    "class FilePort(ABC):\n"
+                    "    @abstractmethod\n"
+                    "    def move(self, file_id: str, folder_id: str) -> None: ...\n"
+                },
+                focus_path="app/contracts.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="owned-abstract-contract-nominal-ids",
+            "owned-abstract-contract-nominal-ids": RuleExample(
                 scenario="owned-contract",
                 title="Abstract contracts use distinct domain identifiers",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/contracts.py",
-                        "from abc import ABC, abstractmethod\n"
-                        "from typing import NewType\n"
-                        "FileId = NewType('FileId', str)\n"
-                        "FolderId = NewType('FolderId', str)\n"
-                        "class FilePort(ABC):\n"
-                        "    @abstractmethod\n"
-                        "    def move(self, file_id: FileId, folder_id: FolderId) -> None: ...\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/contracts.py"),
+                files={
+                    "app/contracts.py": "from abc import ABC, abstractmethod\n"
+                    "from typing import NewType\n"
+                    "FileId = NewType('FileId', str)\n"
+                    "FolderId = NewType('FolderId', str)\n"
+                    "class FilePort(ABC):\n"
+                    "    @abstractmethod\n"
+                    "    def move(self, file_id: FileId, folder_id: FolderId) -> None: ...\n"
+                },
+                focus_path="app/contracts.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="swappable-primitive-id-roles",
+            "swappable-primitive-id-roles": RuleExample(
                 title="Two domain ID roles share the same primitive carrier",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/services/files.py",
-                        "def move(file_id: str, parent_folder_id: str) -> None: ...\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/services/files.py"),
+                files={"app/services/files.py": "def move(file_id: str, parent_folder_id: str) -> None: ...\n"},
+                focus_path="app/services/files.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="nominal-id-roles",
+            "nominal-id-roles": RuleExample(
                 title="NewType makes the two domain roles distinct",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/services/files.py",
-                        "from typing import NewType\n\n"
-                        "FileId = NewType('FileId', str)\n"
-                        "FolderId = NewType('FolderId', str)\n\n"
-                        "def move(file_id: FileId, parent_folder_id: FolderId) -> None: ...\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/services/files.py"),
+                files={
+                    "app/services/files.py": "from typing import NewType\n\n"
+                    "FileId = NewType('FileId', str)\n"
+                    "FolderId = NewType('FolderId', str)\n\n"
+                    "def move(file_id: FileId, parent_folder_id: FolderId) -> None: ...\n"
+                },
+                focus_path="app/services/files.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="established-single-id-erased",
+            "established-single-id-erased": RuleExample(
                 scenario="established-single-id",
                 title="A single ID retains its established domain type",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/services/files.py",
-                        "from typing import NewType\nFileId = NewType('FileId', str)\n"
-                        "def load(file_id: str) -> None: ...\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/services/files.py"),
+                files={
+                    "app/services/files.py": "from typing import NewType\nFileId = NewType('FileId', str)\n"
+                    "def load(file_id: str) -> None: ...\n"
+                },
+                focus_path="app/services/files.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="established-single-id-preserved",
+            "established-single-id-preserved": RuleExample(
                 scenario="established-single-id",
                 title="The boundary uses the existing nominal ID",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/services/files.py",
-                        "from typing import NewType\nFileId = NewType('FileId', str)\n"
-                        "def load(file_id: FileId) -> None: ...\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/services/files.py"),
+                files={
+                    "app/services/files.py": "from typing import NewType\nFileId = NewType('FileId', str)\n"
+                    "def load(file_id: FileId) -> None: ...\n"
+                },
+                focus_path="app/services/files.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="native-canonical-factory",
+            "native-canonical-factory": RuleExample(
                 scenario="native-symbol-binding",
                 title="A normalized canonical NewType proves domain roles",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "import typing\nRoomName = typing.ＮｅｗＴｙｐｅ('RoomName', str)\nCallId = typing.ＮｅｗＴｙｐｅ('CallId', str)\ndef record(room_name: str, call_id: str) -> None: ...\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "import typing\nRoomName = typing.ＮｅｗＴｙｐｅ('RoomName', str)\nCallId = typing.ＮｅｗＴｙｐｅ('CallId', str)\ndef record(room_name: str, call_id: str) -> None: ...\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
                 public=False,
             ),
-            RuleExample(
-                example_id="native-factory-data",
+            "native-factory-data": RuleExample(
                 scenario="native-symbol-binding",
                 title="Factory spelling in data does not prove identity",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "RoomName = 'ＮｅｗＴｙｐｅ'\ndef record(room_name: str, call_id: str) -> None: ...\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "RoomName = 'ＮｅｗＴｙｐｅ'\ndef record(room_name: str, call_id: str) -> None: ...\n"
+                },
+                focus_path="app/service.py",
                 expected_count=0,
                 public=False,
             ),
-            RuleExample(
-                example_id="escaped-canonical-provider",
+            "escaped-canonical-provider": RuleExample(
                 scenario="provider-identity",
                 title="An escaped factory namespace does not establish canonical domain roles",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "import typing\ndef replace(namespace):\n    namespace.NewType = lambda name, value: value\nreplace(typing)\nRoomName = typing.NewType('RoomName', str)\nCallId = typing.NewType('CallId', str)\ndef record(room_name: str, call_id: str) -> None: ...\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "import typing\ndef replace(namespace):\n    namespace.NewType = lambda name, value: value\nreplace(typing)\nRoomName = typing.NewType('RoomName', str)\nCallId = typing.NewType('CallId', str)\ndef record(room_name: str, call_id: str) -> None: ...\n"
+                },
+                focus_path="app/service.py",
                 expected_count=0,
                 public=False,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

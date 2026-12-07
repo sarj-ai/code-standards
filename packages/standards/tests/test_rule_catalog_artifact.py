@@ -99,10 +99,7 @@ def test_typescript_projection_accepts_the_closed_public_shape() -> None:
 
     assert spec.key == "oxlint:sample-rule"
     assert spec.default_level.value == "warning"
-    assert tuple(example.example_id for example in spec.examples) == (
-        "rejected",
-        "accepted",
-    )
+    assert tuple(spec.examples) == ("rejected", "accepted")
 
 
 def test_typescript_projection_rejects_unknown_rule_fields() -> None:
@@ -305,6 +302,9 @@ def test_typescript_example_setup_round_trips_through_public_catalog() -> None:
         ("installedDependencies", [{"module": "zod", "version": "4.6.5", "extra": True}]),
         ("installedDependencies", [{"module": "../zod", "version": "4.6.5"}]),
         ("installedDependencies", [{"module": "zod", "version": "^4.6.5"}]),
+        ("installedDependencies", [{"module": "zod", "version": "4.6.5"}, {"module": "zod", "version": "4.6.6"}]),
+        ("files", [{"path": "src/input.ts", "source": "let a = 1;\n"}, {"path": "src/input.ts", "source": "let b;\n"}]),
+        ("id", "accepted"),
     ],
 )
 def test_typescript_example_setup_rejects_malformed_metadata(field: str, value: JsonValue) -> None:

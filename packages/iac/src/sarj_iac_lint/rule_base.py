@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from pathlib import Path
 import re
 from typing import TYPE_CHECKING, ClassVar
 
@@ -10,7 +9,6 @@ from sarj_rule_contracts import (
     AutofixPolicy as AutofixPolicy,
     DefaultLevel as DefaultLevel,
     DiagnosticSeverity as DiagnosticSeverity,
-    ExampleFile as ExampleFile,
     ExampleOutcome as ExampleOutcome,
     NativeRuleSpec as NativeRuleSpec,
     RuleCategory as RuleCategory,
@@ -24,6 +22,7 @@ from sarj_iac_lint._hcl import suppression_comment_lines
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
+    from pathlib import Path
 
 
 _SARJ_NOQA_RE = re.compile(
@@ -117,6 +116,6 @@ class Rule(ABC):
         )
 
     @classmethod
-    def public_examples(cls) -> tuple[RuleExample, ...]:
+    def public_examples(cls) -> Mapping[str, RuleExample]:
         spec = cls.native_spec()
-        return () if spec is None else spec.public_examples
+        return {} if spec is None else spec.public_examples

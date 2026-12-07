@@ -2,14 +2,13 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     DiagnosticSeverity,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -112,42 +111,32 @@ class PreferNamedtupleOverTupleReturn(Rule):
             "Public methods on classes with explicit bases, dunder methods and `@override` methods are excluded as inherited contracts. Private helpers on subclasses remain eligible unless a base class in the same module declares the same name.",
             "Fixed tuples nested in proven container, union, Callable and local-alias type arguments of parameters, returns and annotated variables or fields are warnings. Arguments of other generics (for example array shape parameters) and returns of functions passed as `key=` callables are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="positional-public-return",
+        examples={
+            "positional-public-return": RuleExample(
                 title="Public function returns a positional record",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/profile.py",
-                        "def load_profile() -> tuple[str, int, bool]:\n    return 'Ada', 42, True\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/profile.py"),
+                files={"app/profile.py": "def load_profile() -> tuple[str, int, bool]:\n    return 'Ada', 42, True\n"},
+                focus_path="app/profile.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="named-public-return",
+            "named-public-return": RuleExample(
                 title="Public function returns a tuple-compatible named record",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/profile.py",
-                        "from typing import NamedTuple\n\n"
-                        "class Profile(NamedTuple):\n"
-                        "    name: str\n"
-                        "    age: int\n"
-                        "    active: bool\n\n"
-                        "def load_profile() -> Profile:\n"
-                        "    return Profile(name='Ada', age=42, active=True)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/profile.py"),
+                files={
+                    "app/profile.py": "from typing import NamedTuple\n\n"
+                    "class Profile(NamedTuple):\n"
+                    "    name: str\n"
+                    "    age: int\n"
+                    "    active: bool\n\n"
+                    "def load_profile() -> Profile:\n"
+                    "    return Profile(name='Ada', age=42, active=True)\n"
+                },
+                focus_path="app/profile.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

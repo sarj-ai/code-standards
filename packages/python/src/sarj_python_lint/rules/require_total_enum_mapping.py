@@ -3,14 +3,12 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 from itertools import chain
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -70,42 +68,34 @@ class RequireTotalEnumMapping(ProjectRule):
             "Resolves direct standard enum declarations with static string or integer values, or uniform auto() values, and string Literal domains.",
             "Skips ambiguous declarations, computed or spread keys, mutable or escaping tables, and tables used only for guarded lookups or enumeration. A lookup is guarded when a `match` or exiting `not in` literal-set check on the key parameter covers it, or when a same-function `key in TABLE` test (an `if` body, conditional expression or `and` operand, or an exiting `key not in TABLE` check) on the same table and key dominates it.",
         ),
-        examples=(
-            RuleExample(
-                example_id="missing-acceptance",
+        examples={
+            "missing-acceptance": RuleExample(
                 title="A dispatch table omits an acceptance status",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "case.py",
-                        _EXAMPLE_TYPES
-                        + "STATUS: Final[dict[Acceptance, str]]"
-                        + _EXAMPLE_ENTRIES
-                        + "\ndef status(acceptance: Acceptance) -> str:\n    return STATUS[acceptance]\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("case.py"),
+                files={
+                    "case.py": _EXAMPLE_TYPES
+                    + "STATUS: Final[dict[Acceptance, str]]"
+                    + _EXAMPLE_ENTRIES
+                    + "\ndef status(acceptance: Acceptance) -> str:\n    return STATUS[acceptance]\n"
+                },
+                focus_path="case.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="narrow-acceptance-domain",
+            "narrow-acceptance-domain": RuleExample(
                 title="A Literal alias documents the covered members",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "case.py",
-                        _EXAMPLE_TYPES
-                        + "type AutoAcceptance = Literal[Acceptance.JOINED, Acceptance.MEMBER]\n"
-                        + "STATUS: Final[dict[AutoAcceptance, str]]"
-                        + _EXAMPLE_ENTRIES,
-                    ),
-                ),
-                focus_path=PurePosixPath("case.py"),
+                files={
+                    "case.py": _EXAMPLE_TYPES
+                    + "type AutoAcceptance = Literal[Acceptance.JOINED, Acceptance.MEMBER]\n"
+                    + "STATUS: Final[dict[AutoAcceptance, str]]"
+                    + _EXAMPLE_ENTRIES
+                },
+                focus_path="case.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

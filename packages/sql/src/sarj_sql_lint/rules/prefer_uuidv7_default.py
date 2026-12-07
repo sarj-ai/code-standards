@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -9,7 +8,6 @@ from sarj_sql_lint.rule_base import (
     POSTGRES_IDENTIFIER_CONTINUATION,
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -54,35 +52,26 @@ class PreferUuidv7Default(Rule):
             "uuidv7() requires PostgreSQL 18 or an equivalent extension-provided function.",
             "PostgreSQL gen_random_uuid() and uuid-ossp uuid_generate_v4() are covered.",
         ),
-        examples=(
-            RuleExample(
-                example_id="random-uuid-default",
+        examples={
+            "random-uuid-default": RuleExample(
                 title="Random UUID default",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/001_calls.sql",
-                        "CREATE TABLE call (id UUID PRIMARY KEY DEFAULT gen_random_uuid());\n",  # sarj-noqa: SARJ053 -- documented rejected example
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/001_calls.sql"),
+                files={
+                    "migrations/001_calls.sql": "CREATE TABLE call (id UUID PRIMARY KEY DEFAULT gen_random_uuid());\n",  # sarj-noqa: SARJ053 -- documented rejected example
+                },
+                focus_path="migrations/001_calls.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="time-ordered-uuid-default",
+            "time-ordered-uuid-default": RuleExample(
                 title="Time-ordered UUID default",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/001_calls.sql", "CREATE TABLE call (id UUID PRIMARY KEY DEFAULT uuidv7());\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/001_calls.sql"),
+                files={"migrations/001_calls.sql": "CREATE TABLE call (id UUID PRIMARY KEY DEFAULT uuidv7());\n"},
+                focus_path="migrations/001_calls.sql",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

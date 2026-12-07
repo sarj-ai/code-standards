@@ -4,13 +4,11 @@ import ast
 from collections import defaultdict
 from dataclasses import dataclass
 from itertools import chain
-from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -29,6 +27,7 @@ from sarj_python_lint.rules._test_composition import direct_nodes
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -92,11 +91,15 @@ def verified_email(token: str, transport: Request, audience: str | None) -> str 
     except ValueError:
         return None
 """
-_BAD_OIDC_CLAIMS = _OIDC_IMPORTS + _OIDC_VERIFY + """    if not claims.get("email_verified"):
+_BAD_OIDC_CLAIMS = (
+    _OIDC_IMPORTS
+    + _OIDC_VERIFY
+    + """    if not claims.get("email_verified"):
         return None
     email = claims.get("email")
     return email if isinstance(email, str) else None
 """
+)
 _GOOD_OIDC_CLAIMS = (
     "from typing import Annotated\n"
     + _OIDC_IMPORTS
@@ -181,234 +184,189 @@ class RequirePydanticForMappingShape(Rule):
             "Callback classes must be stable direct local declarations with no bases, class options, custom constructor or descriptor hooks. Import-proven typing.final and empty __slots__ preserve ownership. Other decorators, imported/inherited classes and directly mutated callback owners abstain. Nonescaping direct local helpers inherit raw ownership; escaped helpers remain checked. Generic type parameters shadow matching builtin/import annotation names.",
             "Registered Pydantic schema callbacks, recursive JsonValue walkers, copy-on-write adapters with raw inputs and outputs, and assertion-only test helpers are excluded. Generated/vendor sources and dynamic namespaces are excluded. Coercion, missing-field handling and error policy can differ, so there is no automatic rewrite.",
         ),
-        examples=(
-            RuleExample(
-                example_id="oidc-claims-mapping",
+        examples={
+            "oidc-claims-mapping": RuleExample(
                 scenario="oidc-claims",
                 title="A verified token still has an opaque claims mapping",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/scheduler_oidc.py", _BAD_OIDC_CLAIMS),),
-                focus_path=PurePosixPath("app/scheduler_oidc.py"),
+                files={"app/scheduler_oidc.py": _BAD_OIDC_CLAIMS},
+                focus_path="app/scheduler_oidc.py",
                 expected_count=2,
                 public=True,
             ),
-            RuleExample(
-                example_id="oidc-claims-model",
+            "oidc-claims-model": RuleExample(
                 scenario="oidc-claims",
                 title="Parse the verified claims as a named email record",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/scheduler_oidc.py", _GOOD_OIDC_CLAIMS),),
-                focus_path=PurePosixPath("app/scheduler_oidc.py"),
+                files={"app/scheduler_oidc.py": _GOOD_OIDC_CLAIMS},
+                focus_path="app/scheduler_oidc.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="sdk-metadata-condition",
+            "sdk-metadata-condition": RuleExample(
                 scenario="sdk-metadata-contract",
                 title="Name the interpreted SDK metadata fields",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/messages.py", _BAD_SDK_METADATA),),
-                focus_path=PurePosixPath("app/messages.py"),
+                files={"app/messages.py": _BAD_SDK_METADATA},
+                focus_path="app/messages.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="sdk-metadata-model",
+            "sdk-metadata-model": RuleExample(
                 scenario="sdk-metadata-contract",
                 title="Parse a metadata flag while preserving truthiness",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/messages.py", _GOOD_SDK_METADATA),),
-                focus_path=PurePosixPath("app/messages.py"),
+                files={"app/messages.py": _GOOD_SDK_METADATA},
+                focus_path="app/messages.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="http-header-coercion",
+            "http-header-coercion": RuleExample(
                 scenario="http-header-contract",
                 title="Name the parsed HTTP header contract",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/router.py", _BAD_HTTP_HEADER),),
-                focus_path=PurePosixPath("app/router.py"),
+                files={"app/router.py": _BAD_HTTP_HEADER},
+                focus_path="app/router.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="http-header-contract",
+            "http-header-contract": RuleExample(
                 scenario="http-header-contract",
                 title="FastAPI owns the typed header admission",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/router.py", _GOOD_HTTP_HEADER),),
-                focus_path=PurePosixPath("app/router.py"),
+                files={"app/router.py": _GOOD_HTTP_HEADER},
+                focus_path="app/router.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="opaque-get",
+            "opaque-get": RuleExample(
                 scenario="fixed-field-read",
                 title="The field has no declared type",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/state.py", _BAD_GET),),
-                focus_path=PurePosixPath("app/state.py"),
+                files={"app/state.py": _BAD_GET},
+                focus_path="app/state.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="typed-get",
+            "typed-get": RuleExample(
                 scenario="fixed-field-read",
                 title="TypedDict retains the field contract",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/state.py", _GOOD_GET),),
-                focus_path=PurePosixPath("app/state.py"),
+                files={"app/state.py": _GOOD_GET},
+                focus_path="app/state.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="per-key-decode",
+            "per-key-decode": RuleExample(
                 scenario="per-key-validation",
                 title="Declare a contract for fields validated separately",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/snapshot.py",
-                        _CASE_DECODING + "    if 'passed' in value:\n"
-                        "        data['passed'] = RootModel[bool].model_validate_json(json.dumps(value['passed']), strict=True).root\n"
-                        "    return data\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/snapshot.py"),
+                files={
+                    "app/snapshot.py": _CASE_DECODING + "    if 'passed' in value:\n"
+                    "        data['passed'] = RootModel[bool].model_validate_json(json.dumps(value['passed']), strict=True).root\n"
+                    "    return data\n"
+                },
+                focus_path="app/snapshot.py",
                 expected_count=3,
                 public=True,
             ),
-            RuleExample(
-                example_id="two-key-decode",
+            "two-key-decode": RuleExample(
                 scenario="per-key-validation",
                 title="Two separately validated keys stay below the threshold",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/snapshot.py", _CASE_DECODING + "    return data\n"),),
-                focus_path=PurePosixPath("app/snapshot.py"),
+                files={"app/snapshot.py": _CASE_DECODING + "    return data\n"},
+                focus_path="app/snapshot.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="unchecked-json",
+            "unchecked-json": RuleExample(
                 scenario="decoded-json",
                 title="Decoded JSON still needs validation",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/state.py",
-                        "import json\ndef name(text: str):\n    state = json.loads(text)\n    return state.get('name')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/state.py"),
+                files={
+                    "app/state.py": "import json\ndef name(text: str):\n    state = json.loads(text)\n    return state.get('name')\n"
+                },
+                focus_path="app/state.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="validated-json",
+            "validated-json": RuleExample(
                 scenario="decoded-json",
                 title="Validate JSON before reading its fields",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/state.py",
-                        "from pydantic import BaseModel\nclass State(BaseModel):\n    name: str\ndef name(text: str) -> str:\n    return State.model_validate_json(text).name\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/state.py"),
+                files={
+                    "app/state.py": "from pydantic import BaseModel\nclass State(BaseModel):\n    name: str\ndef name(text: str) -> str:\n    return State.model_validate_json(text).name\n"
+                },
+                focus_path="app/state.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="imported-parser-contract",
+            "imported-parser-contract": RuleExample(
                 scenario="imported-return",
                 title="Imported parsing helpers keep their raw mapping contract",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python("app/__init__.py", "# package\n"),
-                    ExampleFile.python(
-                        "app/parser.py",
-                        "import json\ndef parse(text: str) -> dict[str, object]:\n    return json.loads(text)\n",
-                    ),
-                    ExampleFile.python(
-                        "app/state.py",
-                        "from .parser import parse\ndef name(text: str):\n    return parse(text).get('name')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/state.py"),
+                files={
+                    "app/__init__.py": "# package\n",
+                    "app/parser.py": "import json\ndef parse(text: str) -> dict[str, object]:\n    return json.loads(text)\n",
+                    "app/state.py": "from .parser import parse\ndef name(text: str):\n    return parse(text).get('name')\n",
+                },
+                focus_path="app/state.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="imported-validated-model",
+            "imported-validated-model": RuleExample(
                 scenario="imported-return",
                 title="An imported parser validates a named model",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python("app/__init__.py", "# package\n"),
-                    ExampleFile.python(
-                        "app/parser.py",
-                        "from pydantic import BaseModel\nclass State(BaseModel):\n    labels: dict[str, str]\n"
-                        "def parse(text: str) -> State:\n    return State.model_validate_json(text)\n",
-                    ),
-                    ExampleFile.python(
-                        "app/state.py",
-                        "from .parser import parse\ndef name(text: str):\n    return parse(text).labels.get('name')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/state.py"),
+                files={
+                    "app/__init__.py": "# package\n",
+                    "app/parser.py": "from pydantic import BaseModel\nclass State(BaseModel):\n    labels: dict[str, str]\n"
+                    "def parse(text: str) -> State:\n    return State.model_validate_json(text)\n",
+                    "app/state.py": "from .parser import parse\ndef name(text: str):\n    return parse(text).labels.get('name')\n",
+                },
+                focus_path="app/state.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="opaque-json-field-shape",
+            "opaque-json-field-shape": RuleExample(
                 scenario="json-value-input",
                 title="Opaque JsonValue inputs need declared field shapes",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/words.py",
-                        "from pydantic import JsonValue\ndef parts(raw: JsonValue):\n    value = raw.get('Parts')\n    return value if isinstance(value, list) else None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/words.py"),
+                files={
+                    "app/words.py": "from pydantic import JsonValue\ndef parts(raw: JsonValue):\n    value = raw.get('Parts')\n    return value if isinstance(value, list) else None\n"
+                },
+                focus_path="app/words.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="opaque-json-forwarding",
+            "opaque-json-forwarding": RuleExample(
                 scenario="json-value-input",
                 title="Generic JSON forwarding does not invent a record contract",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/words.py",
-                        "from pydantic import JsonValue\ndef forward(raw: JsonValue):\n    return send(raw)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/words.py"),
+                files={
+                    "app/words.py": "from pydantic import JsonValue\ndef forward(raw: JsonValue):\n    return send(raw)\n"
+                },
+                focus_path="app/words.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="manual-mapping-shape",
+            "manual-mapping-shape": RuleExample(
                 title="A match statement parses an opaque field by hand",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/claims.py", _BAD),),
-                focus_path=PurePosixPath("app/claims.py"),
+                files={"app/claims.py": _BAD},
+                focus_path="app/claims.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="declared-mapping-shape",
+            "declared-mapping-shape": RuleExample(
                 title="Strict fields and bounds declare the accepted shape",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/claims.py", _GOOD),),
-                focus_path=PurePosixPath("app/claims.py"),
+                files={"app/claims.py": _GOOD},
+                focus_path="app/claims.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

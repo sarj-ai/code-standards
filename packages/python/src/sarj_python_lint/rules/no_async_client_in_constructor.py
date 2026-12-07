@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -54,26 +52,24 @@ class NoAsyncClientInConstructor(Rule):
             "Nested class bodies are followed only without bases or metaclass keywords, because custom class namespace preparation can replace imported names. Method bodies still use their normal lexical bindings. Generator factories and lambdas create deferred generators rather than clients and are excluded.",
             "HTTPX recommends scoped client reuse and explicit asynchronous closure; its API does not universally prohibit constructor ownership. This stricter constructor boundary is the requested policy. See https://www.python-httpx.org/async/ . Ruff ASYNC212 instead owns blocking HTTPX use in async functions.",
         ),
-        examples=(
-            RuleExample(
-                example_id="constructor-allocation",
+        examples={
+            "constructor-allocation": RuleExample(
                 title="Do not hide client allocation in a service constructor",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/service.py", _BAD),),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": _BAD},
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="scoped-injection",
+            "scoped-injection": RuleExample(
                 title="Inject a client owned by the async composition scope",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/service.py", _GOOD),),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": _GOOD},
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

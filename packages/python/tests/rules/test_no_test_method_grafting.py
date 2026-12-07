@@ -55,12 +55,11 @@ def _check(source: str, path: Path = TEST_PATH) -> list[Diagnostic]:
 _EXAMPLES = NoTestMethodGrafting.public_examples()
 
 
-@pytest.mark.parametrize("example", _EXAMPLES, ids=tuple(example.example_id for example in _EXAMPLES))
+@pytest.mark.parametrize("example", tuple(_EXAMPLES.values()), ids=tuple(_EXAMPLES))
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    focus = example.focus_file
     rule = NoTestMethodGrafting()
-    rule.prepare(ProjectIndexSet.single(Path(focus.path), focus.source))
-    assert len(rule.check(Path(focus.path), focus.source)) == example.expected_count
+    rule.prepare(ProjectIndexSet.single(Path(example.focus_path), example.focus_source))
+    assert len(rule.check(Path(example.focus_path), example.focus_source)) == example.expected_count
 
 
 @pytest.mark.parametrize(

@@ -4,13 +4,11 @@ import ast
 from dataclasses import dataclass
 from enum import Enum, auto
 from functools import cached_property
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -159,36 +157,28 @@ class NoDiscardedValidationResult(Rule):
             "Top-level return contracts follow stable lexical aliases, first-party type imports, unions, and Annotated type content through a bounded source-only analysis. Nullable collection elements and annotation metadata do not make the returned collection nullable.",
             "Nullable, object, Any, Never, NoReturn, generic type-parameter, structural protocol, and unresolved return contracts are excluded. No automatic assignment, deletion, or validation rewrite is offered.",
         ),
-        examples=(
-            RuleExample(
-                example_id="discarded-checked-value",
+        examples={
+            "discarded-checked-value": RuleExample(
                 title="A checked replacement is constructed and discarded",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/counts.py",
-                        "def checked_count(raw: str) -> int:\n    if not raw:\n        raise ValueError('empty count')\n    return int(raw)\ndef save(raw: str) -> None:\n    checked_count(raw)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/counts.py"),
+                files={
+                    "app/counts.py": "def checked_count(raw: str) -> int:\n    if not raw:\n        raise ValueError('empty count')\n    return int(raw)\ndef save(raw: str) -> None:\n    checked_count(raw)\n"
+                },
+                focus_path="app/counts.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="consume-checked-value",
+            "consume-checked-value": RuleExample(
                 title="Pass the validated replacement to the next operation",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/counts.py",
-                        "def checked_count(raw: str) -> int:\n    if not raw:\n        raise ValueError('empty count')\n    return int(raw)\ndef save(raw: str) -> int:\n    return checked_count(raw)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/counts.py"),
+                files={
+                    "app/counts.py": "def checked_count(raw: str) -> int:\n    if not raw:\n        raise ValueError('empty count')\n    return int(raw)\ndef save(raw: str) -> int:\n    return checked_count(raw)\n"
+                },
+                focus_path="app/counts.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

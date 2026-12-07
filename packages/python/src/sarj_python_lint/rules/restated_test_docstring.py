@@ -2,14 +2,12 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -38,6 +36,7 @@ from sarj_python_lint.rules._pytest import dunder_test_owner as _test_attribute_
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._ast_index import NodeIndex
@@ -225,36 +224,28 @@ class RestatedTestDocstring(Rule):
             "Structured, protected, value-bearing, generated, runtime-consumed, and lexically non-restating docstrings are preserved; semantic paraphrases are not inferred.",
             "Literal or ambiguous __test__ opt-outs are excluded; repository-specific pytest collection-name overrides are not inferred.",
         ),
-        examples=(
-            RuleExample(
-                example_id="test-name-restatement",
+        examples={
+            "test-name-restatement": RuleExample(
                 title="Docstring repeats the test name",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_widget.py",
-                        'def test_widget_renders():\n    """Verify that the widget renders correctly."""\n    assert render(widget)\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_widget.py"),
+                files={
+                    "tests/test_widget.py": 'def test_widget_renders():\n    """Verify that the widget renders correctly."""\n    assert render(widget)\n'
+                },
+                focus_path="tests/test_widget.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="test-regression-context",
+            "test-regression-context": RuleExample(
                 title="Docstring records a hidden failure mode",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_widget.py",
-                        'def test_widget_renders():\n    """Without the stable key, retries would render the widget twice."""\n    assert render(widget)\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_widget.py"),
+                files={
+                    "tests/test_widget.py": 'def test_widget_renders():\n    """Without the stable key, retries would render the widget twice."""\n    assert render(widget)\n'
+                },
+                focus_path="tests/test_widget.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

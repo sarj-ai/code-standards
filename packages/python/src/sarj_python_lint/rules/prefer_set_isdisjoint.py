@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -66,55 +64,39 @@ class PreferSetIsdisjoint(ProjectRule):
             "Declared fields rely on the annotated contract. Unknown or union field types, properties, explicit owner/field reassignment, branch-merged bindings, stored intersections, and generated files are excluded. Captured bindings in deferred lambda/generator bodies and starred intersection arguments are excluded. The other operand must be a known iterable.",
             "Nonliteral intersections remain suggestions because short-circuiting may make custom element equality or hashing side effects observable.",
         ),
-        examples=(
-            RuleExample(
-                example_id="discarded-intersection",
+        examples={
+            "discarded-intersection": RuleExample(
                 title="A declared set field is used only for an overlap test",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile(PurePosixPath("pyproject.toml"), '[project]\nname = "example"\nversion = "0.1.0"\n'),
-                    ExampleFile.python(
-                        "app/policy.py",
-                        "class AccessCase:\n    tags: frozenset[str]\n\ndef accepts(case: AccessCase):\n    return bool(case.tags & {'read', 'write'})\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/policy.py"),
+                files={
+                    "pyproject.toml": '[project]\nname = "example"\nversion = "0.1.0"\n',
+                    "app/policy.py": "class AccessCase:\n    tags: frozenset[str]\n\ndef accepts(case: AccessCase):\n    return bool(case.tags & {'read', 'write'})\n",
+                },
+                focus_path="app/policy.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="named-disjoint-predicate",
+            "named-disjoint-predicate": RuleExample(
                 title="Set overlap is expressed without allocating an intersection",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/policy.py",
-                        "allowed = {'read', 'write'}\nrequested = set(scopes)\nif allowed.isdisjoint(requested):\n    deny()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/policy.py"),
+                files={
+                    "app/policy.py": "allowed = {'read', 'write'}\nrequested = set(scopes)\nif allowed.isdisjoint(requested):\n    deny()\n"
+                },
+                focus_path="app/policy.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="safe-autofix-subset",
+            "safe-autofix-subset": RuleExample(
                 title="A proven subset has a convergent automatic fix",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py", ("def overlaps():\n    return bool({'one', 'two'} & {'two'})\n")
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        ("def overlaps():\n    return bool((not ({'one', 'two'}).isdisjoint({'two'})))\n"),
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": "def overlaps():\n    return bool({'one', 'two'} & {'two'})\n"},
+                fixed_files={
+                    "app/service.py": "def overlaps():\n    return bool((not ({'one', 'two'}).isdisjoint({'two'})))\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

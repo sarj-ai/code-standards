@@ -1,4 +1,4 @@
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from sarj_rule_contracts.examples import verify_native_rule
@@ -7,6 +7,10 @@ from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import AutofixPolicy, Diagnostic, Severity
 from sarj_python_lint.rules import DEFAULT_REGISTRY
 from sarj_python_lint.rules.no_model_dump_json_default import NoModelDumpJsonDefault
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 _RULE = "no-model-dump-json-default"

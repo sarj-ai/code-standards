@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, InvalidOperation
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
@@ -12,7 +11,6 @@ from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -109,36 +107,28 @@ class DeclaredColumnBounds(Rule):
             "Understands literal numeric comparisons, BETWEEN, reversed comparisons and AND in inline/table CHECK constraints. Native SMALLINT, INT and BIGINT limits contribute to the coverage proof, and integer exclusive endpoints are normalized. Simple constant intervals use milliseconds through weeks; calendar months/years, casts on columns and computed bounds are not inferred.",
             "Unknown CHECK expressions mentioning the column cause abstention, rather than a false claim that a complex constraint is missing. Computed columns are excluded because their expression may enforce the declared bounds; ordinary defaults and identity generators do not establish a bound. Inherited tables and files containing ALTER TABLE are excluded because inherited/staged constraints are not resolved. User-defined types, including TINYINT domains, generated migrations and dumps are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="comment-only-range",
+        examples={
+            "comment-only-range": RuleExample(
                 title="A comment cannot enforce a declared numeric range",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_retry.sql",
-                        "CREATE TABLE retry (\n  attempts INTEGER NOT NULL -- required; capped 1..10\n);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_retry.sql"),
+                files={
+                    "supabase/migrations/001_retry.sql": "CREATE TABLE retry (\n  attempts INTEGER NOT NULL -- required; capped 1..10\n);\n"
+                },
+                focus_path="supabase/migrations/001_retry.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="encoded-range",
+            "encoded-range": RuleExample(
                 title="CHECK encodes the permitted range without commentary",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_retry.sql",
-                        "CREATE TABLE retry (attempts INTEGER NOT NULL CHECK (attempts BETWEEN 1 AND 10));\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_retry.sql"),
+                files={
+                    "supabase/migrations/001_retry.sql": "CREATE TABLE retry (attempts INTEGER NOT NULL CHECK (attempts BETWEEN 1 AND 10));\n"
+                },
+                focus_path="supabase/migrations/001_retry.sql",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, ClassVar, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -48,35 +46,26 @@ class RedundantClassDocstring(Rule):
             "Decorated or inherited classes, recognized in-file runtime docstring reads, generated files, and docstring-only class bodies are excluded.",
             "The rule compares conservative word stems from the class name; any non-grammatical novel term keeps the docstring.",
         ),
-        examples=(
-            RuleExample(
-                example_id="class-name-restatement",
+        examples={
+            "class-name-restatement": RuleExample(
                 title="Docstring only repeats the class name",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/policy.py", 'class RetryPolicy:\n    """The retry policy."""\n\n    attempts: int = 3\n'
-                    ),
-                ),
-                focus_path=PurePosixPath("app/policy.py"),
+                files={"app/policy.py": 'class RetryPolicy:\n    """The retry policy."""\n\n    attempts: int = 3\n'},
+                focus_path="app/policy.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="class-invariant",
+            "class-invariant": RuleExample(
                 title="Docstring adds a concrete constraint",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/policy.py",
-                        'class RetryPolicy:\n    """Retry policy required because the upstream caps concurrency."""\n\n    attempts: int = 3\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/policy.py"),
+                files={
+                    "app/policy.py": 'class RetryPolicy:\n    """Retry policy required because the upstream caps concurrency."""\n\n    attempts: int = 3\n'
+                },
+                focus_path="app/policy.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

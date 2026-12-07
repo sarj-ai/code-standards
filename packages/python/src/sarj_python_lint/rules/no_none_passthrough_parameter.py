@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -21,6 +19,7 @@ from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_su
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -129,55 +128,50 @@ class NoNonePassthroughParameter(Rule):
                 "warnings. The rule checks references in the same file."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="caller-owned-config",
+        examples={
+            "caller-owned-config": RuleExample(
                 title="A scenario save awaits a config update that skips absent config",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python(_PATH, _DIRECT_AWAIT),),
-                focus_path=PurePosixPath(_PATH),
+                files={_PATH: _DIRECT_AWAIT},
+                focus_path=_PATH,
                 expected_count=1,
                 public=True,
                 scenario="caller-owned-config",
             ),
-            RuleExample(
-                example_id="guarded-config-update",
+            "guarded-config-update": RuleExample(
                 title="The scenario save checks for config and calls a required-parameter method",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python(_PATH, _GUARDED_CALL),),
-                focus_path=PurePosixPath(_PATH),
+                files={_PATH: _GUARDED_CALL},
+                focus_path=_PATH,
                 expected_count=0,
                 public=True,
                 scenario="caller-owned-config",
             ),
-            RuleExample(
-                example_id="returns-on-none",
+            "returns-on-none": RuleExample(
                 title="A helper returns at once when its optional config is None",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python(_PATH, _BAD),),
-                focus_path=PurePosixPath(_PATH),
+                files={_PATH: _BAD},
+                focus_path=_PATH,
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="required-parameter",
+            "required-parameter": RuleExample(
                 title="The helper requires the config",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python(_PATH, _GOOD),),
-                focus_path=PurePosixPath(_PATH),
+                files={_PATH: _GOOD},
+                focus_path=_PATH,
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="absence-mapped-to-value",
+            "absence-mapped-to-value": RuleExample(
                 title="Absence is mapped to a named value",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python(_PATH, _MAPPED),),
-                focus_path=PurePosixPath(_PATH),
+                files={_PATH: _MAPPED},
+                focus_path=_PATH,
                 expected_count=0,
                 public=False,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

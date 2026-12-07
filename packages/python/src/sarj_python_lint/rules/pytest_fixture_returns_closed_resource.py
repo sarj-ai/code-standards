@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -62,26 +60,24 @@ class PytestFixtureReturnsClosedResource(Rule):
             "Aliases, escaped/rebound resources, provider mutation, nested helpers, generator fixtures, returned snapshots and returns after the context are not inferred.",
             "Unreachable branches and intentional closed-resource contracts are not inferred; preserve a required closed-resource contract with an explained exact-code exception. No automatic rewrite changes cleanup or exception behavior.",
         ),
-        examples=(
-            RuleExample(
-                example_id="fixture-returns-closed-stream",
+        examples={
+            "fixture-returns-closed-stream": RuleExample(
                 title="Returning exits the stream context before the test runs",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("tests/conftest.py", _BAD),),
-                focus_path=PurePosixPath("tests/conftest.py"),
+                files={"tests/conftest.py": _BAD},
+                focus_path="tests/conftest.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="fixture-yields-live-stream",
+            "fixture-yields-live-stream": RuleExample(
                 title="Yield keeps the stream open for the requesting test",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("tests/conftest.py", _BAD.replace("return handle", "yield handle")),),
-                focus_path=PurePosixPath("tests/conftest.py"),
+                files={"tests/conftest.py": _BAD.replace("return handle", "yield handle")},
+                focus_path="tests/conftest.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

@@ -66,12 +66,11 @@ def test_legacy_architecture_overlap_helper_preserves_supported_signal_without_p
 
 @pytest.mark.parametrize(
     "example",
-    _PUBLIC_EXAMPLES,
-    ids=tuple(example.example_id for example in _PUBLIC_EXAMPLES),
+    tuple(_PUBLIC_EXAMPLES.values()),
+    ids=tuple(_PUBLIC_EXAMPLES),
 )
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(_check(focus.source, str(focus.path))) == example.expected_count
+    assert len(_check(example.focus_source, str(example.focus_path))) == example.expected_count
 
 
 @pytest.mark.parametrize(

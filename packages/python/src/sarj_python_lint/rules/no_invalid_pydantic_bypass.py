@@ -3,7 +3,6 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 from itertools import starmap
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final, TypeIs, final, override
 
 from sarj_python_lint.json_boundary import is_object_mapping
@@ -11,7 +10,6 @@ from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     DiagnosticSeverity,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -94,132 +92,100 @@ class NoInvalidPydanticBypass(Rule):
             "Direct model field annotations exceeding a bounded depth or node budget exclude the file rather than risking recursive analysis failure. Literal analysis also bounds the value tree and combined string/bytes content to avoid excessive witness work.",
             "Trusted valid construction and copy operations remain legal. No autofix chooses domain values or changes validation behavior.",
         ),
-        examples=(
-            RuleExample(
-                example_id="settings-construct-invalid-environment",
+        examples={
+            "settings-construct-invalid-environment": RuleExample(
                 scenario="settings-validation-boundary",
                 title="A settings type does not validate unchecked construction",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/settings.py",
-                        "from typing import Literal\nfrom pydantic_settings import BaseSettings\n"
-                        "class Settings(BaseSettings):\n    environment: Literal['dev', 'prod']\n"
-                        "settings = Settings.model_construct(environment='other')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/settings.py"),
+                files={
+                    "app/settings.py": "from typing import Literal\nfrom pydantic_settings import BaseSettings\n"
+                    "class Settings(BaseSettings):\n    environment: Literal['dev', 'prod']\n"
+                    "settings = Settings.model_construct(environment='other')\n"
+                },
+                focus_path="app/settings.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="settings-validated-environment",
+            "settings-validated-environment": RuleExample(
                 scenario="settings-validation-boundary",
                 title="Construct the validated settings object at startup",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/settings.py",
-                        "from typing import Literal\nfrom pydantic_settings import BaseSettings\n"
-                        "class Settings(BaseSettings):\n    environment: Literal['dev', 'prod']\n"
-                        "settings = Settings()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/settings.py"),
+                files={
+                    "app/settings.py": "from typing import Literal\nfrom pydantic_settings import BaseSettings\n"
+                    "class Settings(BaseSettings):\n    environment: Literal['dev', 'prod']\n"
+                    "settings = Settings()\n"
+                },
+                focus_path="app/settings.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="construct-invalid-tag",
+            "construct-invalid-tag": RuleExample(
                 title="Unchecked construction stores a tag outside the declared vocabulary",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from typing import Literal\nfrom pydantic import BaseModel\nclass Job(BaseModel):\n    kind: Literal['queued', 'done']\njob = Job.model_construct(kind='unknown')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from typing import Literal\nfrom pydantic import BaseModel\nclass Job(BaseModel):\n    kind: Literal['queued', 'done']\njob = Job.model_construct(kind='unknown')\n"
+                },
+                focus_path="app/models.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="construct-trusted-valid-tag",
+            "construct-trusted-valid-tag": RuleExample(
                 title="Trusted construction still satisfies the declared vocabulary",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from typing import Literal\nfrom pydantic import BaseModel\nclass Job(BaseModel):\n    kind: Literal['queued', 'done']\njob = Job.model_construct(kind='queued')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from typing import Literal\nfrom pydantic import BaseModel\nclass Job(BaseModel):\n    kind: Literal['queued', 'done']\njob = Job.model_construct(kind='queued')\n"
+                },
+                focus_path="app/models.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="unchecked-mapping-payloads",
+            "unchecked-mapping-payloads": RuleExample(
                 scenario="mapping-validation-boundary",
                 title="Unpacked construction and opaque copy updates bypass validation",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from pydantic import BaseModel\nclass Job(BaseModel):\n    name: str\n"
-                        "job = Job.model_construct(**row)\nupdated = Job(name='draft').model_copy(update=changes)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from pydantic import BaseModel\nclass Job(BaseModel):\n    name: str\n"
+                    "job = Job.model_construct(**row)\nupdated = Job(name='draft').model_copy(update=changes)\n"
+                },
+                focus_path="app/models.py",
                 expected_count=2,
                 public=True,
             ),
-            RuleExample(
-                example_id="validated-mapping-payload",
+            "validated-mapping-payload": RuleExample(
                 scenario="mapping-validation-boundary",
                 title="Validate the complete mapping before storing field values",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from pydantic import BaseModel\nclass Job(BaseModel):\n    name: str\n"
-                        "job = Job.model_validate(row)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from pydantic import BaseModel\nclass Job(BaseModel):\n    name: str\n"
+                    "job = Job.model_validate(row)\n"
+                },
+                focus_path="app/models.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="construct-invalid-list-member",
+            "construct-invalid-list-member": RuleExample(
                 scenario="stored-literal-contract",
                 title="Unchecked list elements must satisfy the stored field type",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from pydantic import BaseModel\nclass Payload(BaseModel):\n    labels: list[str]\npayload = Payload.model_construct(labels=[3])\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from pydantic import BaseModel\nclass Payload(BaseModel):\n    labels: list[str]\npayload = Payload.model_construct(labels=[3])\n"
+                },
+                focus_path="app/models.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="construct-trusted-list-members",
+            "construct-trusted-list-members": RuleExample(
                 scenario="stored-literal-contract",
                 title="Trusted list elements preserve the field contract",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from pydantic import BaseModel\nclass Payload(BaseModel):\n    labels: list[str]\npayload = Payload.model_construct(labels=['ready'])\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from pydantic import BaseModel\nclass Payload(BaseModel):\n    labels: list[str]\npayload = Payload.model_construct(labels=['ready'])\n"
+                },
+                focus_path="app/models.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

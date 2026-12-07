@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -52,36 +50,28 @@ class PreferItertoolsBatched(Rule):
             "Every offset read must belong to a matching slice bound. Rebindings, index-capturing nested scopes, shadowed builtins, stub files, generated sources and declared targets below Python 3.12 are excluded. While loops are not reported.",
             "Every binding of the name in the loop's scope must prove a list or tuple: a list, tuple, Sequence or MutableSequence annotation (optionally `| None`), a list or tuple display, a list comprehension, or a list, tuple or sorted call. Attribute chains, unannotated parameters and other values are skipped because str, bytes, array and ndarray slices keep their type while batched yields tuples of elements. Python 3.12 advice omits the strict keyword introduced in Python 3.13.",
         ),
-        examples=(
-            RuleExample(
-                example_id="repeated-batch-size",
+        examples={
+            "repeated-batch-size": RuleExample(
                 title="The range and slice repeat the batch size",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "batches.py",
-                        "def run(files: list[str], size: int):\n    for offset in range(0, len(files), size):\n        consume(files[offset : offset + size])\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("batches.py"),
+                files={
+                    "batches.py": "def run(files: list[str], size: int):\n    for offset in range(0, len(files), size):\n        consume(files[offset : offset + size])\n"
+                },
+                focus_path="batches.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="one-batch-size",
+            "one-batch-size": RuleExample(
                 title="batched owns the batch size",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "batches.py",
-                        "from itertools import batched\ndef run(files: list[str], size: int):\n    for batch in batched(files, size, strict=False):\n        consume(batch)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("batches.py"),
+                files={
+                    "batches.py": "from itertools import batched\ndef run(files: list[str], size: int):\n    for batch in batched(files, size, strict=False):\n        consume(batch)\n"
+                },
+                focus_path="batches.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

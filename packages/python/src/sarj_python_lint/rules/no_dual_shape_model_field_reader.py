@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -80,26 +78,24 @@ class NoDualShapeModelFieldReader(Rule):
             "Opaque values, arbitrary dictionaries and generic reflection alone are valid. Raw Pydantic validators are not prohibited, but extracting this closed dual-shape reader does not make its erased field contract typed.",
             "Authored tests are checked; generated/vendor code is excluded. This is a warning without an autofix because normalization can change rejection, coercion, default generation and error timing.",
         ),
-        examples=(
-            RuleExample(
-                example_id="model-or-dict-reader",
+        examples={
+            "model-or-dict-reader": RuleExample(
                 title="A fixed model field is hidden behind a string-selected object return",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/routes.py", _BAD),),
-                focus_path=PurePosixPath("app/routes.py"),
+                files={"app/routes.py": _BAD},
+                focus_path="app/routes.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="normalized-model",
+            "normalized-model": RuleExample(
                 title="Normalize the input and read the typed field",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/routes.py", _GOOD),),
-                focus_path=PurePosixPath("app/routes.py"),
+                files={"app/routes.py": _GOOD},
+                focus_path="app/routes.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

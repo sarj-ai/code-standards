@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -90,26 +88,24 @@ class PreferResultOverNullableException(ProjectRule):
                 "bases (inherited contracts) are excluded. Exact-code suppressions are respected."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="nullable-exception-return",
+        examples={
+            "nullable-exception-return": RuleExample(
                 title="Success is encoded as a missing exception",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/rows.py", _BAD),),
-                focus_path=PurePosixPath("app/rows.py"),
+                files={"app/rows.py": _BAD},
+                focus_path="app/rows.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="tagged-result-return",
+            "tagged-result-return": RuleExample(
                 title="Success and failure are explicit variants",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/rows.py", _GOOD),),
-                focus_path=PurePosixPath("app/rows.py"),
+                files={"app/rows.py": _GOOD},
+                focus_path="app/rows.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

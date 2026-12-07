@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -67,40 +65,32 @@ class NoExceptionTextIn500Detail(Rule):
                 "checked because 4xx details commonly map domain errors. Tests and generated files are excluded."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="exception-text",
+        examples={
+            "exception-text": RuleExample(
                 title="A 500 detail returns the exception message",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "api.py",
-                        "from fastapi import HTTPException\n\n\ndef load(store) -> None:\n    try:\n"
-                        "        store.load()\n    except Exception as exc:\n"
-                        "        raise HTTPException(status_code=500, detail=f'load failed: {exc}') from exc\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("api.py"),
+                files={
+                    "api.py": "from fastapi import HTTPException\n\n\ndef load(store) -> None:\n    try:\n"
+                    "        store.load()\n    except Exception as exc:\n"
+                    "        raise HTTPException(status_code=500, detail=f'load failed: {exc}') from exc\n"
+                },
+                focus_path="api.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="fixed-detail",
+            "fixed-detail": RuleExample(
                 title="A 500 detail is a fixed message",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "api.py",
-                        "from fastapi import HTTPException\n\n\ndef load(store) -> None:\n    try:\n"
-                        "        store.load()\n    except Exception as exc:\n"
-                        "        raise HTTPException(status_code=500, detail='load failed') from exc\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("api.py"),
+                files={
+                    "api.py": "from fastapi import HTTPException\n\n\ndef load(store) -> None:\n    try:\n"
+                    "        store.load()\n    except Exception as exc:\n"
+                    "        raise HTTPException(status_code=500, detail='load failed') from exc\n"
+                },
+                focus_path="api.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

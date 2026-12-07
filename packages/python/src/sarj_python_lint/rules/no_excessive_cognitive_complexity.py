@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from collections import deque
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -174,102 +172,75 @@ class NoExcessiveCognitiveComplexity(Rule):
             "Comprehension loops and filters add one plus nesting. Match cases are free; case guards count as nested conditions. Try, finally, with, return, break, continue, and await add no points themselves.",
             "Generated code is excluded; authored tests and all function lengths are checked. The threshold is a shared policy constant, not a correctness boundary.",
         ),
-        examples=(
-            RuleExample(
-                example_id="closed-literal-true-guards",
+        examples={
+            "closed-literal-true-guards": RuleExample(
                 title="Remove statically redundant nesting",
                 outcome=ExampleOutcome.MATCH,
                 scenario="closed-literal-true-guards",
-                files=(
-                    ExampleFile.python(
-                        "src/decision.py",
-                        "def ready():\n    def _ready():\n        if True:\n            if True:\n                if True:\n                    if True:\n                        if True:\n                            if True:\n                                return True\n    return _ready()\n",
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "src/decision.py",
-                        "def ready():\n    def _ready():\n\n\n\n\n\n\n        return True\n    return _ready()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("src/decision.py"),
+                files={
+                    "src/decision.py": "def ready():\n    def _ready():\n        if True:\n            if True:\n                if True:\n                    if True:\n                        if True:\n                            if True:\n                                return True\n    return _ready()\n"
+                },
+                fixed_files={
+                    "src/decision.py": "def ready():\n    def _ready():\n\n\n\n\n\n\n        return True\n    return _ready()\n"
+                },
+                focus_path="src/decision.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="flattened-literal-true-guards",
+            "flattened-literal-true-guards": RuleExample(
                 title="The authored return needs no constant guards",
                 outcome=ExampleOutcome.NO_MATCH,
                 scenario="closed-literal-true-guards",
-                files=(
-                    ExampleFile.python(
-                        "src/decision.py",
-                        "def ready():\n    def _ready():\n\n\n\n\n\n\n        return True\n    return _ready()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("src/decision.py"),
+                files={
+                    "src/decision.py": "def ready():\n    def _ready():\n\n\n\n\n\n\n        return True\n    return _ready()\n"
+                },
+                focus_path="src/decision.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="nested-decisions",
+            "nested-decisions": RuleExample(
                 title="Six nested decisions require a review",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "src/decision.py",
-                        "def decide(a, b, c, d, e, f):\n    if a:\n        if b:\n            if c:\n                if d:\n                    if e:\n                        if f:\n                            act()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("src/decision.py"),
+                files={
+                    "src/decision.py": "def decide(a, b, c, d, e, f):\n    if a:\n        if b:\n            if c:\n                if d:\n                    if e:\n                        if f:\n                            act()\n"
+                },
+                focus_path="src/decision.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="guard-decisions",
+            "guard-decisions": RuleExample(
                 title="Guard clauses reduce nesting",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "src/decision.py",
-                        "def decide(a, b, c, d, e, f):\n    if not a:\n        return\n    if not b:\n        return\n    if not c:\n        return\n    if not d:\n        return\n    if not e:\n        return\n    if not f:\n        return\n    act()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("src/decision.py"),
+                files={
+                    "src/decision.py": "def decide(a, b, c, d, e, f):\n    if not a:\n        return\n    if not b:\n        return\n    if not c:\n        return\n    if not d:\n        return\n    if not e:\n        return\n    if not f:\n        return\n    act()\n"
+                },
+                focus_path="src/decision.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="library-check-before",
+            "library-check-before": RuleExample(
                 scenario="library-check",
                 title="Synthetic library eligibility before: score 28",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "src/library.py",
-                        "def can_borrow(member, book):\n    if member.active:\n        if member.email_verified:\n            if not member.suspended:\n                if member.balance == 0:\n                    if member.borrowed_count < 5:\n                        if book.available:\n                            if not book.reference_only:\n                                return True\n    return False\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("src/library.py"),
+                files={
+                    "src/library.py": "def can_borrow(member, book):\n    if member.active:\n        if member.email_verified:\n            if not member.suspended:\n                if member.balance == 0:\n                    if member.borrowed_count < 5:\n                        if book.available:\n                            if not book.reference_only:\n                                return True\n    return False\n"
+                },
+                focus_path="src/library.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="library-check-after",
+            "library-check-after": RuleExample(
                 scenario="library-check",
                 title="Synthetic library eligibility after: score 7",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "src/library.py",
-                        "def can_borrow(member, book):\n    if not member.active:\n        return False\n    if not member.email_verified:\n        return False\n    if member.suspended:\n        return False\n    if not (member.balance == 0):\n        return False\n    if not (member.borrowed_count < 5):\n        return False\n    if not book.available:\n        return False\n    if book.reference_only:\n        return False\n    return True\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("src/library.py"),
+                files={
+                    "src/library.py": "def can_borrow(member, book):\n    if not member.active:\n        return False\n    if not member.email_verified:\n        return False\n    if member.suspended:\n        return False\n    if not (member.balance == 0):\n        return False\n    if not (member.borrowed_count < 5):\n        return False\n    if not book.available:\n        return False\n    if book.reference_only:\n        return False\n    return True\n"
+                },
+                focus_path="src/library.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

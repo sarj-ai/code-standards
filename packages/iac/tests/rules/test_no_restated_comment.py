@@ -52,8 +52,8 @@ def test_preserves_non_restatements(source: str) -> None:
 
 
 def test_public_examples_execute() -> None:
-    examples = NoRestatedComment.public_examples()
-    assert [len(_check(example.focus_file.source)) for example in examples] == [
+    examples = NoRestatedComment.public_examples().values()
+    assert [len(_check(example.focus_source)) for example in examples] == [
         example.expected_count for example in examples
     ]
 

@@ -5,14 +5,12 @@ import builtins
 from dataclasses import dataclass
 import inspect
 from itertools import pairwise
-from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     DiagnosticSeverity,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -30,6 +28,7 @@ from sarj_python_lint.rules.prefer_match_exception_dispatch import PreferMatchEx
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Sequence
+    from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -139,420 +138,325 @@ class PreferMatchTypeDispatch(ProjectRule):
             "A terminal-looking context-manager body does not prove a sibling branch terminates: exceptions can be suppressed. An unconditional return or raise after the context manager remains eligible.",
             "Declared support for Python before 3.10 suppresses this recommendation when proven by the nearest project metadata or exact installed-distribution ownership. Missing or ambiguous target metadata retains advisory behavior; it does not prove a modern target.",
         ),
-        examples=(
-            RuleExample(
-                example_id="guarded-ast-dispatch",
+        examples={
+            "guarded-ast-dispatch": RuleExample(
                 scenario="guarded-ast",
                 title="AST type branches retain guards inside match cases",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/nodes.py",
-                        "import ast\ndef owner(parent, current):\n    if isinstance(parent, ast.arg) and current is parent.annotation:\n        return parent\n    if isinstance(parent, ast.FunctionDef) and current is parent.returns:\n        return parent\n    return None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/nodes.py"),
+                files={
+                    "app/nodes.py": "import ast\ndef owner(parent, current):\n    if isinstance(parent, ast.arg) and current is parent.annotation:\n        return parent\n    if isinstance(parent, ast.FunctionDef) and current is parent.returns:\n        return parent\n    return None\n"
+                },
+                focus_path="app/nodes.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="guarded-ast-match",
+            "guarded-ast-match": RuleExample(
                 scenario="guarded-ast",
                 title="Case guards preserve attribute access and fallback behavior",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/nodes.py",
-                        "import ast\ndef owner(parent, current):\n    match parent:\n        case ast.arg() if current is parent.annotation:\n            return parent\n        case ast.FunctionDef() if current is parent.returns:\n            return parent\n    return None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/nodes.py"),
+                files={
+                    "app/nodes.py": "import ast\ndef owner(parent, current):\n    match parent:\n        case ast.arg() if current is parent.annotation:\n            return parent\n        case ast.FunctionDef() if current is parent.returns:\n            return parent\n    return None\n"
+                },
+                focus_path="app/nodes.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="single-model-type-branch",
+            "single-model-type-branch": RuleExample(
                 scenario="single-model-type-dispatch",
                 title="One model-specific branch still dispatches on runtime type",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/authorization.py",
-                        "from pydantic import BaseModel\n"
-                        "class Session(BaseModel):\n    allowed: bool\n"
-                        "def authorize(subject):\n"
-                        "    if isinstance(subject, Session):\n"
-                        "        if not subject.allowed:\n            raise PermissionError\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/authorization.py"),
+                files={
+                    "app/authorization.py": "from pydantic import BaseModel\n"
+                    "class Session(BaseModel):\n    allowed: bool\n"
+                    "def authorize(subject):\n"
+                    "    if isinstance(subject, Session):\n"
+                    "        if not subject.allowed:\n            raise PermissionError\n"
+                },
+                focus_path="app/authorization.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="single-model-class-pattern",
+            "single-model-class-pattern": RuleExample(
                 scenario="single-model-type-dispatch",
                 title="A class pattern keeps the nested permission check in its body",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/authorization.py",
-                        "from pydantic import BaseModel\n"
-                        "class Session(BaseModel):\n    allowed: bool\n"
-                        "def authorize(subject):\n"
-                        "    match subject:\n"
-                        "        case Session():\n"
-                        "            if not subject.allowed:\n                raise PermissionError\n"
-                        "        case _:\n            return\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/authorization.py"),
+                files={
+                    "app/authorization.py": "from pydantic import BaseModel\n"
+                    "class Session(BaseModel):\n    allowed: bool\n"
+                    "def authorize(subject):\n"
+                    "    match subject:\n"
+                    "        case Session():\n"
+                    "            if not subject.allowed:\n                raise PermissionError\n"
+                    "        case _:\n            return\n"
+                },
+                focus_path="app/authorization.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="single-type-checks",
+            "single-type-checks": RuleExample(
                 scenario="single-type-check",
                 title="Single isinstance checks hide class patterns",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/voices.py",
-                        "from voices import Adapter, Primary, Secondary\n"
-                        "def unavailable(session):\n"
-                        "    renderer = session.tts\n"
-                        "    return isinstance(renderer, Adapter) and renderer.index is None\n"
-                        "def current(session, settings):\n"
-                        "    if isinstance(session.tts, Adapter):\n"
-                        "        settings = session.tts.settings\n"
-                        "    return settings if isinstance(settings, (Primary, Secondary)) else None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/voices.py"),
+                files={
+                    "app/voices.py": "from voices import Adapter, Primary, Secondary\n"
+                    "def unavailable(session):\n"
+                    "    renderer = session.tts\n"
+                    "    return isinstance(renderer, Adapter) and renderer.index is None\n"
+                    "def current(session, settings):\n"
+                    "    if isinstance(session.tts, Adapter):\n"
+                    "        settings = session.tts.settings\n"
+                    "    return settings if isinstance(settings, (Primary, Secondary)) else None\n"
+                },
+                focus_path="app/voices.py",
                 expected_count=3,
                 public=True,
             ),
-            RuleExample(
-                example_id="single-class-patterns",
+            "single-class-patterns": RuleExample(
                 scenario="single-type-check",
                 title="Class patterns absorb attribute tests and name the fallback",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/voices.py",
-                        "from voices import Adapter, Primary, Secondary\n"
-                        "def unavailable(session):\n"
-                        "    match session.tts:\n"
-                        "        case Adapter(index=None):\n"
-                        "            return True\n"
-                        "        case _:\n"
-                        "            return False\n"
-                        "def current(session, settings):\n"
-                        "    match session.tts:\n"
-                        "        case Adapter():\n"
-                        "            settings = session.tts.settings\n"
-                        "    match settings:\n"
-                        "        case Primary() | Secondary():\n"
-                        "            return settings\n"
-                        "        case _:\n"
-                        "            return None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/voices.py"),
+                files={
+                    "app/voices.py": "from voices import Adapter, Primary, Secondary\n"
+                    "def unavailable(session):\n"
+                    "    match session.tts:\n"
+                    "        case Adapter(index=None):\n"
+                    "            return True\n"
+                    "        case _:\n"
+                    "            return False\n"
+                    "def current(session, settings):\n"
+                    "    match session.tts:\n"
+                    "        case Adapter():\n"
+                    "            settings = session.tts.settings\n"
+                    "    match settings:\n"
+                    "        case Primary() | Secondary():\n"
+                    "            return settings\n"
+                    "        case _:\n"
+                    "            return None\n"
+                },
+                focus_path="app/voices.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="single-optional-update-match",
+            "single-optional-update-match": RuleExample(
                 scenario="optional-update",
                 title="One class and a present value guard a single update",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/playback.py",
-                        "from typing import NamedTuple\n"
-                        "class Speaker:\n    prompt: str\n"
-                        "class Snapshot(NamedTuple):\n    target: object\n    prompt: str | None\n"
-                        "    def restore(self):\n"
-                        "        match self.target:\n"
-                        "            case Speaker() as speaker if self.prompt is not None:\n"
-                        "                speaker.prompt = self.prompt\n"
-                        "            case _:\n                pass\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/playback.py"),
+                files={
+                    "app/playback.py": "from typing import NamedTuple\n"
+                    "class Speaker:\n    prompt: str\n"
+                    "class Snapshot(NamedTuple):\n    target: object\n    prompt: str | None\n"
+                    "    def restore(self):\n"
+                    "        match self.target:\n"
+                    "            case Speaker() as speaker if self.prompt is not None:\n"
+                    "                speaker.prompt = self.prompt\n"
+                    "            case _:\n                pass\n"
+                },
+                focus_path="app/playback.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="single-optional-update-if",
+            "single-optional-update-if": RuleExample(
                 scenario="optional-update",
                 title="A guarded update preserves an empty prompt",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/playback.py",
-                        "from typing import NamedTuple\n"
-                        "class Speaker:\n    prompt: str\n"
-                        "class Snapshot(NamedTuple):\n    target: object\n    prompt: str | None\n"
-                        "    def restore(self):\n"
-                        "        if isinstance(self.target, Speaker) and (prompt := self.prompt) is not None:\n"
-                        "            self.target.prompt = prompt\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/playback.py"),
+                files={
+                    "app/playback.py": "from typing import NamedTuple\n"
+                    "class Speaker:\n    prompt: str\n"
+                    "class Snapshot(NamedTuple):\n    target: object\n    prompt: str | None\n"
+                    "    def restore(self):\n"
+                    "        if isinstance(self.target, Speaker) and (prompt := self.prompt) is not None:\n"
+                    "            self.target.prompt = prompt\n"
+                },
+                focus_path="app/playback.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="expression-type-checks",
+            "expression-type-checks": RuleExample(
                 title="Guards, assertions and expression-position checks have no statement to replace",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/texts.py",
-                        "def texts(value, values):\n"
-                        "    if not isinstance(value, str):\n"
-                        "        raise TypeError(value)\n"
-                        "    assert isinstance(value, str)\n"
-                        "    return [item for item in values if isinstance(item, str)]\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/texts.py"),
+                files={
+                    "app/texts.py": "def texts(value, values):\n"
+                    "    if not isinstance(value, str):\n"
+                    "        raise TypeError(value)\n"
+                    "    assert isinstance(value, str)\n"
+                    "    return [item for item in values if isinstance(item, str)]\n"
+                },
+                focus_path="app/texts.py",
                 expected_count=0,
             ),
-            RuleExample(
-                example_id="three-branch-type-dispatch",
+            "three-branch-type-dispatch": RuleExample(
                 title="Repeated branches dispatch on runtime type",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/parser.py",
-                        "def parse(value: object):\n"
-                        "    if isinstance(value, str):\n"
-                        "        return parse_text(value)\n"
-                        "    elif isinstance(value, bytes):\n"
-                        "        return parse_bytes(value)\n"
-                        "    elif isinstance(value, dict):\n"
-                        "        return parse_mapping(value)\n"
-                        "    raise TypeError(type(value))\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/parser.py"),
+                files={
+                    "app/parser.py": "def parse(value: object):\n"
+                    "    if isinstance(value, str):\n"
+                    "        return parse_text(value)\n"
+                    "    elif isinstance(value, bytes):\n"
+                    "        return parse_bytes(value)\n"
+                    "    elif isinstance(value, dict):\n"
+                    "        return parse_mapping(value)\n"
+                    "    raise TypeError(type(value))\n"
+                },
+                focus_path="app/parser.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="match-type-cases",
+            "match-type-cases": RuleExample(
                 title="Class patterns make the type dispatch explicit",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/parser.py",
-                        "def parse(value: object):\n"
-                        "    match value:\n"
-                        "        case str():\n"
-                        "            return parse_text(value)\n"
-                        "        case bytes():\n"
-                        "            return parse_bytes(value)\n"
-                        "        case dict():\n"
-                        "            return parse_mapping(value)\n"
-                        "        case _:\n"
-                        "            raise TypeError(type(value))\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/parser.py"),
+                files={
+                    "app/parser.py": "def parse(value: object):\n"
+                    "    match value:\n"
+                    "        case str():\n"
+                    "            return parse_text(value)\n"
+                    "        case bytes():\n"
+                    "            return parse_bytes(value)\n"
+                    "        case dict():\n"
+                    "            return parse_mapping(value)\n"
+                    "        case _:\n"
+                    "            raise TypeError(type(value))\n"
+                },
+                focus_path="app/parser.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="two-arm-ast-projection",
+            "two-arm-ast-projection": RuleExample(
                 title="Two isinstance returns project one AST identifier shape",
                 outcome=ExampleOutcome.MATCH,
                 scenario="two-arm-ast-projection",
-                files=(
-                    ExampleFile.python(
-                        "app/ast_names.py",
-                        "import ast\n\n"
-                        "def dotted_tail(node: ast.expr) -> str | None:\n"
-                        "    if isinstance(node, ast.Name):\n"
-                        "        return node.id\n"
-                        "    if isinstance(node, ast.Attribute):\n"
-                        "        return node.attr\n"
-                        "    return None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/ast_names.py"),
+                files={
+                    "app/ast_names.py": "import ast\n\n"
+                    "def dotted_tail(node: ast.expr) -> str | None:\n"
+                    "    if isinstance(node, ast.Name):\n"
+                    "        return node.id\n"
+                    "    if isinstance(node, ast.Attribute):\n"
+                    "        return node.attr\n"
+                    "    return None\n"
+                },
+                focus_path="app/ast_names.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="two-arm-ast-class-pattern",
+            "two-arm-ast-class-pattern": RuleExample(
                 title="Class patterns expose the two AST identifier shapes",
                 outcome=ExampleOutcome.NO_MATCH,
                 scenario="two-arm-ast-projection",
-                files=(
-                    ExampleFile.python(
-                        "app/ast_names.py",
-                        "import ast\n\n"
-                        "def dotted_tail(node: ast.expr) -> str | None:\n"
-                        "    match node:\n"
-                        "        case ast.Name():\n"
-                        "            return node.id\n"
-                        "        case ast.Attribute():\n"
-                        "            return node.attr\n"
-                        "        case _:\n"
-                        "            return None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/ast_names.py"),
+                files={
+                    "app/ast_names.py": "import ast\n\n"
+                    "def dotted_tail(node: ast.expr) -> str | None:\n"
+                    "    match node:\n"
+                    "        case ast.Name():\n"
+                    "            return node.id\n"
+                    "        case ast.Attribute():\n"
+                    "            return node.attr\n"
+                    "        case _:\n"
+                    "            return None\n"
+                },
+                focus_path="app/ast_names.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="terminal-prefix-with-conditional-tail",
+            "terminal-prefix-with-conditional-tail": RuleExample(
                 title="A terminating prefix and conditional if/elif tail dispatch on the same AST node",
                 outcome=ExampleOutcome.MATCH,
                 scenario="mixed-type-dispatch",
-                files=(
-                    ExampleFile.python(
-                        "app/bindings.py",
-                        "import ast\ndef has_binding(node, name):\n    if isinstance(node, ast.ListComp):\n        return True\n    if isinstance(node, ast.FunctionDef):\n        if name in bindings(node):\n            return True\n    elif isinstance(node, ast.ClassDef):\n        if name in bindings(node):\n            return True\n    return False\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/bindings.py"),
+                files={
+                    "app/bindings.py": "import ast\ndef has_binding(node, name):\n    if isinstance(node, ast.ListComp):\n        return True\n    if isinstance(node, ast.FunctionDef):\n        if name in bindings(node):\n            return True\n    elif isinstance(node, ast.ClassDef):\n        if name in bindings(node):\n            return True\n    return False\n"
+                },
+                focus_path="app/bindings.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="class-patterns-with-nested-checks",
+            "class-patterns-with-nested-checks": RuleExample(
                 title="Class patterns preserve the nested checks within their case bodies",
                 outcome=ExampleOutcome.NO_MATCH,
                 scenario="mixed-type-dispatch",
-                files=(
-                    ExampleFile.python(
-                        "app/bindings.py",
-                        "import ast\ndef has_binding(node, name):\n    match node:\n        case ast.ListComp():\n            return True\n        case ast.FunctionDef():\n            if name in bindings(node):\n                return True\n        case ast.ClassDef():\n            if name in bindings(node):\n                return True\n    return False\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/bindings.py"),
+                files={
+                    "app/bindings.py": "import ast\ndef has_binding(node, name):\n    match node:\n        case ast.ListComp():\n            return True\n        case ast.FunctionDef():\n            if name in bindings(node):\n                return True\n        case ast.ClassDef():\n            if name in bindings(node):\n                return True\n    return False\n"
+                },
+                focus_path="app/bindings.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="two-type-dispatch",
+            "two-type-dispatch": RuleExample(
                 scenario="two-type-dispatch",
                 title="Two branches already repeat the same type dispatch",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/types.py",
-                        "def label(value):\n    if isinstance(value, str):\n        return 'text'\n    elif isinstance(value, bytes):\n        return 'binary'\n    return 'other'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/types.py"),
+                files={
+                    "app/types.py": "def label(value):\n    if isinstance(value, str):\n        return 'text'\n    elif isinstance(value, bytes):\n        return 'binary'\n    return 'other'\n"
+                },
+                focus_path="app/types.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="two-class-patterns",
+            "two-class-patterns": RuleExample(
                 scenario="two-type-dispatch",
                 title="Class patterns name both alternatives",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/types.py",
-                        "def label(value):\n    match value:\n        case str():\n            return 'text'\n        case bytes():\n            return 'binary'\n    return 'other'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/types.py"),
+                files={
+                    "app/types.py": "def label(value):\n    match value:\n        case str():\n            return 'text'\n        case bytes():\n            return 'binary'\n    return 'other'\n"
+                },
+                focus_path="app/types.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="repeated-isinstance-or",
+            "repeated-isinstance-or": RuleExample(
                 scenario="or-type-dispatch",
                 title="Repeated boolean checks share one type subject",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/types.py",
-                        "def is_text(value):\n    if isinstance(value, str) or isinstance(value, bytes):\n        return True\n    return False\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/types.py"),
+                files={
+                    "app/types.py": "def is_text(value):\n    if isinstance(value, str) or isinstance(value, bytes):\n        return True\n    return False\n"
+                },
+                focus_path="app/types.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="or-class-pattern",
+            "or-class-pattern": RuleExample(
                 scenario="or-type-dispatch",
                 title="One OR pattern declares shared handling",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/types.py",
-                        "def is_text(value):\n    match value:\n        case str() | bytes():\n            return True\n    return False\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/types.py"),
+                files={
+                    "app/types.py": "def is_text(value):\n    match value:\n        case str() | bytes():\n            return True\n    return False\n"
+                },
+                focus_path="app/types.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="reuse-or-construct-normalization",
+            "reuse-or-construct-normalization": RuleExample(
                 scenario="ordinary-class-normalization",
                 title="Reuse or construct one ordinary class",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/normalization.py",
-                        "class Resource:\n    pass\ndef obtain(candidate):\n    if isinstance(candidate, Resource):\n        resource = candidate\n    else:\n        resource = Resource()\n        install(resource)\n    return resource\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/normalization.py"),
+                files={
+                    "app/normalization.py": "class Resource:\n    pass\ndef obtain(candidate):\n    if isinstance(candidate, Resource):\n        resource = candidate\n    else:\n        resource = Resource()\n        install(resource)\n    return resource\n"
+                },
+                focus_path="app/normalization.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="normalization-class-pattern",
+            "normalization-class-pattern": RuleExample(
                 scenario="ordinary-class-normalization",
                 title="Class patterns retain every branch assignment and installation",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/normalization.py",
-                        "class Resource:\n    pass\ndef obtain(candidate):\n    match candidate:\n        case Resource():\n            resource = candidate\n        case _:\n            resource = Resource()\n            install(resource)\n    return resource\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/normalization.py"),
+                files={
+                    "app/normalization.py": "class Resource:\n    pass\ndef obtain(candidate):\n    match candidate:\n        case Resource():\n            resource = candidate\n        case _:\n            resource = Resource()\n            install(resource)\n    return resource\n"
+                },
+                focus_path="app/normalization.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="safe-autofix-subset",
+            "safe-autofix-subset": RuleExample(
                 title="A proven subset has a convergent automatic fix",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        (
-                            "def label():\n    def _label(value):\n        if isinstance(value, str):\n            return 'text'\n        elif isinstance(value, bytes):\n            return 'bytes'\n        elif isinstance(value, int):\n            return 'number'\n        return 'other'\n    return _label('sample')\n"
-                        ),
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        (
-                            "def label():\n    def _label(value):\n        match value:\n            case str():\n                return 'text'\n            case bytes():\n                return 'bytes'\n            case int():\n                return 'number'\n        return 'other'\n    return _label('sample')\n"
-                        ),
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "def label():\n    def _label(value):\n        if isinstance(value, str):\n            return 'text'\n        elif isinstance(value, bytes):\n            return 'bytes'\n        elif isinstance(value, int):\n            return 'number'\n        return 'other'\n    return _label('sample')\n"
+                },
+                fixed_files={
+                    "app/service.py": "def label():\n    def _label(value):\n        match value:\n            case str():\n                return 'text'\n            case bytes():\n                return 'bytes'\n            case int():\n                return 'number'\n        return 'other'\n    return _label('sample')\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

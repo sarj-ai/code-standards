@@ -3,13 +3,11 @@ from __future__ import annotations
 import ast
 from collections import Counter
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, TypeIs, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -121,66 +119,50 @@ class ServiceSingletonDelegatesToBulk(Rule):
             "Adapters use straight-line calls, scalar and one-item list/tuple/set aliases, stable local aliases of bound self methods, and private instance helpers, with a bounded 64-state walk. Local callable aliases must retain the original self binding and be called without rebinding or escape. Bulk async generators defer adapter consumption proof, including anext and awaitability; known reverse calls remain errors. Complex control flow requires an exact exception or a simple adapter helper.",
             "Requires the original item and shared parameters to reach the bulk call and rejects original-receiver reverse calls through at most 64 visible same-class methods. Reverse scans stop each statement list after a direct return or raise and prune literal Boolean branches and certainly short-circuited Boolean operands. Unknown flow, active comprehensions and potentially consumed generators retain potential reverse edges; no general control-flow or consumption proof is attempted. It does not prove database batching, result projection, authorization, atomicity or arbitrary external side effects.",
         ),
-        examples=(
-            RuleExample(
-                example_id="missing-bulk-api",
+        examples={
+            "missing-bulk-api": RuleExample(
                 title="A singleton operation needs a bulk primitive",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/users.py",
-                        "class UserService:\n    async def get(self, key: str):\n        return await self.store.get(key)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/users.py"),
+                files={
+                    "app/users.py": "class UserService:\n    async def get(self, key: str):\n        return await self.store.get(key)\n"
+                },
+                focus_path="app/users.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="bulk-first-adapter",
+            "bulk-first-adapter": RuleExample(
                 title="Implement singleton access as a one-item bulk operation",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/users.py",
-                        "class UserService:\n    async def get(self, key: str):\n        rows = await self.get_many([key])\n        return rows[0] if rows else None\n    async def get_many(self, keys: list[str]):\n        return await self.store.get_many(keys)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/users.py"),
+                files={
+                    "app/users.py": "class UserService:\n    async def get(self, key: str):\n        rows = await self.get_many([key])\n        return rows[0] if rows else None\n    async def get_many(self, keys: list[str]):\n        return await self.store.get_many(keys)\n"
+                },
+                focus_path="app/users.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="inverted-bulk-write",
+            "inverted-bulk-write": RuleExample(
                 scenario="write",
                 title="Bulk writes must not call back through the singleton",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/users.py",
-                        "class UserService:\n    def upsert(self, user):\n        return self.upsert_many([user])[0]\n    def upsert_many(self, users):\n        return [self.upsert(user) for user in users]\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/users.py"),
+                files={
+                    "app/users.py": "class UserService:\n    def upsert(self, user):\n        return self.upsert_many([user])[0]\n    def upsert_many(self, users):\n        return [self.upsert(user) for user in users]\n"
+                },
+                focus_path="app/users.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="bulk-first-write",
+            "bulk-first-write": RuleExample(
                 scenario="write",
                 title="Write through the bulk primitive",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/users.py",
-                        "class UserService:\n    def upsert(self, user):\n        return self.upsert_many([user])[0]\n    def upsert_many(self, users):\n        return self.store.upsert_many(users)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/users.py"),
+                files={
+                    "app/users.py": "class UserService:\n    def upsert(self, user):\n        return self.upsert_many([user])[0]\n    def upsert_many(self, users):\n        return self.store.upsert_many(users)\n"
+                },
+                focus_path="app/users.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

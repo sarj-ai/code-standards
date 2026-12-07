@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -39,30 +37,24 @@ class NoDictLiteralFromDict(Rule):
             "It deliberately excludes model_validate, **{...} and validate_python literals.",
             "Test and test-support paths are skipped.",
         ),
-        examples=(
-            RuleExample(
-                example_id="dict-literal-through-from-dict",
+        examples={
+            "dict-literal-through-from-dict": RuleExample(
                 title="A dict literal hides the constructor fields from the type checker",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python("case.py", 'Body.from_dict({"name": name, "settings": {"type": "disable"}})\n'),
-                ),
-                focus_path=PurePosixPath("case.py"),
+                files={"case.py": 'Body.from_dict({"name": name, "settings": {"type": "disable"}})\n'},
+                focus_path="case.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="typed-constructor",
+            "typed-constructor": RuleExample(
                 title="The typed constructor exposes field names and value types",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python("case.py", "Body(name=name, settings=Settings(type=SettingsType.DISABLE))\n"),
-                ),
-                focus_path=PurePosixPath("case.py"),
+                files={"case.py": "Body(name=name, settings=Settings(type=SettingsType.DISABLE))\n"},
+                focus_path="case.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

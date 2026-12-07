@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -44,26 +42,24 @@ class AsyncExecutorShutdown(Rule):
             "Stable enclosing-function and module bindings are recognized. Ordinary argument passing does not erase the constructor identity; external monkey-patching inside opaque consumers and runtime replacement of stdlib modules are not inferred.",
             "Unknown bound-method consumers, receiver aliases/storage, conditional imports, namespace escapes, reflection, wildcard imports and generated files conservatively abstain. No automatic shutdown-policy change is offered.",
         ),
-        examples=(
-            RuleExample(
-                example_id="waiting-shutdown-in-async",
+        examples={
+            "waiting-shutdown-in-async": RuleExample(
                 title="Waiting shutdown runs on the event-loop thread",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/lifecycle.py", _BAD),),
-                focus_path=PurePosixPath("app/lifecycle.py"),
+                files={"app/lifecycle.py": _BAD},
+                focus_path="app/lifecycle.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="shutdown-in-worker-thread",
+            "shutdown-in-worker-thread": RuleExample(
                 title="Await waiting shutdown outside the event-loop thread",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/lifecycle.py", _GOOD),),
-                focus_path=PurePosixPath("app/lifecycle.py"),
+                files={"app/lifecycle.py": _GOOD},
+                focus_path="app/lifecycle.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

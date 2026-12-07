@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import BaseModel, Field, ValidationError
 import pytest
-from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, RuleProblem
+from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, RuleProblem, problem_key, relative_path
 
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_invalid_pydantic_bypass import NoInvalidPydanticBypass
@@ -21,10 +21,10 @@ _SETTINGS_PREFIX = "from typing import Literal\nfrom pydantic_settings import Ba
 _UNPACKED = _PREFIX + "job = Job.model_construct(**row)\n"
 
 _PROBLEM = RuleProblem(
-    key="unchecked-pydantic-literal-and-required-state",
+    key=problem_key("unchecked-pydantic-literal-and-required-state"),
     summary="Pydantic validation bypass APIs can store literal values or missing fields contrary to a declared type.",
     harm="A statically typed model can expose an unknown tag, None where a value is required, or a missing attribute.",
-    languages=frozenset({Language.PYTHON}),
+    languages=(Language.PYTHON,),
     bad_examples=(_BASE, _PREFIX + "job = Job.model_construct()\n"),
     good_examples=(_BASE.replace("kind='unknown'", "kind='queued'"),),
     exclusions=(
@@ -376,7 +376,7 @@ def test_labeled_bypass_cases(label: str, source: str, count: int) -> None:
         Language.PYTHON,
         source,
         ExpectedOutcome.MATCH if count else ExpectedOutcome.NO_MATCH,
-        PurePosixPath("app/models.py"),
+        relative_path("app/models.py"),
     )
     assert len(_check(case.source)) == count
 
@@ -409,9 +409,9 @@ def test_unchecked_payload_respects_path_and_suppression_exclusions() -> None:
 _PUBLIC_EXAMPLES = NoInvalidPydanticBypass.public_examples()
 
 
-@pytest.mark.parametrize("example", _PUBLIC_EXAMPLES, ids=tuple(example.example_id for example in _PUBLIC_EXAMPLES))
+@pytest.mark.parametrize("example", tuple(_PUBLIC_EXAMPLES.values()), ids=tuple(_PUBLIC_EXAMPLES))
 def test_public_examples(example: RuleExample) -> None:
-    assert len(_check(example.focus_file.source, str(example.focus_path))) == example.expected_count
+    assert len(_check(example.focus_source, str(example.focus_path))) == example.expected_count
 
 
 @pytest.mark.parametrize("configuration", ["ConfigDict(frozen=True)", "{'strict': True, 'extra': 'forbid'}"])

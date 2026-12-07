@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -55,31 +53,26 @@ class NoMagicArithmetic(Rule):
             "The rule does not infer an intended constant name, replace mathematically meaningful parameters automatically, or claim a correctness defect. Open scientific formulas can retain a reasoned local exception.",
             "Numeric spelling is independently owned by numeric-literal-separators; arithmetic review never changes a value.",
         ),
-        examples=(
-            RuleExample(
-                example_id="undeclared-domain",
+        examples={
+            "undeclared-domain": RuleExample(
                 title="The contract is implicit",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/service.py", "def normalize(sample):\n    return sample / 32768\n"),),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": "def normalize(sample):\n    return sample / 32768\n"},
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="declared-domain",
+            "declared-domain": RuleExample(
                 title="The contract is explicit",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "PCM16_SCALE = 32_768\ndef normalize(sample):\n    return sample / PCM16_SCALE\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "PCM16_SCALE = 32_768\ndef normalize(sample):\n    return sample / PCM16_SCALE\n"
+                },
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

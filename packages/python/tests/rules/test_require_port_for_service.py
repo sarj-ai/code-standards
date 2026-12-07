@@ -25,13 +25,13 @@ def _check(source: str, path: str = "app/services/thing_service.py") -> list[Dia
 _PUBLIC_EXAMPLES = RequirePortForService.public_examples()
 
 
-@pytest.mark.parametrize("example", _PUBLIC_EXAMPLES, ids=tuple(e.example_id for e in _PUBLIC_EXAMPLES))
+@pytest.mark.parametrize("example", tuple(_PUBLIC_EXAMPLES.values()), ids=tuple(_PUBLIC_EXAMPLES))
 def test_public_documentation_examples_are_executable(example: RuleExample, tmp_path: Path) -> None:
     paths: list[Path] = []
-    for item in example.files:
-        path = tmp_path / item.path
+    for item_path, item_source in example.files.items():
+        path = tmp_path / item_path
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(item.source)
+        path.write_text(item_source)
         if path.suffix == ".py":
             paths.append(path)
     diagnostics = analyze([RequirePortForService.id], paths, root=tmp_path)
@@ -40,17 +40,15 @@ def test_public_documentation_examples_are_executable(example: RuleExample, tmp_
 
 @pytest.mark.parametrize("module", ["typing", "typing_extensions"])
 def test_aliased_protocol_still_declares_the_visible_service_port(module: str) -> None:
-    example = next(item for item in _PUBLIC_EXAMPLES if item.example_id == "declared-service-port")
-    source = example.focus_file.source.replace(
-        "from typing import Protocol", f"from {module} import Protocol as Contract"
-    )
+    example = _PUBLIC_EXAMPLES["declared-service-port"]
+    source = example.focus_source.replace("from typing import Protocol", f"from {module} import Protocol as Contract")
     source = source.replace("ThingServicePort(Protocol)", "ThingServicePort(Contract)")
     assert _check(source) == []
 
 
 def test_unrelated_protocol_named_import_does_not_prove_a_port() -> None:
-    example = next(item for item in _PUBLIC_EXAMPLES if item.example_id == "declared-service-port")
-    source = example.focus_file.source.replace("from typing import Protocol", "from domain import Protocol as Contract")
+    example = _PUBLIC_EXAMPLES["declared-service-port"]
+    source = example.focus_source.replace("from typing import Protocol", "from domain import Protocol as Contract")
     source = source.replace("ThingServicePort(Protocol)", "ThingServicePort(Contract)")
     assert len(_check(source)) == 1
 

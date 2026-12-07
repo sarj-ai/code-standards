@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 from weakref import WeakKeyDictionary
@@ -10,7 +9,6 @@ from sarj_python_lint._secret_names import is_secret_name
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Fix,
     ProjectRule,
@@ -98,47 +96,43 @@ class PreferSharedNonemptyStr(ProjectRule):
             "Function parameters and module-level aliases are not checked; duplicate alias definitions are no-duplicate-type-alias's concern.",
             "The safe autofix annotates with the named alias and removes only min_length=1, which keeps validation and the JSON schema. It is offered only when the module already binds that alias: imported from its defining module, or defined earlier in the same module. Otherwise the finding has no fix.",
         ),
-        examples=(
-            RuleExample(
-                example_id="one-off-min-length",
+        examples={
+            "one-off-min-length": RuleExample(
                 title="A field repeats min_length=1",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/models.py", _BAD),),
-                focus_path=PurePosixPath("app/models.py"),
+                files={"app/models.py": _BAD},
+                focus_path="app/models.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="bound-shared-alias",
+            "bound-shared-alias": RuleExample(
                 scenario="bound-shared-alias",
                 title="A field repeats min_length=1 although the module binds the shared alias",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/models.py", _LOCAL_BAD),),
-                focus_path=PurePosixPath("app/models.py"),
+                files={"app/models.py": _LOCAL_BAD},
+                focus_path="app/models.py",
                 expected_count=1,
                 public=True,
-                fixed_files=(ExampleFile.python("app/models.py", _LOCAL_FIXED),),
+                fixed_files={"app/models.py": _LOCAL_FIXED},
             ),
-            RuleExample(
-                example_id="bound-shared-alias-used",
+            "bound-shared-alias-used": RuleExample(
                 scenario="bound-shared-alias",
                 title="The field uses the bound shared alias",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/models.py", _LOCAL_FIXED),),
-                focus_path=PurePosixPath("app/models.py"),
+                files={"app/models.py": _LOCAL_FIXED},
+                focus_path="app/models.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="shared-nonempty-alias",
+            "shared-nonempty-alias": RuleExample(
                 title="The field uses the shared alias",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/models.py", _GOOD),),
-                focus_path=PurePosixPath("app/models.py"),
+                files={"app/models.py": _GOOD},
+                focus_path="app/models.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

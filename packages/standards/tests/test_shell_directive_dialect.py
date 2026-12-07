@@ -7,7 +7,7 @@ import pytest
 from sarj_standards.libs.diagnostics import Completion, TrustMode
 from sarj_standards.libs.linting import shell_format, textlint
 from sarj_standards.libs.linting.external import analyze_external
-from sarj_standards.libs.rules import EvaluationCase, Language, RuleProblem
+from sarj_standards.libs.rules import EvaluationCase, Language, RuleProblem, problem_key
 
 
 if TYPE_CHECKING:
@@ -15,10 +15,10 @@ if TYPE_CHECKING:
 
 
 PROBLEM = RuleProblem(
-    key="shell-source-directive-dialect",
+    key=problem_key("shell-source-directive-dialect"),
     summary="Header ShellCheck directives describe the dialect of sourced shell libraries.",
     harm="The formatter rejects valid Bash libraries while native ShellCheck accepts their explicit source contract.",
-    languages=frozenset({Language.SHELL}),
+    languages=(Language.SHELL,),
     bad_examples=("# shellcheck shell=bash\nvalues=(one two)\n",),
     good_examples=("#!/bin/bash\nvalues=(one two)\n",),
     exclusions=("An executable shebang remains authoritative", "Data and directives after code are not headers"),

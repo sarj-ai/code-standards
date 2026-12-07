@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -9,7 +8,6 @@ from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -80,71 +78,45 @@ class InvalidPostgresDdl(Rule):
             "Autofix only repairs one comment-free CREATE INDEX whose explicitly qualified index name and table use the same exact PostgreSQL schema identity. It removes that index schema prefix, preserves physical lines and every other source byte, and requires one supported parsed index with identical table, basename and complete index signature. Other DDL, mismatched or unqualified schemas, multiple statements and other index errors remain manual.",
             "The repair corrects unsupported syntax from the explicit same-schema declaration; it does not claim runtime equivalence for the invalid preimage or infer table contents, installed operator classes, function volatility, referenced constraints, partition keys or deployment transaction boundaries.",
         ),
-        examples=(
-            RuleExample(
-                example_id="same-explicit-index-schema",
+        examples={
+            "same-explicit-index-schema": RuleExample(
                 title="The table already fixes the index schema",
                 outcome=ExampleOutcome.MATCH,
                 scenario="same-explicit-index-schema",
-                files=(
-                    ExampleFile.sql(
-                        "migrations/001_index.sql",
-                        "CREATE INDEX app.item_key ON app.item(id);\n",
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.sql(
-                        "migrations/001_index.sql",
-                        "CREATE INDEX item_key ON app.item(id);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/001_index.sql"),
+                files={"migrations/001_index.sql": "CREATE INDEX app.item_key ON app.item(id);\n"},
+                fixed_files={"migrations/001_index.sql": "CREATE INDEX item_key ON app.item(id);\n"},
+                focus_path="migrations/001_index.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="fixed-explicit-index-schema",
+            "fixed-explicit-index-schema": RuleExample(
                 title="The table supplies the schema of its index",
                 outcome=ExampleOutcome.NO_MATCH,
                 scenario="same-explicit-index-schema",
-                files=(
-                    ExampleFile.sql(
-                        "migrations/001_index.sql",
-                        "CREATE INDEX item_key ON app.item(id);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/001_index.sql"),
+                files={"migrations/001_index.sql": "CREATE INDEX item_key ON app.item(id);\n"},
+                focus_path="migrations/001_index.sql",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="unsupported-unique-hash",
+            "unsupported-unique-hash": RuleExample(
                 title="A built-in hash index cannot enforce uniqueness",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/001_index.sql", "CREATE UNIQUE INDEX item_key ON item USING hash (id);\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/001_index.sql"),
+                files={"migrations/001_index.sql": "CREATE UNIQUE INDEX item_key ON item USING hash (id);\n"},
+                focus_path="migrations/001_index.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="supported-unique-btree",
+            "supported-unique-btree": RuleExample(
                 title="A B-tree index supports uniqueness and included columns",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/001_index.sql",
-                        "CREATE UNIQUE INDEX item_key ON app.item USING btree (id) INCLUDE (label);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/001_index.sql"),
+                files={
+                    "migrations/001_index.sql": "CREATE UNIQUE INDEX item_key ON app.item USING btree (id) INCLUDE (label);\n"
+                },
+                focus_path="migrations/001_index.sql",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

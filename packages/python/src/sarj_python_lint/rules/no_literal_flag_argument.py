@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -21,6 +19,7 @@ from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_su
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping
+    from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._project_index import ProjectIndexSet
@@ -96,41 +95,32 @@ class NoLiteralFlagArgument(ProjectRule):
                 "project index only the checked file's calls are used. There is no automatic fix."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="literal-flag-callers",
+        examples={
+            "literal-flag-callers": RuleExample(
                 title="Every caller passes the flag as a literal",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python("app/store.py", _STORE),
-                    ExampleFile.python("app/save.py", _CALLER.format(value="True")),
-                ),
-                focus_path=PurePosixPath("app/store.py"),
+                files={"app/store.py": _STORE, "app/save.py": _CALLER.format(value="True")},
+                focus_path="app/store.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="split-operations",
+            "split-operations": RuleExample(
                 title="Each behaviour has its own name",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/store.py", _SPLIT_STORE),),
-                focus_path=PurePosixPath("app/store.py"),
+                files={"app/store.py": _SPLIT_STORE},
+                focus_path="app/store.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="computed-flag",
+            "computed-flag": RuleExample(
                 title="A caller passes a computed fact",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python("app/store.py", _STORE),
-                    ExampleFile.python("app/save.py", _CALLER.format(value="scenario_id.startswith('v')")),
-                ),
-                focus_path=PurePosixPath("app/store.py"),
+                files={"app/store.py": _STORE, "app/save.py": _CALLER.format(value="scenario_id.startswith('v')")},
+                focus_path="app/store.py",
                 expected_count=0,
                 public=False,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

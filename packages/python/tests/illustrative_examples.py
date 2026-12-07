@@ -22,8 +22,8 @@ def illustrative_examples(rule: type[Rule]) -> Callable[[ExampleTest], ExampleTe
     def decorate(test: ExampleTest) -> ExampleTest:
         return pytest.mark.parametrize(
             "example",
-            examples,
-            ids=tuple(example.example_id for example in examples),
+            tuple(examples.values()),
+            ids=tuple(examples),
         )(pytest.mark.illustrative(test))
 
     return decorate

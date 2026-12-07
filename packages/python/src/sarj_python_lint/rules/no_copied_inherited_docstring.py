@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -69,50 +67,42 @@ class NoCopiedInheritedDocstring(Rule):
             "Transitive local ancestors are followed in declared base order without guessing across lexical scopes.",
             "Overloads, generated files, undocumented bases, and methods whose docstring is their entire body are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="copied-override-docstring",
+        examples={
+            "copied-override-docstring": RuleExample(
                 title="Override repeats its base method documentation",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/store.py",
-                        "class Store:\n"
-                        "    def get(self, key: str) -> str:\n"
-                        '        """Get a value by key."""\n'
-                        "        return key\n\n"
-                        "class MemoryStore(Store):\n"
-                        "    def get(self, key: str) -> str:\n"
-                        '        """Get a value by key."""\n'
-                        "        return key\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/store.py"),
+                files={
+                    "app/store.py": "class Store:\n"
+                    "    def get(self, key: str) -> str:\n"
+                    '        """Get a value by key."""\n'
+                    "        return key\n\n"
+                    "class MemoryStore(Store):\n"
+                    "    def get(self, key: str) -> str:\n"
+                    '        """Get a value by key."""\n'
+                    "        return key\n"
+                },
+                focus_path="app/store.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="override-specific-docstring",
+            "override-specific-docstring": RuleExample(
                 title="Override documents its implementation-specific behavior",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/store.py",
-                        "class Store:\n"
-                        "    def get(self, key: str) -> str:\n"
-                        '        """Get a value by key."""\n'
-                        "        return key\n\n"
-                        "class MemoryStore(Store):\n"
-                        "    def get(self, key: str) -> str:\n"
-                        '        """Read the process-local cache before the base backend."""\n'
-                        "        return key\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/store.py"),
+                files={
+                    "app/store.py": "class Store:\n"
+                    "    def get(self, key: str) -> str:\n"
+                    '        """Get a value by key."""\n'
+                    "        return key\n\n"
+                    "class MemoryStore(Store):\n"
+                    "    def get(self, key: str) -> str:\n"
+                    '        """Read the process-local cache before the base backend."""\n'
+                    "        return key\n"
+                },
+                focus_path="app/store.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

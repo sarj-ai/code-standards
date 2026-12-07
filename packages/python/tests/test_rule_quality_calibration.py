@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
+from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, relative_path
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
@@ -179,7 +178,7 @@ _CALIBRATED_STYLE_CASES = (
         "    assert _make_value() == '3'\n"
         "    assert _make_value(size=3) == '3'\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath("tests/test_value.py"),
+        relative_path("tests/test_value.py"),
     ),
     EvaluationCase(
         "closed-module-invariant-option",
@@ -189,7 +188,7 @@ _CALIBRATED_STYLE_CASES = (
         "    assert _make_value() == '3'\n"
         "    assert _make_value(size=3) == '3'\n",
         ExpectedOutcome.MATCH,
-        path=PurePosixPath("tests/test_value.py"),
+        path=relative_path("tests/test_value.py"),
     ),
     EvaluationCase(
         "closed-local-callable-default",
@@ -199,14 +198,14 @@ _CALIBRATED_STYLE_CASES = (
         "    def _make_value(*, read=read):\n        return str(read())\n"
         "    assert _make_value() == 'ready'\n"
         "    assert _make_value() == 'ready'\n",
-        path=PurePosixPath("tests/test_value.py"),
+        path=relative_path("tests/test_value.py"),
     ),
     EvaluationCase(
         "fixed-module-loader-indirection",
         Language.PYTHON,
         "from importlib import import_module\ndef load(*, importer=import_module):\n    return importer('math')\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath("service.py"),
+        relative_path("service.py"),
     ),
     EvaluationCase(
         "immediately-rejected-nullable-default",
@@ -217,7 +216,7 @@ _CALIBRATED_STYLE_CASES = (
         "            raise ValueError('participant is required')\n"
         "        self.participant = participant\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath("service.py"),
+        relative_path("service.py"),
     ),
 )
 

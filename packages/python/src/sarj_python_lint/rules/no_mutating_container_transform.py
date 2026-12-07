@@ -3,13 +3,11 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 from functools import cached_property
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, Final, Literal, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -157,36 +155,28 @@ class NoMutatingContainerTransform(Rule):
             "Model-valued inputs and framework validators retain their existing rule owners. Mutation of nested descendants, receiver state, I/O and scalar command/result APIs are outside this rule's supported contract.",
             "Generated and vendored sources are excluded; maintained tests are checked. No automatic copying, deletion, or command rewrite is offered.",
         ),
-        examples=(
-            RuleExample(
-                example_id="sorts-borrowed-input",
+        examples={
+            "sorts-borrowed-input": RuleExample(
                 title="Returning a list does not hide its mutation",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/counts.py",
-                        "def ordered(values: list[int]) -> list[int]:\n    values.sort()\n    return values\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/counts.py"),
+                files={
+                    "app/counts.py": "def ordered(values: list[int]) -> list[int]:\n    values.sort()\n    return values\n"
+                },
+                focus_path="app/counts.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="sorts-local-copy",
+            "sorts-local-copy": RuleExample(
                 title="Build the replacement before changing it",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/counts.py",
-                        "def ordered(values: list[int]) -> list[int]:\n    result = list(values)\n    result.sort()\n    return result\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/counts.py"),
+                files={
+                    "app/counts.py": "def ordered(values: list[int]) -> list[int]:\n    result = list(values)\n    result.sort()\n    return result\n"
+                },
+                focus_path="app/counts.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

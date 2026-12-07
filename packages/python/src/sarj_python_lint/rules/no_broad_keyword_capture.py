@@ -3,7 +3,6 @@ from __future__ import annotations
 import ast
 from dataclasses import replace
 from io import StringIO
-from pathlib import PurePosixPath
 import tokenize
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, final
@@ -12,7 +11,6 @@ from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     DiagnosticSeverity,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -74,116 +72,85 @@ class NoBroadKeywordCapture(Rule):
             "Open or used captures still require an explicit intended contract. Dynamic payload/formatting APIs can intentionally need an exact-code exception.",
             "Runtime special methods and canonical override declarations retain WARNING because framework and inherited signatures can require an open keyword contract; ordinary declared interfaces use ERROR.",
         ),
-        examples=(
-            RuleExample(
-                example_id="safe-private-nested-autofix",
+        examples={
+            "safe-private-nested-autofix": RuleExample(
                 title="A closed nested helper has no extra keyword contract to capture",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/adapter.py",
-                        "def adapt(value):\n    def _adapt(value, *, strict=True, **kwargs):\n        return value, strict\n    return _adapt(value, strict=False)\n",
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/adapter.py",
-                        "def adapt(value):\n    def _adapt(value, *, strict=True):\n        return value, strict\n    return _adapt(value, strict=False)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/adapter.py"),
+                files={
+                    "app/adapter.py": "def adapt(value):\n    def _adapt(value, *, strict=True, **kwargs):\n        return value, strict\n    return _adapt(value, strict=False)\n"
+                },
+                fixed_files={
+                    "app/adapter.py": "def adapt(value):\n    def _adapt(value, *, strict=True):\n        return value, strict\n    return _adapt(value, strict=False)\n"
+                },
+                focus_path="app/adapter.py",
                 expected_count=1,
                 public=False,
             ),
-            RuleExample(
-                example_id="discarded-session-keywords",
+            "discarded-session-keywords": RuleExample(
                 title="An ignored catch-all weakens a fake's contract",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/fakes/session.py",
-                        "class Session:\n    async def start(self, **_kwargs: object) -> None:\n        self.start_count += 1\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/fakes/session.py"),
+                files={
+                    "tests/fakes/session.py": "class Session:\n    async def start(self, **_kwargs: object) -> None:\n        self.start_count += 1\n"
+                },
+                focus_path="tests/fakes/session.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="typed-unused-keywords",
+            "typed-unused-keywords": RuleExample(
                 title="Preserve named typed keywords with a named unused binding",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/fakes/session.py",
-                        "class Session:\n    async def start(self, *, room: Room, agent: Agent) -> None:\n        _unused_inputs = room, agent\n        self.start_count += 1\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/fakes/session.py"),
+                files={
+                    "tests/fakes/session.py": "class Session:\n    async def start(self, *, room: Room, agent: Agent) -> None:\n        _unused_inputs = room, agent\n        self.start_count += 1\n"
+                },
+                focus_path="tests/fakes/session.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="broad-forwarding-arguments",
+            "broad-forwarding-arguments": RuleExample(
                 title="Forwarding broad arguments still loses the callable contract",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/adapter.py",
-                        "def wrapper(*args: object, **kwargs: object):\n    return target(*args, **kwargs)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/adapter.py"),
+                files={
+                    "app/adapter.py": "def wrapper(*args: object, **kwargs: object):\n    return target(*args, **kwargs)\n"
+                },
+                focus_path="app/adapter.py",
                 expected_count=1,
                 public=True,
                 scenario="forwarding",
             ),
-            RuleExample(
-                example_id="typed-forwarding-arguments",
+            "typed-forwarding-arguments": RuleExample(
                 title="ParamSpec preserves the forwarded callable contract",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/adapter.py",
-                        "from collections.abc import Callable\ndef wrapper[**P, R](target: Callable[P, R], *args: P.args, **kwargs: P.kwargs) -> R:\n    return target(*args, **kwargs)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/adapter.py"),
+                files={
+                    "app/adapter.py": "from collections.abc import Callable\ndef wrapper[**P, R](target: Callable[P, R], *args: P.args, **kwargs: P.kwargs) -> R:\n    return target(*args, **kwargs)\n"
+                },
+                focus_path="app/adapter.py",
                 expected_count=0,
                 public=True,
                 scenario="forwarding",
             ),
-            RuleExample(
-                example_id="open-template-fields",
+            "open-template-fields": RuleExample(
                 title="A deliberately open formatting interface still requests policy review",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/templates.py",
-                        "def render(template: str, **values: object) -> str:\n    return template.format(**values)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/templates.py"),
+                files={
+                    "app/templates.py": "def render(template: str, **values: object) -> str:\n    return template.format(**values)\n"
+                },
+                focus_path="app/templates.py",
                 expected_count=1,
                 public=True,
                 scenario="dynamic-boundary",
             ),
-            RuleExample(
-                example_id="documented-open-template-fields",
+            "documented-open-template-fields": RuleExample(
                 title="Document why template fields require an open object-valued interface",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/templates.py",
-                        "def render(template: str, **values: object) -> str:  # sarj-noqa: SARJ477 — template supplies dynamic field names and object formatting\n    return template.format(**values)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/templates.py"),
+                files={
+                    "app/templates.py": "def render(template: str, **values: object) -> str:  # sarj-noqa: SARJ477 — template supplies dynamic field names and object formatting\n    return template.format(**values)\n"
+                },
+                focus_path="app/templates.py",
                 expected_count=0,
                 public=True,
                 scenario="dynamic-boundary",
             ),
-        ),
+        },
     )
     description = documentation.summary
 

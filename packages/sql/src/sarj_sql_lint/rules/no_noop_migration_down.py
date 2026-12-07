@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -12,7 +11,6 @@ from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -66,38 +64,30 @@ class NoNoopMigrationDown(Rule):
             "Calls, queries reading relations, dynamic SQL, malformed SQL and nonempty procedural blocks are preserved; inverse correctness is not inferred.",
             "SQL strings and comments cannot introduce a down section. Schema dumps and non-migration SQL are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="literal-only-rollback",
+        examples={
+            "literal-only-rollback": RuleExample(
                 title="A successful SELECT leaves the created table installed",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/001.sql",
-                        "-- migrate:up\nCREATE TABLE IF NOT EXISTS work (id UUID PRIMARY KEY);\n"
-                        "-- migrate:down\nSELECT 1;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/001.sql"),
+                files={
+                    "migrations/001.sql": "-- migrate:up\nCREATE TABLE IF NOT EXISTS work (id UUID PRIMARY KEY);\n"
+                    "-- migrate:down\nSELECT 1;\n"
+                },
+                focus_path="migrations/001.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="inverse-schema-change",
+            "inverse-schema-change": RuleExample(
                 title="The rollback reverses the schema change",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/001.sql",
-                        "-- migrate:up\nCREATE TABLE IF NOT EXISTS work (id UUID PRIMARY KEY);\n"
-                        "-- migrate:down\nDROP TABLE IF EXISTS work;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/001.sql"),
+                files={
+                    "migrations/001.sql": "-- migrate:up\nCREATE TABLE IF NOT EXISTS work (id UUID PRIMARY KEY);\n"
+                    "-- migrate:down\nDROP TABLE IF EXISTS work;\n"
+                },
+                focus_path="migrations/001.sql",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -292,8 +292,8 @@ run "routing" {
 
 
 def test_public_examples_execute() -> None:
-    examples = NoMockedTerraformTestOracle.public_examples()
-    assert [len(_check(example.focus_file.source)) for example in examples] == [
+    examples = NoMockedTerraformTestOracle.public_examples().values()
+    assert [len(_check(example.focus_source)) for example in examples] == [
         example.expected_count for example in examples
     ]
 

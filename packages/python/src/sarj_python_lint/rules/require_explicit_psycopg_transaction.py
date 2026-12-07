@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass, field
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, Literal, final, override
 
 import sqlglot
@@ -12,7 +11,6 @@ from sqlglot.errors import SqlglotError
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -56,26 +54,24 @@ class RequireExplicitPsycopgTransaction(Rule):
             "Loops, exception handlers, match statements, comprehensions, and nested closures are not analyzed as execution paths. Manual BEGIN/commit protocols are not inferred. Tests, support fixtures, and generated files are excluded.",
             "Non-autocommit connections can already provide implicit transaction protection. A manual commit is not itself evidence of a defect or of safety in autocommit mode; document the proven connection configuration when retaining that protocol. The rule cannot prove isolation level, database constraints, or application-level atomicity; fault-injection integration tests remain necessary.",
         ),
-        examples=(
-            RuleExample(
-                example_id="unprotected-lock",
+        examples={
+            "unprotected-lock": RuleExample(
                 title="A pool checkout alone does not retain a lock",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("repository.py", _BAD),),
-                focus_path=PurePosixPath("repository.py"),
+                files={"repository.py": _BAD},
+                focus_path="repository.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="explicit-lock-transaction",
+            "explicit-lock-transaction": RuleExample(
                 title="Retain locks for the atomic operation",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("repository.py", _GOOD),),
-                focus_path=PurePosixPath("repository.py"),
+                files={"repository.py": _GOOD},
+                focus_path="repository.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

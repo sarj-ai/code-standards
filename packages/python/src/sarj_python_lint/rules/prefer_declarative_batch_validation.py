@@ -4,13 +4,11 @@ import ast
 from dataclasses import dataclass
 from functools import cached_property
 from itertools import starmap
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -96,55 +94,43 @@ class PreferDeclarativeBatchValidation(ProjectRule):
             "Simple append loops remain owned by Ruff PERF401; its resulting model-validation comprehension is checked here. Proven SARJ013 cursor conversions take precedence over this warning.",
             "There is no autofix: collection validation can change error aggregation, record omission, logging, evaluation after the first invalid record, and failure timing. Tests, generated files and vendor sources are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="homogeneous-validation-comprehension",
+        examples={
+            "homogeneous-validation-comprehension": RuleExample(
                 title="Declare collection validation once",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/batches.py",
-                        "from pydantic import BaseModel\nclass Item(BaseModel):\n    value: int\n"
-                        "def load(rows: list[object]):\n    return [Item.model_validate(row) for row in rows]\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/batches.py"),
+                files={
+                    "app/batches.py": "from pydantic import BaseModel\nclass Item(BaseModel):\n    value: int\n"
+                    "def load(rows: list[object]):\n    return [Item.model_validate(row) for row in rows]\n"
+                },
+                focus_path="app/batches.py",
                 expected_count=1,
             ),
-            RuleExample(
-                example_id="per-item-dump-revalidation",
+            "per-item-dump-revalidation": RuleExample(
                 title="Each item is dumped and re-validated as another model",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/sinks.py",
-                        "from pydantic import BaseModel\nclass Update(BaseModel):\n    name: str\n"
-                        "class Field(BaseModel):\n    name: str\n"
-                        "def convert(updates: list[Update]):\n"
-                        "    return [Field.model_validate(update.model_dump()) for update in updates]\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/sinks.py"),
+                files={
+                    "app/sinks.py": "from pydantic import BaseModel\nclass Update(BaseModel):\n    name: str\n"
+                    "class Field(BaseModel):\n    name: str\n"
+                    "def convert(updates: list[Update]):\n"
+                    "    return [Field.model_validate(update.model_dump()) for update in updates]\n"
+                },
+                focus_path="app/sinks.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="named-batch-validation",
+            "named-batch-validation": RuleExample(
                 title="A named collection schema owns the batch",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/batches.py",
-                        "from pydantic import BaseModel, RootModel\nclass Item(BaseModel):\n    value: int\n"
-                        "class Items(RootModel[list[Item]]):\n    pass\n"
-                        "def load(rows: list[object]):\n    return Items.model_validate(rows).root\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/batches.py"),
+                files={
+                    "app/batches.py": "from pydantic import BaseModel, RootModel\nclass Item(BaseModel):\n    value: int\n"
+                    "class Items(RootModel[list[Item]]):\n    pass\n"
+                    "def load(rows: list[object]):\n    return Items.model_validate(rows).root\n"
+                },
+                focus_path="app/batches.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

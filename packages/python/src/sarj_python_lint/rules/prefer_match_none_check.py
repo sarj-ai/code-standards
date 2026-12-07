@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -66,157 +64,125 @@ class PreferMatchNoneCheck(Rule):
             "A synchronous lookup under an is-not-None guard is an error when the guard only returns the lookup value, the call uses a bare name or a single attribute on a name with at most two positional name arguments, and the inline guard header fits 100 columns. Other detected lookup guards remain warnings. Both severities retain the safe inline-binding fix.",
             "SARJ432 owns awaited lookups and SARJ081 owns regex lookups. Stubs, generated code and syntax unsupported by the declared Python target are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="absence-before-concrete-case",
+        examples={
+            "absence-before-concrete-case": RuleExample(
                 scenario="case-order",
                 title="An unconditional None case precedes a concrete variant",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service.py",
-                        "def render(value):\n"
-                        "    match value:\n"
-                        "        case None: return 'missing'\n"
-                        "        case str() as text: return text.upper()\n"
-                        "        case _: return 'other'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service.py"),
+                files={
+                    "service.py": "def render(value):\n"
+                    "    match value:\n"
+                    "        case None: return 'missing'\n"
+                    "        case str() as text: return text.upper()\n"
+                    "        case _: return 'other'\n"
+                },
+                focus_path="service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="concrete-before-absence",
+            "concrete-before-absence": RuleExample(
                 scenario="case-order",
                 title="Concrete variants precede None and the fallback stays last",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service.py",
-                        "def render(value):\n"
-                        "    match value:\n"
-                        "        case str() as text: return text.upper()\n"
-                        "        case None: return 'missing'\n"
-                        "        case _: return 'other'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service.py"),
+                files={
+                    "service.py": "def render(value):\n"
+                    "    match value:\n"
+                    "        case str() as text: return text.upper()\n"
+                    "        case None: return 'missing'\n"
+                    "        case _: return 'other'\n"
+                },
+                focus_path="service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="binary-presence",
+            "binary-presence": RuleExample(
                 scenario="binary-presence",
                 title="A binary None match can use an explicit identity check",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service.py",
-                        "def render(value):\n"
-                        "    match value:\n"
-                        "        case None: return 'missing'\n"
-                        "        case _: return str(value)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service.py"),
+                files={
+                    "service.py": "def render(value):\n"
+                    "    match value:\n"
+                    "        case None: return 'missing'\n"
+                    "        case _: return str(value)\n"
+                },
+                focus_path="service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="positive-identity-check",
+            "positive-identity-check": RuleExample(
                 scenario="binary-presence",
                 title="An explicit identity check handles present and absent values",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service.py",
-                        "def render(value):\n"
-                        "    if value is not None:\n"
-                        "        return str(value)\n"
-                        "    return 'missing'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service.py"),
+                files={
+                    "service.py": "def render(value):\n"
+                    "    if value is not None:\n"
+                    "        return str(value)\n"
+                    "    return 'missing'\n"
+                },
+                focus_path="service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="consumed-lookup-binding",
+            "consumed-lookup-binding": RuleExample(
                 scenario="lookup-binding",
                 title="A lookup returned under `is not None` is bound in its guard",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service.py",
-                        "def label(labels, key):\n"
-                        "    found = labels.get(key)\n"
-                        "    if found is not None:\n"
-                        "        return found.title()\n"
-                        "    return 'unknown'\n",
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "service.py",
-                        "def label(labels, key):\n"
-                        "    if (found := labels.get(key)) is not None:\n"
-                        "        return found.title()\n"
-                        "    return 'unknown'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service.py"),
+                files={
+                    "service.py": "def label(labels, key):\n"
+                    "    found = labels.get(key)\n"
+                    "    if found is not None:\n"
+                    "        return found.title()\n"
+                    "    return 'unknown'\n"
+                },
+                fixed_files={
+                    "service.py": "def label(labels, key):\n"
+                    "    if (found := labels.get(key)) is not None:\n"
+                    "        return found.title()\n"
+                    "    return 'unknown'\n"
+                },
+                focus_path="service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="direct-lookup-return",
+            "direct-lookup-return": RuleExample(
                 scenario="direct-lookup-return",
                 title="A missing-columns lookup is returned directly from its guard",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service.py",
-                        "def validate_columns(_missing_columns_error):\n"
-                        "    missing_columns_error = _missing_columns_error()\n"
-                        "    if missing_columns_error is not None:\n"
-                        "        return missing_columns_error\n",
-                    ),
-                ),
-                fixed_files=(ExampleFile.python("service.py", _DIRECT_RETURN_FIXED),),
-                focus_path=PurePosixPath("service.py"),
+                files={
+                    "service.py": "def validate_columns(_missing_columns_error):\n"
+                    "    missing_columns_error = _missing_columns_error()\n"
+                    "    if missing_columns_error is not None:\n"
+                    "        return missing_columns_error\n"
+                },
+                fixed_files={"service.py": _DIRECT_RETURN_FIXED},
+                focus_path="service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="inline-direct-lookup-return",
+            "inline-direct-lookup-return": RuleExample(
                 scenario="direct-lookup-return",
                 title="The presence guard binds and directly returns the lookup result",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("service.py", _DIRECT_RETURN_FIXED),),
-                focus_path=PurePosixPath("service.py"),
+                files={"service.py": _DIRECT_RETURN_FIXED},
+                focus_path="service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="inline-lookup-binding",
+            "inline-lookup-binding": RuleExample(
                 scenario="lookup-binding",
                 title="A lookup is evaluated once in the guard that consumes it",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service.py",
-                        "def label(labels, key):\n"
-                        "    if (found := labels.get(key)) is not None:\n"
-                        "        return found.title()\n"
-                        "    return 'unknown'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service.py"),
+                files={
+                    "service.py": "def label(labels, key):\n"
+                    "    if (found := labels.get(key)) is not None:\n"
+                    "        return found.title()\n"
+                    "    return 'unknown'\n"
+                },
+                focus_path="service.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

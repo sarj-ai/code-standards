@@ -3,13 +3,11 @@ from __future__ import annotations
 import ast
 from collections import Counter
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -166,63 +164,48 @@ class PreferNamedLiteralAlias(Rule):
             "Aliases in different modules must share a name or at least three members. Ambiguous matches are omitted.",
             "An enum and an alias must share a name as well as their full value set.",
         ),
-        examples=(
-            RuleExample(
-                example_id="inline-literal-domain",
+        examples={
+            "inline-literal-domain": RuleExample(
                 title="A parameter repeats an anonymous Literal domain",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/errors.py",
-                        "from typing import Literal\n\n\n"
-                        "class FallbackError(RuntimeError):\n"
-                        '    def __init__(self, reason: Literal["unavailable", "failed"]) -> None:\n'
-                        "        super().__init__(reason)\n"
-                        '        self.reason: Literal["unavailable", "failed"] = reason\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/errors.py"),
+                files={
+                    "app/errors.py": "from typing import Literal\n\n\n"
+                    "class FallbackError(RuntimeError):\n"
+                    '    def __init__(self, reason: Literal["unavailable", "failed"]) -> None:\n'
+                    "        super().__init__(reason)\n"
+                    '        self.reason: Literal["unavailable", "failed"] = reason\n'
+                },
+                focus_path="app/errors.py",
                 expected_count=2,
                 public=True,
             ),
-            RuleExample(
-                example_id="named-literal-domain",
+            "named-literal-domain": RuleExample(
                 title="Annotations share one named Literal alias",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/errors.py",
-                        "from typing import Literal\n\n"
-                        'type FallbackReason = Literal["unavailable", "failed"]\n\n\n'
-                        "class FallbackError(RuntimeError):\n"
-                        "    def __init__(self, reason: FallbackReason) -> None:\n"
-                        "        super().__init__(reason)\n"
-                        "        self.reason: FallbackReason = reason\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/errors.py"),
+                files={
+                    "app/errors.py": "from typing import Literal\n\n"
+                    'type FallbackReason = Literal["unavailable", "failed"]\n\n\n'
+                    "class FallbackError(RuntimeError):\n"
+                    "    def __init__(self, reason: FallbackReason) -> None:\n"
+                    "        super().__init__(reason)\n"
+                    "        self.reason: FallbackReason = reason\n"
+                },
+                focus_path="app/errors.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="duplicate-literal-domain",
+            "duplicate-literal-domain": RuleExample(
                 title="Separate modules declare the same Literal domain",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile(PurePosixPath("pyproject.toml"), '[project]\nname = "example"\n'),
-                    ExampleFile.python(
-                        "app/cards.py",
-                        'from typing import Literal\ntype CardKind = Literal["charge", "debit", "prepaid"]\n',
-                    ),
-                    ExampleFile.python(
-                        "app/config.py",
-                        'from typing import Literal\ntype CardKindName = Literal["prepaid", "charge", "debit"]\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/config.py"),
+                files={
+                    "pyproject.toml": '[project]\nname = "example"\n',
+                    "app/cards.py": 'from typing import Literal\ntype CardKind = Literal["charge", "debit", "prepaid"]\n',
+                    "app/config.py": 'from typing import Literal\ntype CardKindName = Literal["prepaid", "charge", "debit"]\n',
+                },
+                focus_path="app/config.py",
                 expected_count=1,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

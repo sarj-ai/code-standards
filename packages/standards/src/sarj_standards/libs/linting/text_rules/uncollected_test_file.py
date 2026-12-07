@@ -4,7 +4,7 @@ from configparser import ConfigParser, Error as ConfigParserError
 from dataclasses import dataclass
 from fnmatch import fnmatch, fnmatchcase
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import re
 import shlex
 import tomllib
@@ -13,13 +13,13 @@ from typing import final, override
 from pydantic import BaseModel, ConfigDict, JsonValue, RootModel, ValidationError
 
 from sarj_standards.libs.linting.text_rule_base import Finding, Rule, RuleMeta
-from sarj_standards.libs.rules import DefaultLevel, ExampleFile, ExpectedOutcome, Language, RuleCategory, RuleExample
+from sarj_standards.libs.rules import DefaultLevel, ExpectedOutcome, Language, RuleCategory, RuleExample
 
 
 _CONFIG_NAMES = frozenset({"pyproject.toml", "pytest.ini", "tox.ini", "setup.cfg"})
 _DEFAULT_PATTERNS = ("test_*.py", "*_test.py")
 _ALWAYS_PRUNED = frozenset({"node_modules", "__pycache__", "venv", "site-packages", "build", "dist"})
-_EXAMPLE = PurePosixPath("pyproject.toml")
+_EXAMPLE = "pyproject.toml"
 _EXAMPLE_SOURCE = '[tool.pytest.ini_options]\ntestpaths = ["tests"]\n'
 _SHOWN = 3
 _MAX_FILES = 50_000
@@ -90,34 +90,32 @@ class UncollectedTestFile(Rule):
             ),
         ),
         references=("https://docs.pytest.org/en/stable/reference/reference.html#confval-testpaths",),
-        examples=(
-            RuleExample(
-                example_id="test-outside-testpaths",
+        examples={
+            "test-outside-testpaths": RuleExample(
                 title="A test file outside the configured roots is never collected",
                 outcome=ExpectedOutcome.MATCH,
-                files=(
-                    ExampleFile(path=_EXAMPLE, source=_EXAMPLE_SOURCE),
-                    ExampleFile(path=PurePosixPath("tests/test_core.py"), source="def test_core():\n    pass\n"),
-                    ExampleFile(path=PurePosixPath("extras/test_extra.py"), source="def test_extra():\n    pass\n"),
-                ),
+                files={
+                    _EXAMPLE: _EXAMPLE_SOURCE,
+                    "tests/test_core.py": "def test_core():\n    pass\n",
+                    "extras/test_extra.py": "def test_extra():\n    pass\n",
+                },
                 focus_path=_EXAMPLE,
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="tests-inside-testpaths",
+            "tests-inside-testpaths": RuleExample(
                 title="Every test file sits under a configured root",
                 outcome=ExpectedOutcome.NO_MATCH,
-                files=(
-                    ExampleFile(path=_EXAMPLE, source=_EXAMPLE_SOURCE),
-                    ExampleFile(path=PurePosixPath("tests/test_core.py"), source="def test_core():\n    pass\n"),
-                    ExampleFile(path=PurePosixPath("tests/unit/test_more.py"), source="def test_more():\n    pass\n"),
-                ),
+                files={
+                    _EXAMPLE: _EXAMPLE_SOURCE,
+                    "tests/test_core.py": "def test_core():\n    pass\n",
+                    "tests/unit/test_more.py": "def test_more():\n    pass\n",
+                },
                 focus_path=_EXAMPLE,
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
 
     @override

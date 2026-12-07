@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import ast
 from dataclasses import replace
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -10,7 +9,6 @@ from sarj_python_lint.rule_base import (
     AutofixPolicy,
     ColumnEncoding,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -76,89 +74,64 @@ class ExcessiveCommentary(Rule):
             "A finding inside a function or method spans from the comment to the end of the innermost enclosing function, so a baselined comment is reported again when a diff changes it or any later line of that function. Module-level and class-body comments keep their own line as their span.",
             "Generated files, validated PEP 723 metadata, shebangs, encoding cookies, legal notices and docstrings are excluded. A comment that starts with a noqa, sarj-noqa, type, pragma, pyright, basedpyright, mypy, fmt, isort, ruff, pylint, flake8, codespell, nosec or nosemgrep directive is exempt together with its trailing suppression description. A directive on one line does not exempt adjacent ordinary prose, and blank lines do not split an otherwise uninterrupted paragraph.",
         ),
-        examples=(
-            RuleExample(
-                example_id="activation-narration",
+        examples={
+            "activation-narration": RuleExample(
                 scenario="ordered-narration",
                 title="A paragraph exactly repeats two flat action names",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app.py",
-                        "def activate():\n"
-                        "    # Load current account profile activation settings\n"
-                        "    # Build current account profile activation response\n"
-                        "    load_current_account_profile_activation_settings()\n"
-                        "    return build_current_account_profile_activation_response()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app.py"),
+                files={
+                    "app.py": "def activate():\n"
+                    "    # Load current account profile activation settings\n"
+                    "    # Build current account profile activation response\n"
+                    "    load_current_account_profile_activation_settings()\n"
+                    "    return build_current_account_profile_activation_response()\n"
+                },
+                focus_path="app.py",
                 expected_count=1,
             ),
-            RuleExample(
-                example_id="constraint-comment",
+            "constraint-comment": RuleExample(
                 title="A concise constraint comment still restates what the code should name",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app.py",
-                        "def record(pool):\n"
-                        "    # Settle the row before cancellation can close the pool.\n"
-                        "    shield(insert_row(pool))\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app.py"),
+                files={
+                    "app.py": "def record(pool):\n"
+                    "    # Settle the row before cancellation can close the pool.\n"
+                    "    shield(insert_row(pool))\n"
+                },
+                focus_path="app.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="named-constraint",
+            "named-constraint": RuleExample(
                 title="The name carries the constraint",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app.py",
-                        "def record(pool):\n    shield(insert_row_before_pool_closes(pool))\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app.py"),
+                files={"app.py": "def record(pool):\n    shield(insert_row_before_pool_closes(pool))\n"},
+                focus_path="app.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="described-suppression",
+            "described-suppression": RuleExample(
                 title="A directive keeps its required suppression description",
                 outcome=ExampleOutcome.NO_MATCH,
                 scenario="described-suppression",
-                files=(
-                    ExampleFile.python(
-                        "app.py",
-                        "value = vendor.value  # pyright: ignore[reportAttributeAccessIssue] -- vendor 2.1 stubs omit value\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app.py"),
+                files={
+                    "app.py": "value = vendor.value  # pyright: ignore[reportAttributeAccessIssue] -- vendor 2.1 stubs omit value\n"
+                },
+                focus_path="app.py",
                 expected_count=0,
             ),
-            RuleExample(
-                example_id="safe-autofix-subset",
+            "safe-autofix-subset": RuleExample(
                 title="Exact authored words have a convergent comment fix",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "def reasons():\n    # Collect active account profile activation rejection reasons\n    # Collect current endpoint profile activation rejection reasons\n    # Collect current integration profile activation rejection reasons\n    # Collect current action profile activation rejection reasons\n    values = []\n    values.extend(collect_active_account_profile_activation_rejection_reasons())\n    values.extend(collect_current_endpoint_profile_activation_rejection_reasons())\n    values.extend(collect_current_integration_profile_activation_rejection_reasons())\n    values.extend(collect_current_action_profile_activation_rejection_reasons())\n    return values\n",
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "def reasons():\n\n\n\n\n    values = []\n    values.extend(collect_active_account_profile_activation_rejection_reasons())\n    values.extend(collect_current_endpoint_profile_activation_rejection_reasons())\n    values.extend(collect_current_integration_profile_activation_rejection_reasons())\n    values.extend(collect_current_action_profile_activation_rejection_reasons())\n    return values\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "def reasons():\n    # Collect active account profile activation rejection reasons\n    # Collect current endpoint profile activation rejection reasons\n    # Collect current integration profile activation rejection reasons\n    # Collect current action profile activation rejection reasons\n    values = []\n    values.extend(collect_active_account_profile_activation_rejection_reasons())\n    values.extend(collect_current_endpoint_profile_activation_rejection_reasons())\n    values.extend(collect_current_integration_profile_activation_rejection_reasons())\n    values.extend(collect_current_action_profile_activation_rejection_reasons())\n    return values\n"
+                },
+                fixed_files={
+                    "app/service.py": "def reasons():\n\n\n\n\n    values = []\n    values.extend(collect_active_account_profile_activation_rejection_reasons())\n    values.extend(collect_current_endpoint_profile_activation_rejection_reasons())\n    values.extend(collect_current_integration_profile_activation_rejection_reasons())\n    values.extend(collect_current_action_profile_activation_rejection_reasons())\n    return values\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

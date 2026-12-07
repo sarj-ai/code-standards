@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -50,100 +48,70 @@ class NoUnusedValueMarker(Rule):
             "A binding read in the same enclosing scope is not a discard. Reads in nested scopes conservatively preserve it, even when shadowing cannot be resolved.",
             "Generated and vendored files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="callback-parameter-marker",
+        examples={
+            "callback-parameter-marker": RuleExample(
                 title="A callback disguises unused parameters with a discard binding",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/adapter.py",
-                        "def render(root: Path, manifest: Path) -> str:\n    _ = root, manifest\n    return 'ready'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/adapter.py"),
+                files={
+                    "app/adapter.py": "def render(root: Path, manifest: Path) -> str:\n    _ = root, manifest\n    return 'ready'\n"
+                },
+                focus_path="app/adapter.py",
                 expected_count=1,
                 public=True,
                 scenario="callback-parameters",
             ),
-            RuleExample(
-                example_id="intentional-callback-stub",
+            "intentional-callback-stub": RuleExample(
                 title="An intentional stub preserves its callback signature",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/adapter.py",
-                        "def on(event: str, callback: object) -> None:\n    pass\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/adapter.py"),
+                files={"app/adapter.py": "def on(event: str, callback: object) -> None:\n    pass\n"},
+                focus_path="app/adapter.py",
                 expected_count=0,
                 public=True,
                 scenario="callback-parameters",
             ),
-            RuleExample(
-                example_id="discarded-nonparameter-value",
+            "discarded-nonparameter-value": RuleExample(
                 title="A standalone discard binding is unnecessary",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/adapter.py", "value = 1\n_ = value\n"),),
-                focus_path=PurePosixPath("app/adapter.py"),
+                files={"app/adapter.py": "value = 1\n_ = value\n"},
+                focus_path="app/adapter.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="discarded-call-result",
+            "discarded-call-result": RuleExample(
                 title="Invoke a call directly when its result is intentionally unused",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/adapter.py",
-                        "_ = refresh_cache()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/adapter.py"),
+                files={"app/adapter.py": "_ = refresh_cache()\n"},
+                focus_path="app/adapter.py",
                 expected_count=1,
                 public=True,
                 scenario="call-result",
             ),
-            RuleExample(
-                example_id="direct-call",
+            "direct-call": RuleExample(
                 title="Run the call without creating a discard binding",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/adapter.py",
-                        "refresh_cache()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/adapter.py"),
+                files={"app/adapter.py": "refresh_cache()\n"},
+                focus_path="app/adapter.py",
                 expected_count=0,
                 public=True,
                 scenario="call-result",
             ),
-            RuleExample(
-                example_id="unpacking-placeholder",
+            "unpacking-placeholder": RuleExample(
                 title="Keep a conventional placeholder inside unpacking",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/adapter.py",
-                        "name, _ = load_pair()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/adapter.py"),
+                files={"app/adapter.py": "name, _ = load_pair()\n"},
+                focus_path="app/adapter.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="safe-autofix-subset",
+            "safe-autofix-subset": RuleExample(
                 title="A proven subset has a convergent automatic fix",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/service.py", ("def empty():\n    _ = 1\n")),),
-                fixed_files=(ExampleFile.python("app/service.py", ("def empty():\n    pass\n")),),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": "def empty():\n    _ = 1\n"},
+                fixed_files={"app/service.py": "def empty():\n    pass\n"},
+                focus_path="app/service.py",
                 expected_count=1,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

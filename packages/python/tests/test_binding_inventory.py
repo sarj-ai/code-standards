@@ -122,10 +122,10 @@ def test_shared_inventory_preserves_diagnostics_in_provider_and_rule_orders(
     rule = REGISTRY[rule_id]()
     example = next(
         example
-        for example in rule.public_examples()
+        for example in rule.public_examples().values()
         if len(example.files) == 1 and bool(example.expected_count) is expected_match
     )
-    path, source = Path(example.focus_path), example.focus_file.source
+    path, source = Path(example.focus_path), example.focus_source
     assert len(rule.check(path, source)) == example.expected_count
     expected = sorted(finding.format() for item in rules for finding in item.check(path, source))
     context = PythonFileContext(path, source)
@@ -258,9 +258,9 @@ def test_existing_autofix_builders_accept_inventory_tuples(rule_id: RuleId) -> N
     rule = REGISTRY[rule_id]()
     documentation = rule.documentation
     assert documentation is not None
-    example = next(example for example in documentation.examples if example.fixed_files)
-    path, source = Path(example.focus_path), example.focus_file.source
-    expected = next(file.source for file in example.fixed_files if file.path == example.focus_path)
+    example = next(example for example in documentation.examples.values() if example.fixed_files)
+    path, source = Path(example.focus_path), example.focus_source
+    expected = example.fixed_files[example.focus_path]
     context = PythonFileContext(path, source)
     assert context.resource_provenance.inventory is context.static_resource_provenance.inventory
     assert len(rule.check_context(context)) == example.expected_count

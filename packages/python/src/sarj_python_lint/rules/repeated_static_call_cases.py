@@ -3,7 +3,6 @@ from __future__ import annotations
 import ast
 from collections import Counter
 from io import StringIO
-from pathlib import PurePosixPath
 import re
 import tokenize
 from typing import TYPE_CHECKING, NamedTuple, final, override
@@ -11,7 +10,6 @@ from typing import TYPE_CHECKING, NamedTuple, final, override
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -120,36 +118,28 @@ class RepeatedStaticCallCases(Rule):
             "Tests participating in a no-repeated-test-body group are left to SARJ066, which has the broader finding.",
             "Case names and parameter boundaries require judgment, so the rule has no autofix.",
         ),
-        examples=(
-            RuleExample(
-                example_id="parameterized-parser-cases",
+        examples={
+            "parameterized-parser-cases": RuleExample(
                 title="Give each parser input a runner-visible case",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_parser.py",
-                        "import pytest\n\n@pytest.mark.parametrize(('value', 'expected'), [('a', 1), ('b', 2), ('c', 3)])\ndef test_parse(value, expected):\n    assert parse(value) == expected\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_parser.py"),
+                files={
+                    "tests/test_parser.py": "import pytest\n\n@pytest.mark.parametrize(('value', 'expected'), [('a', 1), ('b', 2), ('c', 3)])\ndef test_parse(value, expected):\n    assert parse(value) == expected\n"
+                },
+                focus_path="tests/test_parser.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="repeated-parser-assertions",
+            "repeated-parser-assertions": RuleExample(
                 title="Do not hide independent inputs in one callback",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_parser.py",
-                        "def test_parse():\n    assert parse('a') == 1\n    assert parse('b') == 2\n    assert parse('c') == 3\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_parser.py"),
+                files={
+                    "tests/test_parser.py": "def test_parse():\n    assert parse('a') == 1\n    assert parse('b') == 2\n    assert parse('c') == 3\n"
+                },
+                focus_path="tests/test_parser.py",
                 expected_count=1,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

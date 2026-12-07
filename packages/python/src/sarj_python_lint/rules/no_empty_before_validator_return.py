@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -86,26 +84,24 @@ class NoEmptyBeforeValidatorReturn(Rule):
             "Returns inside nested functions and lambdas belong to those callables and are ignored.",
             "Tests, test support and generated files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="before-validator-returns-none",
+        examples={
+            "before-validator-returns-none": RuleExample(
                 title="An unknown key discards the payload",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/events.py", _EMPTY),),
-                focus_path=PurePosixPath("app/events.py"),
+                files={"app/events.py": _EMPTY},
+                focus_path="app/events.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="before-validator-names-the-key",
+            "before-validator-names-the-key": RuleExample(
                 title="The unknown key is reported",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/events.py", _NAMED_ERROR),),
-                focus_path=PurePosixPath("app/events.py"),
+                files={"app/events.py": _NAMED_ERROR},
+                focus_path="app/events.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

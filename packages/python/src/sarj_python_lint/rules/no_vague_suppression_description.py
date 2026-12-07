@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, ClassVar, final, override
 
@@ -8,7 +7,6 @@ from sarj_python_lint.rule_base import (
     AutofixPolicy,
     ColumnEncoding,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -69,60 +67,46 @@ class NoVagueSuppressionDescription(Rule):
             "Ordinary scoped directives must be attached to code; recognized Ruff and Flake8 file directives may stand alone.",
             "Generated-source markers do not waive this check. Generated/vendor boundaries belong in explicit whole-path exclusions.",
         ),
-        examples=(
-            RuleExample(
-                example_id="generic-suppression-reason",
+        examples={
+            "generic-suppression-reason": RuleExample(
                 title="Generic reason does not make the suppression auditable",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "adapter.py", "value = vendor.value  # ruff: ignore[attr-defined] -- false positive\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("adapter.py"),
+                files={"adapter.py": "value = vendor.value  # ruff: ignore[attr-defined] -- false positive\n"},
+                focus_path="adapter.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="concrete-suppression-reason",
+            "concrete-suppression-reason": RuleExample(
                 title="Concrete runtime mismatch explains the suppression",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "adapter.py",
-                        "value = vendor.value  # type: ignore[attr-defined] -- vendor stubs omit the runtime field\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("adapter.py"),
+                files={
+                    "adapter.py": "value = vendor.value  # type: ignore[attr-defined] -- vendor stubs omit the runtime field\n"
+                },
+                focus_path="adapter.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="missing-suppression-reason",
+            "missing-suppression-reason": RuleExample(
                 scenario="missing-reason",
                 title="A scoped suppression still needs an explanation",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("adapter.py", "value = vendor.value # pyright: ignore[reportAny]\n"),),
-                focus_path=PurePosixPath("adapter.py"),
+                files={"adapter.py": "value = vendor.value # pyright: ignore[reportAny]\n"},
+                focus_path="adapter.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="explained-suppression-reason",
+            "explained-suppression-reason": RuleExample(
                 scenario="missing-reason",
                 title="Explain the concrete dependency typing boundary",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "adapter.py",
-                        "value = vendor.value # pyright: ignore[reportAny] -- the dependency's runtime value has no published stub\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("adapter.py"),
+                files={
+                    "adapter.py": "value = vendor.value # pyright: ignore[reportAny] -- the dependency's runtime value has no published stub\n"
+                },
+                focus_path="adapter.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

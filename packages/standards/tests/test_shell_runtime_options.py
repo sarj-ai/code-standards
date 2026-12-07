@@ -8,7 +8,7 @@ import pytest
 from sarj_standards.libs.diagnostics import Completion, Severity
 from sarj_standards.libs.linting.embedded_shell import analyze_sources
 from sarj_standards.libs.linting.external import run_process
-from sarj_standards.libs.rules import EvaluationCase, ExpectedOutcome, Language, RuleProblem
+from sarj_standards.libs.rules import EvaluationCase, ExpectedOutcome, Language, RuleProblem, problem_key
 
 
 if TYPE_CHECKING:
@@ -16,10 +16,10 @@ if TYPE_CHECKING:
 
 
 PROBLEM = RuleProblem(
-    key="shell-runtime-option-state",
+    key=problem_key("shell-runtime-option-state"),
     summary="CI shell diagnostics must use effective interpreter options.",
     harm="Option operands, script arguments and disabled flags currently produce false errexit warnings.",
-    languages=frozenset({Language.SHELL}),
+    languages=(Language.SHELL,),
     bad_examples=("bash -e +e script.sh", "bash script.sh -e"),
     good_examples=("bash -e script.sh",),
     exclusions=("Unproven invocations remain coverage failures",),

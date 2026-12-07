@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -50,64 +48,52 @@ class PreferExplicitValueModelConstruction(ProjectRule):
             "Class names, hook bodies and field names do not establish model identity. Unknown decorators, class-creation keywords, generic class parameters, ambiguous or mutated native imports, wildcard imports, dynamic namespaces, generated sources and unresolved ancestry are excluded. Dataclass identity inherited without a native decorator and nested classes are outside this initial scope.",
             "Ordinary constructors, iteration and context-manager protocols, unrelated classes and free functions remain legal. Native field/model validators are supported alternatives. This is warning-first design guidance, not a claim that framework initialization hooks are invalid Python; no automatic rewrite changes validation or construction behavior.",
         ),
-        examples=(
-            RuleExample(
-                example_id="manual-dataclass-validation",
+        examples={
+            "manual-dataclass-validation": RuleExample(
                 title="Post-initialization repeats a field contract",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from dataclasses import dataclass\n"
-                        "@dataclass(frozen=True, slots=True)\n"
-                        "class AudioObject:\n"
-                        "    generation: int\n"
-                        "    def __post_init__(self) -> None:\n"
-                        "        if type(self.generation) is not int or self.generation <= 0:\n"
-                        "            raise ValueError('generation must be a positive integer')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from dataclasses import dataclass\n"
+                    "@dataclass(frozen=True, slots=True)\n"
+                    "class AudioObject:\n"
+                    "    generation: int\n"
+                    "    def __post_init__(self) -> None:\n"
+                    "        if type(self.generation) is not int or self.generation <= 0:\n"
+                    "            raise ValueError('generation must be a positive integer')\n"
+                },
+                focus_path="app/models.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="declared-native-validation",
+            "declared-native-validation": RuleExample(
                 title="The value field owns strict validation",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from typing import Annotated\n"
-                        "from pydantic import BaseModel, ConfigDict, Field\n"
-                        "class AudioObject(BaseModel):\n"
-                        "    model_config = ConfigDict(frozen=True)\n"
-                        "    generation: Annotated[int, Field(strict=True, gt=0)]\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from typing import Annotated\n"
+                    "from pydantic import BaseModel, ConfigDict, Field\n"
+                    "class AudioObject(BaseModel):\n"
+                    "    model_config = ConfigDict(frozen=True)\n"
+                    "    generation: Annotated[int, Field(strict=True, gt=0)]\n"
+                },
+                focus_path="app/models.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="pydantic-post-initialization",
+            "pydantic-post-initialization": RuleExample(
                 title="A native value model also keeps initialization explicit",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from pydantic import BaseModel\n"
-                        "class AudioObject(BaseModel):\n"
-                        "    generation: int\n"
-                        "    def model_post_init(self, context: object) -> None:\n"
-                        "        audit(self.generation)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from pydantic import BaseModel\n"
+                    "class AudioObject(BaseModel):\n"
+                    "    generation: int\n"
+                    "    def model_post_init(self, context: object) -> None:\n"
+                    "        audit(self.generation)\n"
+                },
+                focus_path="app/models.py",
                 expected_count=1,
                 public=False,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

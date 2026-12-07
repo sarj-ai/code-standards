@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sqlglot import exp
@@ -9,7 +8,6 @@ from sqlglot import exp
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -56,51 +54,44 @@ class NoPsycopgExecutionInLoop(Rule):
             "Generated/vendor sources are excluded; maintained tests are checked. Stable aliases and cursors acquired through context managers are intentionally outside the initial proof boundary.",
             "Cursor state reads, iteration and opaque cursor escapes are excluded: executemany accumulates rowcount and can change observable execution interleaving.",
         ),
-        examples=(
-            RuleExample(
-                example_id="per-item-write",
+        examples={
+            "per-item-write": RuleExample(
                 title="A connection executes once per item",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/store.py", _BAD),),
-                focus_path=PurePosixPath("app/store.py"),
+                files={"app/store.py": _BAD},
+                focus_path="app/store.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="set-based-write",
+            "set-based-write": RuleExample(
                 title="One query consumes the collected identifiers",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/store.py", _GOOD),),
-                focus_path=PurePosixPath("app/store.py"),
+                files={"app/store.py": _GOOD},
+                focus_path="app/store.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="serial-execute",
+            "serial-execute": RuleExample(
                 scenario="executemany",
                 title="Batch the same parameterized statement",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/user_store.py", _EXECUTEMANY_BAD),),
-                focus_path=PurePosixPath("app/user_store.py"),
+                files={"app/user_store.py": _EXECUTEMANY_BAD},
+                focus_path="app/user_store.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="batch-execute",
+            "batch-execute": RuleExample(
                 scenario="executemany",
                 title="Use the cursor's batch API",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/user_store.py",
-                        "from psycopg import AsyncCursor\nasync def save(cursor: AsyncCursor, rows):\n    await cursor.executemany('INSERT INTO users (id) VALUES (%s)', [(row.id,) for row in rows])\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/user_store.py"),
+                files={
+                    "app/user_store.py": "from psycopg import AsyncCursor\nasync def save(cursor: AsyncCursor, rows):\n    await cursor.executemany('INSERT INTO users (id) VALUES (%s)', [(row.id,) for row in rows])\n"
+                },
+                focus_path="app/user_store.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

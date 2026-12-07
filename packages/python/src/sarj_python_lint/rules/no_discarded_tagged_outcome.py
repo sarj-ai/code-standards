@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -102,84 +100,66 @@ class NoDiscardedTaggedOutcome(ProjectRule):
             "Named assignments, returned, passed or conditionally consumed results are preserved. A direct assignment to the single underscore target is an explicit discard and is reviewed. An unawaited async call belongs to coroutine checks. Direct class-body execution, generated sources and opaque providers are excluded. Assignment aliases of imported functions, callbacks, factories and forward alias declarations remain outside the proof. This rule identifies discarding; it does not prove that an assignment handles every variant or infer expected failure from a record name.",
             "String or Boolean Literal tags must be direct instance fields on every variant and retain their original class-scope binding. Existing Boolean wire discriminators remain valid; the analyzer does not rename tags or impose Success/Error class names. Quoted field tags remain outside the proof; quoted module return annotations retain their source declaration anchor. Dynamic fields, optional TypedDict fields, other tag types, computed Literal values and multi-field discriminator hierarchies are not inferred. A discriminator does not prove JSON serialization for arbitrary payloads. No automatic rewrite changes call behavior or error handling.",
         ),
-        examples=(
-            RuleExample(
-                example_id="discarded-callable-alias",
+        examples={
+            "discarded-callable-alias": RuleExample(
                 scenario="callable-alias-consumption",
                 title="A stable alias still returns an outcome that needs handling",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/outcomes.py", _GENERIC_RESULT + "persist = save\npersist('record-7', False)\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("app/outcomes.py"),
+                files={"app/outcomes.py": _GENERIC_RESULT + "persist = save\npersist('record-7', False)\n"},
+                focus_path="app/outcomes.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="forwarded-callable-alias",
+            "forwarded-callable-alias": RuleExample(
                 scenario="callable-alias-consumption",
                 title="The alias result is propagated to its caller",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/outcomes.py",
-                        _GENERIC_RESULT
-                        + "persist = save\ndef run() -> Result[str, Denied]:\n    return persist('record-7', False)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/outcomes.py"),
+                files={
+                    "app/outcomes.py": _GENERIC_RESULT
+                    + "persist = save\ndef run() -> Result[str, Denied]:\n    return persist('record-7', False)\n"
+                },
+                focus_path="app/outcomes.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="discarded-outcome",
+            "discarded-outcome": RuleExample(
                 title="A tagged outcome is discarded",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/outcomes.py", _BASE + "check('value')\n"),),
-                focus_path=PurePosixPath("app/outcomes.py"),
+                files={"app/outcomes.py": _BASE + "check('value')\n"},
+                focus_path="app/outcomes.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="forwarded-outcome",
+            "forwarded-outcome": RuleExample(
                 title="The caller forwards the outcome",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python("app/outcomes.py", _BASE + "def run() -> Outcome:\n    return check('value')\n"),
-                ),
-                focus_path=PurePosixPath("app/outcomes.py"),
+                files={"app/outcomes.py": _BASE + "def run() -> Outcome:\n    return check('value')\n"},
+                focus_path="app/outcomes.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="discarded-generic-result",
+            "discarded-generic-result": RuleExample(
                 scenario="generic-result-consumption",
                 title="A returned generic success/error contract is discarded",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/outcomes.py", _GENERIC_RESULT + "save('record-7', False)\n"),),
-                focus_path=PurePosixPath("app/outcomes.py"),
+                files={"app/outcomes.py": _GENERIC_RESULT + "save('record-7', False)\n"},
+                focus_path="app/outcomes.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="forwarded-generic-result",
+            "forwarded-generic-result": RuleExample(
                 scenario="generic-result-consumption",
                 title="The caller propagates the complete generic result",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/outcomes.py",
-                        _GENERIC_RESULT
-                        + "def run(name: str, allowed: bool) -> Result[str, Denied]:\n    return save(name, allowed)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/outcomes.py"),
+                files={
+                    "app/outcomes.py": _GENERIC_RESULT
+                    + "def run(name: str, allowed: bool) -> Result[str, Denied]:\n    return save(name, allowed)\n"
+                },
+                focus_path="app/outcomes.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

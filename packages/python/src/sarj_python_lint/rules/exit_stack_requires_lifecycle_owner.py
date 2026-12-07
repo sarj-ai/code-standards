@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -83,26 +81,24 @@ class ExitStackRequiresLifecycleOwner(Rule):
             "Lifecycle owners are generator functions that yield (context-manager bodies, lifespans, yield dependencies, fixtures), module functions reachable through same-module calls from an `if __name__ == '__main__':` block or an asyncio/anyio/trio run call, and `__init__`/`__enter__`/`__aenter__` of a class that also defines `__exit__`, `__aexit__`, `close` or `aclose`.",
             "A nested non-generator function inside an owner is not itself an owner. Cross-module entry points, framework command registration and decorator-provided lifecycles are not inferred.",
         ),
-        examples=(
-            RuleExample(
-                example_id="service-ownership-guard",
+        examples={
+            "service-ownership-guard": RuleExample(
                 title="A service method hides cleanup in an exit stack with pop_all",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/uploader.py", _BAD),),
-                focus_path=PurePosixPath("app/uploader.py"),
+                files={"app/uploader.py": _BAD},
+                focus_path="app/uploader.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="lifespan-owns-resources",
+            "lifespan-owns-resources": RuleExample(
                 title="The application lifespan owns resource closing",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/lifespan.py", _GOOD),),
-                focus_path=PurePosixPath("app/lifespan.py"),
+                files={"app/lifespan.py": _GOOD},
+                focus_path="app/lifespan.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

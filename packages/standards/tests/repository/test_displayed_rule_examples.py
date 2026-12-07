@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field, RootModel
 import pytest
-from sarj_rule_contracts import ExampleFile, ExpectedOutcome, RuleExample
+from sarj_rule_contracts import ExpectedOutcome, RuleExample
 from sarj_rule_contracts.examples import ExampleFinding, verify_examples
 
 from sarj_standards.libs.repository.rule_examples import selected
@@ -17,7 +17,7 @@ from sarj_standards.libs.rules import RuleSelector
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping
 
     from sarj_rule_contracts.examples import ExampleAnalyzer, ExampleFixer
 
@@ -47,8 +47,8 @@ class _DisplayProjection(BaseModel):
 
 @dataclass(frozen=True, slots=True)
 class _FixGraphs:
-    actual: dict[PurePosixPath, str]
-    expected: dict[PurePosixPath, str]
+    actual: dict[str, str]
+    expected: dict[str, str]
 
 
 _ROOT = Path(__file__).resolve().parents[4]
@@ -78,65 +78,71 @@ def _format_display_sources(files: tuple[_DisplayFile, ...]) -> tuple[_DisplayFi
     return formatted
 
 
-def _write_graph(root: Path, sources: dict[PurePosixPath, str]) -> None:
+def _write_graph(root: Path, sources: Mapping[str, str]) -> None:
     for name, source in sources.items():
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(source, encoding="utf-8", newline="")
 
 
-def _check_graph_paths(root: Path, sources: dict[PurePosixPath, str]) -> None:
-    if {path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file()} != {
-        str(name) for name in sources
-    }:
+def _check_graph_paths(root: Path, sources: Mapping[str, str]) -> None:
+    if {path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file()} != set(sources):
         msg = "display source fix adapter cannot create or remove files"
         raise ValueError(msg)
 
 
 def _check_fixed_graph(
-    example: RuleExample, root: Path, sources: dict[PurePosixPath, str], analyze: ExampleAnalyzer, fix: ExampleFixer
+    example_id: str,
+    example: RuleExample,
+    root: Path,
+    sources: Mapping[str, str],
+    *,
+    analyze: ExampleAnalyzer,
+    fix: ExampleFixer,
 ) -> None:
     _write_graph(root, sources)
     for name, source in sources.items():
         if fix(root, root / name, source) != source:
-            msg = f"{example.example_id}: raw fix does not converge for {name}"
+            msg = f"{example_id}: raw fix does not converge for {name}"
             raise ValueError(msg)
     _check_graph_paths(root, sources)
     focus = root / example.focus_path
     if any(finding.path.resolve() == focus.resolve() for finding in analyze(root, focus)):
-        msg = f"{example.example_id}: fixed source still reports the selected rule"
+        msg = f"{example_id}: fixed source still reports the selected rule"
         raise ValueError(msg)
 
 
 def _displayed_fix_graphs(
+    example_id: str,
     example: RuleExample,
     root: Path,
     fix: ExampleFixer,
     format_sources: Callable[[tuple[_DisplayFile, ...]], tuple[_DisplayFile, ...]],
 ) -> _FixGraphs:
-    original = {file.path: file.source for file in example.files}
-    declared = {file.path: file.source for file in example.fixed_files}
+    original = dict(example.files)
+    declared = dict(example.fixed_files)
     if not declared.keys() <= original.keys():
-        msg = f"{example.example_id}: source fix adapter cannot create files"
+        msg = f"{example_id}: source fix adapter cannot create files"
         raise ValueError(msg)
     _write_graph(root, original)
     actual = {name: fix(root, root / name, source) for name, source in original.items()}
     _check_graph_paths(root, original)
     for name in original.keys() - declared.keys():
         if actual[name] != original[name]:
-            msg = f"{example.example_id}: unexpected changed companion {name}"
+            msg = f"{example_id}: unexpected changed companion {name}"
             raise ValueError(msg)
     differing = tuple(
-        _DisplayFile(path=str(name), source=actual[name]) for name in declared if actual[name] != declared[name]
+        _DisplayFile(path=name, source=actual[name]) for name in declared if actual[name] != declared[name]
     )
     for formatted in format_sources(differing) if differing else ():
-        if formatted.source != declared[PurePosixPath(formatted.path)]:
-            msg = f"{example.example_id}: unexpected displayed fixed source for {formatted.path}"
+        if formatted.source != declared[formatted.path]:
+            msg = f"{example_id}: unexpected displayed fixed source for {formatted.path}"
             raise ValueError(msg)
     return _FixGraphs(actual=actual, expected=original | declared)
 
 
 def _verify_displayed_fixes(
+    example_id: str,
     example: RuleExample,
     analyze: ExampleAnalyzer,
     fix: ExampleFixer,
@@ -145,26 +151,30 @@ def _verify_displayed_fixes(
     with TemporaryDirectory(prefix="sarj-displayed-fix-") as directory:
         root = Path(directory).resolve()
         (root / ".git").mkdir()
-        graphs = _displayed_fix_graphs(example, root, fix, format_sources)
+        graphs = _displayed_fix_graphs(example_id, example, root, fix, format_sources)
         # Canonical comparison must never replace the raw graph being verified.
-        _check_fixed_graph(example, root, graphs.actual, analyze, fix)
-        _check_fixed_graph(example, root, graphs.expected, analyze, fix)
+        _check_fixed_graph(example_id, example, root, graphs.actual, analyze=analyze, fix=fix)
+        _check_fixed_graph(example_id, example, root, graphs.expected, analyze=analyze, fix=fix)
 
 
 def _verify_displayed_examples(
-    examples: Sequence[RuleExample], analyze: ExampleAnalyzer, *, expected_code: str | None, fix: ExampleFixer | None
+    examples: Mapping[str, RuleExample],
+    analyze: ExampleAnalyzer,
+    *,
+    expected_code: str | None,
+    fix: ExampleFixer | None,
 ) -> int:
-    if any(example.fixed_files for example in examples) and fix is None:
+    if any(example.fixed_files for example in examples.values()) and fix is None:
         msg = "displayed fixed files require a native fix adapter"
         raise ValueError(msg)
     # Reuse every strict native input/finding check; the separate phase below
     # verifies all original fixed_files against both raw and displayed graphs.
-    inputs = tuple(replace(example, fixed_files=()) for example in examples)
+    inputs = {example_id: replace(example, fixed_files={}) for example_id, example in examples.items()}
     count = verify_examples(inputs, analyze, expected_code=expected_code)
     if fix is not None:
-        for example in examples:
+        for example_id, example in examples.items():
             if example.fixed_files:
-                _verify_displayed_fixes(example, analyze, fix)
+                _verify_displayed_fixes(example_id, example, analyze, fix)
     return count
 
 
@@ -182,17 +192,16 @@ def _canonical_comparison(files: tuple[_DisplayFile, ...]) -> tuple[_DisplayFile
 
 
 def _guard_example(*, companion: bool = False, fixed: str = "good\n") -> RuleExample:
-    files = (ExampleFile(PurePosixPath("focus.txt"), "bad\n"),)
+    files = {"focus.txt": "bad\n"}
     if companion:
-        files += (ExampleFile(PurePosixPath("companion.txt"), "kept\n"),)
+        files["companion.txt"] = "kept\n"
     return RuleExample(
-        example_id="display-guard",
         outcome=ExpectedOutcome.MATCH,
         files=files,
-        focus_path=PurePosixPath("focus.txt"),
+        focus_path="focus.txt",
         expected_count=1,
         title="Display comparison guard",
-        fixed_files=(ExampleFile(PurePosixPath("focus.txt"), fixed),),
+        fixed_files={"focus.txt": fixed},
     )
 
 
@@ -205,7 +214,7 @@ def test_displayed_fix_comparison_preserves_raw_whitespace_convergence() -> None
         return "\ngood\n" if source == "bad\n" else f"\n{source}"
 
     with pytest.raises(ValueError, match="raw fix does not converge"):
-        _verify_displayed_fixes(_guard_example(), _no_findings, oscillate, _canonical_comparison)
+        _verify_displayed_fixes("display-guard", _guard_example(), _no_findings, oscillate, _canonical_comparison)
 
 
 def test_displayed_fix_comparison_rejects_raw_residual_diagnostics() -> None:
@@ -216,7 +225,7 @@ def test_displayed_fix_comparison_rejects_raw_residual_diagnostics() -> None:
         return (ExampleFinding(focus, 1, 1, "TEST001"),)
 
     with pytest.raises(ValueError, match="still reports the selected rule"):
-        _verify_displayed_fixes(_guard_example(), analyze, fix, _canonical_comparison)
+        _verify_displayed_fixes("display-guard", _guard_example(), analyze, fix, _canonical_comparison)
 
 
 def test_displayed_fix_comparison_keeps_companions_byte_exact() -> None:
@@ -224,7 +233,9 @@ def test_displayed_fix_comparison_keeps_companions_byte_exact() -> None:
         return "\nkept\n" if path.name == "companion.txt" else source.replace("bad", "good")
 
     with pytest.raises(ValueError, match="unexpected changed companion"):
-        _verify_displayed_fixes(_guard_example(companion=True), _no_findings, fix, _canonical_comparison)
+        _verify_displayed_fixes(
+            "display-guard", _guard_example(companion=True), _no_findings, fix, _canonical_comparison
+        )
 
 
 def test_displayed_fix_comparison_preserves_zero_byte_native_output() -> None:
@@ -240,7 +251,7 @@ def test_displayed_fix_comparison_preserves_zero_byte_native_output() -> None:
         observed.append(focus.read_bytes())
         return ()
 
-    _verify_displayed_fixes(_guard_example(fixed="\n"), analyze, fix, _canonical_comparison)
+    _verify_displayed_fixes("display-guard", _guard_example(fixed="\n"), analyze, fix, _canonical_comparison)
     assert observed == [b"", b"", b"\n"]
 
 
@@ -249,7 +260,7 @@ def test_displayed_fix_comparison_checks_the_expected_display_graph_too() -> Non
         return "\ngood\n" if source in {"bad\n", "good\n"} else source
 
     with pytest.raises(ValueError, match="raw fix does not converge"):
-        _verify_displayed_fixes(_guard_example(), _no_findings, fix, _canonical_comparison)
+        _verify_displayed_fixes("display-guard", _guard_example(), _no_findings, fix, _canonical_comparison)
 
 
 def test_displayed_fix_comparison_rejects_file_creation() -> None:
@@ -258,7 +269,7 @@ def test_displayed_fix_comparison_rejects_file_creation() -> None:
         return source.replace("bad", "good")
 
     with pytest.raises(ValueError, match="cannot create or remove files"):
-        _verify_displayed_fixes(_guard_example(), _no_findings, fix, _canonical_comparison)
+        _verify_displayed_fixes("display-guard", _guard_example(), _no_findings, fix, _canonical_comparison)
 
 
 @pytest.mark.parametrize("collection", ["files", "fixed_files"])
@@ -278,20 +289,18 @@ def test_displayed_examples_preserve_the_live_rule_outcome(key: str) -> None:
     rule = selected(RuleSelector.parse(key))
     displayed = _DISPLAY.rules[key].examples
     by_id = {example.id: example for example in displayed}
-    public = tuple(example for example in rule.spec.examples if example.public)
+    public = {example_id: example for example_id, example in rule.spec.examples.items() if example.public}
     assert len(by_id) == len(displayed)
-    assert set(by_id) == {example.example_id for example in public}
+    assert set(by_id) == set(public)
     for example in displayed:
         _compile_displayed_python(example)
-    examples = tuple(
-        replace(
+    examples = {
+        example_id: replace(
             example,
-            files=tuple(ExampleFile(PurePosixPath(file.path), file.source) for file in by_id[example.example_id].files),
-            fixed_files=tuple(
-                ExampleFile(PurePosixPath(file.path), file.source) for file in by_id[example.example_id].fixed_files
-            ),
+            files={file.path: file.source for file in by_id[example_id].files},
+            fixed_files={file.path: file.source for file in by_id[example_id].fixed_files},
         )
-        for example in public
-    )
+        for example_id, example in public.items()
+    }
 
     assert _verify_displayed_examples(examples, rule.analyze, expected_code=rule.spec.code, fix=rule.fix) == len(public)

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -10,7 +9,6 @@ from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -85,78 +83,59 @@ class MixedMigrationPhases(Rule):
             "dbmate sends a section as a single SQL batch even with transaction:false. Separate sections or files are evaluated separately.",
             "Header comments cannot waive phase findings; operational review belongs in the change description.",
         ),
-        examples=(
-            RuleExample(
-                example_id="rename-backfill-contract",
+        examples={
+            "rename-backfill-contract": RuleExample(
                 title="An existing-table backfill immediately removes its legacy column",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/004_credentials.sql",
-                        "ALTER TABLE credential ADD COLUMN token TEXT;\n"
-                        "UPDATE credential SET token = legacy_token;\n"
-                        "ALTER TABLE credential DROP COLUMN legacy_token;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/004_credentials.sql"),
+                files={
+                    "migrations/004_credentials.sql": "ALTER TABLE credential ADD COLUMN token TEXT;\n"
+                    "UPDATE credential SET token = legacy_token;\n"
+                    "ALTER TABLE credential DROP COLUMN legacy_token;\n"
+                },
+                focus_path="migrations/004_credentials.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="add-column-and-backfill",
+            "add-column-and-backfill": RuleExample(
                 scenario="dbmate-lock-lifetime",
                 title="A dbmate backfill extends the exclusive lock from adding a column",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/005_normalized_name.sql",
-                        "-- migrate:up\n"
-                        "ALTER TABLE account ADD COLUMN normalized_name TEXT;\n"
-                        "UPDATE account SET normalized_name = LOWER(name) WHERE normalized_name IS NULL;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/005_normalized_name.sql"),
+                files={
+                    "migrations/005_normalized_name.sql": "-- migrate:up\n"
+                    "ALTER TABLE account ADD COLUMN normalized_name TEXT;\n"
+                    "UPDATE account SET normalized_name = LOWER(name) WHERE normalized_name IS NULL;\n"
+                },
+                focus_path="migrations/005_normalized_name.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="add-column-before-separate-backfill",
+            "add-column-before-separate-backfill": RuleExample(
                 scenario="dbmate-lock-lifetime",
                 title="The schema migration commits before the backfill",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/005_normalized_name.sql",
-                        "-- migrate:up\nALTER TABLE account ADD COLUMN normalized_name TEXT;\n",
-                    ),
-                    ExampleFile.sql(
-                        "migrations/006_backfill_normalized_name.sql",
-                        "-- migrate:up\n"
-                        "UPDATE account SET normalized_name = LOWER(name)\n"
-                        "WHERE id >= 1000 AND id < 2000 AND normalized_name IS NULL;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/005_normalized_name.sql"),
+                files={
+                    "migrations/005_normalized_name.sql": "-- migrate:up\nALTER TABLE account ADD COLUMN normalized_name TEXT;\n",
+                    "migrations/006_backfill_normalized_name.sql": "-- migrate:up\n"
+                    "UPDATE account SET normalized_name = LOWER(name)\n"
+                    "WHERE id >= 1000 AND id < 2000 AND normalized_name IS NULL;\n",
+                },
+                focus_path="migrations/005_normalized_name.sql",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="fresh-table-bootstrap",
+            "fresh-table-bootstrap": RuleExample(
                 title="A fresh lookup table is created, seeded, and indexed atomically",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/004_status.sql",
-                        "CREATE TABLE status (id UUID PRIMARY KEY, name TEXT NOT NULL);\n"
-                        "INSERT INTO status VALUES ('00000000-0000-0000-0000-000000000001', 'ready');\n"
-                        "CREATE INDEX status_name_idx ON status(name);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/004_status.sql"),
+                files={
+                    "migrations/004_status.sql": "CREATE TABLE status (id UUID PRIMARY KEY, name TEXT NOT NULL);\n"
+                    "INSERT INTO status VALUES ('00000000-0000-0000-0000-000000000001', 'ready');\n"
+                    "CREATE INDEX status_name_idx ON status(name);\n"
+                },
+                focus_path="migrations/004_status.sql",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

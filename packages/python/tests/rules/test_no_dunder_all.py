@@ -237,11 +237,10 @@ def test_multiline_import_reports_the_alias_line() -> None:
     assert (finding.line, finding.col) == (2, 5)
 
 
-@pytest.mark.parametrize("example", _PUBLIC_EXAMPLES, ids=tuple(example.example_id for example in _PUBLIC_EXAMPLES))
+@pytest.mark.parametrize("example", tuple(_PUBLIC_EXAMPLES.values()), ids=tuple(_PUBLIC_EXAMPLES))
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    focus = example.focus_file
 
-    assert len(NoDunderAll().check(Path(focus.path), focus.source)) == example.expected_count
+    assert len(NoDunderAll().check(Path(example.focus_path), example.focus_source)) == example.expected_count
 
 
 def test_generated_malformed_non_python_and_stub_sources_are_ignored() -> None:

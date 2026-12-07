@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -57,51 +55,43 @@ class RequireNoDecodeForSplittingSettingsField(Rule):
             "Classes that statically disable settings decoding through a class keyword, model_config, or Config are excluded.",
             "Custom settings sources and indirect splitter helpers are outside the rule's scope.",
         ),
-        examples=(
-            RuleExample(
-                example_id="complex-setting-split-without-nodecode",
+        examples={
+            "complex-setting-split-without-nodecode": RuleExample(
                 title="Raw splitter without NoDecode",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/settings.py",
-                        "import os\nfrom pydantic import field_validator\nfrom pydantic_settings import BaseSettings\n\n"
-                        "class Settings(BaseSettings):\n"
-                        "    emails: list[str]\n"
-                        "    @field_validator('emails', mode='before')\n"
-                        "    @classmethod\n"
-                        "    def split_emails(cls, value):\n"
-                        "        return value.split(',')\n\n"
-                        "os.environ['EMAILS'] = 'one@example.com,two@example.com'\nSettings()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/settings.py"),
+                files={
+                    "app/settings.py": "import os\nfrom pydantic import field_validator\nfrom pydantic_settings import BaseSettings\n\n"
+                    "class Settings(BaseSettings):\n"
+                    "    emails: list[str]\n"
+                    "    @field_validator('emails', mode='before')\n"
+                    "    @classmethod\n"
+                    "    def split_emails(cls, value):\n"
+                    "        return value.split(',')\n\n"
+                    "os.environ['EMAILS'] = 'one@example.com,two@example.com'\nSettings()\n"
+                },
+                focus_path="app/settings.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="complex-setting-split-with-nodecode",
+            "complex-setting-split-with-nodecode": RuleExample(
                 title="Raw splitter receives undecoded input",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/settings.py",
-                        "import os\nfrom typing import Annotated\nfrom pydantic import field_validator\n"
-                        "from pydantic_settings import BaseSettings, NoDecode\n\n"
-                        "class Settings(BaseSettings):\n"
-                        "    emails: Annotated[list[str], NoDecode]\n"
-                        "    @field_validator('emails', mode='before')\n"
-                        "    @classmethod\n"
-                        "    def split_emails(cls, value):\n"
-                        "        return value.split(',')\n\n"
-                        "os.environ['EMAILS'] = 'one@example.com,two@example.com'\nSettings()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/settings.py"),
+                files={
+                    "app/settings.py": "import os\nfrom typing import Annotated\nfrom pydantic import field_validator\n"
+                    "from pydantic_settings import BaseSettings, NoDecode\n\n"
+                    "class Settings(BaseSettings):\n"
+                    "    emails: Annotated[list[str], NoDecode]\n"
+                    "    @field_validator('emails', mode='before')\n"
+                    "    @classmethod\n"
+                    "    def split_emails(cls, value):\n"
+                    "        return value.split(',')\n\n"
+                    "os.environ['EMAILS'] = 'one@example.com,two@example.com'\nSettings()\n"
+                },
+                focus_path="app/settings.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

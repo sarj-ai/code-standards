@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -75,26 +73,24 @@ class NoMethodContradictingRoute(Rule):
             ),
             "Tests and generated files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="contradicting-method",
+        examples={
+            "contradicting-method": RuleExample(
                 title="A PUT create path and a DELETE handler that updates",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/tickets.py", _BAD),),
-                focus_path=PurePosixPath("app/tickets.py"),
+                files={"app/tickets.py": _BAD},
+                focus_path="app/tickets.py",
                 expected_count=2,
                 public=True,
             ),
-            RuleExample(
-                example_id="consistent-method",
+            "consistent-method": RuleExample(
                 title="Handler names and paths agree with their methods",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/tickets.py", _GOOD),),
-                focus_path=PurePosixPath("app/tickets.py"),
+                files={"app/tickets.py": _GOOD},
+                focus_path="app/tickets.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_iac_lint._hcl import comma_parts, literal_string, strip_outer_parentheses, tokens
@@ -8,7 +7,6 @@ from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -52,13 +50,12 @@ class NoProjectSecretAccessForServiceAccount(Rule):
             "Roles must resolve to static strings or literal for_each role sets through same-file locals and joins; members must directly declare `serviceAccount:` strings or templates, individually or in a list, including up to 32 nested `toset` and `tolist` conversions.",
             "Human users and groups are not reported, and access inherited from folders or organizations is not inferred.",
         ),
-        examples=tuple(
-            RuleExample(
-                example_id=example_id,
+        examples={
+            example_id: RuleExample(
                 title=title,
                 outcome=outcome,
-                files=(ExampleFile.iac("main.tf", source),),
-                focus_path=PurePosixPath("main.tf"),
+                files={"main.tf": source},
+                focus_path="main.tf",
                 expected_count=count,
                 public=True,
                 scenario=(
@@ -116,7 +113,7 @@ class NoProjectSecretAccessForServiceAccount(Rule):
                     0,
                 ),
             )
-        ),
+        },
     )
     description = documentation.summary
 

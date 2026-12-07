@@ -18,7 +18,7 @@ _LITERAL = "SELECT id, name, created_at FROM organization"
 def _source() -> str:
     documentation = REGISTRY[_RULE].documentation
     assert documentation is not None
-    return next(example.focus_file.source for example in documentation.examples if example.fixed_files)
+    return next(example.focus_source for example in documentation.examples.values() if example.fixed_files)
 
 
 @pytest.mark.parametrize("newline", ["\n", "\r\n"], ids=("lf", "crlf"))

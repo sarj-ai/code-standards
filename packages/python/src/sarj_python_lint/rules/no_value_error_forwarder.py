@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -38,35 +36,26 @@ class NoValueErrorForwarder(Rule):
             "Methods, decorated contracts, async functions, computed errors, explicit causes, variadic signatures and nonliteral defaults remain allowed. Requires a local direct call and no observed non-call reference; external consumers are not inferred.",
             "One warning per helper; generated, malformed and dynamically bound namespaces abstain. Review guidance does not imply duplicated raise sites are always preferable. There is no automatic inlining fix.",
         ),
-        examples=(
-            RuleExample(
-                example_id="message-forwarder",
+        examples={
+            "message-forwarder": RuleExample(
                 title="A helper only forwards its message",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/parse.py", "def fail(message):\n    raise ValueError(message)\nfail('invalid input')\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("app/parse.py"),
+                files={"app/parse.py": "def fail(message):\n    raise ValueError(message)\nfail('invalid input')\n"},
+                focus_path="app/parse.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="failure-boundary",
+            "failure-boundary": RuleExample(
                 title="The failure stays at its owning boundary",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/parse.py",
-                        "def parse(value):\n    if not value:\n        raise ValueError('invalid input')\n    return value\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/parse.py"),
+                files={
+                    "app/parse.py": "def parse(value):\n    if not value:\n        raise ValueError('invalid input')\n    return value\n"
+                },
+                focus_path="app/parse.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

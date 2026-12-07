@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -151,81 +149,54 @@ class PreferFstringOverConcat(Rule):
             ),
             "The policy is stylistic and intentionally leaves URL, path, protocol and declarative fragments alone. Stable aliases of join-built strings retain the fragment-composition exclusion; unresolved or rebound values are not inferred.",
         ),
-        examples=(
-            RuleExample(
-                example_id="literal-string-concatenation",
+        examples={
+            "literal-string-concatenation": RuleExample(
                 title="Known string is joined to literals",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "src/render.py", 'def greeting(name: str) -> str:\n    return "Hello, " + name + "!"\n'
-                    ),
-                ),
-                focus_path=PurePosixPath("src/render.py"),
+                files={"src/render.py": 'def greeting(name: str) -> str:\n    return "Hello, " + name + "!"\n'},
+                focus_path="src/render.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="formatted-string",
+            "formatted-string": RuleExample(
                 title="Interpolation uses an f-string",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "src/render.py", 'def greeting(name: str) -> str:\n    return f"Hello, {name}!"\n'
-                    ),
-                ),
-                focus_path=PurePosixPath("src/render.py"),
+                files={"src/render.py": 'def greeting(name: str) -> str:\n    return f"Hello, {name}!"\n'},
+                focus_path="src/render.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="named-literal-prefix",
+            "named-literal-prefix": RuleExample(
                 scenario="literal-prefix",
                 title="A literal prefix still participates in interpolation",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "src/render.py",
-                        'PREFIX = "Question: "\ndef render(value: str) -> str:\n    return PREFIX + value\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("src/render.py"),
+                files={
+                    "src/render.py": 'PREFIX = "Question: "\ndef render(value: str) -> str:\n    return PREFIX + value\n'
+                },
+                focus_path="src/render.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="formatted-literal-prefix",
+            "formatted-literal-prefix": RuleExample(
                 scenario="literal-prefix",
                 title="The prefix and value share one f-string",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "src/render.py",
-                        'PREFIX = "Question: "\ndef render(value: str) -> str:\n    return f"{PREFIX}{value}"\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("src/render.py"),
+                files={
+                    "src/render.py": 'PREFIX = "Question: "\ndef render(value: str) -> str:\n    return f"{PREFIX}{value}"\n'
+                },
+                focus_path="src/render.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="safe-autofix-subset",
+            "safe-autofix-subset": RuleExample(
                 title="A proven subset has a convergent automatic fix",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py", ('def label(value):\n    return "The value is " + str(len(value)) + "!"\n')
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/service.py", ("def label(value):\n    return f'The value is {len(value)!s}!'\n")
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": 'def label(value):\n    return "The value is " + str(len(value)) + "!"\n'},
+                fixed_files={"app/service.py": "def label(value):\n    return f'The value is {len(value)!s}!'\n"},
+                focus_path="app/service.py",
                 expected_count=1,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

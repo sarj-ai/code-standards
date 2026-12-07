@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, ClassVar, final, override
 import unicodedata
@@ -9,7 +8,6 @@ import unicodedata
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -116,105 +114,83 @@ class NoRedundantLocalAlias(Rule):
             "The central fixer also retains its separate closed nested private one-parameter helper profile: the whole body forwards one unannotated alias into a returned canonical builtin dict. Its closed-call, comment, annotation, escape, builtin and metadata-observation guards remain independent of native diagnostic fixes; a finding is edited through only one validated path.",
             "Readability judgments, multiple reads, positional forwarding and more complex control flow remain outside the contract.",
         ),
-        examples=(
-            RuleExample(
-                example_id="safe-builtin-tail",
+        examples={
+            "safe-builtin-tail": RuleExample(
                 scenario="safe-fix",
                 title="A safe builtin mapping return",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "case.py", "def render(item):\n    payload = item\n    return dict(payload=payload)\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("case.py"),
+                files={"case.py": "def render(item):\n    payload = item\n    return dict(payload=payload)\n"},
+                focus_path="case.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="direct-builtin-tail",
+            "direct-builtin-tail": RuleExample(
                 scenario="safe-fix",
                 title="Return the original local in the mapping",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("case.py", "def render(item):\n    return dict(payload=item)\n"),),
-                focus_path=PurePosixPath("case.py"),
+                files={"case.py": "def render(item):\n    return dict(payload=item)\n"},
+                focus_path="case.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="keyword-supplies-role",
+            "keyword-supplies-role": RuleExample(
                 title="The keyword supplies the role",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "case.py", "def render(item):\n    payload = item\n    consume(payload=payload)\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("case.py"),
+                files={"case.py": "def render(item):\n    payload = item\n    consume(payload=payload)\n"},
+                focus_path="case.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="direct-keyword",
+            "direct-keyword": RuleExample(
                 title="Pass the original local",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("case.py", "def render(item):\n    consume(payload=item)\n"),),
-                focus_path=PurePosixPath("case.py"),
+                files={"case.py": "def render(item):\n    consume(payload=item)\n"},
+                focus_path="case.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="completed-guard-prefix",
+            "completed-guard-prefix": RuleExample(
                 scenario="completed-guard",
                 title="Initialize the original after the completed guard",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "case.py",
-                        "def render(enabled):\n    if not enabled:\n        return None\n    item = make_item()\n    payload = item\n    return build(payload=payload)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("case.py"),
+                files={
+                    "case.py": "def render(enabled):\n    if not enabled:\n        return None\n    item = make_item()\n    payload = item\n    return build(payload=payload)\n"
+                },
+                focus_path="case.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="direct-after-guard",
+            "direct-after-guard": RuleExample(
                 scenario="completed-guard",
                 title="Pass the fresh original directly",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "case.py",
-                        "def render(enabled):\n    if not enabled:\n        return None\n    item = make_item()\n    return build(payload=item)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("case.py"),
+                files={
+                    "case.py": "def render(enabled):\n    if not enabled:\n        return None\n    item = make_item()\n    return build(payload=item)\n"
+                },
+                focus_path="case.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="safe-closed-dict-alias",
+            "safe-closed-dict-alias": RuleExample(
                 title="A closed private dict wrapper preserves the original value",
                 scenario="closed-dict-identity",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("case.py", _SAFE_ALIAS_ORIGINAL),),
-                fixed_files=(ExampleFile.python("case.py", _SAFE_ALIAS_FIXED),),
-                focus_path=PurePosixPath("case.py"),
+                files={"case.py": _SAFE_ALIAS_ORIGINAL},
+                fixed_files={"case.py": _SAFE_ALIAS_FIXED},
+                focus_path="case.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="direct-closed-dict-value",
+            "direct-closed-dict-value": RuleExample(
                 title="The same keyword receives the original parameter",
                 scenario="closed-dict-identity",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("case.py", _SAFE_ALIAS_FIXED),),
-                focus_path=PurePosixPath("case.py"),
+                files={"case.py": _SAFE_ALIAS_FIXED},
+                focus_path="case.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

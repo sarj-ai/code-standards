@@ -90,13 +90,12 @@ def test_pep723_metadata_does_not_hide_later_header_ceremony() -> None:
 
 @pytest.mark.parametrize(
     "example",
-    _PUBLIC_EXAMPLES,
-    ids=tuple(example.example_id for example in _PUBLIC_EXAMPLES),
+    tuple(_PUBLIC_EXAMPLES.values()),
+    ids=tuple(_PUBLIC_EXAMPLES),
 )
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    focus = example.focus_file
 
-    findings = NoCommentCruft().check(Path(focus.path), focus.source)
+    findings = NoCommentCruft().check(Path(example.focus_path), example.focus_source)
 
     assert len(findings) == example.expected_count
 

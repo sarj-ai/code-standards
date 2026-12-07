@@ -17,8 +17,8 @@ _QUERY = 'SELECT * FROM (VALUES (1, 2)) AS "authored"("a", "b")'
 def _authored_source() -> str:
     documentation = REGISTRY[_RULE].documentation
     assert documentation is not None
-    example = next(item for item in documentation.examples if item.example_id == "safe-autofix")
-    return example.files[0].source
+    example = documentation.examples["safe-autofix"]
+    return example.focus_source
 
 
 def _source(query: str) -> str:
@@ -200,8 +200,8 @@ def test_source_ownership_exclusions_are_preserved(path: str) -> None:
 def test_authored_example_is_the_exact_public_fixed_source() -> None:
     documentation = REGISTRY[_RULE].documentation
     assert documentation is not None
-    example = next(item for item in documentation.examples if item.example_id == "safe-autofix")
-    assert fix_source(_PATH, example.files[0].source, rule_ids=[_RULE]) == example.fixed_files[0].source
+    example = documentation.examples["safe-autofix"]
+    assert fix_source(_PATH, example.focus_source, rule_ids=[_RULE]) == example.fixed_files[example.focus_path]
 
 
 def test_malformed_source_retains_the_existing_parse_error_boundary() -> None:
@@ -217,8 +217,8 @@ _ALIAS_QUERY = 'SELECT "r"."id" AS "id" FROM (VALUES (1)) AS "r"("id")'
 def _alias_source(query: str = _ALIAS_QUERY) -> str:
     documentation = REGISTRY[_ALIAS_RULE].documentation
     assert documentation is not None
-    example = next(item for item in documentation.examples if item.example_id == "safe-autofix")
-    return example.files[0].source.replace(_ALIAS_QUERY, query)
+    example = documentation.examples["safe-autofix"]
+    return example.focus_source.replace(_ALIAS_QUERY, query)
 
 
 @pytest.mark.parametrize("ending", ["\n", "\r\n", "mixed"])
@@ -429,5 +429,5 @@ def test_alias_suppression_generation_and_composition_are_not_rewritten(source: 
 def test_self_alias_public_fixed_example_is_exact() -> None:
     documentation = REGISTRY[_ALIAS_RULE].documentation
     assert documentation is not None
-    example = next(item for item in documentation.examples if item.example_id == "safe-autofix")
-    assert fix_source(_PATH, example.files[0].source, rule_ids=[_ALIAS_RULE]) == example.fixed_files[0].source
+    example = documentation.examples["safe-autofix"]
+    assert fix_source(_PATH, example.focus_source, rule_ids=[_ALIAS_RULE]) == example.fixed_files[example.focus_path]

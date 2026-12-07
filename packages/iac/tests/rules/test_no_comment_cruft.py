@@ -22,13 +22,12 @@ def _check(source: str, name: str = "main.tf") -> list[Diagnostic]:
 
 @pytest.mark.parametrize(
     "example",
-    _PUBLIC_EXAMPLES,
-    ids=tuple(example.example_id for example in _PUBLIC_EXAMPLES),
+    tuple(_PUBLIC_EXAMPLES.values()),
+    ids=tuple(_PUBLIC_EXAMPLES),
 )
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    focus = example.focus_file
 
-    findings = NoCommentCruft().check(Path(focus.path), focus.source)
+    findings = NoCommentCruft().check(Path(example.focus_path), example.focus_source)
 
     assert len(findings) == example.expected_count
 
@@ -186,9 +185,9 @@ resource "google_project_service" "run" {}
 
 
 def test_flags_a_run_that_is_mostly_disabled_code():
-    src = _PUBLIC_EXAMPLES[0].focus_file.source
+    src = next(iter(_PUBLIC_EXAMPLES.values())).focus_source
     diags = _check(src)
-    assert len(diags) == _PUBLIC_EXAMPLES[0].expected_count
+    assert len(diags) == next(iter(_PUBLIC_EXAMPLES.values())).expected_count
     assert all("Commented-out HCL" in d.message for d in diags)
 
 

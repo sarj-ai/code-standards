@@ -3,7 +3,6 @@ from __future__ import annotations
 import ast
 from collections import defaultdict, deque
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sqlglot import exp
@@ -12,7 +11,6 @@ from sqlglot.errors import SqlglotError
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -92,61 +90,51 @@ class PreferOptionalComposite(Rule):
             "Larger overlapping groups take precedence, with the longest common prefix for the same field set. Each field belongs to at most one finding. Inherited/generic models, unknown decorators or namespaces, replaced annotation providers, rebound owners, tests, generated and vendor code are excluded.",
             "The rule leaves valid partial states and wire/storage compatibility to the model owner. SARJ510 owns proven tag-dependent variant payloads.",
         ),
-        examples=(
-            RuleExample(
-                example_id="scattered-optional-value",
+        examples={
+            "scattered-optional-value": RuleExample(
                 title="Review a usage value split across nullable fields",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from pydantic import BaseModel\nclass State(BaseModel):\n"
-                        "    in_use_by: str | None\n    in_use_by_name: str | None\n    in_use_since: str | None\n"
-                        "\ndef from_usage(usage: dict[str, str] | None) -> State:\n"
-                        "    return State(\n"
-                        "        in_use_by=usage['id'] if usage is not None else None,\n"
-                        "        in_use_by_name=usage.get('name') if usage is not None else None,\n"
-                        "        in_use_since=usage['since'] if usage is not None else None,\n"
-                        "    )\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from pydantic import BaseModel\nclass State(BaseModel):\n"
+                    "    in_use_by: str | None\n    in_use_by_name: str | None\n    in_use_since: str | None\n"
+                    "\ndef from_usage(usage: dict[str, str] | None) -> State:\n"
+                    "    return State(\n"
+                    "        in_use_by=usage['id'] if usage is not None else None,\n"
+                    "        in_use_by_name=usage.get('name') if usage is not None else None,\n"
+                    "        in_use_since=usage['since'] if usage is not None else None,\n"
+                    "    )\n"
+                },
+                focus_path="app/models.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="one-optional-composite",
+            "one-optional-composite": RuleExample(
                 title="A present usage value can still have an unavailable actor name",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from pydantic import BaseModel\nclass Usage(BaseModel):\n"
-                        "    actor_id: str\n    actor_name: str | None\n    since: str\n"
-                        "class State(BaseModel):\n    in_use: Usage | None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from pydantic import BaseModel\nclass Usage(BaseModel):\n"
+                    "    actor_id: str\n    actor_name: str | None\n    since: str\n"
+                    "class State(BaseModel):\n    in_use: Usage | None\n"
+                },
+                focus_path="app/models.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="mutually-exclusive-sources",
+            "mutually-exclusive-sources": RuleExample(
                 title="Two audio sources are kept mutually exclusive by a validator",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/messages.py", _EXCLUSIVE_SOURCES),),
-                focus_path=PurePosixPath("app/messages.py"),
+                files={"app/messages.py": _EXCLUSIVE_SOURCES},
+                focus_path="app/messages.py",
                 expected_count=1,
             ),
-            RuleExample(
-                example_id="one-optional-source-union",
+            "one-optional-source-union": RuleExample(
                 title="One optional field holds either audio source, so both cannot be set",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/messages.py", _ONE_SOURCE),),
-                focus_path=PurePosixPath("app/messages.py"),
+                files={"app/messages.py": _ONE_SOURCE},
+                focus_path="app/messages.py",
                 expected_count=0,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

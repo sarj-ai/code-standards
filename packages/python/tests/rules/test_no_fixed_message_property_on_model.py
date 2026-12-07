@@ -22,8 +22,8 @@ def test_documented_examples() -> None:
     verify_native_rule(NoFixedMessagePropertyOnModel, analyze)
     documentation = NoFixedMessagePropertyOnModel.documentation
     assert documentation is not None
-    reject, _ = NoFixedMessagePropertyOnModel.public_examples()
-    [finding] = NoFixedMessagePropertyOnModel().check(Path(reject.focus_path), reject.focus_file.source)
+    reject, _ = NoFixedMessagePropertyOnModel.public_examples().values()
+    [finding] = NoFixedMessagePropertyOnModel().check(Path(reject.focus_path), reject.focus_source)
     assert finding.severity is documentation.default_level is Severity.ERROR
 
 

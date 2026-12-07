@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -60,26 +58,24 @@ class NoShallowContainerTypeGuard(Rule):
             "Known native function names and canonical imported aliases remain possible namespace capabilities when shadowing or later rebinding obscures their identity. This conservatively excludes some benign first-class application variables with builtin function names.",
             "Direct __lazy_import__ calls and canonical aliases also abstain: CPython 3.15 introduces lazy imports that can return mutable module namespaces.",
         ),
-        examples=(
-            RuleExample(
-                example_id="unchecked-dictionary-keys",
+        examples={
+            "unchecked-dictionary-keys": RuleExample(
                 title="A container check does not prove string keys",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/values.py", _BAD),),
-                focus_path=PurePosixPath("app/values.py"),
+                files={"app/values.py": _BAD},
+                focus_path="app/values.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="honest-dictionary-keys",
+            "honest-dictionary-keys": RuleExample(
                 title="Unchecked keys retain their object type",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/values.py", _GOOD),),
-                focus_path=PurePosixPath("app/values.py"),
+                files={"app/values.py": _GOOD},
+                focus_path="app/values.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -16,20 +16,20 @@ def _check(source: str) -> list[Diagnostic]:
 
 @pytest.mark.parametrize(
     "example",
-    FastapiClassRouterContract.public_examples(),
-    ids=[example.example_id for example in FastapiClassRouterContract.public_examples()],
+    tuple(FastapiClassRouterContract.public_examples().values()),
+    ids=tuple(FastapiClassRouterContract.public_examples()),
 )
 def test_public_examples_are_executable(example: RuleExample) -> None:
     assert (
-        len(FastapiClassRouterContract().check(Path(example.focus_file.path), example.focus_file.source))
+        len(FastapiClassRouterContract().check(Path(example.focus_path), example.focus_source))
         == example.expected_count
     )
 
 
-@pytest.mark.parametrize("example", FastapiClassRouterContract.public_examples())
+@pytest.mark.parametrize("example", tuple(FastapiClassRouterContract.public_examples().values()))
 def test_deep_annotation_preserves_router_owner_examples(example: RuleExample) -> None:
     annotation = " | ".join(["str"] * 3001 + ["None"])
-    source = f"{example.focus_file.source}\nclass AnnotationCarrier:\n    payload: {annotation}\n"
+    source = f"{example.focus_source}\nclass AnnotationCarrier:\n    payload: {annotation}\n"
     assert len(FastapiClassRouterContract().check(Path(example.focus_path), source)) == example.expected_count
 
 

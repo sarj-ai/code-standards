@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from itertools import pairwise
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -61,36 +59,28 @@ class NoSwallowedAsyncioCancellation(Rule):
             "Try statements with control-transferring or compound finalizers are excluded, including handlers nested beneath them. Runtime helper effects and interprocedural task ownership are not inferred.",
             "Only a try body consisting of one awaited, unmodified canonical asyncio.sleep call with literal arguments is blocking. Unresolved operations and child cancellation remain advisory.",
         ),
-        examples=(
-            RuleExample(
-                example_id="cancelled-operation-returns-success",
+        examples={
+            "cancelled-operation-returns-success": RuleExample(
                 title="Cancellation becomes a successful return",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "worker.py",
-                        "import asyncio\n\nasync def worker():\n    try:\n        await asyncio.sleep(10)\n    except asyncio.CancelledError:\n        return None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("worker.py"),
+                files={
+                    "worker.py": "import asyncio\n\nasync def worker():\n    try:\n        await asyncio.sleep(10)\n    except asyncio.CancelledError:\n        return None\n"
+                },
+                focus_path="worker.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="cancelled-operation-reraises",
+            "cancelled-operation-reraises": RuleExample(
                 title="Cleanup preserves cancellation",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "worker.py",
-                        "import asyncio\n\nasync def worker():\n    try:\n        await asyncio.sleep(10)\n    except asyncio.CancelledError:\n        raise\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("worker.py"),
+                files={
+                    "worker.py": "import asyncio\n\nasync def worker():\n    try:\n        await asyncio.sleep(10)\n    except asyncio.CancelledError:\n        raise\n"
+                },
+                focus_path="worker.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

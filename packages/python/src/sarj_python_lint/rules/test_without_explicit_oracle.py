@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from itertools import pairwise
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -58,78 +56,58 @@ class NoExplicitTestOracle(Rule):
             "Assertions, explicit raises, verification-named calls, local verification helpers, and called fixture parameters are accepted conservatively.",
             "The rule does not infer outcome contracts from arbitrary prose or external helper implementations.",
         ),
-        examples=(
-            RuleExample(
-                example_id="unobserved-effect",
+        examples={
+            "unobserved-effect": RuleExample(
                 title="Observe the returned value",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_delivery.py",
-                        "from delivery import receipt\n\ndef test_delivery_returns_receipt():\n    receipt('hello')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_delivery.py"),
+                files={
+                    "tests/test_delivery.py": "from delivery import receipt\n\ndef test_delivery_returns_receipt():\n    receipt('hello')\n"
+                },
+                focus_path="tests/test_delivery.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="validation-acceptance",
+            "validation-acceptance": RuleExample(
                 title="Successful validation is the contract",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_delivery.py",
-                        "from delivery import receipt\n\ndef test_receipt_accepts_unicode():\n    receipt('こんにちは')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_delivery.py"),
+                files={
+                    "tests/test_delivery.py": "from delivery import receipt\n\ndef test_receipt_accepts_unicode():\n    receipt('こんにちは')\n"
+                },
+                focus_path="tests/test_delivery.py",
                 expected_count=0,
             ),
-            RuleExample(
-                example_id="helper-oracle",
+            "helper-oracle": RuleExample(
                 title="A local helper checks the returned value",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_delivery.py",
-                        "from delivery import receipt\n\ndef inspect(value):\n    assert value.sent\n\n"
-                        "def test_delivery_returns_receipt():\n    inspect(receipt('hello'))\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_delivery.py"),
+                files={
+                    "tests/test_delivery.py": "from delivery import receipt\n\ndef inspect(value):\n    assert value.sent\n\n"
+                    "def test_delivery_returns_receipt():\n    inspect(receipt('hello'))\n"
+                },
+                focus_path="tests/test_delivery.py",
                 expected_count=0,
             ),
-            RuleExample(
-                example_id="fixture-oracle",
+            "fixture-oracle": RuleExample(
                 title="A callable fixture checks the returned value",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_delivery.py",
-                        "from delivery import receipt\n\ndef test_delivery_returns_receipt(check):\n"
-                        "    check(receipt('hello'))\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_delivery.py"),
+                files={
+                    "tests/test_delivery.py": "from delivery import receipt\n\ndef test_delivery_returns_receipt(check):\n"
+                    "    check(receipt('hello'))\n"
+                },
+                focus_path="tests/test_delivery.py",
                 expected_count=0,
             ),
-            RuleExample(
-                example_id="observed-effect",
+            "observed-effect": RuleExample(
                 title="The assertion checks the receipt",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_delivery.py",
-                        "from delivery import receipt\n\ndef test_delivery_returns_receipt():\n"
-                        "    result = receipt('hello')\n    assert result.sent\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_delivery.py"),
+                files={
+                    "tests/test_delivery.py": "from delivery import receipt\n\ndef test_delivery_returns_receipt():\n"
+                    "    result = receipt('hello')\n    assert result.sent\n"
+                },
+                focus_path="tests/test_delivery.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

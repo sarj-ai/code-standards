@@ -3,14 +3,12 @@ from __future__ import annotations
 import ast
 from collections import Counter
 from dataclasses import dataclass, replace
-from pathlib import PurePosixPath
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -166,68 +164,52 @@ class NoRawSourceTextTestOracle(ProjectRule):
             "Lambda bodies and unconsumed generators are separate scopes. Proven builtin all/any consumption follows generator and comprehension bindings; pattern captures clear prior source provenance. Empty literal iterations and literal false filters are not treated as source oracles.",
             "Exact byte-copy checks against proven temporary outputs, and same-path byte preservation after a visible named write_bytes value, are representation contracts. Local value/path rebinding, intervening path writes, and conditional writes invalidate that proof; equality to fixed repository-source bytes still requires an exact suppression.",
         ),
-        examples=(
-            RuleExample(
-                example_id="parsed-workflow-contract",
+        examples={
+            "parsed-workflow-contract": RuleExample(
                 title="Assert on parsed workflow behavior",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_policy.py",
-                        "from pathlib import Path\n\nimport yaml\n\ndef test_policy():\n    workflow = yaml.safe_load(Path('workflow.yml').read_text())\n    assert workflow['permissions']['contents'] == 'read'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_policy.py"),
+                files={
+                    "tests/test_policy.py": "from pathlib import Path\n\nimport yaml\n\ndef test_policy():\n    workflow = yaml.safe_load(Path('workflow.yml').read_text())\n    assert workflow['permissions']['contents'] == 'read'\n"
+                },
+                focus_path="tests/test_policy.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="workflow-substring-contract",
+            "workflow-substring-contract": RuleExample(
                 title="Do not prove workflow behavior with a substring",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_policy.py",
-                        "from pathlib import Path\n\ndef test_policy():\n    source = Path('workflow.yml').read_text()\n    assert 'permissions:' in source\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_policy.py"),
+                files={
+                    "tests/test_policy.py": "from pathlib import Path\n\ndef test_policy():\n    source = Path('workflow.yml').read_text()\n    assert 'permissions:' in source\n"
+                },
+                focus_path="tests/test_policy.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="disabled-module-source-oracle",
+            "disabled-module-source-oracle": RuleExample(
                 scenario="module-collection",
                 title="An explicitly disabled module has no collected source oracle",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_policy.py",
-                        "__test__ = False\nfrom pathlib import Path\ndef test_policy():\n"
-                        "    source = Path('workflow.yml').read_text()\n    assert 'permissions:' in source\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_policy.py"),
+                files={
+                    "tests/test_policy.py": "__test__ = False\nfrom pathlib import Path\ndef test_policy():\n"
+                    "    source = Path('workflow.yml').read_text()\n    assert 'permissions:' in source\n"
+                },
+                focus_path="tests/test_policy.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="enabled-module-source-oracle",
+            "enabled-module-source-oracle": RuleExample(
                 scenario="module-collection",
                 title="An enabled module still needs a parsed source contract",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_policy.py",
-                        "__test__ = True\nfrom pathlib import Path\ndef test_policy():\n"
-                        "    source = Path('workflow.yml').read_text()\n    assert 'permissions:' in source\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_policy.py"),
+                files={
+                    "tests/test_policy.py": "__test__ = True\nfrom pathlib import Path\ndef test_policy():\n"
+                    "    source = Path('workflow.yml').read_text()\n    assert 'permissions:' in source\n"
+                },
+                focus_path="tests/test_policy.py",
                 expected_count=1,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

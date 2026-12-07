@@ -9,7 +9,7 @@ from sarj_standards.libs.diagnostics import Completion, Severity, TrustMode
 from sarj_standards.libs.linting.devops_tools import checked_tool, invoke
 from sarj_standards.libs.linting.external import analyze_external, parse_shellcheck
 from sarj_standards.libs.repository import shell_checks
-from sarj_standards.libs.rules import EvaluationCase, ExpectedOutcome, Language, RuleProblem
+from sarj_standards.libs.rules import EvaluationCase, ExpectedOutcome, Language, RuleProblem, problem_key
 
 
 if TYPE_CHECKING:
@@ -17,10 +17,10 @@ if TYPE_CHECKING:
 
 
 PROBLEM = RuleProblem(
-    key="shell-suppressed-errexit",
+    key=problem_key("shell-suppressed-errexit"),
     summary="Bash silently ignores errexit in some function-call contexts.",
     harm="CI scripts can continue after failures in conditional functions or command substitutions.",
-    languages=frozenset({Language.SHELL}),
+    languages=(Language.SHELL,),
     bad_examples=("set -e\nf() { false; echo continued; }\nif f; then :; fi\n",),
     good_examples=("set -e\nf() { false || return; echo continued; }\nf\n",),
     exclusions=("Intentional predicate functions require human review",),

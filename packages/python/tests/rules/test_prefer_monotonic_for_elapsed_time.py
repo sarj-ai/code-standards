@@ -193,7 +193,9 @@ def test_reasoned_exact_suppression() -> None:
     assert PreferMonotonicForElapsedTime().check(Path("app/metrics.py"), source) == []
 
 
-@pytest.mark.parametrize("example", PreferMonotonicForElapsedTime.public_examples())
+@pytest.mark.parametrize("example", tuple(PreferMonotonicForElapsedTime.public_examples().values()))
 def test_public_examples(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(PreferMonotonicForElapsedTime().check(Path(str(focus.path)), focus.source)) == example.expected_count
+    assert (
+        len(PreferMonotonicForElapsedTime().check(Path(str(example.focus_path)), example.focus_source))
+        == example.expected_count
+    )

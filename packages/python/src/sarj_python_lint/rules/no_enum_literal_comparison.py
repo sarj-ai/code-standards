@@ -3,13 +3,11 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 from itertools import pairwise
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -76,26 +74,24 @@ class NoEnumLiteralComparison(ProjectRule):
             "Resolves direct standard-library enum subclasses through declarations and explicit imports.",
             "Skips generated sources, custom enum equality, opaque operands, and types requiring inference.",
         ),
-        examples=(
-            RuleExample(
-                example_id="raw-string",
+        examples={
+            "raw-string": RuleExample(
                 title="A raw string repeats an enum value",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("case.py", _EXAMPLE),),
-                focus_path=PurePosixPath("case.py"),
+                files={"case.py": _EXAMPLE},
+                focus_path="case.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="named-member",
+            "named-member": RuleExample(
                 title="A named enum member anchors the comparison",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("case.py", _EXAMPLE.replace('action == "build"', "action == Action.BUILD")),),
-                focus_path=PurePosixPath("case.py"),
+                files={"case.py": _EXAMPLE.replace('action == "build"', "action == Action.BUILD")},
+                focus_path="case.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

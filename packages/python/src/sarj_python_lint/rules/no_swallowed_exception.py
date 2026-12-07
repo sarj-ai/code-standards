@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -110,52 +108,42 @@ class NoSwallowedException(Rule):
                 "try statement, tests, test support and generated files are not analysed."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="debug-only-cleanup",
+        examples={
+            "debug-only-cleanup": RuleExample(
                 title="A cleanup failure is visible only at debug level",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "storage/cleanup.py",
-                        _SOURCE.format(
-                            handler='        logger.debug("cleanup unavailable", extra={"error": type(error).__name__})'
-                        ),
-                    ),
-                ),
-                focus_path=PurePosixPath("storage/cleanup.py"),
+                files={
+                    "storage/cleanup.py": _SOURCE.format(
+                        handler='        logger.debug("cleanup unavailable", extra={"error": type(error).__name__})'
+                    )
+                },
+                focus_path="storage/cleanup.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="warning-with-traceback",
+            "warning-with-traceback": RuleExample(
                 title="Best-effort cleanup is recorded with the exception attached",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "storage/cleanup.py",
-                        _SOURCE.format(handler='        logger.warning("cleanup failed", exc_info=error)'),
-                    ),
-                ),
-                focus_path=PurePosixPath("storage/cleanup.py"),
+                files={
+                    "storage/cleanup.py": _SOURCE.format(
+                        handler='        logger.warning("cleanup failed", exc_info=error)'
+                    )
+                },
+                focus_path="storage/cleanup.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="propagate",
+            "propagate": RuleExample(
                 title="The failure propagates to the owner",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "storage/cleanup.py",
-                        "def delete_object(store, path: str) -> None:\n    store.delete(path=path)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("storage/cleanup.py"),
+                files={
+                    "storage/cleanup.py": "def delete_object(store, path: str) -> None:\n    store.delete(path=path)\n"
+                },
+                focus_path="storage/cleanup.py",
                 expected_count=0,
                 public=False,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

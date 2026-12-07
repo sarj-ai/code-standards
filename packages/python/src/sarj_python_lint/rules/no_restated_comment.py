@@ -3,7 +3,6 @@ from __future__ import annotations
 import ast
 from collections import defaultdict
 from io import StringIO
-from pathlib import PurePosixPath
 import re
 from textwrap import dedent
 import tokenize
@@ -13,7 +12,6 @@ from sarj_python_lint.rule_base import (
     AutofixPolicy,
     ColumnEncoding,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -240,49 +238,40 @@ class NoRestatedComment(Rule):
             "Detection uses conservative lexical heuristics for short standalone comments above simple actions.",
             "Generated files, directives, protected comments, section labels, and comments adding novel context are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="restated-action",
+        examples={
+            "restated-action": RuleExample(
                 title="Comment repeats the action",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service.py",
-                        "def load_profile(profile_id):\n"
-                        "    # Get profile by ID\n"
-                        "    return get_profile_by_id(profile_id)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service.py"),
+                files={
+                    "service.py": "def load_profile(profile_id):\n"
+                    "    # Get profile by ID\n"
+                    "    return get_profile_by_id(profile_id)\n"
+                },
+                focus_path="service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="comment-explains-constraint",
+            "comment-explains-constraint": RuleExample(
                 title="Comment adds operational context",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service.py",
-                        "def load_profile(profile_id):\n"
-                        "    # The replica may lag after signup, so read from primary.\n"
-                        "    return get_profile_by_id(profile_id)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service.py"),
+                files={
+                    "service.py": "def load_profile(profile_id):\n"
+                    "    # The replica may lag after signup, so read from primary.\n"
+                    "    return get_profile_by_id(profile_id)\n"
+                },
+                focus_path="service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="safe-autofix-subset",
+            "safe-autofix-subset": RuleExample(
                 title="Exact authored words have a convergent comment fix",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/service.py", "def load():\n    # Load profile\n    load_profile()\n"),),
-                fixed_files=(ExampleFile.python("app/service.py", "def load():\n\n    load_profile()\n"),),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": "def load():\n    # Load profile\n    load_profile()\n"},
+                fixed_files={"app/service.py": "def load():\n\n    load_profile()\n"},
+                focus_path="app/service.py",
                 expected_count=1,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

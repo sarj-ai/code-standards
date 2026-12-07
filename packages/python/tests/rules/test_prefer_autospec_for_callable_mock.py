@@ -291,9 +291,9 @@ def test_scope_exclusions(path: str) -> None:
     assert _check(_BASE, Path(path)) == []
 
 
-@pytest.mark.parametrize("example", PreferAutospecForCallableMock.public_examples())
+@pytest.mark.parametrize("example", tuple(PreferAutospecForCallableMock.public_examples().values()))
 def test_public_examples(example: RuleExample) -> None:
-    assert len(_check(example.focus_file.source, Path(str(example.focus_path)))) == example.expected_count
+    assert len(_check(example.focus_source, Path(str(example.focus_path)))) == example.expected_count
 
 
 def test_metadata_and_anchor() -> None:

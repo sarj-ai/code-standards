@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 from types import MappingProxyType
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
@@ -9,7 +8,6 @@ from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -97,76 +95,58 @@ class RequirePreventDestroyOnIrreplaceable(Rule):
                 "resource block."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="unguarded-bucket",
+        examples={
+            "unguarded-bucket": RuleExample(
                 title="Durable-data bucket without a deletion guard",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "storage.tf",
-                        'resource "google_storage_bucket" "records" {\n  name = "records"\n}\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("storage.tf"),
+                files={"storage.tf": 'resource "google_storage_bucket" "records" {\n  name = "records"\n}\n'},
+                focus_path="storage.tf",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="protected-bucket",
+            "protected-bucket": RuleExample(
                 title="Durable-data bucket protected by provider policy",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "storage.tf",
-                        'resource "google_storage_bucket" "records" {\n'
-                        '  name = "records"\n'
-                        '  deletion_policy = "PREVENT"\n'
-                        "}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("storage.tf"),
+                files={
+                    "storage.tf": 'resource "google_storage_bucket" "records" {\n'
+                    '  name = "records"\n'
+                    '  deletion_policy = "PREVENT"\n'
+                    "}\n"
+                },
+                focus_path="storage.tf",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="destructive-unguarded-bucket",
+            "destructive-unguarded-bucket": RuleExample(
                 title="Force deletion is not a disposable-resource declaration",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "storage.tf",
-                        'resource "google_storage_bucket" "records" {\n'
-                        '  name          = "records"\n'
-                        "  force_destroy = true\n"
-                        "}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("storage.tf"),
+                files={
+                    "storage.tf": 'resource "google_storage_bucket" "records" {\n'
+                    '  name          = "records"\n'
+                    "  force_destroy = true\n"
+                    "}\n"
+                },
+                focus_path="storage.tf",
                 expected_count=1,
                 scenario="destructive-setting",
                 public=True,
             ),
-            RuleExample(
-                example_id="destructive-provider-guarded-bucket",
+            "destructive-provider-guarded-bucket": RuleExample(
                 title="Provider policy still blocks a force-enabled deletion",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "storage.tf",
-                        'resource "google_storage_bucket" "records" {\n'
-                        '  name            = "records"\n'
-                        "  force_destroy   = true\n"
-                        '  deletion_policy = "PREVENT"\n'
-                        "}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("storage.tf"),
+                files={
+                    "storage.tf": 'resource "google_storage_bucket" "records" {\n'
+                    '  name            = "records"\n'
+                    "  force_destroy   = true\n"
+                    '  deletion_policy = "PREVENT"\n'
+                    "}\n"
+                },
+                focus_path="storage.tf",
                 expected_count=0,
                 scenario="destructive-setting",
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

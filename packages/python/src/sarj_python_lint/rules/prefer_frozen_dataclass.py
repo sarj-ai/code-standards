@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Fix,
     ProjectRule,
@@ -91,27 +89,25 @@ class PreferFrozenDataclass(ProjectRule):
             "Matching attribute stores or deletes on any receiver and reflective attribute access suppress the warning. Private classes use the declaring module for write checks. Public classes use the indexed first-party project.",
             "Freezing protects field bindings. Fixes require a private class with eq=False, no slots, and a module without attribute stores or deletes.",
         ),
-        examples=(
-            RuleExample(
-                example_id="mutable-media-configuration",
+        examples={
+            "mutable-media-configuration": RuleExample(
                 title="A media configuration leaves its fields writable",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("media/__init__.py", _EXAMPLE),),
-                focus_path=PurePosixPath("media/__init__.py"),
+                files={"media/__init__.py": _EXAMPLE},
+                focus_path="media/__init__.py",
                 expected_count=1,
                 public=True,
-                fixed_files=(ExampleFile.python("media/__init__.py", _FIXED_EXAMPLE),),
+                fixed_files={"media/__init__.py": _FIXED_EXAMPLE},
             ),
-            RuleExample(
-                example_id="frozen-media-configuration",
+            "frozen-media-configuration": RuleExample(
                 title="A frozen media configuration preserves its field bindings",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("media/__init__.py", _FIXED_EXAMPLE),),
-                focus_path=PurePosixPath("media/__init__.py"),
+                files={"media/__init__.py": _FIXED_EXAMPLE},
+                focus_path="media/__init__.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

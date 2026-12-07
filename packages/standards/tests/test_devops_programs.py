@@ -1,4 +1,4 @@
-from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -14,7 +14,11 @@ from sarj_standards.libs.linting.devops_programs import (
 from sarj_standards.libs.linting.shell_ast import ShellSyntaxError, parse_shell
 from sarj_standards.libs.linting.toml_literals import TomlSource, parse_toml_string_lines
 from sarj_standards.libs.result import Failure, Success
-from sarj_standards.libs.rules.contracts import EvaluationCase, ExpectedOutcome, Language
+from sarj_standards.libs.rules.contracts import EvaluationCase, ExpectedOutcome, Language, relative_path
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 _SHELL_CASES = (
@@ -554,126 +558,126 @@ _CONFIG_CASES = (
         Language.CONFIG,
         "apiVersion: skaffold/v4beta7\nkind: Config\nverify:\n  - name: check\n    container:\n      command: [python3]\n      args: [-X, dev, -c, 'print(1)']\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath("clouddeploy/scheduler/skaffold.yaml"),
+        relative_path("clouddeploy/scheduler/skaffold.yaml"),
     ),
     EvaluationCase(
         "skaffold-external-wrapper",
         Language.CONFIG,
         "apiVersion: skaffold/v4beta7\nkind: Config\ndeploy:\n  hooks:\n    before:\n      - host:\n          command: [sh, -ceu, 'exec python3 scripts/check.py']\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("clouddeploy/scheduler/skaffold.yaml"),
+        relative_path("clouddeploy/scheduler/skaffold.yaml"),
     ),
     EvaluationCase(
         "cloudbuild-python-payload",
         Language.CONFIG,
         "steps:\n  - name: python-image\n    entrypoint: python3\n    args: [-c, 'print(1)']\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath("build.cloudbuild.yaml"),
+        relative_path("build.cloudbuild.yaml"),
     ),
     EvaluationCase(
         "cloudbuild-python-shebang",
         Language.CONFIG,
         "steps:\n  - name: python-image\n    script: |\n      #!/usr/bin/env python3\n      print(1)\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath("build.cloudbuild.yaml"),
+        relative_path("build.cloudbuild.yaml"),
     ),
     EvaluationCase(
         "cloudbuild-external-command",
         Language.CONFIG,
         "steps:\n  - name: python-image\n    entrypoint: python3\n    args: [scripts/check.py, -c, strict]\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("build.cloudbuild.yaml"),
+        relative_path("build.cloudbuild.yaml"),
     ),
     EvaluationCase(
         "compose-explicit-shell-program",
         Language.CONFIG,
         "services:\n  test:\n    image: test\n    entrypoint: [sh, -c]\n    command: ['make lint && make test']\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath("compose.yaml"),
+        relative_path("compose.yaml"),
     ),
     EvaluationCase(
         "compose-quoted-semicolon-argv",
         Language.CONFIG,
         "services:\n  test:\n    image: test\n    command: 'printf \"if x; then y; fi\"'\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("compose.yaml"),
+        relative_path("compose.yaml"),
     ),
     EvaluationCase(
         "compose-healthcheck-program",
         Language.CONFIG,
         "services:\n  test:\n    image: test\n    healthcheck:\n      test: [CMD-SHELL, 'make probe || exit 1']\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath("compose.yaml"),
+        relative_path("compose.yaml"),
     ),
     EvaluationCase(
         "kubernetes-probe-python",
         Language.CONFIG,
         "apiVersion: v1\nkind: Pod\nspec:\n  containers:\n    - name: test\n      image: test\n      readinessProbe:\n        exec:\n          command: [python3, -c, 'print(1)']\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath("deployment.yaml"),
+        relative_path("deployment.yaml"),
     ),
     EvaluationCase(
         "docker-exec-program",
         Language.CONFIG,
         'FROM test\nRUN ["python3", "-c", "print(1)"]\n',
         ExpectedOutcome.MATCH,
-        PurePosixPath("Dockerfile"),
+        relative_path("Dockerfile"),
     ),
     EvaluationCase(
         "docker-mount-command-chain",
         Language.CONFIG,
         "FROM test\nRUN --mount=type=cache,target=/cache make lint && make test\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath("Dockerfile.test"),
+        relative_path("Dockerfile.test"),
     ),
     EvaluationCase(
         "docker-external-command",
         Language.CONFIG,
         'FROM test\nENTRYPOINT ["python3", "scripts/check.py"]\n',
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("Dockerfile"),
+        relative_path("Dockerfile"),
     ),
     EvaluationCase(
         "mise-program",
         Language.CONFIG,
         '[tasks.check]\nrun = "make lint && make test"\n',
         ExpectedOutcome.MATCH,
-        PurePosixPath("mise.toml"),
+        relative_path("mise.toml"),
     ),
     EvaluationCase(
         "mise-array-separate-units",
         Language.CONFIG,
         '[tasks.check]\nrun = ["make lint", "make test"]\n',
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("mise.toml"),
+        relative_path("mise.toml"),
     ),
     EvaluationCase(
         "make-separate-recipe-units",
         Language.CONFIG,
         "check:\n\t$(MAKE) lint\n\t$(MAKE) test\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("Makefile"),
+        relative_path("Makefile"),
     ),
     EvaluationCase(
         "make-oneshell-program",
         Language.CONFIG,
         ".ONESHELL:\ncheck:\n\tmake lint &&\n\tmake test\n",
         ExpectedOutcome.MATCH,
-        PurePosixPath("Makefile"),
+        relative_path("Makefile"),
     ),
     EvaluationCase(
         "make-shell-substitution",
         Language.CONFIG,
         'check:\n\tprintf "%s" "$$(python3 -c 1)"\n',
         ExpectedOutcome.MATCH,
-        PurePosixPath("Makefile"),
+        relative_path("Makefile"),
     ),
     EvaluationCase(
         "non-executable-config-data",
         Language.CONFIG,
         "apiVersion: v1\nkind: ConfigMap\ndata:\n  command: python3 -c 'print(1)'\n",
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("settings.yaml"),
+        relative_path("settings.yaml"),
     ),
 )
 

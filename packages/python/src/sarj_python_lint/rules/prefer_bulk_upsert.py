@@ -2,14 +2,12 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -85,167 +83,127 @@ class PreferBulkUpsert(ProjectRule):
             "An explicit one-item list/tuple passed to a declared CRUD/read bulk collection parameter is also checked in synchronous for loops, including result-dependent/effectful bodies and one directly awaited same-class private helper. Inputs must retain their loop-target or helper-parameter binding. Helpers are not followed recursively; deferred scopes, comprehensions, yielding/decorated/replaced helpers, terminal loops, unknown contracts and multiple context parameters are excluded. Intentional per-row transactions require an exact suppression at the bulk call.",
             "Maintained tests are checked; generated/vendor sources are excluded. A bulk method is not invented when none is declared.",
         ),
-        examples=(
-            RuleExample(
-                example_id="singleton-bulk-input",
+        examples={
+            "singleton-bulk-input": RuleExample(
                 scenario="singleton-bulk-input",
                 title="A bulk method called with one item still repeats the backend operation",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        _CONTRACT
-                        + "async def save(store: UserStore, users):\n    for user in users:\n        saved = await store.upsert_many([user])\n        record(saved)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": _CONTRACT
+                    + "async def save(store: UserStore, users):\n    for user in users:\n        saved = await store.upsert_many([user])\n        record(saved)\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="collected-bulk-input",
+            "collected-bulk-input": RuleExample(
                 scenario="singleton-bulk-input",
                 title="Collect inputs before the bulk call",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        _CONTRACT
-                        + "async def save(store: UserStore, users):\n    saved = await store.upsert_many(users)\n    record(saved)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": _CONTRACT
+                    + "async def save(store: UserStore, users):\n    saved = await store.upsert_many(users)\n    record(saved)\n"
+                },
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="serial-upserts",
+            "serial-upserts": RuleExample(
                 title="Collect writes for an available bulk command",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        _CONTRACT
-                        + "async def save(store: UserStore, users: list[UserInput]):\n    for user in users:\n        await store.upsert(user)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": _CONTRACT
+                    + "async def save(store: UserStore, users: list[UserInput]):\n    for user in users:\n        await store.upsert(user)\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="bulk-upsert",
+            "bulk-upsert": RuleExample(
                 title="Use the existing bulk command",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        _CONTRACT
-                        + "async def save(store: UserStore, users: list[UserInput]):\n    await store.upsert_many(users)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": _CONTRACT
+                    + "async def save(store: UserStore, users: list[UserInput]):\n    await store.upsert_many(users)\n"
+                },
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="read-comprehension",
+            "read-comprehension": RuleExample(
                 scenario="read-comprehension",
                 title="Review repeated reads against an available bulk API",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        _READ_CONTRACT
-                        + "async def load(store: UserStore, keys: list[str]):\n    return [await store.get(key) for key in keys]\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": _READ_CONTRACT
+                    + "async def load(store: UserStore, keys: list[str]):\n    return [await store.get(key) for key in keys]\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="bulk-read",
+            "bulk-read": RuleExample(
                 scenario="read-comprehension",
                 title="Read the batch after reviewing missing rows and ordering",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        _READ_CONTRACT
-                        + "async def load(store: UserStore, keys: list[str]):\n    return await store.get_many(keys)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": _READ_CONTRACT
+                    + "async def load(store: UserStore, keys: list[str]):\n    return await store.get_many(keys)\n"
+                },
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="write-comprehension",
+            "write-comprehension": RuleExample(
                 scenario="write-comprehension",
                 title="Review a comprehension of singleton writes",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        _CONTRACT
-                        + "async def save(store: UserStore, users: list[UserInput]):\n    return [await store.upsert(user) for user in users]\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": _CONTRACT
+                    + "async def save(store: UserStore, users: list[UserInput]):\n    return [await store.upsert(user) for user in users]\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="bulk-write-results",
+            "bulk-write-results": RuleExample(
                 scenario="write-comprehension",
                 title="Return bulk results after reviewing cardinality and failures",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        _CONTRACT
-                        + "async def save(store: UserStore, users: list[UserInput]):\n    return await store.upsert_many(users)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": _CONTRACT
+                    + "async def save(store: UserStore, users: list[UserInput]):\n    return await store.upsert_many(users)\n"
+                },
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="eager-read-fanout",
+            "eager-read-fanout": RuleExample(
                 scenario="async-fanout",
                 title="Concurrency still schedules one operation per input",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "import asyncio\n"
-                        + _READ_CONTRACT
-                        + "async def load(store: UserStore, keys: list[str]):\n    return await asyncio.gather(*(store.get(key) for key in keys))\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "import asyncio\n"
+                    + _READ_CONTRACT
+                    + "async def load(store: UserStore, keys: list[str]):\n    return await asyncio.gather(*(store.get(key) for key in keys))\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="bulk-read-without-fanout",
+            "bulk-read-without-fanout": RuleExample(
                 scenario="async-fanout",
                 title="Use bounded bulk reads after reviewing concurrency and failures",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        _READ_CONTRACT
-                        + "async def load(store: UserStore, keys: list[str]):\n    return await store.get_many(keys)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": _READ_CONTRACT
+                    + "async def load(store: UserStore, keys: list[str]):\n    return await store.get_many(keys)\n"
+                },
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from operator import itemgetter
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Literal, Self
 
@@ -98,10 +99,7 @@ class RuleCatalogDocument:
         if isinstance(spec, TypeScriptRuleSpec):
             capabilities["requiresTypeInformation"] = spec.requires_type_information
             capabilities["runtimeImports"] = [*sorted(spec.runtime_imports)]
-        examples = sorted(
-            (example for example in spec.examples if example.public),
-            key=lambda example: example.example_id,
-        )
+        examples = sorted((item for item in spec.examples.items() if item[1].public), key=itemgetter(0))
         languages: list[JsonValue] = [
             language.value for language in sorted(spec.languages, key=lambda item: item.value)
         ]
@@ -131,15 +129,15 @@ class RuleCatalogDocument:
             "test": rule.test.as_posix(),
             "examples": [
                 {
-                    "id": example.example_id,
+                    "id": example_id,
                     "scenarioId": example.scenario,
                     "title": example.title,
                     "outcome": "reject" if example.outcome is ExpectedOutcome.MATCH else "accept",
-                    "focusPath": example.focus_path.as_posix(),
+                    "focusPath": example.focus_path,
                     "expectedCount": example.expected_count,
                     "files": [
-                        {"path": item.path.as_posix(), "source": item.source}
-                        for item in sorted(example.files, key=lambda item: item.path)
+                        {"path": path, "source": source}
+                        for path, source in sorted(example.files.items(), key=lambda item: PurePosixPath(item[0]))
                     ],
                     **(
                         {"ruleOptions": parse_json(example.rule_options_json)}
@@ -149,18 +147,18 @@ class RuleCatalogDocument:
                     **(
                         {
                             "installedDependencies": [
-                                {"module": item.module, "version": item.version}
-                                for item in example.installed_dependencies
+                                {"module": module, "version": version}
+                                for module, version in example.installed_dependencies.items()
                             ]
                         }
                         if example.installed_dependencies
                         else {}
                     ),
                     "fixedFiles": [
-                        {"path": item.path.as_posix(), "source": item.source}
-                        for item in sorted(example.fixed_files, key=lambda item: item.path)
+                        {"path": path, "source": source}
+                        for path, source in sorted(example.fixed_files.items(), key=lambda item: PurePosixPath(item[0]))
                     ],
                 }
-                for example in examples
+                for example_id, example in examples
             ],
         }

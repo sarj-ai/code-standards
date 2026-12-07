@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from functools import partial
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -135,450 +133,354 @@ class NoCustomControlFlowException(ProjectRule):
             "Tests, generated and vendor code are excluded. Resolve the blocking review with a typed outcome or an exact-code suppression explaining the required exception protocol. No automatic rewrite is safe: a result return must preserve failure handling and transaction/resource unwinding.",
             "The examples illustrate an existing project Result abstraction; do not introduce another Result library or require these class/tag names. SARJ510 owns explicit data discriminators and SARJ548 reviews discarded tagged outcomes; the native type checker owns exhaustive handling. A tag alone cannot guarantee JSON support for arbitrary T/E: qualify the concrete payloads with their codec. Keep established wire discriminators, legitimate absence and independent outcomes. This policy does not mechanically ban scalar unions or require every function to return Result.",
         ),
-        examples=(
-            RuleExample(
-                example_id="runtime-http-outcomes",
+        examples={
+            "runtime-http-outcomes": RuleExample(
                 scenario="translated-runtime-outcomes",
                 title="Sibling exception handlers encode expected public response alternatives",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/adapter.py",
-                        "from fastapi import HTTPException\nclass Busy(RuntimeError): pass\nclass Closed(RuntimeError): pass\n"
-                        "def acquire(active, ready):\n    if not active: raise Closed\n    if not ready: raise Busy\n    return 1\n"
-                        "def read(active, ready):\n    try: return acquire(active, ready)\n"
-                        "    except Closed: raise HTTPException(410) from None\n"
-                        "    except Busy: raise HTTPException(429) from None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/adapter.py"),
+                files={
+                    "app/adapter.py": "from fastapi import HTTPException\nclass Busy(RuntimeError): pass\nclass Closed(RuntimeError): pass\n"
+                    "def acquire(active, ready):\n    if not active: raise Closed\n    if not ready: raise Busy\n    return 1\n"
+                    "def read(active, ready):\n    try: return acquire(active, ready)\n"
+                    "    except Closed: raise HTTPException(410) from None\n"
+                    "    except Busy: raise HTTPException(429) from None\n"
+                },
+                focus_path="app/adapter.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="runtime-http-typed-failure",
+            "runtime-http-typed-failure": RuleExample(
                 scenario="translated-runtime-outcomes",
                 title="The public adapter handles an explicit failure value",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/adapter.py",
-                        "from enum import Enum, auto\nfrom fastapi import HTTPException\n"
-                        "class Failure(Enum):\n    CLOSED=auto()\n    BUSY=auto()\n"
-                        "def acquire(active: bool, ready: bool) -> int | Failure:\n"
-                        "    if not active: return Failure.CLOSED\n    if not ready: return Failure.BUSY\n    return 1\n"
-                        "def read(active: bool, ready: bool) -> int:\n    match acquire(active, ready):\n"
-                        "        case Failure.CLOSED: raise HTTPException(410)\n        case Failure.BUSY: raise HTTPException(429)\n"
-                        "        case value: return value\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/adapter.py"),
+                files={
+                    "app/adapter.py": "from enum import Enum, auto\nfrom fastapi import HTTPException\n"
+                    "class Failure(Enum):\n    CLOSED=auto()\n    BUSY=auto()\n"
+                    "def acquire(active: bool, ready: bool) -> int | Failure:\n"
+                    "    if not active: return Failure.CLOSED\n    if not ready: return Failure.BUSY\n    return 1\n"
+                    "def read(active: bool, ready: bool) -> int:\n    match acquire(active, ready):\n"
+                    "        case Failure.CLOSED: raise HTTPException(410)\n        case Failure.BUSY: raise HTTPException(429)\n"
+                    "        case value: return value\n"
+                },
+                focus_path="app/adapter.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="postconstruction-domain-rejection",
+            "postconstruction-domain-rejection": RuleExample(
                 scenario="validated-construction",
                 title="Typed record guards belong at construction",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "from typing import Literal\nfrom pydantic import BaseModel\nEnvironment = Literal['sandbox', 'live']\nclass Request(BaseModel):\n    environment: Environment\ndef save(request: Request, environment: Environment) -> None:\n    if request.environment != environment:\n        raise ValueError('Wrong environment')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "from typing import Literal\nfrom pydantic import BaseModel\nEnvironment = Literal['sandbox', 'live']\nclass Request(BaseModel):\n    environment: Environment\ndef save(request: Request, environment: Environment) -> None:\n    if request.environment != environment:\n        raise ValueError('Wrong environment')\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="validated-domain-construction",
+            "validated-domain-construction": RuleExample(
                 scenario="validated-construction",
                 title="The model rejects invalid values at construction",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "from typing import Literal\nfrom pydantic import BaseModel, model_validator\nEnvironment = Literal['sandbox', 'live']\nclass Request(BaseModel):\n    environment: Environment\n    expected: Environment\n    @model_validator(mode='after')\n    def validate_pair(self):\n        if self.environment != self.expected:\n            raise ValueError('Wrong environment')\n        return self\ndef save(request: Request) -> None: ...\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "from typing import Literal\nfrom pydantic import BaseModel, model_validator\nEnvironment = Literal['sandbox', 'live']\nclass Request(BaseModel):\n    environment: Environment\n    expected: Environment\n    @model_validator(mode='after')\n    def validate_pair(self):\n        if self.environment != self.expected:\n            raise ValueError('Wrong environment')\n        return self\ndef save(request: Request) -> None: ...\n"
+                },
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="empty-domain-exception",
+            "empty-domain-exception": RuleExample(
                 title="A local marker hides a domain outcome outside the return contract",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/content.py",
-                        "class UnsupportedContent(ValueError):\n    pass\n"
-                        "def read_content(known: bool) -> str:\n"
-                        "    if not known:\n        raise UnsupportedContent('Unsupported content')\n    return 'content'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/content.py"),
+                files={
+                    "app/content.py": "class UnsupportedContent(ValueError):\n    pass\n"
+                    "def read_content(known: bool) -> str:\n"
+                    "    if not known:\n        raise UnsupportedContent('Unsupported content')\n    return 'content'\n"
+                },
+                focus_path="app/content.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="tagged-domain-result",
+            "tagged-domain-result": RuleExample(
                 title="The return contract represents the expected unsupported outcome",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/content.py",
-                        "from dataclasses import dataclass\nfrom typing import Literal\n"
-                        "@dataclass(frozen=True)\nclass Content:\n    value: str\n    kind: Literal['content'] = 'content'\n"
-                        "@dataclass(frozen=True)\nclass Unsupported:\n    kind: Literal['unsupported'] = 'unsupported'\n"
-                        "def read_content(known: bool) -> Content | Unsupported:\n"
-                        "    return Content('content') if known else Unsupported()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/content.py"),
+                files={
+                    "app/content.py": "from dataclasses import dataclass\nfrom typing import Literal\n"
+                    "@dataclass(frozen=True)\nclass Content:\n    value: str\n    kind: Literal['content'] = 'content'\n"
+                    "@dataclass(frozen=True)\nclass Unsupported:\n    kind: Literal['unsupported'] = 'unsupported'\n"
+                    "def read_content(known: bool) -> Content | Unsupported:\n"
+                    "    return Content('content') if known else Unsupported()\n"
+                },
+                focus_path="app/content.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="typed-context-hidden-in-exception",
+            "typed-context-hidden-in-exception": RuleExample(
                 scenario="typed-payload",
                 title="A guarded rejection hides typed context in its exception contract",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/content.py",
-                        "class Denied(Exception):\n"
-                        "    def __init__(self, name: str) -> None:\n"
-                        "        self.name = name\n"
-                        "        super().__init__(f'Denied {name}')\n"
-                        "def load(name: str, allowed: bool) -> str:\n"
-                        "    if not allowed:\n        raise Denied(name)\n    return name\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/content.py"),
+                files={
+                    "app/content.py": "class Denied(Exception):\n"
+                    "    def __init__(self, name: str) -> None:\n"
+                    "        self.name = name\n"
+                    "        super().__init__(f'Denied {name}')\n"
+                    "def load(name: str, allowed: bool) -> str:\n"
+                    "    if not allowed:\n        raise Denied(name)\n    return name\n"
+                },
+                focus_path="app/content.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="code-context-and-consumer-formatting",
+            "code-context-and-consumer-formatting": RuleExample(
                 scenario="typed-payload",
                 title="A typed outcome retains the code and formatting context",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python("app/outcomes.py", _RESULT_TYPES),
-                    ExampleFile.python("app/content.py", _DENIED_SERVICE.replace("def save(", "def load(")),
-                ),
-                focus_path=PurePosixPath("app/content.py"),
+                files={
+                    "app/outcomes.py": _RESULT_TYPES,
+                    "app/content.py": _DENIED_SERVICE.replace("def save(", "def load("),
+                },
+                focus_path="app/content.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="imported-rejection-contract",
+            "imported-rejection-contract": RuleExample(
                 scenario="imported-outcome",
                 title="An imported rejection is absent from the successful return contract",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python("app/errors.py", "class Rejected(Exception):\n    pass\n"),
-                    ExampleFile.python(
-                        "app/service.py",
-                        "from app.errors import Rejected\n"
-                        "def save(name: str, allowed: bool) -> str:\n"
-                        "    if not allowed:\n        raise Rejected(f'Denied {name}')\n    return name\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/errors.py": "class Rejected(Exception):\n    pass\n",
+                    "app/service.py": "from app.errors import Rejected\n"
+                    "def save(name: str, allowed: bool) -> str:\n"
+                    "    if not allowed:\n        raise Rejected(f'Denied {name}')\n    return name\n",
+                },
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="generic-success-failure-union",
+            "generic-success-failure-union": RuleExample(
                 scenario="imported-outcome",
                 title="An established tagged generic union supports explicit handling and JSON decoding",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python("app/outcomes.py", _RESULT_TYPES),
-                    ExampleFile.python("app/service.py", _DENIED_SERVICE),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/outcomes.py": _RESULT_TYPES, "app/service.py": _DENIED_SERVICE},
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="guard-prepares-a-message",
+            "guard-prepares-a-message": RuleExample(
                 scenario="prepared-message",
                 title="A local message variable still hides a typed rejection",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "class Denied(Exception):\n"
-                        "    def __init__(self, detail: str) -> None:\n        self.detail = detail\n"
-                        "        super().__init__(detail)\n"
-                        "def save(name: str, allowed: bool) -> str:\n"
-                        "    if not allowed:\n        message = f'Denied {name}'\n"
-                        "        raise Denied(message)\n    return name\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "class Denied(Exception):\n"
+                    "    def __init__(self, detail: str) -> None:\n        self.detail = detail\n"
+                    "        super().__init__(detail)\n"
+                    "def save(name: str, allowed: bool) -> str:\n"
+                    "    if not allowed:\n        message = f'Denied {name}'\n"
+                    "        raise Denied(message)\n    return name\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="direct-domain-outcome-union",
+            "direct-domain-outcome-union": RuleExample(
                 scenario="prepared-message",
                 title="Both success and rejection carry a stable discriminator",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python("app/outcomes.py", _RESULT_TYPES),
-                    ExampleFile.python("app/service.py", _DENIED_SERVICE),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/outcomes.py": _RESULT_TYPES, "app/service.py": _DENIED_SERVICE},
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="final-imported-payload",
+            "final-imported-payload": RuleExample(
                 scenario="final-payload",
                 title="A final imported exception can still hide an expected outcome",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/errors.py",
-                        "from typing import final\n@final\nclass Missing(Exception):\n"
-                        "    def __init__(self, record_id: str) -> None:\n"
-                        "        self.record_id = record_id\n        super().__init__(f'Missing {record_id}')\n",
-                    ),
-                    ExampleFile.python(
-                        "app/service.py",
-                        "from app.errors import Missing\n"
-                        "def load(record_id: str, exists: bool) -> str:\n"
-                        "    if not exists:\n        raise Missing(record_id)\n    return record_id\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/errors.py": "from typing import final\n@final\nclass Missing(Exception):\n"
+                    "    def __init__(self, record_id: str) -> None:\n"
+                    "        self.record_id = record_id\n        super().__init__(f'Missing {record_id}')\n",
+                    "app/service.py": "from app.errors import Missing\n"
+                    "def load(record_id: str, exists: bool) -> str:\n"
+                    "    if not exists:\n        raise Missing(record_id)\n    return record_id\n",
+                },
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="finite-contextual-missing-outcome",
+            "finite-contextual-missing-outcome": RuleExample(
                 scenario="final-payload",
                 title="The error variant retains the identifier needed by its caller",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python("app/outcomes.py", _RESULT_TYPES),
-                    ExampleFile.python(
-                        "app/service.py",
-                        _DENIED_SERVICE.replace("Denied", "Missing")
-                        .replace("denied", "missing")
-                        .replace("name", "record_id")
-                        .replace("allowed", "exists")
-                        .replace("def save(", "def load("),
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/outcomes.py": _RESULT_TYPES,
+                    "app/service.py": _DENIED_SERVICE.replace("Denied", "Missing")
+                    .replace("denied", "missing")
+                    .replace("name", "record_id")
+                    .replace("allowed", "exists")
+                    .replace("def save(", "def load("),
+                },
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="imported-validator-rejection",
+            "imported-validator-rejection": RuleExample(
                 scenario="validator-boundary",
                 title="A validator keeps its native exception rejection protocol",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python("app/errors.py", "class Rejected(ValueError):\n    pass\n"),
-                    ExampleFile.python(
-                        "app/model.py",
-                        "from pydantic import BaseModel, field_validator\nfrom app.errors import Rejected\n"
-                        "class Model(BaseModel):\n    name: str\n"
-                        "    @field_validator('name')\n    @classmethod\n"
-                        "    def validate_name(cls, value: str) -> str:\n"
-                        "        if not value:\n            raise Rejected('name required')\n        return value\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/model.py"),
+                files={
+                    "app/errors.py": "class Rejected(ValueError):\n    pass\n",
+                    "app/model.py": "from pydantic import BaseModel, field_validator\nfrom app.errors import Rejected\n"
+                    "class Model(BaseModel):\n    name: str\n"
+                    "    @field_validator('name')\n    @classmethod\n"
+                    "    def validate_name(cls, value: str) -> str:\n"
+                    "        if not value:\n            raise Rejected('name required')\n        return value\n",
+                },
+                focus_path="app/model.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="protected-transaction-rejection",
+            "protected-transaction-rejection": RuleExample(
                 scenario="resource-boundary",
                 title="A rejection under a resource protocol needs separate migration review",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python("app/errors.py", "class Rejected(Exception):\n    pass\n"),
-                    ExampleFile.python(
-                        "app/service.py",
-                        "from collections.abc import Generator\nfrom contextlib import contextmanager\n"
-                        "from app.errors import Rejected\n"
-                        "@contextmanager\ndef transaction() -> Generator[None]:\n    yield None\n"
-                        "def save(name: str, allowed: bool) -> str:\n"
-                        "    with transaction():\n        if not allowed:\n            raise Rejected(name)\n"
-                        "    return name\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/errors.py": "class Rejected(Exception):\n    pass\n",
+                    "app/service.py": "from collections.abc import Generator\nfrom contextlib import contextmanager\n"
+                    "from app.errors import Rejected\n"
+                    "@contextmanager\ndef transaction() -> Generator[None]:\n    yield None\n"
+                    "def save(name: str, allowed: bool) -> str:\n"
+                    "    with transaction():\n        if not allowed:\n            raise Rejected(name)\n"
+                    "    return name\n",
+                },
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="ordinary-value-error-guard",
+            "ordinary-value-error-guard": RuleExample(
                 scenario="validator-boundary",
                 title="An ordinary guard has no validator rejection protocol",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python("app/errors.py", "class Rejected(ValueError):\n    pass\n"),
-                    ExampleFile.python(
-                        "app/service.py",
-                        "from app.errors import Rejected\n"
-                        "def save(value: str) -> str:\n"
-                        "    if not value:\n        raise Rejected('name required')\n    return value\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/errors.py": "class Rejected(ValueError):\n    pass\n",
+                    "app/service.py": "from app.errors import Rejected\n"
+                    "def save(value: str) -> str:\n"
+                    "    if not value:\n        raise Rejected('name required')\n    return value\n",
+                },
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="guard-after-resource-exit",
+            "guard-after-resource-exit": RuleExample(
                 scenario="resource-boundary",
                 title="A rejection after resource exit has an ordinary return contract",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python("app/errors.py", "class Rejected(Exception):\n    pass\n"),
-                    ExampleFile.python(
-                        "app/service.py",
-                        "from collections.abc import Generator\nfrom contextlib import contextmanager\n"
-                        "from app.errors import Rejected\n"
-                        "@contextmanager\ndef transaction() -> Generator[None]:\n    yield None\n"
-                        "def save(name: str, allowed: bool) -> str:\n"
-                        "    with transaction():\n        pass\n"
-                        "    if not allowed:\n        raise Rejected(name)\n    return name\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/errors.py": "class Rejected(Exception):\n    pass\n",
+                    "app/service.py": "from collections.abc import Generator\nfrom contextlib import contextmanager\n"
+                    "from app.errors import Rejected\n"
+                    "@contextmanager\ndef transaction() -> Generator[None]:\n    yield None\n"
+                    "def save(name: str, allowed: bool) -> str:\n"
+                    "    with transaction():\n        pass\n"
+                    "    if not allowed:\n        raise Rejected(name)\n    return name\n",
+                },
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="constructor-unique-names",
+            "constructor-unique-names": RuleExample(
                 scenario="constructor-invariants",
                 title="A constructor rejects duplicate names its sequence parameter admits",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/targets.py",
-                        "from collections.abc import Sequence\nfrom dataclasses import dataclass\n"
-                        "@dataclass(frozen=True)\nclass Target:\n    name: str\n"
-                        "class Targets:\n    def __init__(self, default: Target, extras: Sequence[Target]) -> None:\n"
-                        "        targets = (default, *extras)\n        names = [target.name for target in targets]\n"
-                        "        if len(set(names)) != len(names):\n"
-                        "            msg = f'Target names must be unique: {names}'\n            raise ValueError(msg)\n"
-                        "        self.default = default\n        self._by_name = {target.name: target for target in targets}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/targets.py"),
+                files={
+                    "app/targets.py": "from collections.abc import Sequence\nfrom dataclasses import dataclass\n"
+                    "@dataclass(frozen=True)\nclass Target:\n    name: str\n"
+                    "class Targets:\n    def __init__(self, default: Target, extras: Sequence[Target]) -> None:\n"
+                    "        targets = (default, *extras)\n        names = [target.name for target in targets]\n"
+                    "        if len(set(names)) != len(names):\n"
+                    "            msg = f'Target names must be unique: {names}'\n            raise ValueError(msg)\n"
+                    "        self.default = default\n        self._by_name = {target.name: target for target in targets}\n"
+                },
+                focus_path="app/targets.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="constructor-keyed-targets",
+            "constructor-keyed-targets": RuleExample(
                 scenario="constructor-invariants",
                 title="A mapping keyed by name cannot hold duplicates",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/targets.py",
-                        "from collections.abc import Mapping\nfrom dataclasses import dataclass\n"
-                        "@dataclass(frozen=True)\nclass Endpoint:\n    url: str\n"
-                        "class Targets:\n    def __init__(self, default: tuple[str, Endpoint], extras: Mapping[str, Endpoint]) -> None:\n"
-                        "        self.default = default\n        self._by_name = {default[0]: default[1], **extras}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/targets.py"),
+                files={
+                    "app/targets.py": "from collections.abc import Mapping\nfrom dataclasses import dataclass\n"
+                    "@dataclass(frozen=True)\nclass Endpoint:\n    url: str\n"
+                    "class Targets:\n    def __init__(self, default: tuple[str, Endpoint], extras: Mapping[str, Endpoint]) -> None:\n"
+                    "        self.default = default\n        self._by_name = {default[0]: default[1], **extras}\n"
+                },
+                focus_path="app/targets.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="probe-outcomes-translated",
+            "probe-outcomes-translated": RuleExample(
                 scenario="translated-first-party-outcomes",
                 title="Each probe outcome is its own exception class translated at the router",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/router.py",
-                        "from enum import StrEnum\nfrom fastapi import HTTPException\n"
-                        "class ModelNotFoundAtProviderError(Exception): pass\nclass ModelProviderRateLimitedError(Exception): pass\n"
-                        "class Code(StrEnum):\n    NOT_FOUND = 'not_found'\n    RATE_LIMITED = 'rate_limited'\n"
-                        "async def check(model_id: str) -> None: ...\n"
-                        "async def create(model_id: str) -> None:\n    try:\n        await check(model_id)\n"
-                        "    except ModelNotFoundAtProviderError as exc:\n        raise HTTPException(status_code=422, detail=Code.NOT_FOUND) from exc\n"
-                        "    except ModelProviderRateLimitedError as exc:\n        raise HTTPException(status_code=502, detail=Code.RATE_LIMITED) from exc\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/router.py"),
+                files={
+                    "app/router.py": "from enum import StrEnum\nfrom fastapi import HTTPException\n"
+                    "class ModelNotFoundAtProviderError(Exception): pass\nclass ModelProviderRateLimitedError(Exception): pass\n"
+                    "class Code(StrEnum):\n    NOT_FOUND = 'not_found'\n    RATE_LIMITED = 'rate_limited'\n"
+                    "async def check(model_id: str) -> None: ...\n"
+                    "async def create(model_id: str) -> None:\n    try:\n        await check(model_id)\n"
+                    "    except ModelNotFoundAtProviderError as exc:\n        raise HTTPException(status_code=422, detail=Code.NOT_FOUND) from exc\n"
+                    "    except ModelProviderRateLimitedError as exc:\n        raise HTTPException(status_code=502, detail=Code.RATE_LIMITED) from exc\n"
+                },
+                focus_path="app/router.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="probe-outcome-reason",
+            "probe-outcome-reason": RuleExample(
                 scenario="translated-first-party-outcomes",
                 title="The probe returns one failure variant with a closed reason the router maps",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/router.py",
-                        "from dataclasses import dataclass\nfrom enum import StrEnum\nfrom typing import assert_never\n"
-                        "from fastapi import HTTPException\n"
-                        "class ProbeRejection(StrEnum):\n    NOT_FOUND = 'not_found'\n    RATE_LIMITED = 'rate_limited'\n"
-                        "@dataclass(frozen=True)\nclass Accepted:\n    model_id: str\n"
-                        "@dataclass(frozen=True)\nclass Rejected:\n    reason: ProbeRejection\n"
-                        "async def check(model_id: str) -> Accepted | Rejected: ...\n"
-                        "_STATUS = {ProbeRejection.NOT_FOUND: 422, ProbeRejection.RATE_LIMITED: 502}\n"
-                        "async def create(model_id: str) -> str:\n    match await check(model_id):\n"
-                        "        case Accepted(model_id=accepted):\n            return accepted\n"
-                        "        case Rejected(reason=reason):\n            raise HTTPException(status_code=_STATUS[reason], detail=reason)\n"
-                        "        case other:\n            assert_never(other)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/router.py"),
+                files={
+                    "app/router.py": "from dataclasses import dataclass\nfrom enum import StrEnum\nfrom typing import assert_never\n"
+                    "from fastapi import HTTPException\n"
+                    "class ProbeRejection(StrEnum):\n    NOT_FOUND = 'not_found'\n    RATE_LIMITED = 'rate_limited'\n"
+                    "@dataclass(frozen=True)\nclass Accepted:\n    model_id: str\n"
+                    "@dataclass(frozen=True)\nclass Rejected:\n    reason: ProbeRejection\n"
+                    "async def check(model_id: str) -> Accepted | Rejected: ...\n"
+                    "_STATUS = {ProbeRejection.NOT_FOUND: 422, ProbeRejection.RATE_LIMITED: 502}\n"
+                    "async def create(model_id: str) -> str:\n    match await check(model_id):\n"
+                    "        case Accepted(model_id=accepted):\n            return accepted\n"
+                    "        case Rejected(reason=reason):\n            raise HTTPException(status_code=_STATUS[reason], detail=reason)\n"
+                    "        case other:\n            assert_never(other)\n"
+                },
+                focus_path="app/router.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="exception-class-nobody-catches",
+            "exception-class-nobody-catches": RuleExample(
                 scenario="unnamed-exception-class",
                 title="No handler anywhere names the class",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/flags.py",
-                        "class UnknownFlagError(LookupError):\n    def __init__(self, key: str) -> None:\n"
-                        "        self.key = key\n        super().__init__(f'feature flag {key} is not in this catalog')\n"
-                        "def entry(entries: dict[str, bool], key: str) -> bool:\n    try:\n        return entries[key]\n"
-                        "    except KeyError:\n        raise UnknownFlagError(key) from None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/flags.py"),
+                files={
+                    "app/flags.py": "class UnknownFlagError(LookupError):\n    def __init__(self, key: str) -> None:\n"
+                    "        self.key = key\n        super().__init__(f'feature flag {key} is not in this catalog')\n"
+                    "def entry(entries: dict[str, bool], key: str) -> bool:\n    try:\n        return entries[key]\n"
+                    "    except KeyError:\n        raise UnknownFlagError(key) from None\n"
+                },
+                focus_path="app/flags.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="exception-propagates",
+            "exception-propagates": RuleExample(
                 scenario="unnamed-exception-class",
                 title="The lookup error propagates unchanged",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/flags.py",
-                        "def entry(entries: dict[str, bool], key: str) -> bool:\n    return entries[key]\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/flags.py"),
+                files={
+                    "app/flags.py": "def entry(entries: dict[str, bool], key: str) -> bool:\n    return entries[key]\n"
+                },
+                focus_path="app/flags.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

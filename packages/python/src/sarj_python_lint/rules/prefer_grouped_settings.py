@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from collections import defaultdict
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -60,46 +58,38 @@ class PreferGroupedSettings(ProjectRule):
             "Source-proven nested BaseSettings fields do not count as flat candidates. A source-proven nested child already groups a namespace when its parent field has the same first complete Python namespace token, or when its public directly owned fields share that prefix apart from bare fields that are not other source-proven nested settings objects. A competing namespace or nested settings component under a different parent namespace retains subgroup findings. Class names alone, unknown annotations and unknown parent types do not establish ownership.",
             "There is no automatic rewrite: nesting may change environment-variable decoding, aliases, source precedence and consumer access paths.",
         ),
-        examples=(
-            RuleExample(
-                example_id="flat-component-settings",
+        examples={
+            "flat-component-settings": RuleExample(
                 title="Related settings expose a repeated component namespace",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/settings.py",
-                        "from pydantic_settings import BaseSettings\n"
-                        "class Settings(BaseSettings):\n"
-                        "    embedder_url: str\n"
-                        "    embedder_token: str\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/settings.py"),
+                files={
+                    "app/settings.py": "from pydantic_settings import BaseSettings\n"
+                    "class Settings(BaseSettings):\n"
+                    "    embedder_url: str\n"
+                    "    embedder_token: str\n"
+                },
+                focus_path="app/settings.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="nested-component-settings",
+            "nested-component-settings": RuleExample(
                 title="The component owns its settings and environment prefix",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/settings.py",
-                        "from pydantic import Field\n"
-                        "from pydantic_settings import BaseSettings, SettingsConfigDict\n"
-                        "class EmbedderSettings(BaseSettings):\n"
-                        "    model_config = SettingsConfigDict(env_prefix='EMBEDDER_')\n"
-                        "    url: str\n"
-                        "    token: str\n"
-                        "class Settings(BaseSettings):\n"
-                        "    embedder: EmbedderSettings = Field(default_factory=EmbedderSettings)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/settings.py"),
+                files={
+                    "app/settings.py": "from pydantic import Field\n"
+                    "from pydantic_settings import BaseSettings, SettingsConfigDict\n"
+                    "class EmbedderSettings(BaseSettings):\n"
+                    "    model_config = SettingsConfigDict(env_prefix='EMBEDDER_')\n"
+                    "    url: str\n"
+                    "    token: str\n"
+                    "class Settings(BaseSettings):\n"
+                    "    embedder: EmbedderSettings = Field(default_factory=EmbedderSettings)\n"
+                },
+                focus_path="app/settings.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -24,11 +24,11 @@ _SAFE_RULES = {
     if rule.documentation is not None and rule.documentation.autofix.value == "safe"
 }
 _FIXED_EXAMPLES = tuple(
-    (rule_id, example)
+    (rule_id, example_id, example)
     for rule_id, rule in sorted(REGISTRY.items())
     if rule.documentation is not None and rule.documentation.autofix.value == "safe"
-    for example in rule.documentation.examples
-    if example.fixed_files and example.focus_path.suffix == ".py"
+    for example_id, example in rule.documentation.examples.items()
+    if example.fixed_files and example.focus_path.endswith(".py")
 )
 _SEPARATORS = (
     pytest.param("\v", id="vertical-tab"),
@@ -51,20 +51,20 @@ class _ShadowSource:
 
 def test_every_safe_python_rule_has_a_fixed_example_in_the_separator_matrix() -> None:
     assert len(_SAFE_RULES) == 61
-    assert {rule_id for rule_id, _ in _FIXED_EXAMPLES} == _SAFE_RULES
+    assert {rule_id for rule_id, _, _ in _FIXED_EXAMPLES} == _SAFE_RULES
 
 
 @pytest.mark.parametrize(
     ("rule_id", "example"),
-    _FIXED_EXAMPLES,
-    ids=[f"{rule_id}:{example.example_id}" for rule_id, example in _FIXED_EXAMPLES],
+    [(rule_id, example) for rule_id, _, example in _FIXED_EXAMPLES],
+    ids=[f"{rule_id}:{example_id}" for rule_id, example_id, _ in _FIXED_EXAMPLES],
 )
 @pytest.mark.parametrize("separator", _SEPARATORS)
 def test_every_safe_fixer_preserves_unrelated_quoted_shadow_source(
     rule_id: RuleId, example: RuleExample, separator: str
 ) -> None:
     path = Path(example.focus_path)
-    case = _with_shadow_source(example.focus_file.source, separator)
+    case = _with_shadow_source(example.focus_source, separator)
     source = case.source
     compile(  # sarj-noqa: SARJ557 -- Compile reviewed fixtures to validate compiler behavior and transformation equivalence.
         source, str(path), "exec", dont_inherit=True

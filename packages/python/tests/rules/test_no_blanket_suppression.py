@@ -140,7 +140,6 @@ def test_source_cannot_self_authorize_a_generated_or_vendor_waiver(path: str) ->
     assert len(NoBlanketSuppression().check(Path(path), source)) == 1
 
 
-@pytest.mark.parametrize("example", NoBlanketSuppression.public_examples())
+@pytest.mark.parametrize("example", tuple(NoBlanketSuppression.public_examples().values()))
 def test_public_examples(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(NoBlanketSuppression().check(Path(focus.path), focus.source)) == example.expected_count
+    assert len(NoBlanketSuppression().check(Path(example.focus_path), example.focus_source)) == example.expected_count

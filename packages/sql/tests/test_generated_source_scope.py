@@ -106,13 +106,13 @@ def test_dollar_values_cannot_hide_subsequent_query_index_or_migration(
 ) -> None:
     spec = REGISTRY[rule].native_spec()
     assert spec is not None
-    example = next(example for example in spec.examples if str(example.outcome) == "match")
+    example = next(example for example in spec.examples.values() if str(example.outcome) == "match")
     prefix = f"SELECT ${tag}$\n-- @generated\n--> statement-breakpoint\n${tag}${following};\n"
     paths: list[Path] = []
-    for file in example.files:
-        source = (prefix if file.path == example.focus_path else "") + file.source
+    for file_path, file_source in example.files.items():
+        source = (prefix if file_path == example.focus_path else "") + file_source
         source = source.replace("\n", "\r\n") if crlf else source
-        path = tmp_path / str(file.path)
+        path = tmp_path / str(file_path)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(source.encode())
         paths.append(path)

@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -93,26 +91,24 @@ class NoEagerAsyncioTaskFanout(Rule):
             ),
             "Literal batches, slices, chunk loops, guarded input, indirect scheduling, tests and generated files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="eager-semaphore-guarded-tasks",
+        examples={
+            "eager-semaphore-guarded-tasks": RuleExample(
                 title="The gather allocates a task for every input item",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("jobs/dispatch.py", _EAGER),),
-                focus_path=PurePosixPath("jobs/dispatch.py"),
+                files={"jobs/dispatch.py": _EAGER},
+                focus_path="jobs/dispatch.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="bounded-task-batches",
+            "bounded-task-batches": RuleExample(
                 title="Each batch allocates at most 16 tasks",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("jobs/dispatch.py", _CHUNKED),),
-                focus_path=PurePosixPath("jobs/dispatch.py"),
+                files={"jobs/dispatch.py": _CHUNKED},
+                focus_path="jobs/dispatch.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

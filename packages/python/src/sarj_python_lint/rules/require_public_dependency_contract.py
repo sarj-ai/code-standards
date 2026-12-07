@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -44,35 +42,28 @@ class RequirePublicDependencyContract(ProjectRule):
             "Private consumer-owned Protocols, unresolved bases, indirect inheritance, single implementations, data-only dependencies, tests, and generated files are excluded.",
             "ERROR requires identical resolved signatures for every used operation, including return type, accepted inputs, parameter kinds, names and literal defaults. Generic/decorated classes, descriptor methods and unresolved or variant signatures retain WARNING; preserve concrete postconditions and accepted-input variance before widening an annotation.",
         ),
-        examples=tuple(
-            RuleExample(
-                example_id=f"existing-contract-{annotation.lower()}",
+        examples={
+            f"existing-contract-{annotation.lower()}": RuleExample(
                 title="Use the existing substitutable publisher contract"
                 if expected
                 else "The consumer already uses the existing contract",
                 outcome=ExampleOutcome.MATCH if expected else ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python("app/__init__.py", "# package\n"),
-                    ExampleFile.python(
-                        "app/publisher.py",
-                        "from abc import ABC, abstractmethod\nclass Publisher(ABC):\n"
-                        "    @abstractmethod\n    def publish(self) -> None: ...\n"
-                        "class HttpPublisher(Publisher):\n    def publish(self) -> None: ...\n"
-                        "class QueuePublisher(Publisher):\n    def publish(self) -> None: ...\n",
-                    ),
-                    ExampleFile.python(
-                        "app/consumer.py",
-                        "from app.publisher import Publisher, HttpPublisher\nclass Consumer:\n"
-                        f"    def __init__(self, publisher: {annotation}) -> None: self.publisher = publisher\n"
-                        "    def run(self) -> None: self.publisher.publish()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/consumer.py"),
+                files={
+                    "app/__init__.py": "# package\n",
+                    "app/publisher.py": "from abc import ABC, abstractmethod\nclass Publisher(ABC):\n"
+                    "    @abstractmethod\n    def publish(self) -> None: ...\n"
+                    "class HttpPublisher(Publisher):\n    def publish(self) -> None: ...\n"
+                    "class QueuePublisher(Publisher):\n    def publish(self) -> None: ...\n",
+                    "app/consumer.py": "from app.publisher import Publisher, HttpPublisher\nclass Consumer:\n"
+                    f"    def __init__(self, publisher: {annotation}) -> None: self.publisher = publisher\n"
+                    "    def run(self) -> None: self.publisher.publish()\n",
+                },
+                focus_path="app/consumer.py",
                 expected_count=expected,
                 public=True,
             )
             for annotation, expected in (("HttpPublisher", 1), ("Publisher", 0))
-        ),
+        },
     )
     description = documentation.summary
 

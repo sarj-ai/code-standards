@@ -135,13 +135,13 @@ def test_changed_source_does_not_reuse_old_waiver(*, tmp_path: Path) -> None:
 def test_all_registered_sql_examples_preserve_counts(*, tmp_path: Path, rule_id: RuleId, line_ending: str) -> None:
     specification = REGISTRY[rule_id].native_spec()
     assert specification is not None
-    for index, example in enumerate(specification.examples):
+    for index, example in enumerate(specification.examples.values()):
         root = tmp_path / str(index)
         (root / ".git").mkdir(parents=True)
-        for file in example.files:
-            path = root / file.path
+        for file_path, file_source in example.files.items():
+            path = root / file_path
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(file.source.replace("\r\n", "\n").replace("\n", line_ending).encode())
+            path.write_bytes(file_source.replace("\r\n", "\n").replace("\n", line_ending).encode())
         findings = analyze([rule_id], [root / example.focus_path])
         assert len(findings) == example.expected_count
         assert len({(finding.path, finding.line, finding.col, finding.code) for finding in findings}) == len(findings)

@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -45,72 +43,51 @@ class NoDeleteStatement(Rule):
             "Containing callables must have proven inert execution and no observable helper references, frame or metadata access, callbacks, reachable failures or unknown finalizers. Only proven local None deletion is modeled; deleted names retain an unbound tombstone so subsequent reads cannot resolve to a builtin or global.",
             "Generated and vendored files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="closed-none-deletion",
+        examples={
+            "closed-none-deletion": RuleExample(
                 title="Remove a redundant None deletion marker",
                 outcome=ExampleOutcome.MATCH,
                 scenario="closed-none-deletion",
-                files=(
-                    ExampleFile.python(
-                        "app/request.py",
-                        "def ready():\n    def _ready():\n        unused = None\n        del unused\n        return True\n    return _ready()\n",
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/request.py",
-                        "def ready():\n    def _ready():\n        unused = None\n\n        return True\n    return _ready()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/request.py"),
+                files={
+                    "app/request.py": "def ready():\n    def _ready():\n        unused = None\n        del unused\n        return True\n    return _ready()\n"
+                },
+                fixed_files={
+                    "app/request.py": "def ready():\n    def _ready():\n        unused = None\n\n        return True\n    return _ready()\n"
+                },
+                focus_path="app/request.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="closed-none-deletion-removed",
+            "closed-none-deletion-removed": RuleExample(
                 title="The retained assignment has no lifetime marker",
                 outcome=ExampleOutcome.NO_MATCH,
                 scenario="closed-none-deletion",
-                files=(
-                    ExampleFile.python(
-                        "app/request.py",
-                        "def ready():\n    def _ready():\n        unused = None\n\n        return True\n    return _ready()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/request.py"),
+                files={
+                    "app/request.py": "def ready():\n    def _ready():\n        unused = None\n\n        return True\n    return _ready()\n"
+                },
+                focus_path="app/request.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="delete-mapping-entry",
+            "delete-mapping-entry": RuleExample(
                 title="Build a mapping without the removed entry",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/request.py",
-                        "payload = dict(raw_payload)\ndel payload['secret']\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/request.py"),
+                files={"app/request.py": "payload = dict(raw_payload)\ndel payload['secret']\n"},
+                focus_path="app/request.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="immutable-mapping-filter",
+            "immutable-mapping-filter": RuleExample(
                 title="Construct the desired mapping directly",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/request.py",
-                        "payload = {key: value for key, value in raw_payload.items() if key != 'secret'}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/request.py"),
+                files={
+                    "app/request.py": "payload = {key: value for key, value in raw_payload.items() if key != 'secret'}\n"
+                },
+                focus_path="app/request.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

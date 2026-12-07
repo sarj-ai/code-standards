@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -45,7 +43,7 @@ _MESSAGE = (
     "This log call renders the Pydantic validation error `{name}`, whose text or error list repeats the rejected "
     "input values. Log `{name}.error_count()` or selected fields such as each error's `loc` and `type` instead."
 )
-_WEBHOOK_PATH = PurePosixPath("app/cart_webhook.py")
+_WEBHOOK_PATH = "app/cart_webhook.py"
 _WEBHOOK_EXAMPLE = """\
 from loguru import logger
 from pydantic import BaseModel, ValidationError
@@ -110,69 +108,59 @@ class NoValidationErrorTextInLog(Rule):
                 "files are excluded."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="logs-cart-validation-text",
+        examples={
+            "logs-cart-validation-text": RuleExample(
                 title="A rejected cart payload reaches the structured log",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile(_WEBHOOK_PATH, _WEBHOOK_EXAMPLE.format(detail="error=str(exc)")),),
+                files={_WEBHOOK_PATH: _WEBHOOK_EXAMPLE.format(detail="error=str(exc)")},
                 focus_path=_WEBHOOK_PATH,
                 expected_count=1,
                 public=True,
                 scenario="cart-validation",
             ),
-            RuleExample(
-                example_id="logs-cart-validation-count",
+            "logs-cart-validation-count": RuleExample(
                 title="The cart log keeps the validation count",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile(_WEBHOOK_PATH, _WEBHOOK_EXAMPLE.format(detail="error_count=exc.error_count()")),),
+                files={_WEBHOOK_PATH: _WEBHOOK_EXAMPLE.format(detail="error_count=exc.error_count()")},
                 focus_path=_WEBHOOK_PATH,
                 expected_count=0,
                 public=True,
                 scenario="cart-validation",
             ),
-            RuleExample(
-                example_id="logs-error-text",
+            "logs-error-text": RuleExample(
                 title="A rejected payload reaches the log through the error text",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/webhooks.py",
-                        "import logging\n\nfrom pydantic import BaseModel, ValidationError\n\n"
-                        "logger = logging.getLogger(__name__)\n\n\n"
-                        "class Event(BaseModel):\n    customer_email: str\n\n\n"
-                        "def parse(payload: dict[str, object]) -> Event | None:\n"
-                        "    try:\n        return Event.model_validate(payload)\n"
-                        "    except ValidationError as exc:\n"
-                        "        logger.warning('invalid event: %s', exc)\n        return None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/webhooks.py"),
+                files={
+                    "app/webhooks.py": "import logging\n\nfrom pydantic import BaseModel, ValidationError\n\n"
+                    "logger = logging.getLogger(__name__)\n\n\n"
+                    "class Event(BaseModel):\n    customer_email: str\n\n\n"
+                    "def parse(payload: dict[str, object]) -> Event | None:\n"
+                    "    try:\n        return Event.model_validate(payload)\n"
+                    "    except ValidationError as exc:\n"
+                    "        logger.warning('invalid event: %s', exc)\n        return None\n"
+                },
+                focus_path="app/webhooks.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="logs-error-locations",
+            "logs-error-locations": RuleExample(
                 title="The log keeps the failing locations without the input",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/webhooks.py",
-                        "import logging\n\nfrom pydantic import BaseModel, ValidationError\n\n"
-                        "logger = logging.getLogger(__name__)\n\n\n"
-                        "class Event(BaseModel):\n    customer_email: str\n\n\n"
-                        "def parse(payload: dict[str, object]) -> Event | None:\n"
-                        "    try:\n        return Event.model_validate(payload)\n"
-                        "    except ValidationError as exc:\n"
-                        "        logger.warning('invalid event: %s', [error['loc'] for error in exc.errors()])\n"
-                        "        return None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/webhooks.py"),
+                files={
+                    "app/webhooks.py": "import logging\n\nfrom pydantic import BaseModel, ValidationError\n\n"
+                    "logger = logging.getLogger(__name__)\n\n\n"
+                    "class Event(BaseModel):\n    customer_email: str\n\n\n"
+                    "def parse(payload: dict[str, object]) -> Event | None:\n"
+                    "    try:\n        return Event.model_validate(payload)\n"
+                    "    except ValidationError as exc:\n"
+                    "        logger.warning('invalid event: %s', [error['loc'] for error in exc.errors()])\n"
+                    "        return None\n"
+                },
+                focus_path="app/webhooks.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

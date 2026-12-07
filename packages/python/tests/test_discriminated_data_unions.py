@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import subprocess
 import sys
 
 import pytest
-from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, RuleProblem
+from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, RuleProblem, problem_key, relative_path
 
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.prefer_discriminated_model_union import PreferDiscriminatedModelUnion
@@ -28,10 +28,10 @@ _TAGGED = _PLAIN.replace(
 ).replace("class PlatformMembership:\n", "class PlatformMembership:\n    scope: Literal['platform']\n")
 
 _PROBLEM = RuleProblem(
-    key="explicit-data-union-discriminator",
+    key=problem_key("explicit-data-union-discriminator"),
     summary="A declared union of local data variants has no shared disjoint Literal field.",
     harm="Consumers cannot narrow by a stable common tag and serialized variants have no explicit identity.",
-    languages=frozenset({Language.PYTHON}),
+    languages=(Language.PYTHON,),
     bad_examples=(_PLAIN,),
     good_examples=(_TAGGED,),
     exclusions=(
@@ -62,7 +62,7 @@ def _case(case_id: str, source: str, *, match: bool = False, path: str = "app/me
         Language.PYTHON,
         source,
         ExpectedOutcome.MATCH if match else ExpectedOutcome.NO_MATCH,
-        path=PurePosixPath(path),
+        path=relative_path(path),
     )
 
 
@@ -530,7 +530,7 @@ def test_literal_discriminator_hierarchy(source: str, expected: int) -> None:
 
 
 def test_tags_preserve_constructor_calls_and_support_static_narrowing(tmp_path: Path) -> None:
-    example = PreferDiscriminatedModelUnion.public_examples()[3].focus_file.source
+    example = tuple(PreferDiscriminatedModelUnion.public_examples().values())[3].focus_source
     target = tmp_path / "access.py"
     target.write_text(
         example

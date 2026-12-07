@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -49,38 +47,30 @@ class NoCreateVerbInPostPath(Rule):
             "A final path parameter is accepted, and tests and generated files are excluded.",
             "Deliberate RPC-style integration endpoints exist; keep them with an exact suppression and its reason.",
         ),
-        examples=(
-            RuleExample(
-                example_id="create-segment",
+        examples={
+            "create-segment": RuleExample(
                 title="A POST route repeats the verb in its path",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "api.py",
-                        "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n"
-                        "@router.post('/tickets/create')\nasync def create_ticket() -> None:\n    return None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("api.py"),
+                files={
+                    "api.py": "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n"
+                    "@router.post('/tickets/create')\nasync def create_ticket() -> None:\n    return None\n"
+                },
+                focus_path="api.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="collection-path",
+            "collection-path": RuleExample(
                 title="A POST route names its collection",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "api.py",
-                        "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n"
-                        "@router.post('/tickets')\nasync def create_ticket() -> None:\n    return None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("api.py"),
+                files={
+                    "api.py": "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n"
+                    "@router.post('/tickets')\nasync def create_ticket() -> None:\n    return None\n"
+                },
+                focus_path="api.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, final, override
+from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -28,12 +26,11 @@ if TYPE_CHECKING:
 _COPIES = 2
 
 
-_PYPROJECT = ExampleFile(PurePosixPath("pyproject.toml"), '[project]\nname = "example"\n')
-_SHARED = ExampleFile.python(
-    "app/types.py",
-    "from typing import Annotated\nfrom pydantic import StringConstraints\n"
+_SHARED_FILES: Final = {
+    "pyproject.toml": '[project]\nname = "example"\n',
+    "app/types.py": "from typing import Annotated\nfrom pydantic import StringConstraints\n"
     "NonEmptyStr = Annotated[str, StringConstraints(min_length=1)]\n",
-)
+}
 
 
 @final
@@ -52,41 +49,31 @@ class NoDuplicateTypeAlias(ProjectRule):
             "Both the name and the structure must match: differently named aliases with equal structure can mark distinct domains, such as two NewType-like identifiers over the same constraint. Literal aliases are left to prefer-named-literal-alias.",
             "The definition in the first module by dotted name is treated as the shared one and every other copy is reported. Move it first when another module is the better home.",
         ),
-        examples=(
-            RuleExample(
-                example_id="redeclared-alias",
+        examples={
+            "redeclared-alias": RuleExample(
                 title="A second module redeclares a shared alias",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    _PYPROJECT,
-                    _SHARED,
-                    ExampleFile.python(
-                        "app/verifier.py",
-                        "from typing import Annotated\nimport pydantic\n"
-                        "NonEmptyStr = Annotated[str, pydantic.StringConstraints(min_length=1)]\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/verifier.py"),
+                files={
+                    **_SHARED_FILES,
+                    "app/verifier.py": "from typing import Annotated\nimport pydantic\n"
+                    "NonEmptyStr = Annotated[str, pydantic.StringConstraints(min_length=1)]\n",
+                },
+                focus_path="app/verifier.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="imported-alias",
+            "imported-alias": RuleExample(
                 title="The second module imports the shared alias",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    _PYPROJECT,
-                    _SHARED,
-                    ExampleFile.python(
-                        "app/verifier.py",
-                        "from app.types import NonEmptyStr\ndef verify(token: NonEmptyStr) -> None: ...\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/verifier.py"),
+                files={
+                    **_SHARED_FILES,
+                    "app/verifier.py": "from app.types import NonEmptyStr\ndef verify(token: NonEmptyStr) -> None: ...\n",
+                },
+                focus_path="app/verifier.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

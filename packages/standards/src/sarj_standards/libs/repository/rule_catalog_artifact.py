@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import timedelta
 import json
 from pathlib import Path, PurePosixPath
+import re
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- fixed local build commands generate the committed catalog.
 from types import MappingProxyType
@@ -18,8 +18,6 @@ from sarj_standards.libs.rules import (
     AutofixPolicy,
     DefaultLevel,
     DocumentedRule,
-    ExampleDependency,
-    ExampleFile,
     ExpectedOutcome,
     Language,
     MessageId,
@@ -30,6 +28,7 @@ from sarj_standards.libs.rules import (
     RuleId,
     RuleSelector,
     RuleSpec,
+    relative_path,
 )
 from sarj_standards.libs.rules.capabilities import TypeScriptRuleSpec
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
@@ -37,7 +36,7 @@ from sarj_standards.schemas import RULE_CATALOG
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable, Mapping
 
     from pydantic import JsonValue
 
@@ -76,6 +75,9 @@ _TYPESCRIPT_EXAMPLE_FIELDS: Final = frozenset(
 _TYPESCRIPT_CAPABILITY_FIELDS: Final = frozenset({"requiresTypeInformation", "runtimeImports"})
 _TYPESCRIPT_EXAMPLE_OPTIONAL_FIELDS: Final = frozenset({"ruleOptions", "installedDependencies"})
 _TYPESCRIPT_FILE_FIELDS: Final = frozenset({"path", "source"})
+_NPM_MODULE: Final = re.compile(r"(?:@[a-z0-9._-]+/[a-z0-9._-]+|[a-z0-9][a-z0-9._-]*)")
+_EXACT_VERSION: Final = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?")
+_MAX_NPM_NAME_LENGTH: Final = 214
 _PROCESS_TIMEOUT: Final = timedelta(seconds=120)
 
 
@@ -215,18 +217,7 @@ class _StringEnum(Protocol):
     def value(self) -> str: ...
 
 
-class _NativeExampleFile(Protocol):
-    @property
-    def path(self) -> PurePosixPath: ...
-
-    @property
-    def source(self) -> str: ...
-
-
 class _NativeExample(Protocol):
-    @property
-    def example_id(self) -> str: ...
-
     @property
     def title(self) -> str: ...
 
@@ -234,13 +225,13 @@ class _NativeExample(Protocol):
     def outcome(self) -> _StringEnum: ...
 
     @property
-    def files(self) -> tuple[_NativeExampleFile, ...]: ...
+    def files(self) -> Mapping[str, str]: ...
 
     @property
-    def fixed_files(self) -> tuple[_NativeExampleFile, ...]: ...
+    def fixed_files(self) -> Mapping[str, str]: ...
 
     @property
-    def focus_path(self) -> PurePosixPath: ...
+    def focus_path(self) -> str: ...
 
     @property
     def expected_count(self) -> int: ...
@@ -284,7 +275,7 @@ class _NativeSpec(Protocol):
     def limitations(self) -> tuple[str, ...]: ...
 
     @property
-    def examples(self) -> tuple[_NativeExample, ...]: ...
+    def examples(self) -> Mapping[str, _NativeExample]: ...
 
 
 def _is_object(value: object) -> TypeGuard[dict[str, object]]:
@@ -309,26 +300,21 @@ def native_spec(native: _NativeSpec, *, engine: RuleEngine, languages: frozenset
         autofix=AutofixPolicy(native.autofix.value),
         aliases=native.aliases,
         limitations=native.limitations,
-        examples=tuple(_example(item) for item in native.examples),
+        examples={example_id: _example(item) for example_id, item in native.examples.items()},
     )
 
 
 def _example(native: _NativeExample) -> RuleExample:
     return RuleExample(
-        example_id=native.example_id,
         title=native.title,
         outcome=ExpectedOutcome(native.outcome.value),
-        files=tuple(_example_file(item) for item in native.files),
-        fixed_files=tuple(_example_file(item) for item in native.fixed_files),
+        files=native.files,
+        fixed_files=native.fixed_files,
         focus_path=native.focus_path,
         expected_count=native.expected_count,
         public=native.public,
         scenario=native.scenario,
     )
-
-
-def _example_file(native: _NativeExampleFile) -> ExampleFile:
-    return ExampleFile(path=native.path, source=native.source)
 
 
 def parse_typescript_projection(payload: object) -> tuple[RuleSpec, ...]:
@@ -384,7 +370,7 @@ def _typescript_spec(value: object) -> RuleSpec:
         since=since,
         requires_type_information=requires_info,
         runtime_imports=frozenset(_RuntimeImports.model_validate(value.get("runtimeImports", [])).root),
-        examples=tuple(_typescript_example(item) for item in examples),
+        examples=_unique({_value_from_dict(_object(item), "id"): _typescript_example(item)} for item in examples),
     )
 
 
@@ -404,10 +390,25 @@ def _string_list(value: dict[str, object], name: str) -> list[str]:
     return [entry for entry in item if isinstance(entry, str)]
 
 
-def _typescript_example(value: object) -> RuleExample:
+def _object(value: object) -> dict[str, object]:
     if not _is_object(value):
         msg = "TypeScript public example must be an object"
         raise TypeError(msg)
+    return value
+
+
+def _unique[T](entries: Iterable[Mapping[str, T]]) -> dict[str, T]:
+    items: dict[str, T] = {}
+    for entry in entries:
+        if repeated := entry.keys() & items.keys():
+            msg = f"TypeScript public metadata repeats {', '.join(sorted(repeated))}"
+            raise ValueError(msg)
+        items.update(entry)
+    return items
+
+
+def _typescript_example(item: object) -> RuleExample:
+    value = _object(item)
     if not _TYPESCRIPT_EXAMPLE_FIELDS.issubset(value) or not frozenset(value).issubset(
         _TYPESCRIPT_EXAMPLE_FIELDS | _TYPESCRIPT_EXAMPLE_OPTIONAL_FIELDS
     ):
@@ -429,40 +430,48 @@ def _typescript_example(value: object) -> RuleExample:
         msg = "TypeScript public example expectedCount must be an integer"
         raise TypeError(msg)
     return RuleExample(
-        example_id=_value_from_dict(value, "id"),
         title=_value_from_dict(value, "title"),
         outcome=ExpectedOutcome(_value_from_dict(value, "outcome")),
-        files=tuple(_typescript_file(item) for item in files),
-        fixed_files=tuple(_typescript_file(item) for item in fixed_files),
-        focus_path=PurePosixPath(focus_path),
+        files=_unique(_typescript_file(item) for item in files),
+        fixed_files=_unique(_typescript_file(item) for item in fixed_files),
+        focus_path=focus_path,
         expected_count=expected_count,
         public=True,
         scenario=_value_from_dict(value, "scenarioId"),
         rule_options_json=json.dumps(rule_options, sort_keys=True, separators=(",", ":"))
         if "ruleOptions" in value
         else None,
-        installed_dependencies=tuple(_typescript_dependency(item) for item in dependencies),
+        installed_dependencies=_unique(_typescript_dependency(item) for item in dependencies),
     )
 
 
-def _typescript_dependency(value: object) -> ExampleDependency:
+def _typescript_dependency(value: object) -> dict[str, str]:
     if not _is_object(value) or frozenset(value) != frozenset({"module", "version"}):
         msg = "TypeScript example dependency must have exactly module and version"
         raise ValueError(msg)
-    return ExampleDependency(_value_from_dict(value, "module"), _value_from_dict(value, "version"))
+    module = _value_from_dict(value, "module")
+    version = _value_from_dict(value, "version")
+    if (
+        not _NPM_MODULE.fullmatch(module)
+        or len(module) > _MAX_NPM_NAME_LENGTH
+        or any(part in {".", ".."} for part in module.split("/"))
+    ):
+        msg = "example dependency must name a registry package"
+        raise ValueError(msg)
+    if not _EXACT_VERSION.fullmatch(version):
+        msg = "example dependency must require an exact installed version"
+        raise ValueError(msg)
+    return {module: version}
 
 
-def _typescript_file(value: object) -> ExampleFile:
+def _typescript_file(value: object) -> dict[str, str]:
     if not _is_object(value):
         msg = "TypeScript public example file must be an object"
         raise TypeError(msg)
     if frozenset(value) != _TYPESCRIPT_FILE_FIELDS:
         msg = "TypeScript public example file has unexpected or missing fields"
         raise ValueError(msg)
-    return ExampleFile(
-        path=PurePosixPath(_value_from_dict(value, "path")),
-        source=_value_from_dict(value, "source"),
-    )
+    return {str(relative_path(_value_from_dict(value, "path"))): _value_from_dict(value, "source")}
 
 
 def build(

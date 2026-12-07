@@ -16,10 +16,9 @@ def _check(source: str, path: str = "tests/test_orders.py"):
     return NoRawConnectionInTests().check(Path(path), dedent(source))
 
 
-@pytest.mark.parametrize("example", NoRawConnectionInTests.public_examples())
+@pytest.mark.parametrize("example", tuple(NoRawConnectionInTests.public_examples().values()))
 def test_public_examples(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(_check(focus.source, str(focus.path))) == example.expected_count
+    assert len(_check(example.focus_source, str(example.focus_path))) == example.expected_count
 
 
 @pytest.mark.parametrize("pool_type", ["ConnectionPool", "AsyncConnectionPool"])

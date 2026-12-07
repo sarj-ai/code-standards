@@ -1,13 +1,11 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -35,13 +33,12 @@ class NoManagedServiceAccountKey(Rule):
         limitations=(
             "Only google_service_account_key resource blocks in .tf files are checked; data sources are allowed.",
         ),
-        examples=tuple(
-            RuleExample(
-                example_id=example_id,
+        examples={
+            example_id: RuleExample(
                 title=title,
                 outcome=outcome,
-                files=(ExampleFile.iac("main.tf", source),),
-                focus_path=PurePosixPath("main.tf"),
+                files={"main.tf": source},
+                focus_path="main.tf",
                 expected_count=count,
                 public=True,
             )
@@ -61,7 +58,7 @@ class NoManagedServiceAccountKey(Rule):
                     0,
                 ),
             )
-        ),
+        },
     )
     description = documentation.summary
 

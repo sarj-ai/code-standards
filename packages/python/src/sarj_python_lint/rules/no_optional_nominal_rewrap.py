@@ -2,14 +2,12 @@ from __future__ import annotations
 
 import ast
 from functools import cached_property
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
 from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -78,34 +76,29 @@ class NoOptionalNominalRewrap(ProjectRule):
                 "Unresolved or ambiguous constructors are skipped."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="optional-sip-account-rewrap",
+        examples={
+            "optional-sip-account-rewrap": RuleExample(
                 title="A transfer context carries an unbranded SIP account ID",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python(_PATH, _CONTEXT),),
-                focus_path=PurePosixPath(_PATH),
+                files={_PATH: _CONTEXT},
+                focus_path=_PATH,
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="optional-sip-account-pass-through",
+            "optional-sip-account-pass-through": RuleExample(
                 title="The transfer context carries the optional SIP account ID",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        _PATH,
-                        _CONTEXT.replace("sip_account_id: int", "sip_account_id: SipAccountId").replace(
-                            "SipAccountId(ctx.sip_account_id) if ctx.sip_account_id is not None else None",
-                            "ctx.sip_account_id",
-                        ),
-                    ),
-                ),
-                focus_path=PurePosixPath(_PATH),
+                files={
+                    _PATH: _CONTEXT.replace("sip_account_id: int", "sip_account_id: SipAccountId").replace(
+                        "SipAccountId(ctx.sip_account_id) if ctx.sip_account_id is not None else None",
+                        "ctx.sip_account_id",
+                    )
+                },
+                focus_path=_PATH,
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

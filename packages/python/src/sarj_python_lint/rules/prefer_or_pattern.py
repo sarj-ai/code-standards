@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -46,70 +44,53 @@ class PreferOrPattern(Rule):
             "Arms with different bound names or comments, intervening or leading comments, and combined patterns rejected by Python are excluded.",
             "Bodies that read pattern captures or names used by the match subject are excluded: merging can lose correlated narrowing required by typed calls. This syntax-only check also abstains from safe forwarding of those values.",
         ),
-        examples=(
-            RuleExample(
-                example_id="duplicate-match-arms",
+        examples={
+            "duplicate-match-arms": RuleExample(
                 title="Adjacent match arms repeat one body",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/settings.py",
-                        "def status(value):\n"
-                        "    match value:\n"
-                        "        case 'queued':\n"
-                        "            return 'active'\n"
-                        "        case 'running':\n"
-                        "            return 'active'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/settings.py"),
+                files={
+                    "app/settings.py": "def status(value):\n"
+                    "    match value:\n"
+                    "        case 'queued':\n"
+                    "            return 'active'\n"
+                    "        case 'running':\n"
+                    "            return 'active'\n"
+                },
+                focus_path="app/settings.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="shared-or-pattern-arm",
+            "shared-or-pattern-arm": RuleExample(
                 title="One or-pattern owns the shared body",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/settings.py",
-                        "def status(value):\n"
-                        "    match value:\n"
-                        "        case 'queued' | 'running':\n"
-                        "            return 'active'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/settings.py"),
+                files={
+                    "app/settings.py": "def status(value):\n"
+                    "    match value:\n"
+                    "        case 'queued' | 'running':\n"
+                    "            return 'active'\n"
+                },
+                focus_path="app/settings.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="safe-autofix-subset",
+            "safe-autofix-subset": RuleExample(
                 title="A proven subset has a convergent automatic fix",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        (
-                            "def label(value):\n"
-                            "    match value:\n"
-                            "        case 'one':\n"
-                            "            return 1\n"
-                            "        case 'two':\n"
-                            "            return 1\n"
-                        ),
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        ("def label(value):\n    match value:\n        case 'one' | 'two':\n            return 1\n"),
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "def label(value):\n"
+                    "    match value:\n"
+                    "        case 'one':\n"
+                    "            return 1\n"
+                    "        case 'two':\n"
+                    "            return 1\n"
+                },
+                fixed_files={
+                    "app/service.py": "def label(value):\n    match value:\n        case 'one' | 'two':\n            return 1\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

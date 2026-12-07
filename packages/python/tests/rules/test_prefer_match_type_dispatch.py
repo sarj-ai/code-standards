@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, RuleProblem
+from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, RuleProblem, problem_key
 
 from sarj_python_lint.__main__ import check_source, main
 from sarj_python_lint.autofix import fix_source
@@ -37,10 +37,10 @@ def _check(source: str, path: str = "python/app/parser.py") -> list[Diagnostic]:
 
 
 _MIXED_PROBLEM = RuleProblem(
-    key="mixed-type-dispatch",
+    key=problem_key("mixed-type-dispatch"),
     summary="A terminating type-check prefix and a two-arm if/elif tail repeat the same dispatch subject.",
     harm="The structural alternatives are split between two adjacent dispatch idioms, making the branch order harder to read.",
-    languages=frozenset({Language.PYTHON}),
+    languages=(Language.PYTHON,),
     bad_examples=(
         "if isinstance(value, str): return 'text'\nif isinstance(value, int): return 'number'\nelif isinstance(value, list): return 'list'\n",
     ),
@@ -311,10 +311,9 @@ def test_outer_return_after_context_manager_still_terminates(with_statement: str
 _PUBLIC_EXAMPLES = PreferMatchTypeDispatch.public_examples()
 
 
-@pytest.mark.parametrize("example", _PUBLIC_EXAMPLES, ids=tuple(e.example_id for e in _PUBLIC_EXAMPLES))
+@pytest.mark.parametrize("example", tuple(_PUBLIC_EXAMPLES.values()), ids=tuple(_PUBLIC_EXAMPLES))
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(_check_all(focus.source, str(focus.path))) == example.expected_count
+    assert len(_check_all(example.focus_source, str(example.focus_path))) == example.expected_count
 
 
 def test_flags_three_branch_isinstance_ladder_as_error() -> None:

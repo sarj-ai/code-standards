@@ -3,7 +3,7 @@ import textwrap
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
+from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, relative_path
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.prefer_injected_dependency_over_monkeypatch import (
@@ -33,7 +33,7 @@ _DESTRUCTIVE_TEARDOWN_CASES = tuple(
         language=Language.PYTHON,
         source=(f"import sys\nimport pytest\n\n@pytest.fixture\ndef registry_entry():\n    yield\n    {statement}\n"),
         expected=ExpectedOutcome.MATCH,
-        path=PurePosixPath(TEST_PATH),
+        path=relative_path(TEST_PATH),
     )
     for case_id, statement in (
         ("teardown-pop-can-delete-preexisting-entry", 'sys.modules.pop("optional", None)'),
@@ -91,10 +91,9 @@ def test_setup_monkeypatch_restores_the_original_entry_after_failure() -> None:
     assert registry["optional"] is original
 
 
-@pytest.mark.parametrize("example", _PUBLIC_EXAMPLES, ids=tuple(example.example_id for example in _PUBLIC_EXAMPLES))
+@pytest.mark.parametrize("example", tuple(_PUBLIC_EXAMPLES.values()), ids=tuple(_PUBLIC_EXAMPLES))
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(_check(focus.source, focus.path)) == example.expected_count
+    assert len(_check(example.focus_source, example.focus_path)) == example.expected_count
 
 
 @pytest.mark.parametrize(

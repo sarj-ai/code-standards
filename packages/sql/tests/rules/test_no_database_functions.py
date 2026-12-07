@@ -100,10 +100,11 @@ def test_exact_suppression_and_blocking_exit(tmp_path: Path, capsys: pytest.Capt
     assert main(["check", "--rule", "no-database-functions", str(path)]) == 0
 
 
-@pytest.mark.parametrize("example", NoDatabaseFunctions.public_examples())
+@pytest.mark.parametrize("example", tuple(NoDatabaseFunctions.public_examples().values()))
 def test_public_examples(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(NoDatabaseFunctions().check(Path(str(focus.path)), focus.source)) == example.expected_count
+    assert (
+        len(NoDatabaseFunctions().check(Path(str(example.focus_path)), example.focus_source)) == example.expected_count
+    )
 
 
 def test_database_owned_index_invariant_cannot_waive_the_migration_ban(tmp_path: Path) -> None:

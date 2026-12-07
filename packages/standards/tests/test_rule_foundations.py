@@ -16,7 +16,6 @@ from sarj_standards.libs.rules import (
     EvaluationCase,
     EvaluationEvidence,
     EvaluationThresholds,
-    ExampleFile,
     ExpectedOutcome,
     Finding,
     Language,
@@ -31,35 +30,26 @@ from sarj_standards.libs.rules import (
     RuleProblem,
     RuleSpec,
     evaluate,
+    https_url,
+    problem_key,
+    relative_path,
 )
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
 
 def _problem() -> RuleProblem:
     return RuleProblem(
-        key="no-placeholder-pass",
+        key=problem_key("no-placeholder-pass"),
         summary="Reject placeholder pass statements.",
         harm="A placeholder can silently ship an incomplete branch.",
-        languages=frozenset({Language.PYTHON}),
+        languages=(Language.PYTHON,),
         bad_examples=("def f():\n    pass\n",),
         good_examples=("def f():\n    return None\n",),
         exclusions=("protocol and abstract method bodies",),
     )
-
-
-def test_problem_requires_positive_and_negative_examples() -> None:
-    with pytest.raises(ValueError, match="both bad and good"):
-        RuleProblem(
-            key="incomplete",
-            summary="summary",
-            harm="harm",
-            languages=frozenset({Language.PYTHON}),
-            bad_examples=(),
-            good_examples=("ok",),
-        )
 
 
 def test_catalog_filters_existing_rules_without_fuzzy_matching() -> None:
@@ -67,15 +57,15 @@ def test_catalog_filters_existing_rules_without_fuzzy_matching() -> None:
         "ruff:PIE790",
         "Reject unnecessary pass statements.",
         RuleOrigin.UPSTREAM,
-        frozenset({Language.PYTHON}),
+        (Language.PYTHON,),
         configurable=True,
-        documentation="https://docs.astral.sh/ruff/rules/unnecessary-pass/",
+        documentation=https_url("https://docs.astral.sh/ruff/rules/unnecessary-pass/"),
     )
     custom = CatalogRule(
         "SARJ001",
         "Example custom rule.",
         RuleOrigin.SARJ,
-        frozenset({Language.PYTHON}),
+        (Language.PYTHON,),
     )
     catalog = RuleCatalog.from_rules((custom, upstream))
 
@@ -93,36 +83,33 @@ def _documented_spec(
     rationale: str = "A placeholder can silently ship an incomplete branch.",
     remediation: str = "Implement the branch or make the abstract contract explicit.",
     default_level: DefaultLevel = DefaultLevel.ERROR,
-    examples: tuple[RuleExample, ...] | None = None,
+    examples: Mapping[str, RuleExample] | None = None,
 ) -> RuleSpec:
-    documented_examples = examples or (
-        RuleExample(
-            "placeholder",
+    documented_examples = examples or {
+        "placeholder": RuleExample(
             ExpectedOutcome.MATCH,
-            (ExampleFile(PurePosixPath("service.py"), "def f():\n    pass\n"),),
-            PurePosixPath("service.py"),
+            {"service.py": "def f():\n    pass\n"},
+            "service.py",
             1,
             "A placeholder implementation is rejected",
             public=True,
         ),
-        RuleExample(
-            "implemented",
+        "implemented": RuleExample(
             ExpectedOutcome.NO_MATCH,
-            (ExampleFile(PurePosixPath("service.py"), "def f():\n    return None\n"),),
-            PurePosixPath("service.py"),
+            {"service.py": "def f():\n    return None\n"},
+            "service.py",
             0,
             "An implemented branch is accepted",
             public=True,
         ),
-        RuleExample(
-            "private-regression",
+        "private-regression": RuleExample(
             ExpectedOutcome.NO_MATCH,
-            (ExampleFile(PurePosixPath("internal.py"), "private_token = 1\n"),),
-            PurePosixPath("internal.py"),
+            {"internal.py": "private_token = 1\n"},
+            "internal.py",
             0,
             "A private corpus regression",
         ),
-    )
+    }
     return RuleSpec(
         engine=RuleEngine.PYTHON,
         rule_id=RuleId(rule_id),
@@ -174,26 +161,19 @@ def test_public_examples_must_include_accepted_and_rejected_source() -> None:
             summary="Reject incomplete documentation fixtures.",
             rationale="One-sided examples hide the rule boundary.",
             remediation="Add an accepted example.",
-            examples=(
-                RuleExample(
-                    "rejected",
-                    ExpectedOutcome.MATCH,
-                    (ExampleFile(PurePosixPath("case.py"), "pass\n"),),
-                    PurePosixPath("case.py"),
-                    1,
-                    "Rejected source",
-                    public=True,
+            examples={
+                "rejected": RuleExample(
+                    ExpectedOutcome.MATCH, {"case.py": "pass\n"}, "case.py", 1, "Rejected source", public=True
                 ),
-            ),
+            },
         )
 
 
 def test_each_public_example_pair_must_be_complete() -> None:
     accepted = RuleExample(
-        "accepted",
         ExpectedOutcome.NO_MATCH,
-        (ExampleFile(PurePosixPath("case.py"), "return None\n"),),
-        PurePosixPath("case.py"),
+        {"case.py": "return None\n"},
+        "case.py",
         0,
         "Accepted source",
         public=True,
@@ -201,18 +181,17 @@ def test_each_public_example_pair_must_be_complete() -> None:
     )
 
     with pytest.raises(ValueError, match=r"scenario 'alternative'.*both matching and non-matching"):
-        _documented_spec(examples=(*_documented_spec().examples, accepted))
+        _documented_spec(examples={**_documented_spec().examples, "accepted": accepted})
 
 
 def test_non_fixing_rule_cannot_publish_fixed_source() -> None:
     rejected = RuleExample(
-        "rejected",
         ExpectedOutcome.MATCH,
-        (ExampleFile(PurePosixPath("case.py"), "pass\n"),),
-        PurePosixPath("case.py"),
+        {"case.py": "pass\n"},
+        "case.py",
         1,
         "Rejected source",
-        fixed_files=(ExampleFile(PurePosixPath("case.py"), "return None\n"),),
+        fixed_files={"case.py": "return None\n"},
     )
 
     with pytest.raises(ValueError, match="without autofix"):
@@ -222,14 +201,14 @@ def test_non_fixing_rule_cannot_publish_fixed_source() -> None:
             summary="Reject placeholders.",
             rationale="Placeholders hide incomplete behavior.",
             remediation="Implement the behavior.",
-            examples=(rejected,),
+            examples={"rejected": rejected},
         )
 
 
 @pytest.mark.parametrize("path", ["C:\\secret.py", "folder\\secret.py"])
 def test_example_files_reject_platform_ambiguous_paths(path: str) -> None:
     with pytest.raises(ValueError, match="safe relative"):
-        ExampleFile(PurePosixPath(path), "value = 1\n")
+        relative_path(path)
 
 
 def test_catalog_alias_cannot_shadow_a_live_rule() -> None:
@@ -280,14 +259,14 @@ def test_evaluation_reports_metrics_and_warning_first_decision() -> None:
             Language.PYTHON,
             "def f():\n    pass\n",
             ExpectedOutcome.MATCH,
-            PurePosixPath("bad.py"),
+            relative_path("bad.py"),
         ),
         EvaluationCase(
             "good",
             Language.PYTHON,
             "def f():\n    return None\n",
             ExpectedOutcome.NO_MATCH,
-            PurePosixPath("good.py"),
+            relative_path("good.py"),
         ),
     )
 
@@ -345,7 +324,7 @@ def test_private_case_source_and_layout_do_not_enter_report() -> None:
         Language.PYTHON,
         secret,
         ExpectedOutcome.NO_MATCH,
-        PurePosixPath("customer/internal.py"),
+        relative_path("customer/internal.py"),
         private=True,
     )
 

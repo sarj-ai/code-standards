@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -95,26 +93,24 @@ class HttpExceptionDetailIsCode(Rule):
             ),
             "Tests and generated files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="human-detail",
+        examples={
+            "human-detail": RuleExample(
                 title="The detail is a sentence",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/tickets.py", _BAD),),
-                focus_path=PurePosixPath("app/tickets.py"),
+                files={"app/tickets.py": _BAD},
+                focus_path="app/tickets.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="enum-detail",
+            "enum-detail": RuleExample(
                 title="The detail is an enum code",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/tickets.py", _GOOD),),
-                focus_path=PurePosixPath("app/tickets.py"),
+                files={"app/tickets.py": _GOOD},
+                focus_path="app/tickets.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

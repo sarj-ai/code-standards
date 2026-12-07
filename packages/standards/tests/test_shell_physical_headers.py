@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from sarj_standards.libs.linting import shell_format, textlint
-from sarj_standards.libs.rules import EvaluationCase, ExpectedOutcome, Language, RuleProblem
+from sarj_standards.libs.rules import EvaluationCase, ExpectedOutcome, Language, RuleProblem, problem_key
 
 
 if TYPE_CHECKING:
@@ -13,10 +13,10 @@ if TYPE_CHECKING:
 
 
 PROBLEM = RuleProblem(
-    key="shell-physical-header-lines",
+    key=problem_key("shell-physical-header-lines"),
     summary="Literal separator characters inside one shell comment do not create a new header comment.",
     harm="A fake generated marker can bypass formatting, and a fake directive can select the wrong dialect.",
-    languages=frozenset({Language.SHELL}),
+    languages=(Language.SHELL,),
     bad_examples=("# ordinary comment\u2028# shellcheck shell=bash\ntrue\n",),
     good_examples=("# ordinary comment\n# shellcheck shell=bash\ntrue\n",),
     exclusions=("Real LF and CRLF header lines keep their existing dialect and generated-file contracts",),

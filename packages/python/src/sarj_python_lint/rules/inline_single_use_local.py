@@ -4,7 +4,6 @@ import ast
 from copy import deepcopy
 from dataclasses import dataclass
 from itertools import pairwise
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint._fixes import python_source_hash
@@ -12,7 +11,6 @@ from sarj_python_lint._source import python_source_lines
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Fix,
     Rule,
@@ -86,76 +84,53 @@ class InlineSingleUseLocal(Rule):
             "`return name` is owned by Ruff RET504, assertions are excluded because optimized runs remove them, and exception-constructor arguments in `raise` are excluded because Ruff EM101/EM102 require the message variable.",
             "The `:=` form is suggested only when two or three reads sit inside the next statement's top-level call and the first read is a direct argument of that call. Comments between the statements, suppressions, generated files and stubs are respected.",
         ),
-        examples=(
-            RuleExample(
-                example_id="single-use-temporary",
+        examples={
+            "single-use-temporary": RuleExample(
                 title="A temporary only feeds the next call",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service.py",
-                        "async def store(objects, path, audio):\n"
-                        "    payload = encode(audio)\n"
-                        "    await objects.upload(path=path, data=payload)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service.py"),
+                files={
+                    "service.py": "async def store(objects, path, audio):\n"
+                    "    payload = encode(audio)\n"
+                    "    await objects.upload(path=path, data=payload)\n"
+                },
+                focus_path="service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="inlined-expression",
+            "inlined-expression": RuleExample(
                 title="The expression is written at its single use",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service.py",
-                        "async def store(objects, path, audio):\n"
-                        "    await objects.upload(path=path, data=encode(audio))\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service.py"),
+                files={
+                    "service.py": "async def store(objects, path, audio):\n"
+                    "    await objects.upload(path=path, data=encode(audio))\n"
+                },
+                focus_path="service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="inline-literal-display",
+            "inline-literal-display": RuleExample(
                 title="Inline a literal display into its first-argument use",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service.py",
-                        "def send(publish):\n    options = {'ready': True}\n    publish(options)\n",
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "service.py",
-                        "def send(publish):\n    publish({'ready': True})\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service.py"),
+                files={"service.py": "def send(publish):\n    options = {'ready': True}\n    publish(options)\n"},
+                fixed_files={"service.py": "def send(publish):\n    publish({'ready': True})\n"},
+                focus_path="service.py",
                 expected_count=1,
                 public=False,
             ),
-            RuleExample(
-                example_id="value-reused-later",
+            "value-reused-later": RuleExample(
                 title="A value that later statements read keeps its name",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service.py",
-                        "async def store(objects, path, audio):\n"
-                        "    payload = encode(audio)\n"
-                        "    await objects.upload(path=path, data=payload)\n"
-                        "    return len(payload)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service.py"),
+                files={
+                    "service.py": "async def store(objects, path, audio):\n"
+                    "    payload = encode(audio)\n"
+                    "    await objects.upload(path=path, data=payload)\n"
+                    "    return len(payload)\n"
+                },
+                focus_path="service.py",
                 expected_count=0,
                 public=False,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

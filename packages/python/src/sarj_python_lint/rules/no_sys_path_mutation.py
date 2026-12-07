@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -59,28 +57,24 @@ class NoSysPathMutation(Rule):
             "Covers direct writes, item/slice writes, deletion, in-place operators, mutating list methods, static setters and simple import/value aliases.",
             "Read-only access, copied paths and locally shadowed sys names are accepted. Arbitrary reflection, container-held aliases and unknown callback effects are not inferred.",
         ),
-        examples=(
-            RuleExample(
-                example_id="mutating-search-path",
+        examples={
+            "mutating-search-path": RuleExample(
                 title="Import resolution depends on process-wide mutation",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python("service/bootstrap.py", "import sys\nsys.path.insert(0, '/opt/application')\n"),
-                ),
-                focus_path=PurePosixPath("service/bootstrap.py"),
+                files={"service/bootstrap.py": "import sys\nsys.path.insert(0, '/opt/application')\n"},
+                focus_path="service/bootstrap.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="inspect-search-path",
+            "inspect-search-path": RuleExample(
                 title="Inspecting a snapshot does not change import resolution",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("service/bootstrap.py", "import sys\nsearch_path = tuple(sys.path)\n"),),
-                focus_path=PurePosixPath("service/bootstrap.py"),
+                files={"service/bootstrap.py": "import sys\nsearch_path = tuple(sys.path)\n"},
+                focus_path="service/bootstrap.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

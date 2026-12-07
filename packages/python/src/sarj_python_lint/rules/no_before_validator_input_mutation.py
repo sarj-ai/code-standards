@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -41,66 +39,50 @@ class NoBeforeValidatorInputMutation(Rule):
             "After validators, ordinary methods, arbitrary same-named methods, unknown container mutators, captured closure aliases, and ambiguous control-flow bindings are excluded.",
             "Generated/vendor sources are excluded; maintained tests are checked. No autofix is offered because copying, validation, identity, and evaluation order can differ.",
         ),
-        examples=(
-            RuleExample(
-                example_id="raw-input-write",
+        examples={
+            "raw-input-write": RuleExample(
                 title="Before-validation changes the original mapping",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/records.py",
-                        "from pydantic import BaseModel, model_validator\nclass Record(BaseModel):\n    name: str\n    @model_validator(mode='before')\n    @classmethod\n    def normalize(cls, data: dict[str, object]):\n        data['name'] = 'new'\n        return data\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/records.py"),
+                files={
+                    "app/records.py": "from pydantic import BaseModel, model_validator\nclass Record(BaseModel):\n    name: str\n    @model_validator(mode='before')\n    @classmethod\n    def normalize(cls, data: dict[str, object]):\n        data['name'] = 'new'\n        return data\n"
+                },
+                focus_path="app/records.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="raw-input-pop",
+            "raw-input-pop": RuleExample(
                 title="Removing a raw entry changes caller data",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/records.py",
-                        "from pydantic import BaseModel, model_validator\nclass Record(BaseModel):\n    name: str\n    @model_validator(mode='before')\n    @classmethod\n    def normalize(cls, data: dict[str, object]):\n        data.pop('legacy', None)\n        return data\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/records.py"),
+                files={
+                    "app/records.py": "from pydantic import BaseModel, model_validator\nclass Record(BaseModel):\n    name: str\n    @model_validator(mode='before')\n    @classmethod\n    def normalize(cls, data: dict[str, object]):\n        data.pop('legacy', None)\n        return data\n"
+                },
+                focus_path="app/records.py",
                 expected_count=1,
                 public=True,
                 scenario="local-builder",
             ),
-            RuleExample(
-                example_id="replacement-input",
+            "replacement-input": RuleExample(
                 title="Return normalized data without changing the original",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/records.py",
-                        "from pydantic import BaseModel, model_validator\nclass Record(BaseModel):\n    name: str\n    @model_validator(mode='before')\n    @classmethod\n    def normalize(cls, data: dict[str, object]):\n        return {**data, 'name': 'new'}\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/records.py"),
+                files={
+                    "app/records.py": "from pydantic import BaseModel, model_validator\nclass Record(BaseModel):\n    name: str\n    @model_validator(mode='before')\n    @classmethod\n    def normalize(cls, data: dict[str, object]):\n        return {**data, 'name': 'new'}\n"
+                },
+                focus_path="app/records.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="fresh-normalization-builder",
+            "fresh-normalization-builder": RuleExample(
                 title="A copied outer mapping can be updated locally",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/records.py",
-                        "from pydantic import BaseModel, model_validator\nclass Record(BaseModel):\n    name: str\n    @model_validator(mode='before')\n    @classmethod\n    def normalize(cls, data: dict[str, object]):\n        data = dict(data)\n        data['name'] = 'new'\n        return data\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/records.py"),
+                files={
+                    "app/records.py": "from pydantic import BaseModel, model_validator\nclass Record(BaseModel):\n    name: str\n    @model_validator(mode='before')\n    @classmethod\n    def normalize(cls, data: dict[str, object]):\n        data = dict(data)\n        data['name'] = 'new'\n        return data\n"
+                },
+                focus_path="app/records.py",
                 expected_count=0,
                 public=True,
                 scenario="local-builder",
             ),
-        ),
+        },
     )
     description = documentation.summary
 

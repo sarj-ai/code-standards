@@ -16,14 +16,11 @@ def _check(source: str):
 
 @pytest.mark.parametrize(
     "example",
-    NoFastapiOnEvent.public_examples(),
-    ids=tuple(example.example_id for example in NoFastapiOnEvent.public_examples()),
+    tuple(NoFastapiOnEvent.public_examples().values()),
+    ids=tuple(NoFastapiOnEvent.public_examples()),
 )
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    assert (
-        len(NoFastapiOnEvent().check(Path(example.focus_file.path), example.focus_file.source))
-        == example.expected_count
-    )
+    assert len(NoFastapiOnEvent().check(Path(example.focus_path), example.focus_source)) == example.expected_count
 
 
 @pytest.mark.parametrize("event", ["startup", "shutdown"])

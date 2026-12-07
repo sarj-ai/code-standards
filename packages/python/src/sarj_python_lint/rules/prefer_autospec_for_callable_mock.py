@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from collections import Counter
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -104,26 +102,24 @@ class PreferAutospecForCallableMock(Rule):
             "Passing autospec=True to a Mock constructor merely configures an attribute; it does not activate autospeccing. Use create_autospec instead.",
             "Specs whose function objects escape to aliases, helpers, or attribute access are excluded so altered signatures and descriptor metadata remain explicit contracts. No autofix is offered.",
         ),
-        examples=(
-            RuleExample(
-                example_id="specced-function-direct-call",
+        examples={
+            "specced-function-direct-call": RuleExample(
                 title="A function spec leaves invocation permissive",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("tests/test_delivery.py", _BAD),),
-                focus_path=PurePosixPath("tests/test_delivery.py"),
+                files={"tests/test_delivery.py": _BAD},
+                focus_path="tests/test_delivery.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="autospecced-function-direct-call",
+            "autospecced-function-direct-call": RuleExample(
                 title="Autospec checks the function call shape",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("tests/test_delivery.py", _GOOD),),
-                focus_path=PurePosixPath("tests/test_delivery.py"),
+                files={"tests/test_delivery.py": _GOOD},
+                focus_path="tests/test_delivery.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

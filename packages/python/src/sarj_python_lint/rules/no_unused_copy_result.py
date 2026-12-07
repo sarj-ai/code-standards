@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -38,66 +36,50 @@ class NoUnusedCopyResult(ProjectRule):
             "Assignments, returns, and passing the result to another call consume the result and are not reported. Copy hooks can run user code, so no deletion or assignment autofix is offered.",
             "Generated/vendor sources are excluded; maintained tests are checked.",
         ),
-        examples=(
-            RuleExample(
-                example_id="discarded-model-copy",
+        examples={
+            "discarded-model-copy": RuleExample(
                 title="A replacement model is ignored",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/records.py",
-                        "from pydantic import BaseModel\nclass Record(BaseModel):\n    name: str\ndef rename(record: Record):\n    record.model_copy(update={'name': 'new'})\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/records.py"),
+                files={
+                    "app/records.py": "from pydantic import BaseModel\nclass Record(BaseModel):\n    name: str\ndef rename(record: Record):\n    record.model_copy(update={'name': 'new'})\n"
+                },
+                focus_path="app/records.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="discarded-dataclass-replacement",
+            "discarded-dataclass-replacement": RuleExample(
                 title="A standard-library replacement is ignored",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/records.py",
-                        "from dataclasses import replace\ndef rename(record):\n    replace(record, name='new')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/records.py"),
+                files={
+                    "app/records.py": "from dataclasses import replace\ndef rename(record):\n    replace(record, name='new')\n"
+                },
+                focus_path="app/records.py",
                 expected_count=1,
                 public=True,
                 scenario="standard-replacement",
             ),
-            RuleExample(
-                example_id="returned-copy",
+            "returned-copy": RuleExample(
                 title="Return the replacement to its caller",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/records.py",
-                        "from pydantic import BaseModel\nclass Record(BaseModel):\n    name: str\ndef rename(record: Record):\n    return record.model_copy(update={'name': 'new'})\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/records.py"),
+                files={
+                    "app/records.py": "from pydantic import BaseModel\nclass Record(BaseModel):\n    name: str\ndef rename(record: Record):\n    return record.model_copy(update={'name': 'new'})\n"
+                },
+                focus_path="app/records.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="consumed-standard-copy",
+            "consumed-standard-copy": RuleExample(
                 title="Capture the standard-library replacement",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/records.py",
-                        "from copy import replace\ndef rename(record):\n    result = replace(record, name='new')\n    return result\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/records.py"),
+                files={
+                    "app/records.py": "from copy import replace\ndef rename(record):\n    result = replace(record, name='new')\n    return result\n"
+                },
+                focus_path="app/records.py",
                 expected_count=0,
                 public=True,
                 scenario="standard-replacement",
             ),
-        ),
+        },
     )
     description = documentation.summary
 

@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -137,93 +135,71 @@ class PreferRequiredPrerequisite(ProjectRule):
                 "exception constructors, nested guards and cross-module caller contracts are not inferred."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="conditional-prerequisite",
+        examples={
+            "conditional-prerequisite": RuleExample(
                 title="Review the execution contract while preserving a valid skip path",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "async def execute(service: Service | None = None, *, skip: bool = False):\n"
-                        "    if skip:\n        return\n"
-                        "    if not service:\n        msg = 'service required for execution'\n"
-                        "        raise ValueError(msg)\n    await service.run()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "async def execute(service: Service | None = None, *, skip: bool = False):\n"
+                    "    if skip:\n        return\n"
+                    "    if not service:\n        msg = 'service required for execution'\n"
+                    "        raise ValueError(msg)\n    await service.run()\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="non-null-execution",
+            "non-null-execution": RuleExample(
                 title="An execution helper declares its required object",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "async def execute(service: Service):\n    await service.run()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": "async def execute(service: Service):\n    await service.run()\n"},
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="nullable-sdk",
+            "nullable-sdk": RuleExample(
                 scenario="sdk-dependency",
                 title="A nullable SDK field defers a required construction choice",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/send.py",
-                        "from openai import AsyncOpenAI\n"
-                        "class Sender:\n    def __init__(self, endpoint: AsyncOpenAI | None):\n"
-                        "        self._endpoint = endpoint\n"
-                        "    async def send(self):\n        if self._endpoint is None:\n"
-                        "            raise RuntimeError('endpoint required')\n"
-                        "        return await self._endpoint.get('/ready', cast_to=str)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/send.py"),
+                files={
+                    "app/send.py": "from openai import AsyncOpenAI\n"
+                    "class Sender:\n    def __init__(self, endpoint: AsyncOpenAI | None):\n"
+                    "        self._endpoint = endpoint\n"
+                    "    async def send(self):\n        if self._endpoint is None:\n"
+                    "            raise RuntimeError('endpoint required')\n"
+                    "        return await self._endpoint.get('/ready', cast_to=str)\n"
+                },
+                focus_path="app/send.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="required-sdk",
+            "required-sdk": RuleExample(
                 scenario="sdk-dependency",
                 title="The SDK client is required at construction",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/send.py",
-                        "from openai import AsyncOpenAI\n"
-                        "class Sender:\n    def __init__(self, endpoint: AsyncOpenAI):\n"
-                        "        self._endpoint = endpoint\n"
-                        "    async def send(self):\n        return await self._endpoint.get('/ready', cast_to=str)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/send.py"),
+                files={
+                    "app/send.py": "from openai import AsyncOpenAI\n"
+                    "class Sender:\n    def __init__(self, endpoint: AsyncOpenAI):\n"
+                    "        self._endpoint = endpoint\n"
+                    "    async def send(self):\n        return await self._endpoint.get('/ready', cast_to=str)\n"
+                },
+                focus_path="app/send.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="narrowing-boundary",
+            "narrowing-boundary": RuleExample(
                 title="A boundary narrows a nullable input and returns the checked object",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "def require_service(value: Service | None) -> Service:\n"
-                        "    if value is None:\n        raise ValueError('missing service')\n"
-                        "    return value\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "def require_service(value: Service | None) -> Service:\n"
+                    "    if value is None:\n        raise ValueError('missing service')\n"
+                    "    return value\n"
+                },
+                focus_path="app/service.py",
                 expected_count=0,
                 public=False,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

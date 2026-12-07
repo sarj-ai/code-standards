@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -9,7 +8,6 @@ from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -71,44 +69,34 @@ class NoNullComparison(Rule):
             "Only bare NULL and parenthesized NULL operands are checked. Casts, computed null values, subquery nullability and row-valued NOT IN lists are not inferred.",
             "The rule recommends explicit predicates even when transform_null_equals is enabled. Catalog-defined non-strict comparison operators and intentional three-valued boolean results require an exact suppression; no automatic rewrite guesses their contract.",
         ),
-        examples=(
-            RuleExample(
-                example_id="ordinary-null-equality",
+        examples={
+            "ordinary-null-equality": RuleExample(
                 title="Ordinary equality does not test for missing values",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.sql("queries/events.sql", "SELECT id FROM event WHERE archived_at = NULL;\n"),),
-                focus_path=PurePosixPath("queries/events.sql"),
+                files={"queries/events.sql": "SELECT id FROM event WHERE archived_at = NULL;\n"},
+                focus_path="queries/events.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="null-poisoned-exclusion",
+            "null-poisoned-exclusion": RuleExample(
                 title="A NULL in a scalar exclusion list prevents true results",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "queries/events.sql", "SELECT id FROM event WHERE state NOT IN ('closed', NULL);\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("queries/events.sql"),
+                files={"queries/events.sql": "SELECT id FROM event WHERE state NOT IN ('closed', NULL);\n"},
+                focus_path="queries/events.sql",
                 expected_count=1,
                 public=False,
             ),
-            RuleExample(
-                example_id="explicit-null-predicates",
+            "explicit-null-predicates": RuleExample(
                 title="Use predicates with explicit null semantics",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "queries/events.sql",
-                        "SELECT id FROM event WHERE archived_at IS NULL AND state IS DISTINCT FROM $1;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("queries/events.sql"),
+                files={
+                    "queries/events.sql": "SELECT id FROM event WHERE archived_at IS NULL AND state IS DISTINCT FROM $1;\n"
+                },
+                focus_path="queries/events.sql",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

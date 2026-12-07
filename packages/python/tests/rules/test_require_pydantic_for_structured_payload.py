@@ -12,12 +12,12 @@ if TYPE_CHECKING:
 
 @pytest.mark.parametrize(
     "example",
-    RequirePydanticForStructuredPayload.public_examples(),
-    ids=[example.example_id for example in RequirePydanticForStructuredPayload.public_examples()],
+    tuple(RequirePydanticForStructuredPayload.public_examples().values()),
+    ids=tuple(RequirePydanticForStructuredPayload.public_examples()),
 )
 def test_public_examples_are_executable(example: RuleExample) -> None:
     assert (
-        len(RequirePydanticForStructuredPayload().check(Path(example.focus_file.path), example.focus_file.source))
+        len(RequirePydanticForStructuredPayload().check(Path(example.focus_path), example.focus_source))
         == example.expected_count
     )
 

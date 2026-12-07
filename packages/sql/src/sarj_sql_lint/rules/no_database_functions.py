@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -9,7 +8,6 @@ from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -55,66 +53,50 @@ class NoDatabaseFunctions(Rule):
             "Dynamically generated DDL inside procedural bodies is not inferred.",
             "Analysis stops at COPY FROM STDIN; raw payloads and commands following their terminator are not modeled.",
         ),
-        examples=(
-            RuleExample(
-                example_id="stored-fault-function",
+        examples={
+            "stored-fault-function": RuleExample(
                 title="Procedural database fault fixture",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001.sql",
-                        "CREATE FUNCTION fail_counter() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'failure'; END $$;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001.sql"),
+                files={
+                    "supabase/migrations/001.sql": "CREATE FUNCTION fail_counter() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'failure'; END $$;\n"
+                },
+                focus_path="supabase/migrations/001.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="declarative-fault",
+            "declarative-fault": RuleExample(
                 title="Declarative constraint in a disposable test database",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001.sql",
-                        "ALTER TABLE batch ADD CONSTRAINT fail_counter CHECK (false) NOT VALID;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001.sql"),
+                files={
+                    "supabase/migrations/001.sql": "ALTER TABLE batch ADD CONSTRAINT fail_counter CHECK (false) NOT VALID;\n"
+                },
+                focus_path="supabase/migrations/001.sql",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="anonymous-block-function",
+            "anonymous-block-function": RuleExample(
                 title="An executable anonymous block still creates a stored function",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/001_function.sql",
-                        "DO $outer$ BEGIN CREATE FUNCTION app.f() RETURNS integer LANGUAGE sql AS $inner$SELECT 1$inner$; END $outer$;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/001_function.sql"),
+                files={
+                    "migrations/001_function.sql": "DO $outer$ BEGIN CREATE FUNCTION app.f() RETURNS integer LANGUAGE sql AS $inner$SELECT 1$inner$; END $outer$;\n"
+                },
+                focus_path="migrations/001_function.sql",
                 expected_count=1,
                 public=True,
                 scenario="executable-sql",
             ),
-            RuleExample(
-                example_id="scalar-function-text",
+            "scalar-function-text": RuleExample(
                 title="Function DDL stored as scalar data does not execute",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/001_function.sql",
-                        "SELECT $outer$CREATE FUNCTION app.f() RETURNS integer LANGUAGE sql AS $inner$SELECT 1$inner$;$outer$;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/001_function.sql"),
+                files={
+                    "migrations/001_function.sql": "SELECT $outer$CREATE FUNCTION app.f() RETURNS integer LANGUAGE sql AS $inner$SELECT 1$inner$;$outer$;\n"
+                },
+                focus_path="migrations/001_function.sql",
                 expected_count=0,
                 public=True,
                 scenario="executable-sql",
             ),
-        ),
+        },
     )
     description = documentation.summary
 

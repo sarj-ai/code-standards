@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -71,26 +69,24 @@ class NoUnimplementedTestDouble(Rule):
             ),
             "No autofix: the replacement mock is configured by the test that uses it.",
         ),
-        examples=(
-            RuleExample(
-                example_id="stubbed-test-double",
+        examples={
+            "stubbed-test-double": RuleExample(
                 title="A fake stubs two contract methods",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python(_PATH, _BAD),),
-                focus_path=PurePosixPath(_PATH),
+                files={_PATH: _BAD},
+                focus_path=_PATH,
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="autospec",
+            "autospec": RuleExample(
                 title="The test configures a spec-checked mock",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python(_PATH, _GOOD),),
-                focus_path=PurePosixPath(_PATH),
+                files={_PATH: _GOOD},
+                focus_path=_PATH,
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

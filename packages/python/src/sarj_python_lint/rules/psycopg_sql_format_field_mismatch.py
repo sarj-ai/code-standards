@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -57,74 +55,58 @@ class PsycopgSqlFormatFieldMismatch(Rule):
             "Extra positional and keyword arguments pass, matching psycopg.",
             "Each call reports the first field that fails, which is where psycopg raises.",
         ),
-        examples=(
-            RuleExample(
-                example_id="sql-empty-object-literal",
+        examples={
+            "sql-empty-object-literal": RuleExample(
                 title="An empty JSON object in SQL text is read as a positional field",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/report.py",
-                        "from psycopg.sql import SQL\n"
-                        "def report_query(where):\n"
-                        "    return SQL(\"SELECT COALESCE(data, '{}') FROM calls {where}\").format(where=where)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/report.py"),
+                files={
+                    "app/report.py": "from psycopg.sql import SQL\n"
+                    "def report_query(where):\n"
+                    "    return SQL(\"SELECT COALESCE(data, '{}') FROM calls {where}\").format(where=where)\n"
+                },
+                focus_path="app/report.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="missing-keyword-through-module-alias",
+            "missing-keyword-through-module-alias": RuleExample(
                 title="A named field has no keyword argument",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/report.py",
-                        "from psycopg import sql\n"
-                        "def report_query(table):\n"
-                        "    return sql.SQL('SELECT * FROM {table} {where}').format(table=table)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/report.py"),
+                files={
+                    "app/report.py": "from psycopg import sql\n"
+                    "def report_query(table):\n"
+                    "    return sql.SQL('SELECT * FROM {table} {where}').format(table=table)\n"
+                },
+                focus_path="app/report.py",
                 expected_count=1,
                 public=True,
                 scenario="missing-keyword",
             ),
-            RuleExample(
-                example_id="escaped-empty-object-literal",
+            "escaped-empty-object-literal": RuleExample(
                 title="Escaped braces stay SQL text",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/report.py",
-                        "from psycopg.sql import SQL\n"
-                        "def report_query(where):\n"
-                        "    return SQL(\"SELECT COALESCE(data, '{{}}') FROM calls {where}\").format(where=where)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/report.py"),
+                files={
+                    "app/report.py": "from psycopg.sql import SQL\n"
+                    "def report_query(where):\n"
+                    "    return SQL(\"SELECT COALESCE(data, '{{}}') FROM calls {where}\").format(where=where)\n"
+                },
+                focus_path="app/report.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="every-keyword-supplied",
+            "every-keyword-supplied": RuleExample(
                 title="Every named field has a keyword argument",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/report.py",
-                        "from psycopg import sql\n"
-                        "def report_query(table, where):\n"
-                        "    return sql.SQL('SELECT * FROM {table} {where}').format(table=table, where=where)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/report.py"),
+                files={
+                    "app/report.py": "from psycopg import sql\n"
+                    "def report_query(table, where):\n"
+                    "    return sql.SQL('SELECT * FROM {table} {where}').format(table=table, where=where)\n"
+                },
+                focus_path="app/report.py",
                 expected_count=0,
                 public=True,
                 scenario="missing-keyword",
             ),
-        ),
+        },
     )
     description = documentation.summary
 

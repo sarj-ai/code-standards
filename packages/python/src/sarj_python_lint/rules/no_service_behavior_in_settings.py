@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -67,73 +65,57 @@ class NoServiceBehaviorInSettings(Rule):
             "A finding requires a typed collaborator field and an ordinary public method that calls that field; pure computations, properties, validators, serializers, factories, generated files, and tests are excluded. Nested scopes, containers of collaborators, class objects, and methods that rebind self are not inferred.",
             "The rule does not require every data object to use a particular record library and does not infer behavior from a filename alone.",
         ),
-        examples=(
-            RuleExample(
-                example_id="settings-orchestrates-store",
+        examples={
+            "settings-orchestrates-store": RuleExample(
                 title="A settings-named class calls injected persistence",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/batch_settings.py",
-                        "class BatchSettings:\n"
-                        "    def __init__(self, store: ScheduleStore) -> None:\n"
-                        "        self._store = store\n\n"
-                        "    async def repoint(self, batch_id: str) -> int:\n"
-                        "        return await self._store.repoint(batch_id)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/batch_settings.py"),
+                files={
+                    "app/batch_settings.py": "class BatchSettings:\n"
+                    "    def __init__(self, store: ScheduleStore) -> None:\n"
+                    "        self._store = store\n\n"
+                    "    async def repoint(self, batch_id: str) -> int:\n"
+                    "        return await self._store.repoint(batch_id)\n"
+                },
+                focus_path="app/batch_settings.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="settings-is-data-only",
+            "settings-is-data-only": RuleExample(
                 title="A settings type remains a passive record",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/batch_settings.py",
-                        "from dataclasses import dataclass\n\n"
-                        "@dataclass(frozen=True, slots=True)\n"
-                        "class BatchSettings:\n"
-                        "    retry_limit: int\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/batch_settings.py"),
+                files={
+                    "app/batch_settings.py": "from dataclasses import dataclass\n\n"
+                    "@dataclass(frozen=True, slots=True)\n"
+                    "class BatchSettings:\n"
+                    "    retry_limit: int\n"
+                },
+                focus_path="app/batch_settings.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="bare-settings-matching",
+            "bare-settings-matching": RuleExample(
                 title="Native syntax preserves the existing ownership contract",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/settings.py",
-                        "class Settings:\n    def __init__(self, store: ScheduleStore) -> None:\n        self._store = store\n\n    async def repoint(self, batch_id: str) -> int:\n        return await self._store.repoint(batch_id)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/settings.py"),
+                files={
+                    "app/settings.py": "class Settings:\n    def __init__(self, store: ScheduleStore) -> None:\n        self._store = store\n\n    async def repoint(self, batch_id: str) -> int:\n        return await self._store.repoint(batch_id)\n"
+                },
+                focus_path="app/settings.py",
                 expected_count=1,
                 public=True,
                 scenario="bare-settings",
             ),
-            RuleExample(
-                example_id="bare-settings-nonmatching",
+            "bare-settings-nonmatching": RuleExample(
                 title="Existing semantic ownership exclusions remain valid",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/settings.py",
-                        "class Settings:\n    def __init__(self, size: int): self.size = size\n    def double(self): return self.size * 2\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/settings.py"),
+                files={
+                    "app/settings.py": "class Settings:\n    def __init__(self, size: int): self.size = size\n    def double(self): return self.size * 2\n"
+                },
+                focus_path="app/settings.py",
                 expected_count=0,
                 public=True,
                 scenario="bare-settings",
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

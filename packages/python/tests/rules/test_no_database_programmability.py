@@ -157,10 +157,12 @@ def test_cli_blocks_embedded_ddl(tmp_path: Path, capsys: pytest.CaptureFixture[s
     assert main(["check", "--rule", "no-database-programmability", str(path)]) == 0
 
 
-@pytest.mark.parametrize("example", NoDatabaseProgrammability.public_examples())
+@pytest.mark.parametrize("example", tuple(NoDatabaseProgrammability.public_examples().values()))
 def test_public_examples(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(NoDatabaseProgrammability().check(Path(str(focus.path)), focus.source)) == example.expected_count
+    assert (
+        len(NoDatabaseProgrammability().check(Path(str(example.focus_path)), example.focus_source))
+        == example.expected_count
+    )
 
 
 def test_database_owned_invariant_guidance_preserves_atomicity() -> None:

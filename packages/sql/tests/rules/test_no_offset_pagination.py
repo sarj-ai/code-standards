@@ -28,10 +28,9 @@ def test_repeated_offset_locations_preserve_unicode_and_physical_lines(newline: 
     ]
 
 
-@pytest.mark.parametrize("example", _PUBLIC_EXAMPLES, ids=tuple(example.example_id for example in _PUBLIC_EXAMPLES))
+@pytest.mark.parametrize("example", tuple(_PUBLIC_EXAMPLES.values()), ids=tuple(_PUBLIC_EXAMPLES))
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(NoOffsetPagination().check(Path(focus.path), focus.source)) == example.expected_count
+    assert len(NoOffsetPagination().check(Path(example.focus_path), example.focus_source)) == example.expected_count
 
 
 PARAM_MARKERS = {

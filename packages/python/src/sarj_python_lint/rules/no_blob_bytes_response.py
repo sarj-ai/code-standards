@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -108,26 +106,24 @@ class NoBlobBytesResponse(Rule):
             ),
             "Tests and generated files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="route-returns-bytes",
+        examples={
+            "route-returns-bytes": RuleExample(
                 title="A route returns a PDF through the API",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/documents.py", _BAD),),
-                focus_path=PurePosixPath("app/documents.py"),
+                files={"app/documents.py": _BAD},
+                focus_path="app/documents.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="route-returns-signed-url",
+            "route-returns-signed-url": RuleExample(
                 title="A route returns a signed download URL",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/documents.py", _GOOD),),
-                focus_path=PurePosixPath("app/documents.py"),
+                files={"app/documents.py": _GOOD},
+                focus_path="app/documents.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

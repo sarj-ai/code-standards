@@ -42,7 +42,6 @@ from sarj_standards.libs.linting.toml_literals import TOML_STRING_OR_COMMENT_RE 
 from sarj_standards.libs.rules.contracts import (
     AutofixPolicy,
     DefaultLevel,
-    ExampleFile,
     ExpectedOutcome,
     Language,
     RuleCategory,
@@ -480,7 +479,6 @@ _SECRET_VALUE_READ_COMMANDS: Final = frozenset(
 
 def _public_example(
     *,
-    example_id: str,
     title: str,
     outcome: ExpectedOutcome,
     path: str,
@@ -489,14 +487,12 @@ def _public_example(
     scenario: str = "primary",
     fixed_source: str | None = None,
 ) -> RuleExample:
-    focus_path = PurePosixPath(path)
     return RuleExample(
-        example_id=example_id,
         title=title,
         outcome=outcome,
-        files=(ExampleFile(path=focus_path, source=source),),
-        fixed_files=() if fixed_source is None else (ExampleFile(path=focus_path, source=fixed_source),),
-        focus_path=focus_path,
+        files={path: source},
+        fixed_files={} if fixed_source is None else {path: fixed_source},
+        focus_path=path,
         expected_count=expected_count,
         public=True,
         scenario=scenario,
@@ -522,9 +518,8 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
             category=RuleCategory.MAINTAINABILITY,
             languages=frozenset({Language.CONFIG}),
             file_patterns=("**/*.{yaml,yml,toml,jsonc}",),
-            examples=(
-                _public_example(
-                    example_id="narrated-config-wall",
+            examples={
+                "narrated-config-wall": _public_example(
                     title="Repeated comments restate adjacent entries",
                     outcome=ExpectedOutcome.MATCH,
                     path="workflow.yml",
@@ -535,8 +530,7 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                     fixed_source="\nname: build\n# Run build command\nrun: make build\n# Set deploy image\nimage: app\n# Run deploy command\ncommand: deploy\n",
                     expected_count=1,
                 ),
-                _public_example(
-                    example_id="config-rationale",
+                "config-rationale": _public_example(
                     title="Rationales keep a mixed comment cluster useful",
                     outcome=ExpectedOutcome.NO_MATCH,
                     path="workflow.yml",
@@ -546,8 +540,7 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                     "# Set build image\nimage: app\n",
                     expected_count=0,
                 ),
-                _public_example(
-                    example_id="literal-marker-retains-comment-wall",
+                "literal-marker-retains-comment-wall": _public_example(
                     scenario="comment-wall-suppression-provenance",
                     title="A scalar payload marker cannot waive a narrated comment wall",
                     outcome=ExpectedOutcome.MATCH,
@@ -555,8 +548,7 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                     source="payload: |\n  # sarj-noqa: SARJ300\n# Set build name\nname: build\n# Run build command\nrun: make build\n# Set deploy image\nimage: app\n# Run deploy command\ncommand: deploy\n",
                     expected_count=1,
                 ),
-                _public_example(
-                    example_id="real-marker-waives-comment-wall",
+                "real-marker-waives-comment-wall": _public_example(
                     scenario="comment-wall-suppression-provenance",
                     title="A real exact-code comment retains its local wall waiver",
                     outcome=ExpectedOutcome.NO_MATCH,
@@ -564,7 +556,7 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                     source="# sarj-noqa: SARJ300\n# Set build name\nname: build\n# Run build command\nrun: make build\n# Set deploy image\nimage: app\n# Run deploy command\ncommand: deploy\n",
                     expected_count=0,
                 ),
-            ),
+            },
             limitations=(
                 "Only valid YAML, TOML, and JSONC are analyzed; literal payloads and other configuration dialects are excluded.",
                 "Files with a leading generated-ownership marker and an explicit do-not-edit instruction are excluded.",
@@ -583,9 +575,8 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
             category=RuleCategory.MAINTAINABILITY,
             languages=frozenset({Language.CONFIG}),
             file_patterns=("**/*.{yaml,yml,toml,jsonc}",),
-            examples=(
-                _public_example(
-                    example_id="disabled-config-entry",
+            examples={
+                "disabled-config-entry": _public_example(
                     title="An unexplained alternative repeats the adjacent active key",
                     outcome=ExpectedOutcome.MATCH,
                     path="config.toml",
@@ -593,15 +584,14 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                     fixed_source="\ntimeout = 10\n",
                     expected_count=1,
                 ),
-                _public_example(
-                    example_id="documented-default",
+                "documented-default": _public_example(
                     title="A labeled optional override remains documentation",
                     outcome=ExpectedOutcome.NO_MATCH,
                     path="config.toml",
                     source="# Optional local override:\n# timeout = 30\ntimeout = 10\n",
                     expected_count=0,
                 ),
-            ),
+            },
             limitations=(
                 "Only YAML, TOML, and JSONC are analyzed; other configuration dialects need dedicated syntax support.",
                 "Requires two same-indent entries or one entry repeating an immediately adjacent active key.",
@@ -621,24 +611,22 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
             languages=frozenset({Language.MARKDOWN}),
             file_patterns=("**/*.md", "**/*.mdx"),
             aliases=("ephemeral-ai-artifact",),
-            examples=(
-                _public_example(
-                    example_id="temporary-fix-brief",
+            examples={
+                "temporary-fix-brief": _public_example(
                     title="A named fix brief is an execution artifact",
                     outcome=ExpectedOutcome.MATCH,
                     path="FIX-BRIEF.md",
                     source="# Temporary execution record\n",
                     expected_count=1,
                 ),
-                _public_example(
-                    example_id="maintained-operations-guide",
+                "maintained-operations-guide": _public_example(
                     title="A durable operations guide records current usage",
                     outcome=ExpectedOutcome.NO_MATCH,
                     path="docs/operations.md",
                     source="# Operations\n\nRun `code-standards check` before merging.\n",
                     expected_count=0,
                 ),
-            ),
+            },
             limitations=(
                 "Short artifacts with neutral names and no execution-log headings are intentionally not inferred from prose alone.",
                 "Suspicious filenames and backup paths require execution-record evidence in prose; paths alone do not establish an artifact, and authorship is not inferred.",
@@ -654,24 +642,22 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
             category=RuleCategory.TESTING,
             languages=frozenset({Language.CONFIG}),
             file_patterns=("**/*.sh", "**/*.bash", "**/*.zsh"),
-            examples=(
-                _public_example(
-                    example_id="terraform-source-grep",
+            examples={
+                "terraform-source-grep": _public_example(
                     title="Do not grep Terraform source in a shell test",
                     outcome=ExpectedOutcome.MATCH,
                     path="tests/observability.test.sh",
                     source="#!/bin/sh\ngrep -q 'alert_policy' iac/alerts.tf\n",
                     expected_count=1,
                 ),
-                _public_example(
-                    example_id="rendered-plan-query",
+                "rendered-plan-query": _public_example(
                     title="Query structured rendered plan output",
                     outcome=ExpectedOutcome.NO_MATCH,
                     path="tests/observability.test.sh",
                     source="#!/bin/sh\nterraform show -json plan.out | jq -e '.resource_changes | length > 0'\n",
                     expected_count=0,
                 ),
-            ),
+            },
             limitations=(
                 "The scanner tokenizes shell quoting, comments, pipelines, direct command substitutions, and local variable flows; sourced helpers and eval remain unreported.",
                 "Static command and environment wrappers preserve the asserted command; command-name queries and ordinary text data remain excluded.",
@@ -699,9 +685,8 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                 "{cloudbuild,deploy,deployments,iac,infra,k8s,scripts,terraform,tools}/**",
                 "**/*.tf",
             ),
-            examples=(
-                _public_example(
-                    example_id="terraform-local-exec-control-plane",
+            examples={
+                "terraform-local-exec-control-plane": _public_example(
                     title="Provider resources own API enablement",
                     outcome=ExpectedOutcome.MATCH,
                     path="main.tf",
@@ -714,8 +699,7 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                     expected_count=1,
                     scenario="terraform-local-exec",
                 ),
-                _public_example(
-                    example_id="terraform-local-exec-read-only",
+                "terraform-local-exec-read-only": _public_example(
                     title="Read-only local commands do not create drift",
                     outcome=ExpectedOutcome.NO_MATCH,
                     path="main.tf",
@@ -728,16 +712,14 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                     expected_count=0,
                     scenario="terraform-local-exec",
                 ),
-                _public_example(
-                    example_id="workflow-control-plane-mutation",
+                "workflow-control-plane-mutation": _public_example(
                     title="Keep Cloud Run infrastructure in Terraform",
                     outcome=ExpectedOutcome.MATCH,
                     path=".github/workflows/deploy.yml",
                     source="jobs:\n  deploy:\n    steps:\n      - run: gcloud run deploy api --image $IMAGE --memory 1Gi\n",
                     expected_count=1,
                 ),
-                _public_example(
-                    example_id="cloud-run-infrastructure-update",
+                "cloud-run-infrastructure-update": _public_example(
                     title="A Cloud Run configuration update owns infrastructure",
                     outcome=ExpectedOutcome.MATCH,
                     path=".github/workflows/deploy.yml",
@@ -745,8 +727,7 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                     expected_count=1,
                     scenario="cloud-run-release",
                 ),
-                _public_example(
-                    example_id="cloud-run-application-publish",
+                "cloud-run-application-publish": _public_example(
                     title="CI publishes a Cloud Run application artifact",
                     outcome=ExpectedOutcome.NO_MATCH,
                     path=".github/workflows/deploy.yml",
@@ -754,16 +735,14 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                     expected_count=0,
                     scenario="cloud-run-release",
                 ),
-                _public_example(
-                    example_id="saved-plan-apply",
+                "saved-plan-apply": _public_example(
                     title="CI applies the reviewed Terraform plan",
                     outcome=ExpectedOutcome.NO_MATCH,
                     path=".github/workflows/deploy.yml",
                     source="jobs:\n  deploy:\n    steps:\n      - run: terraform apply saved.tfplan\n",
                     expected_count=0,
                 ),
-                _public_example(
-                    example_id="worker-resource-create",
+                "worker-resource-create": _public_example(
                     title="Keep Worker resource creation in Terraform",
                     outcome=ExpectedOutcome.MATCH,
                     path=".github/workflows/deploy.yml",
@@ -771,8 +750,7 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                     expected_count=1,
                     scenario="worker-publish",
                 ),
-                _public_example(
-                    example_id="worker-application-publish",
+                "worker-application-publish": _public_example(
                     title="CI publishes a Worker application artifact",
                     outcome=ExpectedOutcome.NO_MATCH,
                     path=".github/workflows/deploy.yml",
@@ -780,7 +758,7 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                     expected_count=0,
                     scenario="worker-publish",
                 ),
-            ),
+            },
             limitations=(
                 "Terraform coverage extracts literal strings and heredocs owned by resource local-exec.command with the default interpreter or a literal POSIX shell -c interpreter; HCL templates, computed commands, custom interpreters, remote-exec, and Terraform JSON are intentionally unreported.",
                 "A Terraform diagnostic can be suppressed locally with an exact-code # sarj-noqa: SARJ309 comment on the preceding physical line.",
@@ -816,9 +794,8 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                 "**/[Mm]akefile",
                 "**/GNUmakefile",
             ),
-            examples=(
-                _public_example(
-                    example_id="workflow-inline-program",
+            examples={
+                "workflow-inline-program": _public_example(
                     title="Keep procedural validation out of workflow YAML",
                     outcome=ExpectedOutcome.MATCH,
                     path=".github/workflows/ci.yml",
@@ -830,8 +807,7 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                     ),
                     expected_count=1,
                 ),
-                _public_example(
-                    example_id="workflow-single-decision",
+                "workflow-single-decision": _public_example(
                     title="Invoke an external program with quoted arguments",
                     outcome=ExpectedOutcome.NO_MATCH,
                     path=".github/workflows/ci.yml",
@@ -841,8 +817,7 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                     ),
                     expected_count=0,
                 ),
-                _public_example(
-                    example_id="workflow-sequence-inline-source",
+                "workflow-sequence-inline-source": _public_example(
                     scenario="command-sequence",
                     title="A later invocation still rejects inline interpreter source",
                     outcome=ExpectedOutcome.MATCH,
@@ -850,8 +825,7 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                     source="jobs:\n  test:\n    steps:\n      - run: |\n          uv run ruff check .\n          python3 -c 'print(1)'\n",
                     expected_count=1,
                 ),
-                _public_example(
-                    example_id="workflow-command-sequence",
+                "workflow-command-sequence": _public_example(
                     scenario="command-sequence",
                     title="Run existing tools directly without a wrapper script",
                     outcome=ExpectedOutcome.NO_MATCH,
@@ -859,8 +833,7 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                     source="jobs:\n  test:\n    steps:\n      - run: |\n          uv run ruff check .\n          uv run pytest\n",
                     expected_count=0,
                 ),
-                _public_example(
-                    example_id="mise-program-use-site",
+                "mise-program-use-site": _public_example(
                     scenario="mise-source-attribution",
                     title="An executable mise task retains its own source location",
                     outcome=ExpectedOutcome.MATCH,
@@ -868,8 +841,7 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                     source="[vars]\ntext = '''\nrun = \"printf inert; printf data\"\n'''\n[tasks.probe]\n\"run\" = \"printf first && printf second\"\n",
                     expected_count=1,
                 ),
-                _public_example(
-                    example_id="mise-inert-command-data",
+                "mise-inert-command-data": _public_example(
                     scenario="mise-source-attribution",
                     title="Literal command-shaped data does not become a mise task",
                     outcome=ExpectedOutcome.NO_MATCH,
@@ -877,8 +849,7 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                     source="[vars]\ntext = '''\nrun = \"printf inert; printf data\"\n'''\n[tasks.probe]\n\"run\" = \"printf public-marker\"\n",
                     expected_count=0,
                 ),
-                _public_example(
-                    example_id="compose-active-healthcheck-program",
+                "compose-active-healthcheck-program": _public_example(
                     scenario="compose-healthcheck-execution",
                     title="An enabled healthcheck runs its shell program",
                     outcome=ExpectedOutcome.MATCH,
@@ -890,8 +861,7 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                     ),
                     expected_count=1,
                 ),
-                _public_example(
-                    example_id="compose-disabled-healthcheck-data",
+                "compose-disabled-healthcheck-data": _public_example(
                     scenario="compose-healthcheck-execution",
                     title="A disabled healthcheck retains inert command data",
                     outcome=ExpectedOutcome.NO_MATCH,
@@ -903,8 +873,7 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                     ),
                     expected_count=0,
                 ),
-                _public_example(
-                    example_id="make-target-inline-source",
+                "make-target-inline-source": _public_example(
                     scenario="make-target-variable-execution",
                     title="A target variable selects inline interpreter source",
                     outcome=ExpectedOutcome.MATCH,
@@ -912,8 +881,7 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                     source="CMD = python3 scripts/check.py\nall: CMD = python3 -c 'print(1)'\nall:\n\t@$(CMD)\n",
                     expected_count=1,
                 ),
-                _public_example(
-                    example_id="make-target-external-script",
+                "make-target-external-script": _public_example(
                     scenario="make-target-variable-execution",
                     title="A target variable selects the maintained external script",
                     outcome=ExpectedOutcome.NO_MATCH,
@@ -921,8 +889,7 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                     source="CMD = python3 -c 'print(1)'\nall: CMD = python3 scripts/check.py\nall:\n\t@$(CMD)\n",
                     expected_count=0,
                 ),
-                _public_example(
-                    example_id="bash-stdin-data-operand",
+                "bash-stdin-data-operand": _public_example(
                     scenario="bash-stdin-source-selection",
                     title="An argument after Bash -s is data, while stdin supplies the program",
                     outcome=ExpectedOutcome.MATCH,
@@ -930,8 +897,7 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                     source="jobs:\n  build:\n    steps:\n    - run: |\n        bash -s fixture-data <<'SOURCE'\n        printf fixture\n        SOURCE\n",
                     expected_count=1,
                 ),
-                _public_example(
-                    example_id="bash-external-script-operand",
+                "bash-external-script-operand": _public_example(
                     scenario="bash-stdin-source-selection",
                     title="The script operand selects an external Bash program",
                     outcome=ExpectedOutcome.NO_MATCH,
@@ -939,7 +905,7 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                     source="jobs:\n  build:\n    steps:\n    - run: bash scripts/check.sh fixture-data\n",
                     expected_count=0,
                 ),
-            ),
+            },
             limitations=(
                 "Only semantic execution fields are analyzed: Actions/composite steps, Cloud Build steps, Skaffold hooks and containers, Kubernetes containers/probes/hooks, Compose commands, mise tasks, Docker instructions and Make recipe units.",
                 "Compose healthchecks disabled by a constant native boolean value are inert; unresolved disable interpolation fails analysis coverage.",
@@ -964,9 +930,8 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
             category=RuleCategory.MAINTAINABILITY,
             languages=frozenset({Language.MARKDOWN}),
             file_patterns=("**/*.md", "**/*.mdx"),
-            examples=(
-                _public_example(
-                    example_id="hidden-obsolete-section",
+            examples={
+                "hidden-obsolete-section": _public_example(
                     title="A hidden heading disables a documentation section",
                     outcome=ExpectedOutcome.MATCH,
                     path="README.md",
@@ -974,15 +939,14 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                     fixed_source="\n\n\n\n",
                     expected_count=1,
                 ),
-                _public_example(
-                    example_id="visible-current-section",
+                "visible-current-section": _public_example(
                     title="Current documentation stays rendered",
                     outcome=ExpectedOutcome.NO_MATCH,
                     path="README.md",
                     source="## Setup\n\nRun the current command.\n",
                     expected_count=0,
                 ),
-            ),
+            },
             limitations=(
                 "Only standalone, closed HTML comments containing an ATX heading outside Markdown code are checked; template instructions and protected rationale are preserved.",
                 "Safe fixes require plain .md source without front matter, template markers, raw HTML tags or multiline inline-code spans; MDX, embedded configuration/code and ambiguous backtick contexts remain for review.",
@@ -1004,9 +968,8 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
             category=RuleCategory.MAINTAINABILITY,
             languages=frozenset({Language.CONFIG}),
             file_patterns=("**/*.yaml", "**/*.yml", "**/*.toml"),
-            examples=(
-                _public_example(
-                    example_id="scalar-value-restatement",
+            examples={
+                "scalar-value-restatement": _public_example(
                     title="A prose comment repeats the assignment",
                     outcome=ExpectedOutcome.MATCH,
                     path="config.toml",
@@ -1014,16 +977,14 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                     fixed_source="\nretry_count = 3\n",
                     expected_count=1,
                 ),
-                _public_example(
-                    example_id="scalar-value-rationale",
+                "scalar-value-rationale": _public_example(
                     title="A rationale adds information absent from the assignment",
                     outcome=ExpectedOutcome.NO_MATCH,
                     path="config.toml",
                     source="# Keep three retries because the upstream API is eventually consistent.\nretry_count = 3\n",
                     expected_count=0,
                 ),
-                _public_example(
-                    example_id="literal-marker-does-not-waive-comment",
+                "literal-marker-does-not-waive-comment": _public_example(
                     scenario="config-comment-suppression-provenance",
                     title="A YAML string containing a suppression marker retains the real comment diagnostic",
                     outcome=ExpectedOutcome.MATCH,
@@ -1031,8 +992,7 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                     source="payload: |\n  # sarj-noqa: SARJ306\n# Retry count is 3\nretry_count: 3\n",
                     expected_count=1,
                 ),
-                _public_example(
-                    example_id="real-local-comment-waives-restatement",
+                "real-local-comment-waives-restatement": _public_example(
                     scenario="config-comment-suppression-provenance",
                     title="A real local exact-code comment retains its waiver",
                     outcome=ExpectedOutcome.NO_MATCH,
@@ -1040,7 +1000,7 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                     source="# sarj-noqa: SARJ306\n# Retry count is 3\nretry_count: 3\n",
                     expected_count=0,
                 ),
-            ),
+            },
             limitations=(
                 "Only valid authored YAML and TOML documents are analyzed; strong generated-file ownership headers, multiline literal payloads, and non-scalar entries are excluded.",
                 "Only an immediately adjacent standalone comment using `key is value` or `key equals value` wording is checked.",
@@ -1061,24 +1021,22 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
             category=RuleCategory.SECURITY,
             languages=frozenset({Language.MARKDOWN}),
             file_patterns=(".claude/commands/*.md",),
-            examples=(
-                _public_example(
-                    example_id="query-interpolation",
+            examples={
+                "query-interpolation": _public_example(
                     title="Do not splice command arguments into queries",
                     outcome=ExpectedOutcome.MATCH,
                     path=".claude/commands/lookup.md",
                     source="```sql\nSELECT id FROM records WHERE id = '$ARGUMENTS';\n```\n",
                     expected_count=1,
                 ),
-                _public_example(
-                    example_id="quoted-wrapper-argument",
+                "quoted-wrapper-argument": _public_example(
                     title="Pass an opaque argument to a validating wrapper",
                     outcome=ExpectedOutcome.NO_MATCH,
                     path=".claude/commands/lookup.md",
                     source='```bash\nscripts/lookup.sh "$ARGUMENTS"\n```\n',
                     expected_count=0,
                 ),
-            ),
+            },
             limitations=(
                 "Only fenced executable examples in .claude/commands Markdown are checked.",
                 "A standalone quoted shell argument is accepted on the assumption that the called wrapper validates or parameterizes it.",
@@ -1099,24 +1057,22 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
             category=RuleCategory.SECURITY,
             languages=frozenset({Language.CONFIG}),
             file_patterns=(".claude/settings*.json", "**/.claude/settings*.json"),
-            examples=(
-                _public_example(
-                    example_id="wildcard-secret-read",
+            examples={
+                "wildcard-secret-read": _public_example(
                     title="Do not preapprove every secret-value read",
                     outcome=ExpectedOutcome.MATCH,
                     path=".claude/settings.json",
                     source='{"permissions":{"allow":["Bash(gcloud secrets versions access:*)"]}}\n',
                     expected_count=1,
                 ),
-                _public_example(
-                    example_id="narrow-secret-wrapper",
+                "narrow-secret-wrapper": _public_example(
                     title="A wrapper requires a separate review of its validation",
                     outcome=ExpectedOutcome.NO_MATCH,
                     path=".claude/settings.json",
                     source='{"permissions":{"allow":["Bash(make pull-development-secrets)"]}}\n',
                     expected_count=0,
                 ),
-            ),
+            },
             limitations=(
                 "Only literal wildcard allow entries for recognized cloud secret-value commands in Claude settings JSON are checked.",
                 "Static environment and command wrappers are normalized before recognizing the exact secret-read command prefix. Named-secret argument scopes and dynamic executables are left to their explicit permission contracts.",
@@ -1142,24 +1098,22 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                 "**/*.zsh",
                 "extensionless shell scripts",
             ),
-            examples=(
-                _public_example(
-                    example_id="large-shell-program",
+            examples={
+                "large-shell-program": _public_example(
                     title="A large shell program moves typed logic to Python",
                     outcome=ExpectedOutcome.MATCH,
                     path="scripts/release.sh",
                     source="#!/bin/sh\n" + "run_step\n" * _LARGE_SHELL_SUBSTANTIVE_LINES,
                     expected_count=1,
                 ),
-                _public_example(
-                    example_id="thin-shell-adapter",
+                "thin-shell-adapter": _public_example(
                     title="A thin shell adapter remains at the platform boundary",
                     outcome=ExpectedOutcome.NO_MATCH,
                     path="scripts/release.sh",
                     source='#!/bin/sh\nexec python -m tools.release "$@"\n',
                     expected_count=0,
                 ),
-            ),
+            },
             limitations=(
                 "Blank lines, comment-only lines, the shebang, and heredoc bodies do not count toward the threshold.",
                 "The count uses physical lines, not program complexity; continuations and multiline quoted data can count. Migration is a manual architecture decision, not an equivalent automatic translation.",

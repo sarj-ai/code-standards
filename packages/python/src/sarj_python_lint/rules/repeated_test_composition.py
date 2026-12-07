@@ -2,12 +2,10 @@ from __future__ import annotations
 
 import ast
 from collections import Counter, defaultdict
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, override
 
 from sarj_python_lint.rule_base import (
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -63,30 +61,24 @@ class RepeatedTestComposition(ProjectRule):
             "Requires an unconditional construction followed by a subject method call; dynamic arguments, parametrized tests, constructor validation, multiple instances, mutated dependencies, fixtures, helpers, generated files, and inherited test classes are excluded.",
             "HTTPX detection requires a managed AsyncClient with an inline or unchanged local ASGITransport and equivalent options except its app; unambiguous constructor aliases are accepted.",
         ),
-        examples=(
-            RuleExample(
-                example_id="repeated-managed-clients",
+        examples={
+            "repeated-managed-clients": RuleExample(
                 title="Share managed test-client assembly",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("tests/test_client.py", _CLIENT_EXAMPLE),),
-                focus_path=PurePosixPath("tests/test_client.py"),
+                files={"tests/test_client.py": _CLIENT_EXAMPLE},
+                focus_path="tests/test_client.py",
                 expected_count=3,
                 public=True,
             ),
-            RuleExample(
-                example_id="fixture-client",
+            "fixture-client": RuleExample(
                 title="Request a managed test client fixture",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_client.py", "async def test_response(client):\n    assert await client.get('/')\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_client.py"),
+                files={"tests/test_client.py": "async def test_response(client):\n    assert await client.get('/')\n"},
+                focus_path="tests/test_client.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

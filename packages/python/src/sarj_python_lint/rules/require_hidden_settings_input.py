@@ -3,14 +3,12 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 from enum import Enum, auto
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint._secret_names import is_secret_name
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -86,83 +84,62 @@ class RequireHiddenSettingsInput(ProjectRule):
             "Bases resolve through the project index. Each exposure is reported once, at the first settings class that leaves it visible; subclasses of a reported base stay silent for the inherited fields.",
             "Only module-level classes are inspected. Files with wildcard imports, rebound pydantic or pydantic_settings names, or dynamic namespace access are skipped.",
         ),
-        examples=(
-            RuleExample(
-                example_id="exposed-secret-settings",
+        examples={
+            "exposed-secret-settings": RuleExample(
                 title="A settings secret is echoed by validation errors",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/settings.py",
-                        _IMPORTS + "class Settings(BaseSettings):\n    api_token: SecretStr\n    region: str\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/settings.py"),
+                files={
+                    "app/settings.py": _IMPORTS
+                    + "class Settings(BaseSettings):\n    api_token: SecretStr\n    region: str\n"
+                },
+                focus_path="app/settings.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="hidden-secret-settings",
+            "hidden-secret-settings": RuleExample(
                 title="The settings class hides validation inputs",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/settings.py",
-                        _IMPORTS
-                        + "class Settings(BaseSettings):\n"
-                        + "    model_config = SettingsConfigDict(hide_input_in_errors=True)\n"
-                        + "    api_token: SecretStr\n    region: str\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/settings.py"),
+                files={
+                    "app/settings.py": _IMPORTS
+                    + "class Settings(BaseSettings):\n"
+                    + "    model_config = SettingsConfigDict(hide_input_in_errors=True)\n"
+                    + "    api_token: SecretStr\n    region: str\n"
+                },
+                focus_path="app/settings.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="exposed-imported-base",
+            "exposed-imported-base": RuleExample(
                 scenario="inherited-config",
                 title="An imported base leaves its subclass's secret visible",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python("app/__init__.py", "\n"),
-                    ExampleFile.python(
-                        "app/base.py",
-                        _IMPORTS
-                        + "class SecretSettings(BaseSettings):\n"
-                        + "    model_config = SettingsConfigDict(env_prefix='APP_')\n",
-                    ),
-                    ExampleFile.python(
-                        "app/settings.py",
-                        "from app.base import SecretSettings\nclass Settings(SecretSettings):\n    client_secret: str\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/settings.py"),
+                files={
+                    "app/__init__.py": "\n",
+                    "app/base.py": _IMPORTS
+                    + "class SecretSettings(BaseSettings):\n"
+                    + "    model_config = SettingsConfigDict(env_prefix='APP_')\n",
+                    "app/settings.py": "from app.base import SecretSettings\nclass Settings(SecretSettings):\n    client_secret: str\n",
+                },
+                focus_path="app/settings.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="hidden-imported-base",
+            "hidden-imported-base": RuleExample(
                 scenario="inherited-config",
                 title="A subclass inherits the flag from an imported base",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python("app/__init__.py", "\n"),
-                    ExampleFile.python(
-                        "app/base.py",
-                        _IMPORTS
-                        + "class SecretSettings(BaseSettings):\n"
-                        + "    model_config = SettingsConfigDict(hide_input_in_errors=True)\n",
-                    ),
-                    ExampleFile.python(
-                        "app/settings.py",
-                        "from app.base import SecretSettings\nclass Settings(SecretSettings):\n    client_secret: str\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/settings.py"),
+                files={
+                    "app/__init__.py": "\n",
+                    "app/base.py": _IMPORTS
+                    + "class SecretSettings(BaseSettings):\n"
+                    + "    model_config = SettingsConfigDict(hide_input_in_errors=True)\n",
+                    "app/settings.py": "from app.base import SecretSettings\nclass Settings(SecretSettings):\n    client_secret: str\n",
+                },
+                focus_path="app/settings.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

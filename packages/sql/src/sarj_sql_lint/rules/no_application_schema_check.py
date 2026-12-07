@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -10,7 +9,6 @@ from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -85,46 +83,38 @@ class NoApplicationSchemaCheck(Rule):
             "JSON operators alone are not matched. Function calls inside cross-column or mixed checks can match; application ownership is not proven and removal requires review of every writer.",
             "Dump files are excluded; generated migrations redirect findings to their owning model when identifiable.",
         ),
-        examples=(
-            RuleExample(
-                example_id="json-array-shape-check",
+        examples={
+            "json-array-shape-check": RuleExample(
                 title="Database duplicates a JSON array schema",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_execution_plan.sql",
-                        "CREATE TABLE execution_plan (\n"
-                        "    outcomes JSONB NOT NULL CHECK (\n"
-                        "        JSONB_TYPEOF(outcomes) = 'array'\n"
-                        "        AND JSONB_ARRAY_LENGTH(outcomes) BETWEEN 1 AND 10\n"
-                        "    )\n"
-                        ");\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_execution_plan.sql"),
+                files={
+                    "supabase/migrations/001_execution_plan.sql": "CREATE TABLE execution_plan (\n"
+                    "    outcomes JSONB NOT NULL CHECK (\n"
+                    "        JSONB_TYPEOF(outcomes) = 'array'\n"
+                    "        AND JSONB_ARRAY_LENGTH(outcomes) BETWEEN 1 AND 10\n"
+                    "    )\n"
+                    ");\n"
+                },
+                focus_path="supabase/migrations/001_execution_plan.sql",
                 expected_count=1,
                 public=True,
                 scenario="json-shape",
             ),
-            RuleExample(
-                example_id="application-owned-json-shape",
+            "application-owned-json-shape": RuleExample(
                 title="Application schema owns the JSON document contract",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_execution_plan.sql",
-                        "CREATE TABLE execution_plan (\n"
-                        "    call_id UUID PRIMARY KEY REFERENCES call (id),\n"
-                        "    outcomes JSONB NOT NULL\n"
-                        ");\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_execution_plan.sql"),
+                files={
+                    "supabase/migrations/001_execution_plan.sql": "CREATE TABLE execution_plan (\n"
+                    "    call_id UUID PRIMARY KEY REFERENCES call (id),\n"
+                    "    outcomes JSONB NOT NULL\n"
+                    ");\n"
+                },
+                focus_path="supabase/migrations/001_execution_plan.sql",
                 expected_count=0,
                 public=True,
                 scenario="json-shape",
             ),
-        ),
+        },
     )
     description = documentation.summary
 

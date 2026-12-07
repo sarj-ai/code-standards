@@ -1,8 +1,8 @@
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, RuleProblem
+from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, RuleProblem, problem_key, relative_path
 
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_unused_underscored_keyword_parameter import NoUnusedUnderscoredKeywordParameter
@@ -14,10 +14,10 @@ if TYPE_CHECKING:
 
 
 PROBLEM = RuleProblem(
-    key="unused-underscored-keyword-parameter",
+    key=problem_key("unused-underscored-keyword-parameter"),
     summary="An unused keyword-only input is hidden from unused-argument lint by an underscore prefix.",
     harm="Callers must supply an ignore-marked keyword whose value the implementation never reads.",
-    languages=frozenset({Language.PYTHON}),
+    languages=(Language.PYTHON,),
     bad_examples=("def emit(*, _email=None):\n    return 'ready'\n",),
     good_examples=("def emit():\n    return 'ready'\n", "def callback(_event):\n    return 'ready'\n"),
     exclusions=("Positional callback slots, decorated contracts, inherited methods, stubs, and generated source.",),
@@ -95,7 +95,7 @@ def _case_id(case: EvaluationCase) -> str:
             Language.PYTHON,
             "def emit(*, _email=None):\n    return 'ready'\n",
             ExpectedOutcome.MATCH,
-            PurePosixPath("tests/test_sink.py"),
+            relative_path("tests/test_sink.py"),
         ),
         EvaluationCase("used-keyword", Language.PYTHON, "def emit(*, _email=None):\n    return _email\n"),
         EvaluationCase("removed-keyword", Language.PYTHON, "def emit():\n    return 'ready'\n"),
@@ -197,13 +197,13 @@ def _case_id(case: EvaluationCase) -> str:
             "generated-path",
             Language.PYTHON,
             "def emit(*, _email=None):\n    return 'ready'\n",
-            path=PurePosixPath("generated/client.py"),
+            path=relative_path("generated/client.py"),
         ),
         EvaluationCase(
             "vendor-path",
             Language.PYTHON,
             "def emit(*, _email=None):\n    return 'ready'\n",
-            path=PurePosixPath("vendor/client.py"),
+            path=relative_path("vendor/client.py"),
         ),
         EvaluationCase(
             "generated-header",
@@ -235,12 +235,14 @@ def test_labeled_cases(case: EvaluationCase) -> None:
 
 @pytest.mark.parametrize(
     "example",
-    NoUnusedUnderscoredKeywordParameter.public_examples(),
-    ids=[example.example_id for example in NoUnusedUnderscoredKeywordParameter.public_examples()],
+    tuple(NoUnusedUnderscoredKeywordParameter.public_examples().values()),
+    ids=tuple(NoUnusedUnderscoredKeywordParameter.public_examples()),
 )
 def test_documentation_examples(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(NoUnusedUnderscoredKeywordParameter().check(Path(focus.path), focus.source)) == example.expected_count
+    assert (
+        len(NoUnusedUnderscoredKeywordParameter().check(Path(example.focus_path), example.focus_source))
+        == example.expected_count
+    )
 
 
 def test_reports_each_parameter_once_in_declaration_order() -> None:

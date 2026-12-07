@@ -16,10 +16,9 @@ if TYPE_CHECKING:
 _PUBLIC_EXAMPLES = ExcessiveCommentary.public_examples()
 
 
-@pytest.mark.parametrize("example", _PUBLIC_EXAMPLES, ids=tuple(e.example_id for e in _PUBLIC_EXAMPLES))
+@pytest.mark.parametrize("example", tuple(_PUBLIC_EXAMPLES.values()), ids=tuple(_PUBLIC_EXAMPLES))
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(ExcessiveCommentary().check(Path(focus.path), focus.source)) == example.expected_count
+    assert len(ExcessiveCommentary().check(Path(example.focus_path), example.focus_source)) == example.expected_count
 
 
 def test_original_activation_rationale_is_not_mechanically_proven_noise_requires_a_concise_contract() -> None:

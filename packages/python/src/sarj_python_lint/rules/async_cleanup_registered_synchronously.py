@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -42,28 +40,24 @@ class AsyncCleanupRegisteredSynchronously(Rule):
             "Coroutine-function assignment aliases must remain unmutated and unescaped; attribute inspection, containers, returned functions and unknown helper arguments abstain. Direct calls and proven stack registrations remain supported.",
             "Visible namespace APIs, frame/module introspection, code mutation and bound attribute setters invalidate the file's provenance proof.",
         ),
-        examples=(
-            RuleExample(
-                example_id="dropped-cleanup",
+        examples={
+            "dropped-cleanup": RuleExample(
                 title="Synchronous callbacks do not await cleanup",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/resources.py", _BAD),),
-                focus_path=PurePosixPath("app/resources.py"),
+                files={"app/resources.py": _BAD},
+                focus_path="app/resources.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="awaited-cleanup",
+            "awaited-cleanup": RuleExample(
                 title="Register cleanup with the async API",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python("app/resources.py", _BAD.replace("stack.callback", "stack.push_async_callback")),
-                ),
-                focus_path=PurePosixPath("app/resources.py"),
+                files={"app/resources.py": _BAD.replace("stack.callback", "stack.push_async_callback")},
+                focus_path="app/resources.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

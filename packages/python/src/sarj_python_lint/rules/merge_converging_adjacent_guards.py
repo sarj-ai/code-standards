@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 import itertools
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -43,26 +41,24 @@ class MergeConvergingAdjacentGuards(Rule):
             "Only sibling if statements without else branches whose bodies are AST-identical and end in return, raise, continue or break are compared; elif chains belong to Ruff SIM114.",
             "Guards with comments anywhere in the run and generated sources are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="repeated-guard-exit",
+        examples={
+            "repeated-guard-exit": RuleExample(
                 title="Adjacent guards return the same value",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/service.py", _BAD),),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": _BAD},
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="one-guard",
+            "one-guard": RuleExample(
                 title="One guard owns the shared exit",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/service.py", _GOOD),),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": _GOOD},
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

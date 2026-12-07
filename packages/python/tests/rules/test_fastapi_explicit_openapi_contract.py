@@ -42,22 +42,21 @@ def outer():
     assert "fastapi" not in vars(context)
 
 
-@pytest.mark.parametrize("example", _PUBLIC_EXAMPLES, ids=tuple(e.example_id for e in _PUBLIC_EXAMPLES))
+@pytest.mark.parametrize("example", tuple(_PUBLIC_EXAMPLES.values()), ids=tuple(_PUBLIC_EXAMPLES))
 def test_deep_annotation_preserves_openapi_contract_examples(example: RuleExample) -> None:
     annotation = " | ".join(["str"] * 3001 + ["None"])
-    source = f"{example.focus_file.source}\nclass AnnotationCarrier:\n    payload: {annotation}\n"
+    source = f"{example.focus_source}\nclass AnnotationCarrier:\n    payload: {annotation}\n"
     assert len(_check(source, str(example.focus_path))) == example.expected_count
 
 
 @pytest.mark.parametrize(
     "example",
-    _PUBLIC_EXAMPLES,
-    ids=tuple(example.example_id for example in _PUBLIC_EXAMPLES),
+    tuple(_PUBLIC_EXAMPLES.values()),
+    ids=tuple(_PUBLIC_EXAMPLES),
 )
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    focus = example.focus_file
 
-    findings = FastapiExplicitOpenapiContract().check(Path(focus.path), focus.source)
+    findings = FastapiExplicitOpenapiContract().check(Path(example.focus_path), example.focus_source)
 
     assert len(findings) == example.expected_count
 

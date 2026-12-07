@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 import re
 import tokenize
 from typing import TYPE_CHECKING, ClassVar, override
@@ -9,7 +8,6 @@ from sarj_python_lint.rule_base import (
     AutofixPolicy,
     ColumnEncoding,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -50,53 +48,44 @@ class TestPhaseLabelComment(Rule):
             "Trailing comments and comments inside bracketed expressions are excluded.",
             "Comments containing words beyond the bounded phase-label grammar are preserved.",
         ),
-        examples=(
-            RuleExample(
-                example_id="bare-test-phase-comments",
+        examples={
+            "bare-test-phase-comments": RuleExample(
                 title="Bare Arrange, Act, and Assert labels",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_widget.py",
-                        "def test_widget():\n"
-                        "    # Arrange\n"
-                        "    widget = make_widget()\n"
-                        "    # Act\n"
-                        "    result = widget.run()\n"
-                        "    # Assert\n"
-                        "    assert result.ok\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_widget.py"),
+                files={
+                    "tests/test_widget.py": "def test_widget():\n"
+                    "    # Arrange\n"
+                    "    widget = make_widget()\n"
+                    "    # Act\n"
+                    "    result = widget.run()\n"
+                    "    # Assert\n"
+                    "    assert result.ok\n"
+                },
+                focus_path="tests/test_widget.py",
                 expected_count=3,
                 public=True,
             ),
-            RuleExample(
-                example_id="explanatory-comment",
+            "explanatory-comment": RuleExample(
                 title="Comment explains a consequence",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_widget.py",
-                        "def test_widget():\n"
-                        "    # A stale token here would authorize the wrong tenant.\n"
-                        "    assert request_is_rejected()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_widget.py"),
+                files={
+                    "tests/test_widget.py": "def test_widget():\n"
+                    "    # A stale token here would authorize the wrong tenant.\n"
+                    "    assert request_is_rejected()\n"
+                },
+                focus_path="tests/test_widget.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="safe-autofix-subset",
+            "safe-autofix-subset": RuleExample(
                 title="A proven subset has a convergent automatic fix",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("tests/test_service.py", ("# Arrange\nvalue = 1\n")),),
-                fixed_files=(ExampleFile.python("tests/test_service.py", ("\nvalue = 1\n")),),
-                focus_path=PurePosixPath("tests/test_service.py"),
+                files={"tests/test_service.py": "# Arrange\nvalue = 1\n"},
+                fixed_files={"tests/test_service.py": "\nvalue = 1\n"},
+                focus_path="tests/test_service.py",
                 expected_count=1,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

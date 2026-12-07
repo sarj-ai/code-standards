@@ -321,10 +321,9 @@ class Detail(BaseModel):
     )
 
 
-@pytest.mark.parametrize("example", RequirePydanticOrdinalLowerBound.public_examples())
+@pytest.mark.parametrize("example", tuple(RequirePydanticOrdinalLowerBound.public_examples().values()))
 def test_public_examples(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(_check(focus.source, str(focus.path))) == example.expected_count
+    assert len(_check(example.focus_source, str(example.focus_path))) == example.expected_count
 
 
 @pytest.mark.parametrize(

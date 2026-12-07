@@ -126,6 +126,6 @@ def test_next_scan_observes_new_codegen_marker(tmp_path: Path) -> None:
     assert analyze([NoNominalRebrand.id], [client]) == []
 
 
-@pytest.mark.parametrize("example", NoNominalRebrand.public_examples())
+@pytest.mark.parametrize("example", tuple(NoNominalRebrand.public_examples().values()))
 def test_public_examples(example: RuleExample) -> None:
-    assert len(NoNominalRebrand().check(Path(example.focus_path), example.focus_file.source)) == example.expected_count
+    assert len(NoNominalRebrand().check(Path(example.focus_path), example.focus_source)) == example.expected_count

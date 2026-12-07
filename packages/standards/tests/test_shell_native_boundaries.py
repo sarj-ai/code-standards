@@ -9,7 +9,7 @@ from sarj_standards.libs.diagnostics import Completion, TrustMode
 from sarj_standards.libs.linting import shell_format, textlint
 from sarj_standards.libs.linting.devops_tools import checked_tool
 from sarj_standards.libs.linting.external import analyze_external
-from sarj_standards.libs.rules import EvaluationCase, ExpectedOutcome, Language, RuleProblem
+from sarj_standards.libs.rules import EvaluationCase, ExpectedOutcome, Language, RuleProblem, problem_key
 
 
 if TYPE_CHECKING:
@@ -17,10 +17,10 @@ if TYPE_CHECKING:
 
 
 PROBLEM = RuleProblem(
-    key="shell-native-dialect-boundaries",
+    key=problem_key("shell-native-dialect-boundaries"),
     summary="Supported shell source contracts must reach the correct native parser.",
     harm="Bats and Bash sources are skipped or rejected while upstream analyzers accept them.",
-    languages=frozenset({Language.SHELL}),
+    languages=(Language.SHELL,),
     bad_examples=("#!/opt/tools/bin/bash\nprintf '%s' $1\n", "@test 'example' {\necho ok\n}\n"),
     good_examples=("#!/bin/bash\nprintf '%s' \"$1\"\n",),
     exclusions=("Foreign and unproven shebangs", "Directives after code or inside other directive values"),

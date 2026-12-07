@@ -2,14 +2,12 @@ from __future__ import annotations
 
 import ast
 from collections import Counter
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, ClassVar, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -74,65 +72,46 @@ class DefectXfailRequiresExplicitStrict(Rule):
             "Repository-level strict_xfail / xfail_strict configuration is intentionally not consulted: defect pins remain locally explicit.",
             "Default pytest test_/Test collection names are recognized; repositories with custom collection patterns may need a local suppression.",
         ),
-        examples=(
-            RuleExample(
-                example_id="non-strict-defect-pin",
+        examples={
+            "non-strict-defect-pin": RuleExample(
                 title="Unexpected pass does not fail the suite",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_api.py",
-                        'import pytest\n\n@pytest.mark.xfail(reason="BUG: wrong status code")\ndef test_status():\n    assert response_status() == 200\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_api.py"),
+                files={
+                    "tests/test_api.py": 'import pytest\n\n@pytest.mark.xfail(reason="BUG: wrong status code")\ndef test_status():\n    assert response_status() == 200\n'
+                },
+                focus_path="tests/test_api.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="strict-defect-pin",
+            "strict-defect-pin": RuleExample(
                 title="Unexpected pass fails the suite",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_api.py",
-                        'import pytest\n\n@pytest.mark.xfail(reason="BUG: wrong status code", strict=True)\ndef test_status():\n    assert response_status() == 200\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_api.py"),
+                files={
+                    "tests/test_api.py": 'import pytest\n\n@pytest.mark.xfail(reason="BUG: wrong status code", strict=True)\ndef test_status():\n    assert response_status() == 200\n'
+                },
+                focus_path="tests/test_api.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="safe-autofix-subset",
+            "safe-autofix-subset": RuleExample(
                 title="A proven subset has a convergent automatic fix",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_service.py",
-                        (
-                            "import pytest\n"
-                            "@pytest.mark.xfail(reason='BUG: wrong output')\n"
-                            "def test_output():\n"
-                            "    assert result() == 1\n"
-                        ),
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "tests/test_service.py",
-                        (
-                            "import pytest\n"
-                            "@pytest.mark.xfail(reason='BUG: wrong output', strict=True)\n"
-                            "def test_output():\n"
-                            "    assert result() == 1\n"
-                        ),
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_service.py"),
+                files={
+                    "tests/test_service.py": "import pytest\n"
+                    "@pytest.mark.xfail(reason='BUG: wrong output')\n"
+                    "def test_output():\n"
+                    "    assert result() == 1\n"
+                },
+                fixed_files={
+                    "tests/test_service.py": "import pytest\n"
+                    "@pytest.mark.xfail(reason='BUG: wrong output', strict=True)\n"
+                    "def test_output():\n"
+                    "    assert result() == 1\n"
+                },
+                focus_path="tests/test_service.py",
                 expected_count=1,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

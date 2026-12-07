@@ -2,8 +2,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from pathlib import Path
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from sarj_rule_contracts import RuleDocumentation
 
@@ -16,6 +15,11 @@ from sarj_standards.libs.rules import (
     RuleId,
     RuleSpec,
 )
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -55,9 +59,9 @@ class RuleMeta(RuleDocumentation):
         return self.summary
 
     @property
-    def public_examples(self) -> tuple[RuleExample, ...]:
+    def public_examples(self) -> Mapping[str, RuleExample]:
         """Return only examples explicitly reviewed for public documentation."""
-        return tuple(example for example in self.examples if example.public)
+        return {example_id: example for example_id, example in self.examples.items() if example.public}
 
     def native_spec(self, rule_id: str) -> RuleSpec:
         return RuleSpec(

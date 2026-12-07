@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, Self, override
 
 from sarj_python_lint.rule_base import (
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -129,79 +127,63 @@ class MockWithoutSpec(Rule):
             "Mocks used only for their built-in assertion API, import-loader `sys.modules` stubs, and untouched constructor placeholders are excluded.",
             "Unknown `new_callable=` factories are treated as concrete replacements; known Mock subclasses still require a spec.",
         ),
-        examples=(
-            RuleExample(
-                example_id="mock-without-contract",
+        examples={
+            "mock-without-contract": RuleExample(
                 title="Mock accepts any attribute",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_service.py",
-                        "from unittest.mock import Mock\n\ndef test_service():\n    client = Mock()\n    client.send()  # A typo or removed method still passes.\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_service.py"),
+                files={
+                    "tests/test_service.py": "from unittest.mock import Mock\n\ndef test_service():\n    client = Mock()\n    client.send()  # A typo or removed method still passes.\n"
+                },
+                focus_path="tests/test_service.py",
                 expected_count=1,
                 public=True,
                 scenario="constructor",
             ),
-            RuleExample(
-                example_id="mock-with-spec",
+            "mock-with-spec": RuleExample(
                 title="Autospecced mock follows attributes and signatures",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_service.py",
-                        "from unittest.mock import create_autospec\n\n"
-                        "def test_service():\n"
-                        "    client = create_autospec(Client, instance=True, spec_set=True)\n"
-                        "    client.send()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_service.py"),
+                files={
+                    "tests/test_service.py": "from unittest.mock import create_autospec\n\n"
+                    "def test_service():\n"
+                    "    client = create_autospec(Client, instance=True, spec_set=True)\n"
+                    "    client.send()\n"
+                },
+                focus_path="tests/test_service.py",
                 expected_count=0,
                 public=True,
                 scenario="constructor",
             ),
-            RuleExample(
-                example_id="patch-without-contract",
+            "patch-without-contract": RuleExample(
                 title="Patch generates an unrestricted replacement",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_service.py",
-                        "from unittest.mock import patch\n\n"
-                        "def test_service():\n"
-                        '    with patch("app.client.Client.send") as send:\n'
-                        "        run_service()\n"
-                        "        send.assert_called_once()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_service.py"),
+                files={
+                    "tests/test_service.py": "from unittest.mock import patch\n\n"
+                    "def test_service():\n"
+                    '    with patch("app.client.Client.send") as send:\n'
+                    "        run_service()\n"
+                    "        send.assert_called_once()\n"
+                },
+                focus_path="tests/test_service.py",
                 expected_count=1,
                 public=True,
                 scenario="patch",
             ),
-            RuleExample(
-                example_id="patch-with-autospec",
+            "patch-with-autospec": RuleExample(
                 title="Patch preserves the callable contract",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_service.py",
-                        "from unittest.mock import patch\n\n"
-                        "def test_service():\n"
-                        '    with patch("app.client.Client.send", autospec=True) as send:\n'
-                        "        run_service()\n"
-                        "        send.assert_called_once()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_service.py"),
+                files={
+                    "tests/test_service.py": "from unittest.mock import patch\n\n"
+                    "def test_service():\n"
+                    '    with patch("app.client.Client.send", autospec=True) as send:\n'
+                    "        run_service()\n"
+                    "        send.assert_called_once()\n"
+                },
+                focus_path="tests/test_service.py",
                 expected_count=0,
                 public=True,
                 scenario="patch",
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

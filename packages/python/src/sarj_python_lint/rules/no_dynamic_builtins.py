@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -62,67 +60,50 @@ class NoDynamicBuiltins(Rule):
             "Unshadowed builtin references and simple builtins-module aliases are reported, including tests, module probes and dunder probes.",
             "Locally shadowed names and unrelated methods are accepted. Arbitrary dictionary/reflection lookups and complex rebinding are not reconstructed.",
         ),
-        examples=(
-            RuleExample(
-                example_id="dynamic-field",
+        examples={
+            "dynamic-field": RuleExample(
                 title="A string field name hides the object contract",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service/reader.py", "def read(value, field):\n    return getattr(value, field, None)\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("service/reader.py"),
+                files={"service/reader.py": "def read(value, field):\n    return getattr(value, field, None)\n"},
+                focus_path="service/reader.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="declared-field",
+            "declared-field": RuleExample(
                 title="A declared field makes the contract explicit",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service/reader.py",
-                        "from dataclasses import dataclass\n\n@dataclass(frozen=True)\nclass User:\n    name: str\n\ndef read(value: User) -> str:\n    return value.name\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service/reader.py"),
+                files={
+                    "service/reader.py": "from dataclasses import dataclass\n\n@dataclass(frozen=True)\nclass User:\n    name: str\n\ndef read(value: User) -> str:\n    return value.name\n"
+                },
+                focus_path="service/reader.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="hasattr-probe",
+            "hasattr-probe": RuleExample(
                 scenario="hasattr",
                 title="A hasattr probe hides a loose type",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service/agent.py",
-                        "def model_name(settings: object) -> str:\n"
-                        "    return settings.model if hasattr(settings, 'model') else 'default'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service/agent.py"),
+                files={
+                    "service/agent.py": "def model_name(settings: object) -> str:\n"
+                    "    return settings.model if hasattr(settings, 'model') else 'default'\n"
+                },
+                focus_path="service/agent.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="typed-access",
+            "typed-access": RuleExample(
                 scenario="hasattr",
                 title="A typed parameter states which attributes exist",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service/agent.py",
-                        "from dataclasses import dataclass\n\n@dataclass\nclass LLMSettings:\n    model: str\n\n"
-                        "def model_name(settings: LLMSettings) -> str:\n    return settings.model\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("service/agent.py"),
+                files={
+                    "service/agent.py": "from dataclasses import dataclass\n\n@dataclass\nclass LLMSettings:\n    model: str\n\n"
+                    "def model_name(settings: LLMSettings) -> str:\n    return settings.model\n"
+                },
+                focus_path="service/agent.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

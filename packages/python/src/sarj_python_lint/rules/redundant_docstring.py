@@ -2,14 +2,12 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
 import re
 from typing import TYPE_CHECKING, ClassVar, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -27,6 +25,8 @@ from sarj_python_lint.rules._docstrings import (
 
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from sarj_python_lint._file_context import PythonFileContext
 
 
@@ -64,66 +64,47 @@ class RedundantDocstring(Rule):
             "Every non-grammatical Unicode word or number must already occur in the function name, parameters, or annotations; multi-parameter prose must include a distinguishing word from every parameter.",
             "ERROR is limited to exact ordered function-name restatements with grammatical filler and an optional terminal period; directional punctuation, reordered words and broader stem-set matches retain WARNING.",
         ),
-        examples=(
-            RuleExample(
-                example_id="safe-private-autofix-subset",
+        examples={
+            "safe-private-autofix-subset": RuleExample(
                 title="Unescaped private helper keeps its behavioral contract",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        (
-                            "def outer(value):\n"
-                            "    def _normalize(item):\n"
-                            '        """Normalize."""\n'
-                            "        return item\n"
-                            "    return _normalize(value)\n"
-                        ),
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        (
-                            "def outer(value):\n"
-                            "    def _normalize(item):\n"
-                            "        return item\n"
-                            "    return _normalize(value)\n"
-                        ),
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "def outer(value):\n"
+                    "    def _normalize(item):\n"
+                    '        """Normalize."""\n'
+                    "        return item\n"
+                    "    return _normalize(value)\n"
+                },
+                fixed_files={
+                    "app/service.py": "def outer(value):\n"
+                    "    def _normalize(item):\n"
+                    "        return item\n"
+                    "    return _normalize(value)\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
             ),
-            RuleExample(
-                example_id="signature-restatement",
+            "signature-restatement": RuleExample(
                 title="Function docstring only repeats its declaration",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service.py",
-                        'def update_message(message_id: str):\n    """Update the message."""\n    return None\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("service.py"),
+                files={
+                    "service.py": 'def update_message(message_id: str):\n    """Update the message."""\n    return None\n'
+                },
+                focus_path="service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="behavioral-docstring",
+            "behavioral-docstring": RuleExample(
                 title="Function docstring adds an atomicity guarantee",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "service.py",
-                        'def update_message(message_id: str):\n    """Replace any existing draft atomically."""\n    return None\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("service.py"),
+                files={
+                    "service.py": 'def update_message(message_id: str):\n    """Replace any existing draft atomically."""\n    return None\n'
+                },
+                focus_path="service.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

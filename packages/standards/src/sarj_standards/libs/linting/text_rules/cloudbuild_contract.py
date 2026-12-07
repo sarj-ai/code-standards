@@ -1,19 +1,21 @@
 from __future__ import annotations
 
-from pathlib import Path, PurePosixPath
-from typing import final, override
+from typing import TYPE_CHECKING, final, override
 
 from sarj_standards.libs.linting.cloudbuild import check_cloudbuild
 from sarj_standards.libs.linting.text_rule_base import Finding, Rule, RuleMeta
 from sarj_standards.libs.rules.contracts import (
     AutofixPolicy,
     DefaultLevel,
-    ExampleFile,
     ExpectedOutcome,
     Language,
     RuleCategory,
     RuleExample,
 )
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 @final
@@ -41,54 +43,31 @@ class CloudBuildContract(Rule):
             "YAML aliases retain executable use-site locations, including inherited mappings and aliased argument lists; shared anchor data is not treated as an execution site.",
             "Malformed or duplicate-key configuration raises a parser error instead of a suppressible rule finding; JSON also rejects non-finite numbers and YAML-only syntax.",
         ),
-        examples=(
-            RuleExample(
-                example_id="repeated-start-sentinel",
+        examples={
+            "repeated-start-sentinel": RuleExample(
                 title="Repeated start sentinel has one unambiguous dependency",
                 outcome=ExpectedOutcome.MATCH,
-                files=(
-                    ExampleFile(
-                        path=PurePosixPath("cloudbuild.yaml"),
-                        source="steps:\n- name: builder\n  waitFor: [\n    '-',\n    '-'\n  ]\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("cloudbuild.yaml"),
+                files={"cloudbuild.yaml": "steps:\n- name: builder\n  waitFor: [\n    '-',\n    '-'\n  ]\n"},
+                focus_path="cloudbuild.yaml",
                 expected_count=2,
-                fixed_files=(
-                    ExampleFile(
-                        path=PurePosixPath("cloudbuild.yaml"),
-                        source="steps:\n- name: builder\n  waitFor: [\n    '-'\n    \n  ]\n",
-                    ),
-                ),
+                fixed_files={"cloudbuild.yaml": "steps:\n- name: builder\n  waitFor: [\n    '-'\n    \n  ]\n"},
                 public=False,
             ),
-            RuleExample(
-                example_id="repeated-json-start-sentinel",
+            "repeated-json-start-sentinel": RuleExample(
                 title="A strict JSON build retains its authored start sentinel",
                 outcome=ExpectedOutcome.MATCH,
-                files=(
-                    ExampleFile(
-                        path=PurePosixPath("cloudbuild.json"),
-                        source='{"steps": [{"name": "builder", "waitFor": [\n  "-",\n  "-"\n]}]}\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("cloudbuild.json"),
+                files={"cloudbuild.json": '{"steps": [{"name": "builder", "waitFor": [\n  "-",\n  "-"\n]}]}\n'},
+                focus_path="cloudbuild.json",
                 expected_count=2,
-                fixed_files=(
-                    ExampleFile(
-                        path=PurePosixPath("cloudbuild.json"),
-                        source='{"steps": [{"name": "builder", "waitFor": [\n  "-"\n  \n]}]}\n',
-                    ),
-                ),
+                fixed_files={"cloudbuild.json": '{"steps": [{"name": "builder", "waitFor": [\n  "-"\n  \n]}]}\n'},
                 public=False,
             ),
-            *(
-                RuleExample(
-                    example_id=example_id,
+            **{
+                example_id: RuleExample(
                     title=title,
                     outcome=outcome,
-                    files=(ExampleFile(path=PurePosixPath("build.yaml"), source=source),),
-                    focus_path=PurePosixPath("build.yaml"),
+                    files={"build.yaml": source},
+                    focus_path="build.yaml",
                     expected_count=count,
                     public=True,
                     scenario=scenario,
@@ -127,8 +106,8 @@ class CloudBuildContract(Rule):
                         "cloudbuild-alias-location",
                     ),
                 )
-            ),
-        ),
+            },
+        },
     )
 
     @override

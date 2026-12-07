@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -41,72 +39,56 @@ class NoPydanticValidationOptOut(Rule):
             "Checks lax validate_call configuration and TypeAdapter defaults for known coercive built-in and standard library schemas. Strict direct uses and equivalent JSON-only uses of simple string schemas are accepted.",
             "Checks explicit strict=False on native validation methods of source-proven models and adapters, including models imported directly from local source. Dynamic configuration, indirect method aliases, generated files, and tests are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="lax-field",
+        examples={
+            "lax-field": RuleExample(
                 title="A field can opt out of strict model validation",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from pydantic import BaseModel, Field\n\n"
-                        "class RetryPolicy(BaseModel, strict=True):\n    attempts: int = Field(strict=False)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from pydantic import BaseModel, Field\n\n"
+                    "class RetryPolicy(BaseModel, strict=True):\n    attempts: int = Field(strict=False)\n"
+                },
+                focus_path="app/models.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="inherits-field-strictness",
+            "inherits-field-strictness": RuleExample(
                 title="The field inherits the model's strict validation",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from pydantic import BaseModel\n\n"
-                        "class RetryPolicy(BaseModel, strict=True):\n    attempts: int\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from pydantic import BaseModel\n\n"
+                    "class RetryPolicy(BaseModel, strict=True):\n    attempts: int\n"
+                },
+                focus_path="app/models.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="lax-adapter-call",
+            "lax-adapter-call": RuleExample(
                 scenario="adapter-validation",
                 title="An adapter uses lax validation by default",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from pydantic import TypeAdapter\n\n"
-                        "def parse_attempt(value: str | int) -> int:\n"
-                        "    return TypeAdapter(int).validate_python(value)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from pydantic import TypeAdapter\n\n"
+                    "def parse_attempt(value: str | int) -> int:\n"
+                    "    return TypeAdapter(int).validate_python(value)\n"
+                },
+                focus_path="app/models.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="strict-adapter-call",
+            "strict-adapter-call": RuleExample(
                 scenario="adapter-validation",
                 title="An adapter can require strict validation at the call",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/models.py",
-                        "from pydantic import TypeAdapter\n\n"
-                        "def parse_attempt(value: str | int) -> int:\n"
-                        "    return TypeAdapter(int).validate_python(value, strict=True)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/models.py"),
+                files={
+                    "app/models.py": "from pydantic import TypeAdapter\n\n"
+                    "def parse_attempt(value: str | int) -> int:\n"
+                    "    return TypeAdapter(int).validate_python(value, strict=True)\n"
+                },
+                focus_path="app/models.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

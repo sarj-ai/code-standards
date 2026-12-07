@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -83,26 +81,24 @@ class StoreMethodRepeatsEntity(Rule):
             ),
             "Renaming changes callers across the project; there is no automatic fix.",
         ),
-        examples=(
-            RuleExample(
-                example_id="store-method-repeats-entity",
+        examples={
+            "store-method-repeats-entity": RuleExample(
                 title="Store methods repeat the store's entity",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/invoice_line_store.py", _BAD),),
-                focus_path=PurePosixPath("app/invoice_line_store.py"),
+                files={"app/invoice_line_store.py": _BAD},
+                focus_path="app/invoice_line_store.py",
                 expected_count=2,
                 public=True,
             ),
-            RuleExample(
-                example_id="store-method-names-verb-and-qualifier",
+            "store-method-names-verb-and-qualifier": RuleExample(
                 title="Store methods name the verb and qualifier only",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/invoice_line_store.py", _GOOD),),
-                focus_path=PurePosixPath("app/invoice_line_store.py"),
+                files={"app/invoice_line_store.py": _GOOD},
+                focus_path="app/invoice_line_store.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

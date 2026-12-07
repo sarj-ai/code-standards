@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Literal, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -77,64 +75,53 @@ class PreferOutcomeVariants(ProjectRule):
             "Separate variants, independent last-error telemetry, scalar numeric uncertainty, mandatory error context, class metadata, tests and generated files are excluded. Exact-code suppressions are respected.",
             "Source-proven validator dependencies retain SARJ510 as their stronger owner when both rules are enabled. This rule does not change existing SARJ510 errors or automatically migrate constructors, persistence or partial progress.",
         ),
-        examples=(
-            RuleExample(
-                example_id="raw-result-union",
+        examples={
+            "raw-result-union": RuleExample(
                 scenario="nominal-result",
                 title="A result uses bare bytes and None for two outcomes",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/reader.py", _RAW_RESULT),),
-                focus_path=PurePosixPath("app/reader.py"),
+                files={"app/reader.py": _RAW_RESULT},
+                focus_path="app/reader.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="nominal-result-union",
+            "nominal-result-union": RuleExample(
                 scenario="nominal-result",
                 title="A chunk, end of stream and failure each have a distinct type",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/reader.py", _NAMED_RESULT),),
-                focus_path=PurePosixPath("app/reader.py"),
+                files={"app/reader.py": _NAMED_RESULT},
+                focus_path="app/reader.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="nullable-outcome-record",
+            "nullable-outcome-record": RuleExample(
                 title="A job status holds a nullable result beside a nullable error",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/models.py", _JOB_STATUS),),
-                focus_path=PurePosixPath("app/models.py"),
+                files={"app/models.py": _JOB_STATUS},
+                focus_path="app/models.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="imported-record-base",
+            "imported-record-base": RuleExample(
                 title="A subclass of a record imported from another project module pairs a status with a nullable failure",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python("app/__init__.py", "__all__: list[str] = []\n"),
-                    ExampleFile.python(
-                        "app/voices.py",
-                        "from pydantic import BaseModel\n\n\nclass Voice(BaseModel):\n    voice_id: str\n",
-                    ),
-                    ExampleFile.python(
-                        "app/listing.py",
-                        "from app.voices import Voice\n\n\nclass VoiceListItem(Voice):\n    status: str\n    failure_reason: str | None\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/listing.py"),
+                files={
+                    "app/__init__.py": "__all__: list[str] = []\n",
+                    "app/voices.py": "from pydantic import BaseModel\n\n\nclass Voice(BaseModel):\n    voice_id: str\n",
+                    "app/listing.py": "from app.voices import Voice\n\n\nclass VoiceListItem(Voice):\n    status: str\n    failure_reason: str | None\n",
+                },
+                focus_path="app/listing.py",
                 expected_count=1,
             ),
-            RuleExample(
-                example_id="separate-outcome-variants",
+            "separate-outcome-variants": RuleExample(
                 title="Success and failure variants carry non-null payloads under one Result alias",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/models.py", _JOB_RESULT),),
-                focus_path=PurePosixPath("app/models.py"),
+                files={"app/models.py": _JOB_RESULT},
+                focus_path="app/models.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

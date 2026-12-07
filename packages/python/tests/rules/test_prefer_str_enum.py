@@ -26,10 +26,9 @@ def _check(source: str, path: str = "<t>.py") -> list[Diagnostic]:
 _PUBLIC_EXAMPLES = PreferStrEnum.public_examples()
 
 
-@pytest.mark.parametrize("example", _PUBLIC_EXAMPLES, ids=tuple(e.example_id for e in _PUBLIC_EXAMPLES))
+@pytest.mark.parametrize("example", tuple(_PUBLIC_EXAMPLES.values()), ids=tuple(_PUBLIC_EXAMPLES))
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(PreferStrEnum().check(Path(focus.path), focus.source)) == example.expected_count
+    assert len(PreferStrEnum().check(Path(example.focus_path), example.focus_source)) == example.expected_count
 
 
 @pytest.mark.parametrize(
@@ -2233,11 +2232,9 @@ def run_card_action(action: str) -> None:
 
 @pytest.mark.parametrize(("match_gap", "case_gap"), [(" ", "\t"), ("\t", " "), ("\t", "\t")])
 def test_rejecting_match_accepts_native_keyword_whitespace(match_gap: str, case_gap: str) -> None:
-    example = next(item for item in _PUBLIC_EXAMPLES if item.example_id == "rejecting-string-dispatch")
-    source = example.focus_file.source.replace("match kind", f"match{match_gap}kind").replace(
-        "case ", f"case{case_gap}"
-    )
-    assert ast.dump(ast.parse(source)) == ast.dump(ast.parse(example.focus_file.source))
+    example = _PUBLIC_EXAMPLES["rejecting-string-dispatch"]
+    source = example.focus_source.replace("match kind", f"match{match_gap}kind").replace("case ", f"case{case_gap}")
+    assert ast.dump(ast.parse(source)) == ast.dump(ast.parse(example.focus_source))
     [diagnostic] = _check(source, "app/render.py")
     assert (diagnostic.code, diagnostic.line, diagnostic.col) == ("SARJ006", 2, 5)
 

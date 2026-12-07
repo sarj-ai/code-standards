@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -9,7 +8,6 @@ from sarj_sql_lint.rule_base import (
     POSTGRES_IDENTIFIER_PART,
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -66,64 +64,48 @@ class IndexConcurrently(Rule):
             "Mixed qualified/unqualified references with the same relation name remain potentially fresh; search_path is not resolved. UTF-8 names use ASCII-only unquoted case folding; escaped Unicode identifiers and server-side name truncation are not resolved.",
             "Conditional creation and transaction boundaries are not re-evaluated by the same-file exemption.",
         ),
-        examples=(
-            RuleExample(
-                example_id="blocking-index-build",
+        examples={
+            "blocking-index-build": RuleExample(
                 title="Blocking index build on an existing table",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/002_email_index.sql", "CREATE INDEX users_email_idx ON users(email);\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/002_email_index.sql"),
+                files={"migrations/002_email_index.sql": "CREATE INDEX users_email_idx ON users(email);\n"},
+                focus_path="migrations/002_email_index.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="concurrent-index-build",
+            "concurrent-index-build": RuleExample(
                 title="Concurrent index build",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/002_email_index.sql", "CREATE INDEX CONCURRENTLY users_email_idx ON users(email);\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/002_email_index.sql"),
+                files={
+                    "migrations/002_email_index.sql": "CREATE INDEX CONCURRENTLY users_email_idx ON users(email);\n"
+                },
+                focus_path="migrations/002_email_index.sql",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="scalar-dollar-data",
+            "scalar-dollar-data": RuleExample(
                 title="SQL keywords inside scalar dollar data are not executed",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_data.sql",
-                        "SELECT $data$CREATE INDEX orders_idx ON orders(id);$data$;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_data.sql"),
+                files={
+                    "supabase/migrations/001_data.sql": "SELECT $data$CREATE INDEX orders_idx ON orders(id);$data$;\n"
+                },
+                focus_path="supabase/migrations/001_data.sql",
                 expected_count=0,
                 public=True,
                 scenario="dollar-quoted-sql",
             ),
-            RuleExample(
-                example_id="executable-dollar-body",
+            "executable-dollar-body": RuleExample(
                 title="Executable dollar-quoted migration SQL remains checked",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_body.sql",
-                        "DO $$ BEGIN CREATE INDEX orders_idx ON orders(id); END $$;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_body.sql"),
+                files={
+                    "supabase/migrations/001_body.sql": "DO $$ BEGIN CREATE INDEX orders_idx ON orders(id); END $$;\n"
+                },
+                focus_path="supabase/migrations/001_body.sql",
                 expected_count=1,
                 public=True,
                 scenario="dollar-quoted-sql",
             ),
-        ),
+        },
     )
     description = documentation.summary
 

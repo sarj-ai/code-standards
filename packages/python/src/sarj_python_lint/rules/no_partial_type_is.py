@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -74,85 +72,66 @@ class NoPartialTypeIs(Rule):
             "Visible shadowing, wildcard imports and namespace mutation abstain conservatively. There is no autofix because changing TypeIs affects both branches at callers.",
             "Repeated top-level function definition names are excluded because overloads can expose a more constrained public input than the implementation annotation.",
         ),
-        examples=(
-            RuleExample(
-                example_id="positive-is-not-all-integers",
+        examples={
+            "positive-is-not-all-integers": RuleExample(
                 title="Zero is still an integer in the false branch",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/guards.py", _BAD),),
-                focus_path=PurePosixPath("app/guards.py"),
+                files={"app/guards.py": _BAD},
+                focus_path="app/guards.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="partial-type-guard",
+            "partial-type-guard": RuleExample(
                 title="TypeGuard permits an intentional partial predicate",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/guards.py", _GOOD),),
-                focus_path=PurePosixPath("app/guards.py"),
+                files={"app/guards.py": _GOOD},
+                focus_path="app/guards.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="declared-literal-rejected",
+            "declared-literal-rejected": RuleExample(
                 scenario="string-literal-domain",
                 title="Every declared literal belongs to the TypeIs target",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/guards.py",
-                        "from typing import Literal, TypeIs\ndef is_selected(value: str) -> TypeIs[Literal['red', 'blue']]:\n    return value == 'red'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/guards.py"),
+                files={
+                    "app/guards.py": "from typing import Literal, TypeIs\ndef is_selected(value: str) -> TypeIs[Literal['red', 'blue']]:\n    return value == 'red'\n"
+                },
+                focus_path="app/guards.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="total-literal-equality",
+            "total-literal-equality": RuleExample(
                 scenario="string-literal-domain",
                 title="Equality recognizes every member of a singleton target",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/guards.py",
-                        "from typing import Literal, TypeIs\ndef is_selected(value: str) -> TypeIs[Literal['red']]:\n    return value == 'red'\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/guards.py"),
+                files={
+                    "app/guards.py": "from typing import Literal, TypeIs\ndef is_selected(value: str) -> TypeIs[Literal['red']]:\n    return value == 'red'\n"
+                },
+                focus_path="app/guards.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="truthiness-is-not-text-membership",
+            "truthiness-is-not-text-membership": RuleExample(
                 scenario="truthiness-value-filter",
                 title="Truthiness can accept integers and reject the empty string",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/guards.py",
-                        "from typing import TypeIs\ndef is_text(value: object) -> TypeIs[str]:\n    return bool(value)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/guards.py"),
+                files={
+                    "app/guards.py": "from typing import TypeIs\ndef is_text(value: object) -> TypeIs[str]:\n    return bool(value)\n"
+                },
+                focus_path="app/guards.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="truthiness-bool-value-filter",
+            "truthiness-bool-value-filter": RuleExample(
                 scenario="truthiness-value-filter",
                 title="A value filter can return an ordinary bool",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/guards.py", "def is_truthy(value: object) -> bool:\n    return bool(value)\n"
-                    ),
-                ),
-                focus_path=PurePosixPath("app/guards.py"),
+                files={"app/guards.py": "def is_truthy(value: object) -> bool:\n    return bool(value)\n"},
+                focus_path="app/guards.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

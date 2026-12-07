@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from bisect import bisect_right
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_sql_lint._postgres_ctas import mask_copy_input
@@ -9,7 +8,6 @@ from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -75,100 +73,73 @@ class AddConstraintRequiresNotValid(Rule):
             "Migration sections, executing table or materialized-view creation, extensions, and existing-table column rewrites revoke earlier empty-table proofs. Relation-resolution settings revoke unqualified proofs while preserving explicit schema identity; nonexecuting DDL retains them.",
             "Validation transactions are not inferred; the diagnostic explains that VALIDATE CONSTRAINT belongs in a later committed migration or transaction.",
         ),
-        examples=(
-            RuleExample(
-                example_id="quoted-lowercase-fresh-table",
+        examples={
+            "quoted-lowercase-fresh-table": RuleExample(
                 title="Quoted lowercase names retain the fresh empty-table exemption",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_boundary.sql",
-                        'CREATE TABLE "users" (age integer);\nALTER TABLE users ADD CHECK (age >= 18);\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_boundary.sql"),
+                files={
+                    "supabase/migrations/001_boundary.sql": 'CREATE TABLE "users" (age integer);\nALTER TABLE users ADD CHECK (age >= 18);\n'
+                },
+                focus_path="supabase/migrations/001_boundary.sql",
                 expected_count=0,
                 public=True,
                 scenario="semantic-boundary",
             ),
-            RuleExample(
-                example_id="quoted-mixed-case-distinct-table",
+            "quoted-mixed-case-distinct-table": RuleExample(
                 title="A mixed-case quoted name does not exempt a different existing table",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_boundary.sql",
-                        'CREATE TABLE "Users" (age integer);\nALTER TABLE users ADD CHECK (age >= 18);\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_boundary.sql"),
+                files={
+                    "supabase/migrations/001_boundary.sql": 'CREATE TABLE "Users" (age integer);\nALTER TABLE users ADD CHECK (age >= 18);\n'
+                },
+                focus_path="supabase/migrations/001_boundary.sql",
                 expected_count=1,
                 public=True,
                 scenario="semantic-boundary",
             ),
-            RuleExample(
-                example_id="validating-check-constraint",
+            "validating-check-constraint": RuleExample(
                 title="Constraint validated while it is added",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_age.sql",
-                        "ALTER TABLE public.users ADD CONSTRAINT check_age CHECK (age >= 18);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_age.sql"),
+                files={
+                    "supabase/migrations/001_age.sql": "ALTER TABLE public.users ADD CONSTRAINT check_age CHECK (age >= 18);\n"
+                },
+                focus_path="supabase/migrations/001_age.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="deferred-check-validation",
+            "deferred-check-validation": RuleExample(
                 title="Constraint validation is deferred to a later migration",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_age.sql",
-                        "ALTER TABLE public.users ADD CONSTRAINT check_age CHECK (age >= 18) NOT VALID;\n",
-                    ),
-                    ExampleFile.sql(
-                        "supabase/migrations/002_validate_age.sql",
-                        "ALTER TABLE public.users VALIDATE CONSTRAINT check_age;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_age.sql"),
+                files={
+                    "supabase/migrations/001_age.sql": "ALTER TABLE public.users ADD CONSTRAINT check_age CHECK (age >= 18) NOT VALID;\n",
+                    "supabase/migrations/002_validate_age.sql": "ALTER TABLE public.users VALIDATE CONSTRAINT check_age;\n",
+                },
+                focus_path="supabase/migrations/001_age.sql",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="renamed-existing-relation-reuses-fresh-name",
+            "renamed-existing-relation-reuses-fresh-name": RuleExample(
                 title="An existing relation cannot inherit a former fresh spelling",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_renamed.sql",
-                        "CREATE TABLE scratch (id bigint);\nALTER TABLE scratch RENAME TO scratch_empty;\nALTER TABLE old_existing RENAME TO scratch;\nALTER TABLE scratch ADD CONSTRAINT positive_id CHECK (id > 0);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_renamed.sql"),
+                files={
+                    "supabase/migrations/001_renamed.sql": "CREATE TABLE scratch (id bigint);\nALTER TABLE scratch RENAME TO scratch_empty;\nALTER TABLE old_existing RENAME TO scratch;\nALTER TABLE scratch ADD CONSTRAINT positive_id CHECK (id > 0);\n"
+                },
+                focus_path="supabase/migrations/001_renamed.sql",
                 expected_count=1,
                 public=True,
                 scenario="relation-rename-ownership",
             ),
-            RuleExample(
-                example_id="renamed-existing-relation-defers-validation",
+            "renamed-existing-relation-defers-validation": RuleExample(
                 title="A reused relation name safely defers constraint validation",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_renamed.sql",
-                        "CREATE TABLE scratch (id bigint);\nALTER TABLE scratch RENAME TO scratch_empty;\nALTER TABLE old_existing RENAME TO scratch;\nALTER TABLE scratch ADD CONSTRAINT positive_id CHECK (id > 0) NOT VALID;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_renamed.sql"),
+                files={
+                    "supabase/migrations/001_renamed.sql": "CREATE TABLE scratch (id bigint);\nALTER TABLE scratch RENAME TO scratch_empty;\nALTER TABLE old_existing RENAME TO scratch;\nALTER TABLE scratch ADD CONSTRAINT positive_id CHECK (id > 0) NOT VALID;\n"
+                },
+                focus_path="supabase/migrations/001_renamed.sql",
                 expected_count=0,
                 public=True,
                 scenario="relation-rename-ownership",
             ),
-        ),
+        },
     )
     description = documentation.summary
 
@@ -236,19 +207,16 @@ def _update_fresh_table_proof(tokens: list[Token], fresh_tables: set[TableKey]) 
         fresh_tables.intersection_update({table for table in fresh_tables if len(table) > 1})
     if _revokes_freshness(tokens, fresh_tables):
         fresh_tables.clear()
-    created = fresh_create_table(tokens)
-    if created is not None:
+    if (created := fresh_create_table(tokens)) is not None:
         fresh_tables.add(created)
         return
-    altered = alter_table(tokens)
-    if altered is not None:
+    if (altered := alter_table(tokens)) is not None:
         table, _, can_attach_existing_rows, renamed_to = altered
         _update_fresh_tables_after_alter(
             fresh_tables, table, renamed_to=renamed_to, can_attach_existing_rows=can_attach_existing_rows
         )
         return
-    dropped = drop_table(tokens)
-    if dropped is not None:
+    if (dropped := drop_table(tokens)) is not None:
         fresh_tables.discard(dropped)
         return
     if tokens[0].text.upper() not in _SAFE_BETWEEN_CREATE_AND_ALTER and not resolution_setting:

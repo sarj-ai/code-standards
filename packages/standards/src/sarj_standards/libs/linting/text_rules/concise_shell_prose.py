@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from operator import itemgetter
-from pathlib import Path, PurePosixPath
 import re
 from typing import TYPE_CHECKING, Literal, final, override
 
@@ -10,11 +9,12 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from sarj_standards.libs.linting.shell_ast import parse_shell
 from sarj_standards.libs.linting.text_rule_base import Finding, Rule, RuleMeta
-from sarj_standards.libs.rules import DefaultLevel, ExampleFile, ExpectedOutcome, Language, RuleCategory, RuleExample
+from sarj_standards.libs.rules import DefaultLevel, ExpectedOutcome, Language, RuleCategory, RuleExample
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from pathlib import Path
 
 
 _COMMENT_LINES = 2
@@ -94,8 +94,8 @@ class _HelpText:
     line: int
 
 
-def _example(source: str) -> tuple[ExampleFile, ...]:
-    return (ExampleFile(path=PurePosixPath("app.sh"), source=source),)
+def _example(source: str) -> dict[str, str]:
+    return {"app.sh": source}
 
 
 @final
@@ -115,52 +115,48 @@ class ConciseShellProse(Rule):
             "Help heredocs require a literal --help/-h equality test and an argument-free cat writing to stdout in its then branch. Other redirects/consumers, dynamic words and shadowed cat abstain. Delimiter names do not establish documentation intent.",
             "No automatic deletion: help is observable output. Exact-code justified suppressions must be actual shell comments on the diagnostic line or preceding line; help findings anchor the cat command so the output need not change. The explicit prose budget is a style policy, not proof that every long constraint is incorrect.",
         ),
-        examples=(
-            RuleExample(
-                example_id="long-comments",
+        examples={
+            "long-comments": RuleExample(
                 scenario="comments",
                 title="An ordinary comment wall is rejected",
                 outcome=ExpectedOutcome.MATCH,
                 files=_example("# First explanation.\n# More explanation.\n# Yet more explanation.\nrun\n"),
-                focus_path=PurePosixPath("app.sh"),
+                focus_path="app.sh",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="short-constraint",
+            "short-constraint": RuleExample(
                 scenario="comments",
                 title="A concise hidden constraint remains local",
                 outcome=ExpectedOutcome.NO_MATCH,
                 files=_example("# The remote token expires before this lock can be retried.\nrun\n"),
-                focus_path=PurePosixPath("app.sh"),
+                focus_path="app.sh",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="help-runbook",
+            "help-runbook": RuleExample(
                 scenario="help",
                 title="A help branch is not a runbook",
                 outcome=ExpectedOutcome.MATCH,
                 files=_example(
                     "if [[ ${1:-} == --help ]]; then\ncat <<'DOC'\nUsage: app\nConfigure the account.\nPrepare the workspace.\nRead the deployment runbook.\nDOC\nfi\n"
                 ),
-                focus_path=PurePosixPath("app.sh"),
+                focus_path="app.sh",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="configuration-data",
+            "configuration-data": RuleExample(
                 scenario="help",
                 title="Configuration heredocs are data",
                 outcome=ExpectedOutcome.NO_MATCH,
                 files=_example(
                     "cat >settings.ini <<'DATA'\n[service]\nname = 'worker'\nmode = 'safe'\nregion = 'west'\nDATA\n"
                 ),
-                focus_path=PurePosixPath("app.sh"),
+                focus_path="app.sh",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
 
     @override

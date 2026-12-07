@@ -1,9 +1,9 @@
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import textwrap
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
+from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, relative_path
 
 from sarj_python_lint.rules.prefer_native_string_check import PreferNativeStringCheck
 from sarj_python_lint.rules.require_pydantic_for_external_json import RequirePydanticForExternalJson
@@ -25,7 +25,7 @@ JSON_OUTPUT_CASES = tuple(
         language=Language.PYTHON,
         source=_JSON_IMPORTS + source,
         expected=expected,
-        path=PurePosixPath("app/responses.py"),
+        path=relative_path("app/responses.py"),
     )
     for case_id, source, expected in (
         ("helper_return", f"def response_content(errors, body):\n    return {_JSON_CALL}", ExpectedOutcome.MATCH),
@@ -456,11 +456,11 @@ def test_generated_and_vendor_sources_are_excluded(path: str) -> None:
 
 @pytest.mark.parametrize(
     "example",
-    PreferNativeStringCheck.public_examples(),
-    ids=tuple(example.example_id for example in PreferNativeStringCheck.public_examples()),
+    tuple(PreferNativeStringCheck.public_examples().values()),
+    ids=tuple(PreferNativeStringCheck.public_examples()),
 )
 def test_public_examples(example: RuleExample) -> None:
-    assert len(_check(example.focus_file.source, str(example.focus_path))) == example.expected_count
+    assert len(_check(example.focus_source, str(example.focus_path))) == example.expected_count
 
 
 def test_findings_are_stable_and_located_at_validation_call() -> None:

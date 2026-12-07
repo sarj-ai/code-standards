@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, TypeGuard, final
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -55,134 +53,99 @@ class UnusedTestFactoryOption(Rule):
             "Same-name declarations elsewhere in the file conservatively exclude a helper. Advisory findings retain their customization contract for review.",
             "Callable findings describe known callers in this file; cross-module and dynamic callers are not inferred. Retain intentional extension points with a reasoned exception, preserving definition-time default capture.",
         ),
-        examples=(
-            RuleExample(
-                example_id="safe-private-nested-autofix",
+        examples={
+            "safe-private-nested-autofix": RuleExample(
                 title="A closed nested factory keeps its singleton directly in construction",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_widget.py",
-                        "def test_widgets():\n    def _make_widget(*, enabled=True):\n        return dict(enabled=enabled)\n    _make_widget()\n    _make_widget(enabled=True)\n",
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "tests/test_widget.py",
-                        "def test_widgets():\n    def _make_widget():\n        return dict(enabled=True)\n    _make_widget()\n    _make_widget()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_widget.py"),
+                files={
+                    "tests/test_widget.py": "def test_widgets():\n    def _make_widget(*, enabled=True):\n        return dict(enabled=enabled)\n    _make_widget()\n    _make_widget(enabled=True)\n"
+                },
+                fixed_files={
+                    "tests/test_widget.py": "def test_widgets():\n    def _make_widget():\n        return dict(enabled=True)\n    _make_widget()\n    _make_widget()\n"
+                },
+                focus_path="tests/test_widget.py",
                 expected_count=1,
                 public=False,
             ),
-            RuleExample(
-                example_id="module-invariant-singleton-option",
+            "module-invariant-singleton-option": RuleExample(
                 title="A private test helper's callers never vary a singleton option",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_widget.py",
-                        "def _widget(*, enabled=True):\n    return Widget(enabled=enabled)\n_widget()\n_widget(enabled=True)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_widget.py"),
+                files={
+                    "tests/test_widget.py": "def _widget(*, enabled=True):\n    return Widget(enabled=enabled)\n_widget()\n_widget(enabled=True)\n"
+                },
+                focus_path="tests/test_widget.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="module-invariant-option",
+            "module-invariant-option": RuleExample(
                 scenario="module-literal",
                 title="A private shared helper's callers never vary the option",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_widget.py",
-                        "def _widget(*, size=3):\n    return Widget(size=size)\n_widget()\n_widget(size=3)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_widget.py"),
+                files={
+                    "tests/test_widget.py": "def _widget(*, size=3):\n    return Widget(size=size)\n_widget()\n_widget(size=3)\n"
+                },
+                focus_path="tests/test_widget.py",
                 expected_count=1,
                 public=False,
             ),
-            RuleExample(
-                example_id="module-varied-option",
+            "module-varied-option": RuleExample(
                 scenario="module-literal",
                 title="A known caller exercises a distinct scenario value",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_widget.py",
-                        "def _widget(*, size=3):\n    return Widget(size=size)\n_widget()\n_widget(size=4)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_widget.py"),
+                files={
+                    "tests/test_widget.py": "def _widget(*, size=3):\n    return Widget(size=size)\n_widget()\n_widget(size=4)\n"
+                },
+                focus_path="tests/test_widget.py",
                 expected_count=0,
                 public=False,
             ),
-            RuleExample(
-                example_id="invariant-size-option",
+            "invariant-size-option": RuleExample(
                 title="Repeated calls never vary the option",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_widget.py",
-                        "def test_widgets():\n    def _make_widget(*, size=3):\n        return Widget(size=size)\n    _make_widget()\n    _make_widget(size=3)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_widget.py"),
+                files={
+                    "tests/test_widget.py": "def test_widgets():\n    def _make_widget(*, size=3):\n        return Widget(size=size)\n    _make_widget()\n    _make_widget(size=3)\n"
+                },
+                focus_path="tests/test_widget.py",
                 expected_count=1,
                 public=False,
             ),
-            RuleExample(
-                example_id="unused-local-callable-option",
+            "unused-local-callable-option": RuleExample(
                 scenario="callable-default",
                 title="Known callers do not replace a stable local dependency",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_widget.py",
-                        "def _read():\n    return 'ready'\n"
-                        "def _make_widget(*, read=_read):\n    return Widget(read=read)\n"
-                        "_make_widget()\n_make_widget()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_widget.py"),
+                files={
+                    "tests/test_widget.py": "def _read():\n    return 'ready'\n"
+                    "def _make_widget(*, read=_read):\n    return Widget(read=read)\n"
+                    "_make_widget()\n_make_widget()\n"
+                },
+                focus_path="tests/test_widget.py",
                 expected_count=1,
                 public=False,
             ),
-            RuleExample(
-                example_id="exercised-local-callable-option",
+            "exercised-local-callable-option": RuleExample(
                 scenario="callable-default",
                 title="An explicit callback preserves the dependency contract",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_widget.py",
-                        "def _read():\n    return 'ready'\n"
-                        "def _make_widget(*, read=_read):\n    return Widget(read=read)\n"
-                        "_make_widget()\n_make_widget(read=_read)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_widget.py"),
+                files={
+                    "tests/test_widget.py": "def _read():\n    return 'ready'\n"
+                    "def _make_widget(*, read=_read):\n    return Widget(read=read)\n"
+                    "_make_widget()\n_make_widget(read=_read)\n"
+                },
+                focus_path="tests/test_widget.py",
                 expected_count=0,
                 public=False,
             ),
-            RuleExample(
-                example_id="exercised-size-option",
+            "exercised-size-option": RuleExample(
                 title="Keep customization that a caller exercises",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_widget.py",
-                        "def test_widgets():\n    def _make_widget(*, size=3):\n        return Widget(size=size)\n    _make_widget()\n    _make_widget(size=4)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_widget.py"),
+                files={
+                    "tests/test_widget.py": "def test_widgets():\n    def _make_widget(*, size=3):\n        return Widget(size=size)\n    _make_widget()\n    _make_widget(size=4)\n"
+                },
+                focus_path="tests/test_widget.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

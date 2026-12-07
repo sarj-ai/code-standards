@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -44,75 +42,51 @@ class RequireExplicitContractImplementation(ProjectRule):
             "Structural Protocols, dynamic factories, containers, casts, unresolved or multiple owned ABC ancestry, and third-party implementations are excluded.",
             "Contracts with virtual registration, subclass/instance hooks, custom metaclasses or decorators, escaped class values, or dynamic namespaces are excluded. Consumer constructors must have one effective direct declaration; implementation constructors, __new__, class-creation hooks, custom descriptors and unknown ancestry are excluded throughout the hierarchy.",
         ),
-        examples=(
-            RuleExample(
-                example_id="nominal-abc-fake-at-injection",
+        examples={
+            "nominal-abc-fake-at-injection": RuleExample(
                 title="A fake is supplied without inheriting its nominal ABC",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python("app/__init__.py", "# package\n"),
-                    ExampleFile.python(
-                        "app/consumer.py",
-                        "from abc import ABC, abstractmethod\nclass Publisher(ABC):\n    @abstractmethod\n    def publish(self) -> None: ...\nclass Consumer:\n    def __init__(self, publisher: Publisher) -> None:\n        self.publisher = publisher\n",
-                    ),
-                    ExampleFile.python("app/fake.py", "class FakePublisher:\n    def publish(self) -> None: ...\n"),
-                    ExampleFile.python(
-                        "app/usage.py",
-                        "from app.consumer import Consumer\nfrom app.fake import FakePublisher\ndef setup() -> None:\n    Consumer(publisher=FakePublisher())\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/usage.py"),
+                files={
+                    "app/__init__.py": "# package\n",
+                    "app/consumer.py": "from abc import ABC, abstractmethod\nclass Publisher(ABC):\n    @abstractmethod\n    def publish(self) -> None: ...\nclass Consumer:\n    def __init__(self, publisher: Publisher) -> None:\n        self.publisher = publisher\n",
+                    "app/fake.py": "class FakePublisher:\n    def publish(self) -> None: ...\n",
+                    "app/usage.py": "from app.consumer import Consumer\nfrom app.fake import FakePublisher\ndef setup() -> None:\n    Consumer(publisher=FakePublisher())\n",
+                },
+                focus_path="app/usage.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="explicit-fake-at-injection",
+            "explicit-fake-at-injection": RuleExample(
                 title="The fake declares the actual contract",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python("app/__init__.py", "# package\n"),
-                    ExampleFile.python(
-                        "app/consumer.py",
-                        "from abc import ABC, abstractmethod\nclass Publisher(ABC):\n    @abstractmethod\n    def publish(self) -> None: ...\nclass Consumer:\n    def __init__(self, publisher: Publisher) -> None:\n        self.publisher = publisher\n",
-                    ),
-                    ExampleFile.python(
-                        "app/fake.py",
-                        "from app.consumer import Publisher\nclass FakePublisher(Publisher):\n    def publish(self) -> None: ...\n",
-                    ),
-                    ExampleFile.python(
-                        "app/usage.py",
-                        "from app.consumer import Consumer\nfrom app.fake import FakePublisher\ndef setup() -> None:\n    Consumer(publisher=FakePublisher())\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/usage.py"),
+                files={
+                    "app/__init__.py": "# package\n",
+                    "app/consumer.py": "from abc import ABC, abstractmethod\nclass Publisher(ABC):\n    @abstractmethod\n    def publish(self) -> None: ...\nclass Consumer:\n    def __init__(self, publisher: Publisher) -> None:\n        self.publisher = publisher\n",
+                    "app/fake.py": "from app.consumer import Publisher\nclass FakePublisher(Publisher):\n    def publish(self) -> None: ...\n",
+                    "app/usage.py": "from app.consumer import Consumer\nfrom app.fake import FakePublisher\ndef setup() -> None:\n    Consumer(publisher=FakePublisher())\n",
+                },
+                focus_path="app/usage.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="structural-protocol-at-injection",
+            "structural-protocol-at-injection": RuleExample(
                 title="A structurally compatible fake need not inherit a Protocol",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python("app/__init__.py", "# package\n"),
-                    ExampleFile.python(
-                        "app/consumer.py",
-                        "from typing import Protocol\nclass Publisher(Protocol):\n"
-                        "    def publish(self) -> None: ...\nclass Consumer:\n"
-                        "    def __init__(self, publisher: Publisher) -> None:\n"
-                        "        self.publisher = publisher\n",
-                    ),
-                    ExampleFile.python("app/fake.py", "class FakePublisher:\n    def publish(self) -> None: ...\n"),
-                    ExampleFile.python(
-                        "app/usage.py",
-                        "from app.consumer import Consumer\nfrom app.fake import FakePublisher\n"
-                        "def setup() -> None:\n    Consumer(publisher=FakePublisher())\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/usage.py"),
+                files={
+                    "app/__init__.py": "# package\n",
+                    "app/consumer.py": "from typing import Protocol\nclass Publisher(Protocol):\n"
+                    "    def publish(self) -> None: ...\nclass Consumer:\n"
+                    "    def __init__(self, publisher: Publisher) -> None:\n"
+                    "        self.publisher = publisher\n",
+                    "app/fake.py": "class FakePublisher:\n    def publish(self) -> None: ...\n",
+                    "app/usage.py": "from app.consumer import Consumer\nfrom app.fake import FakePublisher\n"
+                    "def setup() -> None:\n    Consumer(publisher=FakePublisher())\n",
+                },
+                focus_path="app/usage.py",
                 expected_count=0,
                 public=False,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

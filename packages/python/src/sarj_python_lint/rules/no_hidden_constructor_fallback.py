@@ -4,13 +4,12 @@ import ast
 from collections import Counter
 from dataclasses import dataclass, field
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, final, override
 
 from sarj_python_lint._source import read_python_source, symbol_prefilter_source
 from sarj_python_lint.rule_base import (
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -108,61 +107,47 @@ class NoHiddenConstructorFallback(Rule):
             "Provider instance, class, import and reexport names require one stable module binding. Reassignments, captures, global writers, wildcard imports and unknown class decorators conservatively exclude settings provenance; annotation-only declarations, read-only globals and stable typing final/runtime_checkable decorators remain valid.",
             "Tests, generated files, migrations, descriptors, library environment fallbacks, and unconstructed classes are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="ambient-settings-fallback",
+        examples={
+            "ambient-settings-fallback": RuleExample(
                 title="Constructor reads an implicit default from settings",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python("pyproject.toml", "[project]\nname = 'example'\nversion = '0.1.0'\n"),
-                    ExampleFile.python("app/__init__.py", "\n"),
-                    ExampleFile.python(
-                        "app/config.py",
-                        "from pydantic_settings import BaseSettings\n"
-                        "class Settings(BaseSettings):\n"
-                        "    MODEL: str = 'model'\n"
-                        "settings = Settings()\n",
-                    ),
-                    ExampleFile.python(
-                        "app/service.py",
-                        "from app.config import settings\n\n"
-                        "class Generator:\n"
-                        "    def __init__(self, *, model: str | None = None) -> None:\n"
-                        "        self.model = model or settings.MODEL\n\n"
-                        "generator = Generator(model='explicit')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "pyproject.toml": "[project]\nname = 'example'\nversion = '0.1.0'\n",
+                    "app/__init__.py": "\n",
+                    "app/config.py": "from pydantic_settings import BaseSettings\n"
+                    "class Settings(BaseSettings):\n"
+                    "    MODEL: str = 'model'\n"
+                    "settings = Settings()\n",
+                    "app/service.py": "from app.config import settings\n\n"
+                    "class Generator:\n"
+                    "    def __init__(self, *, model: str | None = None) -> None:\n"
+                    "        self.model = model or settings.MODEL\n\n"
+                    "generator = Generator(model='explicit')\n",
+                },
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="explicit-constructor-dependency",
+            "explicit-constructor-dependency": RuleExample(
                 title="Constructor requires its dependency",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python("pyproject.toml", "[project]\nname = 'example'\nversion = '0.1.0'\n"),
-                    ExampleFile.python("app/__init__.py", "\n"),
-                    ExampleFile.python(
-                        "app/config.py",
-                        "from pydantic_settings import BaseSettings\n"
-                        "class Settings(BaseSettings):\n"
-                        "    MODEL: str = 'model'\n"
-                        "settings = Settings()\n",
-                    ),
-                    ExampleFile.python(
-                        "app/service.py",
-                        "class Generator:\n"
-                        "    def __init__(self, *, model: str) -> None:\n"
-                        "        self.model = model\n\n"
-                        "generator = Generator(model='explicit')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "pyproject.toml": "[project]\nname = 'example'\nversion = '0.1.0'\n",
+                    "app/__init__.py": "\n",
+                    "app/config.py": "from pydantic_settings import BaseSettings\n"
+                    "class Settings(BaseSettings):\n"
+                    "    MODEL: str = 'model'\n"
+                    "settings = Settings()\n",
+                    "app/service.py": "class Generator:\n"
+                    "    def __init__(self, *, model: str) -> None:\n"
+                    "        self.model = model\n\n"
+                    "generator = Generator(model='explicit')\n",
+                },
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

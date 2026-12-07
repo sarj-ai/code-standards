@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -43,26 +41,24 @@ class PreferDefaultdict(Rule):
             "Returned dictionaries, indexing, get/membership probes, aliases, captures, rebinding and opaque escapes abstain because defaultdict can change missing-key and concrete-type behavior. Nonempty defaults, custom mappings, grouping outside loops and loop else suites remain allowed.",
             "One finding is emitted per local accumulator. Cardinality and repeated-key frequency are not inferred; this is an organization grouping policy rather than a guaranteed speedup. Tests remain in scope; generated or malformed sources are excluded. No automatic rewrite changes mapping behavior.",
         ),
-        examples=(
-            RuleExample(
-                example_id="list-grouping",
+        examples={
+            "list-grouping": RuleExample(
                 title="A loop repeats the list default",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/group.py", _BAD),),
-                focus_path=PurePosixPath("app/group.py"),
+                files={"app/group.py": _BAD},
+                focus_path="app/group.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="declared-list-factory",
+            "declared-list-factory": RuleExample(
                 title="The accumulator declares one list factory",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/group.py", _GOOD),),
-                focus_path=PurePosixPath("app/group.py"),
+                files={"app/group.py": _GOOD},
+                focus_path="app/group.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

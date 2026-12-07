@@ -3,7 +3,6 @@ from __future__ import annotations
 from bisect import bisect_right
 from dataclasses import dataclass
 from itertools import starmap
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, Self, final, override
 
@@ -14,7 +13,6 @@ from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -105,40 +103,32 @@ class RequireFkOnDelete(Rule):
             ),
             "The rule records that a choice was made; it cannot judge whether the stated action is the right one.",
         ),
-        examples=(
-            RuleExample(
-                example_id="implicit-delete-action",
+        examples={
+            "implicit-delete-action": RuleExample(
                 title="Foreign key without a delete action",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/002_order_line.sql",
-                        "-- migrate:up\n"
-                        "ALTER TABLE order_line ADD CONSTRAINT order_line_order_fk\n"
-                        "    FOREIGN KEY (order_id) REFERENCES purchase_order (id) NOT VALID;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/002_order_line.sql"),
+                files={
+                    "migrations/002_order_line.sql": "-- migrate:up\n"
+                    "ALTER TABLE order_line ADD CONSTRAINT order_line_order_fk\n"
+                    "    FOREIGN KEY (order_id) REFERENCES purchase_order (id) NOT VALID;\n"
+                },
+                focus_path="migrations/002_order_line.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="explicit-delete-action",
+            "explicit-delete-action": RuleExample(
                 title="Foreign key with a stated delete action",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/002_order_line.sql",
-                        "-- migrate:up\n"
-                        "ALTER TABLE order_line ADD CONSTRAINT order_line_order_fk\n"
-                        "    FOREIGN KEY (order_id) REFERENCES purchase_order (id) ON DELETE CASCADE NOT VALID;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/002_order_line.sql"),
+                files={
+                    "migrations/002_order_line.sql": "-- migrate:up\n"
+                    "ALTER TABLE order_line ADD CONSTRAINT order_line_order_fk\n"
+                    "    FOREIGN KEY (order_id) REFERENCES purchase_order (id) ON DELETE CASCADE NOT VALID;\n"
+                },
+                focus_path="migrations/002_order_line.sql",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

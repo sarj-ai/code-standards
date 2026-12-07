@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
@@ -9,7 +8,6 @@ from sarj_sql_lint._postgres_ctas import mask_copy_input
 from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -171,88 +169,74 @@ class NoCommentCruft(Rule):
             "Directives, lists, durable references, and concrete operational constraints are excluded line by line; broader semantic judgment remains in review.",
             "The shared SQL scanner recognizes `--` and `/* ... */` comments; MySQL `#` comments are outside this rule.",
         ),
-        examples=(
-            RuleExample(
-                example_id="commented-statement",
+        examples={
+            "commented-statement": RuleExample(
                 title="Disabled SQL statement",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.sql("migrations/001.sql", "-- DROP TABLE legacy_events;\nSELECT 1;\n"),),
-                fixed_files=(ExampleFile.sql("migrations/001.sql", "\nSELECT 1;\n"),),
-                focus_path=PurePosixPath("migrations/001.sql"),
+                files={"migrations/001.sql": "-- DROP TABLE legacy_events;\nSELECT 1;\n"},
+                fixed_files={"migrations/001.sql": "\nSELECT 1;\n"},
+                focus_path="migrations/001.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="rollback-instruction",
+            "rollback-instruction": RuleExample(
                 title="Owned rollback instruction records an operational constraint",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql("migrations/001.sql", "-- Roll back by restoring snapshot OPS-812.\nSELECT 1;\n"),
-                ),
-                focus_path=PurePosixPath("migrations/001.sql"),
+                files={"migrations/001.sql": "-- Roll back by restoring snapshot OPS-812.\nSELECT 1;\n"},
+                focus_path="migrations/001.sql",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="disabled-sql-narration",
+            "disabled-sql-narration": RuleExample(
                 scenario="disabled-sql-narration",
                 title="A long run consists entirely of disabled SQL declarations",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.sql("migrations/001.sql", _DISABLED_SQL_EXAMPLE),),
-                fixed_files=(ExampleFile.sql("migrations/001.sql", "\n\n\n\n\n"),),
-                focus_path=PurePosixPath("migrations/001.sql"),
+                files={"migrations/001.sql": _DISABLED_SQL_EXAMPLE},
+                fixed_files={"migrations/001.sql": "\n\n\n\n\n"},
+                focus_path="migrations/001.sql",
                 expected_count=2,
                 public=True,
             ),
-            RuleExample(
-                example_id="executable-sql-without-narration",
+            "executable-sql-without-narration": RuleExample(
                 scenario="disabled-sql-narration",
                 title="Executable declarations do not narrate disabled source",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.sql("migrations/001.sql", _DISABLED_SQL_EXAMPLE.replace("-- ", "")),),
-                focus_path=PurePosixPath("migrations/001.sql"),
+                files={"migrations/001.sql": _DISABLED_SQL_EXAMPLE.replace("-- ", "")},
+                focus_path="migrations/001.sql",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="ddl-narration",
+            "ddl-narration": RuleExample(
                 scenario="ddl-narration",
                 title="Migration comments narrate the table declarations",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/001.sql",
-                        "-- Create the custom_integration table used by the application.\n"
-                        "-- The table stores each configured integration for an organization.\n"
-                        "-- The next statement defines its identifier and display name.\n"
-                        "-- The final statement creates those columns in the database.\n"
-                        "CREATE TABLE IF NOT EXISTS integration (id BIGINT PRIMARY KEY, name TEXT);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/001.sql"),
+                files={
+                    "migrations/001.sql": "-- Create the custom_integration table used by the application.\n"
+                    "-- The table stores each configured integration for an organization.\n"
+                    "-- The next statement defines its identifier and display name.\n"
+                    "-- The final statement creates those columns in the database.\n"
+                    "CREATE TABLE IF NOT EXISTS integration (id BIGINT PRIMARY KEY, name TEXT);\n"
+                },
+                focus_path="migrations/001.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="rollback-constraint",
+            "rollback-constraint": RuleExample(
                 scenario="ddl-narration",
                 title="Concrete operational constraints remain local",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "migrations/001.sql",
-                        "-- Backfill no more than 1000 rows per transaction.\n"
-                        "-- Keep lock_timeout at 3 seconds while API-812 writes continuously.\n"
-                        "-- Wait for replica lag to return below 500 ms before the next batch.\n"
-                        "-- Roll back by dropping the new index concurrently.\n"
-                        "SET lock_timeout = '3s';\nSELECT 1;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("migrations/001.sql"),
+                files={
+                    "migrations/001.sql": "-- Backfill no more than 1000 rows per transaction.\n"
+                    "-- Keep lock_timeout at 3 seconds while API-812 writes continuously.\n"
+                    "-- Wait for replica lag to return below 500 ms before the next batch.\n"
+                    "-- Roll back by dropping the new index concurrently.\n"
+                    "SET lock_timeout = '3s';\nSELECT 1;\n"
+                },
+                focus_path="migrations/001.sql",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

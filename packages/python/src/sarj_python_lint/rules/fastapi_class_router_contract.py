@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -16,7 +14,6 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import unqualified_name as flat_name
-from sarj_python_lint.rules._fastapi import FastapiIndex, Route
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -26,6 +23,7 @@ if TYPE_CHECKING:
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._ast_index import NodeIndex
+    from sarj_python_lint.rules._fastapi import FastapiIndex, Route
 
 
 _NON_JSON_RESPONSES = frozenset(
@@ -60,63 +58,50 @@ class FastapiClassRouterContract(Rule):
             "Unpacked metadata or an explicit unresolved status cannot prove a JSON response; receiver ownership remains checked while response-model inference abstains.",
             "Response classes require unshadowed native import provenance; direct provider writes/escapes, custom classes, and unresolved defaults disable JSON-model inference.",
         ),
-        examples=(
-            RuleExample(
-                example_id="module-router",
+        examples={
+            "module-router": RuleExample(
                 title="A module owns an unscoped router",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/routes.py", "from fastapi import APIRouter\nrouter = APIRouter()\n"),),
-                focus_path=PurePosixPath("app/routes.py"),
+                files={"app/routes.py": "from fastapi import APIRouter\nrouter = APIRouter()\n"},
+                focus_path="app/routes.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="direct-app-route",
+            "direct-app-route": RuleExample(
                 title="An application declares an HTTP handler directly",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/routes.py",
-                        "from fastapi import FastAPI\napp = FastAPI()\n"
-                        "@app.get('/items', response_model=ItemsResponse)\n"
-                        "def items() -> ItemsResponse:\n    return ItemsResponse(items=[])\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/routes.py"),
+                files={
+                    "app/routes.py": "from fastapi import FastAPI\napp = FastAPI()\n"
+                    "@app.get('/items', response_model=ItemsResponse)\n"
+                    "def items() -> ItemsResponse:\n    return ItemsResponse(items=[])\n"
+                },
+                focus_path="app/routes.py",
                 expected_count=1,
                 public=True,
                 scenario="application-composition",
             ),
-            RuleExample(
-                example_id="app-router-composition",
+            "app-router-composition": RuleExample(
                 title="An application includes a class-owned router",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/routes.py",
-                        "from fastapi import FastAPI\napp = FastAPI()\napp.include_router(ItemRouter(service).build())\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/routes.py"),
+                files={
+                    "app/routes.py": "from fastapi import FastAPI\napp = FastAPI()\napp.include_router(ItemRouter(service).build())\n"
+                },
+                focus_path="app/routes.py",
                 expected_count=0,
                 public=True,
                 scenario="application-composition",
             ),
-            RuleExample(
-                example_id="class-router",
+            "class-router": RuleExample(
                 title="A class builds and returns its router",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/routes.py",
-                        "from fastapi import APIRouter\nclass ItemRouter:\n    def __init__(self, service: Service) -> None:\n        self._service = service\n    def build(self) -> APIRouter:\n        router = APIRouter()\n        return router\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/routes.py"),
+                files={
+                    "app/routes.py": "from fastapi import APIRouter\nclass ItemRouter:\n    def __init__(self, service: Service) -> None:\n        self._service = service\n    def build(self) -> APIRouter:\n        router = APIRouter()\n        return router\n"
+                },
+                focus_path="app/routes.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

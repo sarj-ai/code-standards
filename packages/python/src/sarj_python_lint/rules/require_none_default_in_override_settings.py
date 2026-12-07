@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -74,26 +72,24 @@ class RequireNoneDefaultInOverrideSettings(Rule):
             ),
             "Private and ClassVar attributes, tests and generated files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="override-field-with-default",
+        examples={
+            "override-field-with-default": RuleExample(
                 title="An override field has a concrete default",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/models.py", _BAD),),
-                focus_path=PurePosixPath("app/models.py"),
+                files={"app/models.py": _BAD},
+                focus_path="app/models.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="override-field-defaults-to-none",
+            "override-field-defaults-to-none": RuleExample(
                 title="Every override field defaults to None",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/models.py", _GOOD),),
-                focus_path=PurePosixPath("app/models.py"),
+                files={"app/models.py": _GOOD},
+                focus_path="app/models.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

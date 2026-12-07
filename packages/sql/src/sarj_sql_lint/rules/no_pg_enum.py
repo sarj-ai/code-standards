@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -8,7 +7,6 @@ from sarj_sql_lint._postgres_ctas import mask_copy_input
 from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -49,96 +47,70 @@ class NoPgEnum(Rule):
             "PostgreSQL dump files are excluded.",
             "Generated migrations still report, but diagnostics direct the edit to the owning schema model.",
         ),
-        examples=(
-            RuleExample(
-                example_id="transactional-text-column",
+        examples={
+            "transactional-text-column": RuleExample(
                 title="A transaction adds an application-owned text value column",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_boundary.sql",
-                        "BEGIN;\nALTER TABLE call ADD COLUMN status TEXT;\nCOMMIT;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_boundary.sql"),
+                files={
+                    "supabase/migrations/001_boundary.sql": "BEGIN;\nALTER TABLE call ADD COLUMN status TEXT;\nCOMMIT;\n"
+                },
+                focus_path="supabase/migrations/001_boundary.sql",
                 expected_count=0,
                 public=True,
                 scenario="semantic-boundary",
             ),
-            RuleExample(
-                example_id="transactional-enum-evolution",
+            "transactional-enum-evolution": RuleExample(
                 title="Transactional enum evolution still couples application values to database migrations",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_boundary.sql",
-                        "BEGIN;\nALTER TYPE call_status ADD VALUE 'archived';\nCOMMIT;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_boundary.sql"),
+                files={
+                    "supabase/migrations/001_boundary.sql": "BEGIN;\nALTER TYPE call_status ADD VALUE 'archived';\nCOMMIT;\n"
+                },
+                focus_path="supabase/migrations/001_boundary.sql",
                 expected_count=1,
                 public=True,
                 scenario="semantic-boundary",
             ),
-            RuleExample(
-                example_id="postgres-enum-type",
+            "postgres-enum-type": RuleExample(
                 title="PostgreSQL enum type",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_status.sql",
-                        "CREATE TYPE call_status AS ENUM ('pending', 'active', 'completed');\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_status.sql"),
+                files={
+                    "supabase/migrations/001_status.sql": "CREATE TYPE call_status AS ENUM ('pending', 'active', 'completed');\n"
+                },
+                focus_path="supabase/migrations/001_status.sql",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="text-with-application-enum",
+            "text-with-application-enum": RuleExample(
                 title="Text column whose closed values are application-owned",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_status.sql",
-                        "CREATE TABLE call (status TEXT NOT NULL);\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_status.sql"),
+                files={"supabase/migrations/001_status.sql": "CREATE TABLE call (status TEXT NOT NULL);\n"},
+                focus_path="supabase/migrations/001_status.sql",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="scalar-dollar-data",
+            "scalar-dollar-data": RuleExample(
                 title="SQL keywords inside scalar dollar data are not executed",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_data.sql",
-                        "SELECT $data$CREATE TYPE status AS ENUM ('ready');$data$;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_data.sql"),
+                files={
+                    "supabase/migrations/001_data.sql": "SELECT $data$CREATE TYPE status AS ENUM ('ready');$data$;\n"
+                },
+                focus_path="supabase/migrations/001_data.sql",
                 expected_count=0,
                 public=True,
                 scenario="dollar-quoted-sql",
             ),
-            RuleExample(
-                example_id="executable-dollar-body",
+            "executable-dollar-body": RuleExample(
                 title="Executable dollar-quoted migration SQL remains checked",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.sql(
-                        "supabase/migrations/001_body.sql",
-                        "DO $$ BEGIN CREATE TYPE status AS ENUM ('ready'); END $$;\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("supabase/migrations/001_body.sql"),
+                files={
+                    "supabase/migrations/001_body.sql": "DO $$ BEGIN CREATE TYPE status AS ENUM ('ready'); END $$;\n"
+                },
+                focus_path="supabase/migrations/001_body.sql",
                 expected_count=1,
                 public=True,
                 scenario="dollar-quoted-sql",
             ),
-        ),
+        },
     )
     description = documentation.summary
 

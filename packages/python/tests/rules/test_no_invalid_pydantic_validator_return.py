@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, field_validator
 import pytest
-from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, RuleProblem
+from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, RuleProblem, problem_key
 
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_invalid_pydantic_validator_return import NoInvalidPydanticValidatorReturn
@@ -35,10 +35,10 @@ _BAD = _source()
 _DOCUMENTATION = NoInvalidPydanticValidatorReturn.documentation
 assert _DOCUMENTATION is not None
 _PROBLEM = RuleProblem(
-    key="terminal-pydantic-validator-output",
+    key=problem_key("terminal-pydantic-validator-output"),
     summary="A validator's own return type does not prove compatibility with its targeted model field.",
     harm="A validated model can store an integer in a string field, causing a typed string consumer to fail.",
-    languages=frozenset({Language.PYTHON}),
+    languages=(Language.PYTHON,),
     bad_examples=(_BAD, _source(mode="plain")),
     good_examples=(_source(value="'ready'"), _source("int", "'3'", mode="before")),
     exclusions=("Unknown, effectful, composed, inherited, escaped, metadata-constrained and wire-only contracts.",),
@@ -273,14 +273,9 @@ def test_after_output_is_trusted_but_before_output_is_revalidated() -> None:
     assert validated.count + 1 == 4
 
 
-def _example_id(example: RuleExample) -> str:
-    return example.example_id
-
-
-@pytest.mark.parametrize("example", _DOCUMENTATION.examples, ids=_example_id)
+@pytest.mark.parametrize("example", tuple(_DOCUMENTATION.examples.values()), ids=tuple(_DOCUMENTATION.examples))
 def test_executable_documentation(example: RuleExample) -> None:
-    focus = next(file for file in example.files if file.path == example.focus_path)
-    assert len(_check(focus.source, str(focus.path))) == example.expected_count
+    assert len(_check(example.focus_source, example.focus_path)) == example.expected_count
 
 
 def _case_id(case: EvaluationCase) -> str:

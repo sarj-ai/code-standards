@@ -27,12 +27,11 @@ def test_boolean_set_intersection_is_blocking() -> None:
 
 @pytest.mark.parametrize(
     "example",
-    PreferSetIsdisjoint.public_examples(),
-    ids=tuple(example.example_id for example in PreferSetIsdisjoint.public_examples()),
+    tuple(PreferSetIsdisjoint.public_examples().values()),
+    ids=tuple(PreferSetIsdisjoint.public_examples()),
 )
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(_check(focus.source, str(focus.path))) == example.expected_count
+    assert len(_check(example.focus_source, str(example.focus_path))) == example.expected_count
 
 
 @pytest.mark.parametrize(

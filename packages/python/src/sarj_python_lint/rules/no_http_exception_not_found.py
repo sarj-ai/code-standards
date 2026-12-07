@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -75,26 +73,24 @@ class NoHttpExceptionNotFound(Rule):
             ),
             "Tests and generated files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="inline-404",
+        examples={
+            "inline-404": RuleExample(
                 title="A lookup raises HTTPException with status 404",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/tickets.py", _BAD),),
-                focus_path=PurePosixPath("app/tickets.py"),
+                files={"app/tickets.py": _BAD},
+                focus_path="app/tickets.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="not-found-subclass",
+            "not-found-subclass": RuleExample(
                 title="A lookup raises a not-found domain exception",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/tickets.py", _GOOD),),
-                focus_path=PurePosixPath("app/tickets.py"),
+                files={"app/tickets.py": _GOOD},
+                focus_path="app/tickets.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

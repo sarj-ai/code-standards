@@ -1,13 +1,11 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 import string
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -61,26 +59,24 @@ class PreferApplicationModelJoins(Rule):
             "Checks native Psycopg execution and direct same-class query-forwarding wrappers in non-test Python. Each SELECT block needs at least two different direct table relations joined in that block. Self joins, CTE references, derived relations, table-valued functions, dynamic relation names, schema-ambiguous qualification and unsupported SQL abstain. Relation, CTE or table-alias identifiers over 63 UTF-8 bytes or with invalid Unicode also abstain.",
             "Ordinary explicit JOINs and comma joins over direct relations remain reviewable. A join to a CTE does not borrow its underlying relation as a direct model boundary. One warning is emitted per authored SQL expression; no automatic rewrite moves transaction or locking boundaries.",
         ),
-        examples=(
-            RuleExample(
-                example_id="cross-model-join",
+        examples={
+            "cross-model-join": RuleExample(
                 title="Separate model relations share one SQL projection",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/scenario_store.py", _BAD),),
-                focus_path=PurePosixPath("app/scenario_store.py"),
+                files={"app/scenario_store.py": _BAD},
+                focus_path="app/scenario_store.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="self-join",
+            "self-join": RuleExample(
                 title="A self join does not prove distinct model ownership",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/scenario_store.py", _BAD.replace('"user" u', "scenario u")),),
-                focus_path=PurePosixPath("app/scenario_store.py"),
+                files={"app/scenario_store.py": _BAD.replace('"user" u', "scenario u")},
+                focus_path="app/scenario_store.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

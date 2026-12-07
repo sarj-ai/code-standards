@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -69,36 +67,28 @@ class PreferClassRow(Rule):
             "The fetched value must flow unchanged into `Model(**row)` or `Model.model_validate(row)` in the same scope.",
             "Renamed fields, preprocessing, connection-level factories, dynamic models, and multi-shape cursors are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="dict-row-then-model",
+        examples={
+            "dict-row-then-model": RuleExample(
                 title="Fetched dictionary is immediately converted",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/task_store.py",
-                        'from psycopg.rows import dict_row\n\nasync def load(conn):\n    async with conn.cursor(row_factory=dict_row) as cursor:\n        await cursor.execute("SELECT id, state FROM task")\n        row = await cursor.fetchone()\n        return Task.model_validate(row)\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/task_store.py"),
+                files={
+                    "app/task_store.py": 'from psycopg.rows import dict_row\n\nasync def load(conn):\n    async with conn.cursor(row_factory=dict_row) as cursor:\n        await cursor.execute("SELECT id, state FROM task")\n        row = await cursor.fetchone()\n        return Task.model_validate(row)\n'
+                },
+                focus_path="app/task_store.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="model-row-factory",
+            "model-row-factory": RuleExample(
                 title="Cursor constructs the model directly",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/task_store.py",
-                        'from psycopg.rows import class_row\n\nasync def load(conn):\n    async with conn.cursor(row_factory=class_row(Task)) as cursor:\n        await cursor.execute("SELECT id, state FROM task")\n        return await cursor.fetchone()\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/task_store.py"),
+                files={
+                    "app/task_store.py": 'from psycopg.rows import class_row\n\nasync def load(conn):\n    async with conn.cursor(row_factory=class_row(Task)) as cursor:\n        await cursor.execute("SELECT id, state FROM task")\n        return await cursor.fetchone()\n'
+                },
+                focus_path="app/task_store.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 
@@ -440,8 +430,7 @@ def _models_from_collection(scoped_nodes: list[ast.AST], fetched: _FetchedValue)
 
 
 def _model_conversion(call: ast.Call, row: str) -> str | None:
-    validated_model = _validated_model(call, row)
-    if validated_model is not None:
+    if (validated_model := _validated_model(call, row)) is not None:
         return validated_model
     if not any(
         keyword.arg is None and isinstance(keyword.value, ast.Name) and keyword.value.id == row

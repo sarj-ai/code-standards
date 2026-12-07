@@ -3,13 +3,11 @@ from __future__ import annotations
 import ast
 import builtins
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -83,69 +81,53 @@ class PreferRequiredConstructorParameters(ProjectRule):
             "Required `T | None` parameters warn only when __init__ replaces None with a call-built fallback, or with a class or function reference retained on self and called. Nullable collaborators typed by a first-party class with operations belong to SARJ751 no-nullable-collaborator. Builtin, typing, collections.abc, datetime, decimal, pathlib and uuid value types, rebound parameters, nested-scope fallbacks, Optional/Union spellings and fallbacks outside __init__ are not inferred.",
             "Removing defaults can break callers, so the rule does not autofix signatures.",
         ),
-        examples=(
-            RuleExample(
-                example_id="defaulted-choice",
+        examples={
+            "defaulted-choice": RuleExample(
                 title="Constructor silently selects an empty configuration",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        'class Service:\n    def __init__(self, agent_name: str = "") -> None:\n'
-                        "        self.agent_name = agent_name\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": 'class Service:\n    def __init__(self, agent_name: str = "") -> None:\n'
+                    "        self.agent_name = agent_name\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="explicit-absent-choice",
+            "explicit-absent-choice": RuleExample(
                 title="Caller explicitly chooses an absent configuration",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "class Service:\n    def __init__(self, agent_name: str | None) -> None:\n        self.agent_name = agent_name\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "class Service:\n    def __init__(self, agent_name: str | None) -> None:\n        self.agent_name = agent_name\n"
+                },
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="nullable-constructed-fallback",
+            "nullable-constructed-fallback": RuleExample(
                 title="Constructor accepts None only to build its own dependency",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "class Service:\n    def __init__(self, timing: Timing | None) -> None:\n"
-                        "        self.timing = timing or Timing()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "class Service:\n    def __init__(self, timing: Timing | None) -> None:\n"
+                    "        self.timing = timing or Timing()\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
                 scenario="nullable-fallback",
             ),
-            RuleExample(
-                example_id="nullable-derived-value",
+            "nullable-derived-value": RuleExample(
                 title="None selects a value derived from the runtime",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        "import os\n\nclass Service:\n    def __init__(self, workers: int | None) -> None:\n"
-                        "        self.workers = workers or os.cpu_count()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "import os\n\nclass Service:\n    def __init__(self, workers: int | None) -> None:\n"
+                    "        self.workers = workers or os.cpu_count()\n"
+                },
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
                 scenario="nullable-fallback",
             ),
-        ),
+        },
     )
     description = documentation.summary
 

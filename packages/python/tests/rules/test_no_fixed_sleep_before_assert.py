@@ -15,10 +15,9 @@ def _check(source: str, path: str = "tests/test_monitor.py") -> list[Diagnostic]
     return NoFixedSleepBeforeAssert().check(Path(path), dedent(source))
 
 
-@pytest.mark.parametrize("example", NoFixedSleepBeforeAssert.public_examples())
+@pytest.mark.parametrize("example", tuple(NoFixedSleepBeforeAssert.public_examples().values()))
 def test_public_examples(example: RuleExample) -> None:
-    focus = example.focus_file
-    assert len(_check(focus.source, str(focus.path))) == example.expected_count
+    assert len(_check(example.focus_source, str(example.focus_path))) == example.expected_count
 
 
 def test_reports_awaited_sleep_followed_by_assert_at_the_sleep_statement() -> None:

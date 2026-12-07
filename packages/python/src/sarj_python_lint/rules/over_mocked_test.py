@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, ClassVar, Final, Literal, NamedTuple, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -176,36 +174,28 @@ class OverMockedTest(Rule):
                 "documentation harnesses are excluded."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="six-patched-collaborators",
+        examples={
+            "six-patched-collaborators": RuleExample(
                 title="Test patches six collaborators",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_service.py",
-                        'from unittest.mock import patch\n\n@patch("shop.inventory.reserve")\n@patch("shop.payments.charge")\n@patch("shop.shipping.quote")\n@patch("shop.tax.calculate")\n@patch("shop.email.send_receipt")\n@patch("shop.risk.approve")\ndef test_checkout(risk, email, tax, shipping, payments, inventory):\n    assert checkout() == "confirmed"\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_service.py"),
+                files={
+                    "tests/test_service.py": 'from unittest.mock import patch\n\n@patch("shop.inventory.reserve")\n@patch("shop.payments.charge")\n@patch("shop.shipping.quote")\n@patch("shop.tax.calculate")\n@patch("shop.email.send_receipt")\n@patch("shop.risk.approve")\ndef test_checkout(risk, email, tax, shipping, payments, inventory):\n    assert checkout() == "confirmed"\n'
+                },
+                focus_path="tests/test_service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="external-boundary-only",
+            "external-boundary-only": RuleExample(
                 title="Component test keeps one external boundary",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/test_service.py",
-                        'from unittest.mock import patch\n\n@patch("shop.payment_gateway.charge")\ndef test_checkout(gateway, test_database, inventory_service):\n    result = checkout(test_database, inventory_service)\n    assert result.status == "confirmed"\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/test_service.py"),
+                files={
+                    "tests/test_service.py": 'from unittest.mock import patch\n\n@patch("shop.payment_gateway.charge")\ndef test_checkout(gateway, test_database, inventory_service):\n    result = checkout(test_database, inventory_service)\n    assert result.status == "confirmed"\n'
+                },
+                focus_path="tests/test_service.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

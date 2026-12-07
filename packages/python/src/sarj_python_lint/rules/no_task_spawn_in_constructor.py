@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -92,26 +90,24 @@ class NoTaskSpawnInConstructor(Rule):
             ),
             "Nested functions, lambdas, tests and generated files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="task-spawned-in-init",
+        examples={
+            "task-spawned-in-init": RuleExample(
                 title="The constructor starts a task nothing owns",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("jobs/relay.py", _BAD),),
-                focus_path=PurePosixPath("jobs/relay.py"),
+                files={"jobs/relay.py": _BAD},
+                focus_path="jobs/relay.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="task-spawned-in-start",
+            "task-spawned-in-start": RuleExample(
                 title="An explicit start method owns the task",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("jobs/relay.py", _GOOD),),
-                focus_path=PurePosixPath("jobs/relay.py"),
+                files={"jobs/relay.py": _GOOD},
+                focus_path="jobs/relay.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

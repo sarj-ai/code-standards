@@ -13,7 +13,7 @@ from sarj_python_lint.rules import REGISTRY
 from sarj_python_lint.rules.prefer_coordinated_state_owner import PreferCoordinatedStateOwner
 
 
-_SOURCE = PreferCoordinatedStateOwner.public_examples()[0].focus_file.source
+_SOURCE = next(iter(PreferCoordinatedStateOwner.public_examples().values())).focus_source
 
 
 def _check(source: str, path: str = "app/playback.py") -> list[Diagnostic]:

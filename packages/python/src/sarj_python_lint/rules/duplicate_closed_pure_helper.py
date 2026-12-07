@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -56,13 +54,12 @@ class DuplicateClosedPureHelper(Rule):
             "Every reference must be a known direct call or the first replacement argument to Pattern.sub on a stable, unescaped native re.compile binding with a string pattern.",
             "Escapes, aliases, reflection, rebinding, exports, patch strings, decorators and generated/vendor paths are excluded. Distinct domain docstrings alone do not create runtime behavior; retain useful examples at the surviving owner. No autofix.",
         ),
-        examples=tuple(
-            RuleExample(
-                example_id=name,
+        examples={
+            name: RuleExample(
                 title=title,
                 outcome=outcome,
-                files=(ExampleFile.python("app/formatters.py", source),),
-                focus_path=PurePosixPath("app/formatters.py"),
+                files={"app/formatters.py": source},
+                focus_path="app/formatters.py",
                 expected_count=count,
                 public=True,
             )
@@ -82,7 +79,7 @@ class DuplicateClosedPureHelper(Rule):
                     0,
                 ),
             )
-        ),
+        },
     )
     description = documentation.summary
 
@@ -193,8 +190,7 @@ def _native_type(expression: ast.expr, types: dict[str, str]) -> str | None:
 def _known_reference(
     reference: ast.Name, function: ast.FunctionDef, context: PythonFileContext, provenance: ResourceProvenance
 ) -> bool:
-    call = direct_call(reference, context)
-    if call is not None:
+    if (call := direct_call(reference, context)) is not None:
         return call_matches(function, call)
     parent = context.parents.get(reference)
     if (

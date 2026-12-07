@@ -2,15 +2,12 @@ from __future__ import annotations
 
 import ast
 from collections import Counter
-from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -20,15 +17,16 @@ from sarj_python_lint.rule_base import (
     is_suppressed,
 )
 from sarj_python_lint.rules._ast_index import nodes, walk as walk_ast
-from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._ast_index import NodeIndex
+    from sarj_python_lint.rules._imports import ImportIndex
 
 
 _JSON_MODULES = frozenset({"json", "orjson", "rapidjson", "ujson"})
@@ -144,66 +142,50 @@ class RequirePydanticForExternalJson(Rule):
             "Names bound by loops, comprehensions, context managers, exception handlers, pattern matching, imports, or destructuring are excluded when their provenance is ambiguous; unrelated binders do not suppress the rest of a function.",
             "Repository-local JSON, json.load file handles, tests, generated files, and documentation examples are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="manual-external-json-access",
+        examples={
+            "manual-external-json-access": RuleExample(
                 title="External JSON read as a dictionary",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "protocol.py",
-                        "import httpx\n\ndef fetch() -> object:\n    report = httpx.get('https://api.example/report').json()\n    return report.get('version')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("protocol.py"),
+                files={
+                    "protocol.py": "import httpx\n\ndef fetch() -> object:\n    report = httpx.get('https://api.example/report').json()\n    return report.get('version')\n"
+                },
+                focus_path="protocol.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="factory-forwarded-external-json",
+            "factory-forwarded-external-json": RuleExample(
                 scenario="factory-forwarding",
                 title="A local factory forwards an unvalidated response",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "protocol.py",
-                        "import httpx\n\nclass Envelope:\n    def __init__(self, body):\n        self.body = body\n    def payload(self):\n        return self.body\n\ndef wrap(body):\n    result = Envelope(body)\n    return result\n\ndef fetch():\n    raw = httpx.get('https://api.example/report').json()\n    return wrap(raw).payload()['version']\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("protocol.py"),
+                files={
+                    "protocol.py": "import httpx\n\nclass Envelope:\n    def __init__(self, body):\n        self.body = body\n    def payload(self):\n        return self.body\n\ndef wrap(body):\n    result = Envelope(body)\n    return result\n\ndef fetch():\n    raw = httpx.get('https://api.example/report').json()\n    return wrap(raw).payload()['version']\n"
+                },
+                focus_path="protocol.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="factory-local-record",
+            "factory-local-record": RuleExample(
                 scenario="factory-forwarding",
                 title="A factory receives a locally constructed record",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "protocol.py",
-                        "import httpx\n\nclass Envelope:\n    def __init__(self, body):\n        self.body = body\n    def payload(self):\n        return self.body\n\ndef wrap(body):\n    return Envelope(body)\n\ndef fetch():\n    remote = httpx.get('https://api.example/report').json()\n    return wrap({'version': 1}).payload()['version']\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("protocol.py"),
+                files={
+                    "protocol.py": "import httpx\n\nclass Envelope:\n    def __init__(self, body):\n        self.body = body\n    def payload(self):\n        return self.body\n\ndef wrap(body):\n    return Envelope(body)\n\ndef fetch():\n    remote = httpx.get('https://api.example/report').json()\n    return wrap({'version': 1}).payload()['version']\n"
+                },
+                focus_path="protocol.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="pydantic-external-json-validation",
+            "pydantic-external-json-validation": RuleExample(
                 title="External JSON validated by a boundary model",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "protocol.py",
-                        "import httpx\nfrom pydantic import BaseModel\n\nclass Report(BaseModel):\n    version: int\n\ndef fetch() -> Report:\n    raw = httpx.get('https://api.example/report').json()\n    report = Report.model_validate(raw)\n    return report\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("protocol.py"),
+                files={
+                    "protocol.py": "import httpx\nfrom pydantic import BaseModel\n\nclass Report(BaseModel):\n    version: int\n\ndef fetch() -> Report:\n    raw = httpx.get('https://api.example/report').json()\n    report = Report.model_validate(raw)\n    return report\n"
+                },
+                focus_path="protocol.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

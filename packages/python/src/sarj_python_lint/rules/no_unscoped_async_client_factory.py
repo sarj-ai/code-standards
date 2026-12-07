@@ -5,13 +5,11 @@ from collections import defaultdict
 from dataclasses import dataclass
 from enum import IntEnum
 from functools import cached_property
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -99,26 +97,24 @@ class NoUnscopedAsyncClientFactory(ProjectRule):
             "The rule skips test and test-support paths, where helpers hand throwaway clients, usually over httpx.MockTransport, to the object under test.",
             "SARJ549 owns clients built in __init__, so this rule skips __init__. Ruff ASYNC212 owns blocking HTTPX use in async functions, and SIM115 covers only file openers.",
         ),
-        examples=(
-            RuleExample(
-                example_id="wrapped-factory-leak",
+        examples={
+            "wrapped-factory-leak": RuleExample(
                 title="Do not hide a fresh client inside a returned service",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("app/service.py", _BAD),),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": _BAD},
+                focus_path="app/service.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="wrapper-owns-closure",
+            "wrapper-owns-closure": RuleExample(
                 title="Give the returned object ownership of client closure",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("app/service.py", _GOOD),),
-                focus_path=PurePosixPath("app/service.py"),
+                files={"app/service.py": _GOOD},
+                focus_path="app/service.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

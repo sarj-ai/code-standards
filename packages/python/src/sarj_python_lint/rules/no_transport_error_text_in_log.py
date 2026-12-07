@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -118,46 +116,42 @@ class NoTransportErrorTextInLog(Rule):
                 "that failed. Taint is followed in source order without branch analysis. Tests and generated files are excluded."
             ),
         ),
-        examples=(
-            RuleExample(
-                example_id="logs-transport-error-text",
+        examples={
+            "logs-transport-error-text": RuleExample(
                 title="The log line renders the HTTP client exception",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("speech/hamsa.py", _REJECTED),),
-                focus_path=PurePosixPath("speech/hamsa.py"),
+                files={"speech/hamsa.py": _REJECTED},
+                focus_path="speech/hamsa.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="logs-error-type",
+            "logs-error-type": RuleExample(
                 title="The log line carries only the exception type",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("speech/hamsa.py", _ACCEPTED),),
-                focus_path=PurePosixPath("speech/hamsa.py"),
+                files={"speech/hamsa.py": _ACCEPTED},
+                focus_path="speech/hamsa.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="wraps-websocket-error-text",
+            "wraps-websocket-error-text": RuleExample(
                 title="A raised connection error includes the WebSocket exception text",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("speech/stream.py", _ADVISORY_RAISE),),
-                focus_path=PurePosixPath("speech/stream.py"),
+                files={"speech/stream.py": _ADVISORY_RAISE},
+                focus_path="speech/stream.py",
                 expected_count=1,
                 public=True,
                 scenario="websocket-close",
             ),
-            RuleExample(
-                example_id="raises-with-websocket-close-code",
+            "raises-with-websocket-close-code": RuleExample(
                 title="A raised connection error carries the WebSocket close code",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(ExampleFile.python("speech/stream.py", _SAFE_RAISE),),
-                focus_path=PurePosixPath("speech/stream.py"),
+                files={"speech/stream.py": _SAFE_RAISE},
+                focus_path="speech/stream.py",
                 expected_count=0,
                 public=True,
                 scenario="websocket-close",
             ),
-        ),
+        },
     )
     description = documentation.summary
 

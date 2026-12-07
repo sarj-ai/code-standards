@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import PurePosixPath
 import re
 from types import MappingProxyType
 from typing import TYPE_CHECKING, final, override
@@ -18,7 +17,6 @@ from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -148,36 +146,28 @@ class NoHardcodedDeploymentLocation(Rule):
             "Generated headers, vendor/example/fixture paths and other HCL dialects are excluded. Provider global selectors remain constants. No variable default, state change, replacement binding or new input is inferred automatically.",
             "Module-owned resource names may be meaningful implementation constants; data lookup names and DNS names remain deployment identities. DNS record payloads are checked only for known endpoint-bearing record types; TXT/schema payloads and unknown record types are not inferred as endpoints.",
         ),
-        examples=(
-            RuleExample(
-                example_id="literal-placement",
+        examples={
+            "literal-placement": RuleExample(
                 title="The resource ignores caller placement configuration",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'resource "google_storage_bucket" "this" {\n  project = "example-project"\n  location = "us-central1"\n}\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'resource "google_storage_bucket" "this" {\n  project = "example-project"\n  location = "us-central1"\n}\n'
+                },
+                focus_path="main.tf",
                 expected_count=2,
                 public=True,
             ),
-            RuleExample(
-                example_id="placement-input",
+            "placement-input": RuleExample(
                 title="The caller owns placement through a typed input",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.iac(
-                        "main.tf",
-                        'variable "region" { type = string }\nresource "google_storage_bucket" "this" {\n  location = var.region\n}\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("main.tf"),
+                files={
+                    "main.tf": 'variable "region" { type = string }\nresource "google_storage_bucket" "this" {\n  location = var.region\n}\n'
+                },
+                focus_path="main.tf",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

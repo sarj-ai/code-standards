@@ -18,8 +18,8 @@ if TYPE_CHECKING:
 
 _WARNING_RULE = REGISTRY["no-generic-json-parser"]
 _WARNING_SOURCE = next(
-    example for example in _WARNING_RULE.public_examples() if example.expected_count
-).focus_file.source
+    example for example in _WARNING_RULE.public_examples().values() if example.expected_count
+).focus_source
 
 
 def test_warning_advice_stays_out_of_error_baselines(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -41,13 +41,13 @@ def test_fixture_contract_parameters_block_but_export_advice_stays_out_of_baseli
     documentation = rule.documentation
     assert documentation is not None
     assert documentation.default_level is Severity.ERROR
-    example = next(case for case in documentation.examples if case.example_id == "concrete-store-fixture")
+    example = documentation.examples["concrete-store-fixture"]
     target = tmp_path / "tests" / "test_store.py"
     target.parent.mkdir()
     (tmp_path / "pyproject.toml").write_text(
         "[project]\nname = 'fixture-contract-example'\nversion = '1.0'\nrequires-python = '>=3.14'\n"
     )
-    source = example.focus_file.source + "\ndef test_read(store: SqlStore) -> None:\n    assert store.read() == 1\n"
+    source = example.focus_source + "\ndef test_read(store: SqlStore) -> None:\n    assert store.read() == 1\n"
     target.write_text(source)
     assert [finding.severity for finding in analyze([rule.id], [target])] == [Severity.WARNING, Severity.ERROR]
     command = ["check", "--rule", rule.id]
@@ -154,16 +154,16 @@ def test_strict_promotions_block_enter_baselines_and_accept_exact_exceptions(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], rule_id: RuleId
 ) -> None:
     rule_type = REGISTRY[rule_id]
-    example = next(example for example in rule_type.public_examples() if example.expected_count)
+    example = next(example for example in rule_type.public_examples().values() if example.expected_count)
     root = tmp_path.parent / "strict-cli-examples" / rule_id
     root.mkdir(parents=True)
     (root / "pyproject.toml").write_text(
         "[project]\nname = 'strict-example'\nversion = '1.0'\nrequires-python = '>=3.14'\n"
     )
-    for file in example.files:
-        path = root / file.path
+    for file_path, file_source in example.files.items():
+        path = root / file_path
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(file.source)
+        path.write_text(file_source)
     target = root / example.focus_path
     command = ["check", "--rule", rule_id]
     assert main([*command, str(target)]) == 1

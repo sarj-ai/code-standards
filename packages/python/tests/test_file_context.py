@@ -155,12 +155,12 @@ def test_project_scan_accepts_utf8_signature_in_dependency(tmp_path: Path) -> No
     ],
 )
 def test_imported_rule_facts_accept_utf8_signatures(tmp_path: Path, rule_id: RuleId, example_id: str) -> None:
-    case = next(item for item in REGISTRY[rule_id].public_examples() if item.example_id == example_id)
+    case = REGISTRY[rule_id].public_examples()[example_id]
     (tmp_path / ".git").mkdir()
-    for file in case.files:
-        path = tmp_path / file.path
+    for file_path, file_source in case.files.items():
+        path = tmp_path / file_path
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(file.source, encoding="utf-8-sig" if path.suffix == ".py" else "utf-8")
+        path.write_text(file_source, encoding="utf-8-sig" if path.suffix == ".py" else "utf-8")
     if not (tmp_path / "pyproject.toml").exists():
         (tmp_path / "pyproject.toml").write_text('[project]\nname = "sample"\nversion = "0.1.0"\n', encoding="utf-8")
     assert len(analyze([rule_id], [tmp_path / case.focus_path])) == case.expected_count
@@ -225,9 +225,9 @@ def test_generated_markers_refresh_between_analysis_invocations(tmp_path: Path) 
 
 def _file_examples(selected: Sequence[str]) -> Iterator[tuple[Path, str]]:
     for rule_id in selected:
-        for example in REGISTRY[rule_id].public_examples():
+        for example in REGISTRY[rule_id].public_examples().values():
             if len(example.files) == 1:
-                yield Path(example.focus_path), example.focus_file.source
+                yield Path(example.focus_path), example.focus_source
 
 
 def test_shared_facts_preserve_findings_and_rule_order() -> None:
@@ -323,17 +323,17 @@ def test_runner_shares_then_releases_file_contexts() -> None:
 
 def test_explicit_context_session_owns_target_policy(tmp_path: Path) -> None:
     rule = REGISTRY["prefer-match-value-dispatch"]()
-    example = next(example for example in rule.public_examples() if example.expected_count > 0)
+    example = next(example for example in rule.public_examples().values() if example.expected_count > 0)
     path = tmp_path / example.focus_path
     path.parent.mkdir(parents=True)
-    path.write_text(example.focus_file.source, encoding="utf-8")
+    path.write_text(example.focus_source, encoding="utf-8")
     manifest = tmp_path / "pyproject.toml"
     manifest.write_text("[project]\nname = 'sample'\nversion = '0.1.0'\nrequires-python = '>=3.9'\n", encoding="utf-8")
     previous = AnalysisSession()
     rule.prepare_session(previous)
     assert previous.python_target.has_declared_support_before(path, (3, 10))
     manifest.write_text("[project]\nname = 'sample'\nversion = '0.1.0'\nrequires-python = '>=3.10'\n", encoding="utf-8")
-    current = PythonFileContext(path, example.focus_file.source, AnalysisSession())
+    current = PythonFileContext(path, example.focus_source, AnalysisSession())
     assert len(rule.check_context(current)) == example.expected_count
 
 

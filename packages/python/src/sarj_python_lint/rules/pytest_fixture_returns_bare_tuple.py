@@ -3,13 +3,11 @@ from __future__ import annotations
 import ast
 from bisect import bisect_left
 from itertools import pairwise
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, override
 from weakref import WeakKeyDictionary
 
 from sarj_python_lint.rule_base import (
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -87,52 +85,35 @@ class PytestFixtureReturnsBareTuple(Rule):
             "Homogeneous variadic tuple annotations are treated as sequences and excluded; fixed domain tuple protocols require an exact suppression.",
         ),
         aliases=("fixture-returns-bare-tuple",),
-        examples=(
-            RuleExample(
-                example_id="fixture-returns-tuple",
+        examples={
+            "fixture-returns-tuple": RuleExample(
                 title="Fixture consumers must remember field positions",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/conftest.py",
-                        "import pytest\n\n@pytest.fixture\ndef stores():\n    return org_store, user_store\n",
-                    ),
-                    ExampleFile.python(
-                        "tests/test_users.py",
-                        "def test_user_lookup(stores):\n    org_store, user_store = stores\n    assert user_store.get('u1')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/conftest.py"),
+                files={
+                    "tests/conftest.py": "import pytest\n\n@pytest.fixture\ndef stores():\n    return org_store, user_store\n",
+                    "tests/test_users.py": "def test_user_lookup(stores):\n    org_store, user_store = stores\n    assert user_store.get('u1')\n",
+                },
+                focus_path="tests/conftest.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="fixture-returns-named-value",
+            "fixture-returns-named-value": RuleExample(
                 title="Fixture consumers use named fields",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "tests/support/stores.py",
-                        "from dataclasses import dataclass\n\n@dataclass(frozen=True)\n"
-                        "class Stores:\n    org: object\n    user: object\n",
-                    ),
-                    ExampleFile.python(
-                        "tests/conftest.py",
-                        "import pytest\n\nfrom tests.support.stores import Stores\n\n"
-                        "@pytest.fixture\ndef stores() -> Stores:\n"
-                        "    return Stores(org=org_store, user=user_store)\n",
-                    ),
-                    ExampleFile.python(
-                        "tests/test_users.py",
-                        "from tests.support.stores import Stores\n\n"
-                        "def test_user_lookup(stores: Stores):\n    assert stores.user.get('u1')\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("tests/conftest.py"),
+                files={
+                    "tests/support/stores.py": "from dataclasses import dataclass\n\n@dataclass(frozen=True)\n"
+                    "class Stores:\n    org: object\n    user: object\n",
+                    "tests/conftest.py": "import pytest\n\nfrom tests.support.stores import Stores\n\n"
+                    "@pytest.fixture\ndef stores() -> Stores:\n"
+                    "    return Stores(org=org_store, user=user_store)\n",
+                    "tests/test_users.py": "from tests.support.stores import Stores\n\n"
+                    "def test_user_lookup(stores: Stores):\n    assert stores.user.get('u1')\n",
+                },
+                focus_path="tests/conftest.py",
                 expected_count=0,
                 public=True,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 

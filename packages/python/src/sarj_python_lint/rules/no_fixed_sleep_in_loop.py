@@ -3,14 +3,12 @@ from __future__ import annotations
 import ast
 from collections import Counter
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, ClassVar, Final, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -67,72 +65,56 @@ class NoFixedSleepInLoop(Rule):
             "The sleep must sit in the body of a for, async for, or while loop inside the same function; loop else clauses, module-level and class-level loops, and loops in an enclosing function across a nested def, lambda, or class are not reported.",
             "Test modules, test directories, conftest.py, test-support paths, and generated files are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="polling-loop-sleeps-literal",
+        examples={
+            "polling-loop-sleeps-literal": RuleExample(
                 title="A polling loop sleeps for a hardcoded interval",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/jobs.py",
-                        "import asyncio\n\n\nasync def wait_until_done(job):\n    while not await job.done():\n"
-                        "        await asyncio.sleep(2)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/jobs.py"),
+                files={
+                    "app/jobs.py": "import asyncio\n\n\nasync def wait_until_done(job):\n    while not await job.done():\n"
+                    "        await asyncio.sleep(2)\n"
+                },
+                focus_path="app/jobs.py",
                 expected_count=1,
                 public=True,
             ),
-            RuleExample(
-                example_id="polling-loop-sleeps-injected-interval",
+            "polling-loop-sleeps-injected-interval": RuleExample(
                 title="A polling loop sleeps for an injected interval",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/jobs.py",
-                        "import asyncio\n\n\nclass JobWaiter:\n    def __init__(self, poll_seconds: float) -> None:\n"
-                        "        self._poll_seconds = poll_seconds\n\n    async def wait_until_done(self, job):\n"
-                        "        while not await job.done():\n            await asyncio.sleep(self._poll_seconds)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/jobs.py"),
+                files={
+                    "app/jobs.py": "import asyncio\n\n\nclass JobWaiter:\n    def __init__(self, poll_seconds: float) -> None:\n"
+                    "        self._poll_seconds = poll_seconds\n\n    async def wait_until_done(self, job):\n"
+                    "        while not await job.done():\n            await asyncio.sleep(self._poll_seconds)\n"
+                },
+                focus_path="app/jobs.py",
                 expected_count=0,
                 public=True,
             ),
-            RuleExample(
-                example_id="blocking-loop-sleeps-literal",
+            "blocking-loop-sleeps-literal": RuleExample(
                 title="A synchronous retry loop blocks for a hardcoded interval",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/health.py",
-                        "import time\n\n\ndef wait_for_health(probe):\n    for _ in range(30):\n"
-                        "        if probe():\n            return\n        time.sleep(0.5)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/health.py"),
+                files={
+                    "app/health.py": "import time\n\n\ndef wait_for_health(probe):\n    for _ in range(30):\n"
+                    "        if probe():\n            return\n        time.sleep(0.5)\n"
+                },
+                focus_path="app/health.py",
                 expected_count=1,
                 scenario="blocking-sleep",
                 public=True,
             ),
-            RuleExample(
-                example_id="blocking-loop-calls-injected-sleeper",
+            "blocking-loop-calls-injected-sleeper": RuleExample(
                 title="A synchronous retry loop calls an injected sleeper",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/health.py",
-                        "from collections.abc import Callable\n\n\n"
-                        "def wait_for_health(probe, sleep: Callable[[float], None]):\n    for _ in range(30):\n"
-                        "        if probe():\n            return\n        sleep(0.5)\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/health.py"),
+                files={
+                    "app/health.py": "from collections.abc import Callable\n\n\n"
+                    "def wait_for_health(probe, sleep: Callable[[float], None]):\n    for _ in range(30):\n"
+                    "        if probe():\n            return\n        sleep(0.5)\n"
+                },
+                focus_path="app/health.py",
                 expected_count=0,
                 scenario="blocking-sleep",
                 public=True,
             ),
-        ),
+        },
     )
     description = documentation.summary
 

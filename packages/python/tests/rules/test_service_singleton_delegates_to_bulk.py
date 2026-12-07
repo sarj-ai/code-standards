@@ -306,11 +306,11 @@ def test_runner_enforces_error_and_exact_suppression(tmp_path: Path, suppression
 
 @pytest.mark.parametrize(
     "example",
-    ServiceSingletonDelegatesToBulk.public_examples(),
-    ids=tuple(example.example_id for example in ServiceSingletonDelegatesToBulk.public_examples()),
+    tuple(ServiceSingletonDelegatesToBulk.public_examples().values()),
+    ids=tuple(ServiceSingletonDelegatesToBulk.public_examples()),
 )
 def test_public_examples(example: RuleExample) -> None:
-    assert len(_check(example.focus_file.source, Path(example.focus_path))) == example.expected_count
+    assert len(_check(example.focus_source, Path(example.focus_path))) == example.expected_count
 
 
 @pytest.mark.parametrize(

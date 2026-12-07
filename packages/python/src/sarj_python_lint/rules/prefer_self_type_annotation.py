@@ -3,13 +3,11 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 from enum import StrEnum
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
-    ExampleFile,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -133,111 +131,84 @@ class PreferSelfTypeAnnotation(Rule):
             "Only undecorated or provenance-safe methods whose every return directly preserves the receiver type are analyzed.",
             "Static methods, generators, final classes, metaclasses, inherited-base annotations, and behavior-changing decorators are excluded.",
         ),
-        examples=(
-            RuleExample(
-                example_id="enclosing-class-return",
+        examples={
+            "enclosing-class-return": RuleExample(
                 title="Fluent method names its enclosing class",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/builder.py",
-                        "from typing import final\nclass Builder:\n    @final\n"
-                        '    def set_name(self, name: str) -> "Builder":\n'
-                        "        self.name = name\n"
-                        "        return self\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/builder.py"),
+                files={
+                    "app/builder.py": "from typing import final\nclass Builder:\n    @final\n"
+                    '    def set_name(self, name: str) -> "Builder":\n'
+                    "        self.name = name\n"
+                    "        return self\n"
+                },
+                focus_path="app/builder.py",
                 expected_count=1,
                 public=True,
                 scenario="fluent-method",
             ),
-            RuleExample(
-                example_id="self-return-annotation",
+            "self-return-annotation": RuleExample(
                 title="Fluent method preserves subclass type",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/builder.py",
-                        "from typing import Self, final\n\n"
-                        "class Builder:\n"
-                        "    @final\n"
-                        "    def set_name(self, name: str) -> Self:\n"
-                        "        self.name = name\n"
-                        "        return self\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/builder.py"),
+                files={
+                    "app/builder.py": "from typing import Self, final\n\n"
+                    "class Builder:\n"
+                    "    @final\n"
+                    "    def set_name(self, name: str) -> Self:\n"
+                    "        self.name = name\n"
+                    "        return self\n"
+                },
+                focus_path="app/builder.py",
                 expected_count=0,
                 public=True,
                 scenario="fluent-method",
             ),
-            RuleExample(
-                example_id="concrete-classmethod-return",
+            "concrete-classmethod-return": RuleExample(
                 title="Alternate constructor names its enclosing class",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/builder.py",
-                        'class Builder:\n    @classmethod\n    def create(cls) -> "Builder":\n        return cls()\n',
-                    ),
-                ),
-                focus_path=PurePosixPath("app/builder.py"),
+                files={
+                    "app/builder.py": 'class Builder:\n    @classmethod\n    def create(cls) -> "Builder":\n        return cls()\n'
+                },
+                focus_path="app/builder.py",
                 expected_count=1,
                 public=False,
                 scenario="alternate-constructor",
             ),
-            RuleExample(
-                example_id="self-classmethod-return",
+            "self-classmethod-return": RuleExample(
                 title="Alternate constructor preserves subclass type",
                 outcome=ExampleOutcome.NO_MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/builder.py",
-                        "from typing import Self\n\n"
-                        "class Builder:\n"
-                        "    @classmethod\n"
-                        "    def create(cls) -> Self:\n"
-                        "        return cls()\n",
-                    ),
-                ),
-                focus_path=PurePosixPath("app/builder.py"),
+                files={
+                    "app/builder.py": "from typing import Self\n\n"
+                    "class Builder:\n"
+                    "    @classmethod\n"
+                    "    def create(cls) -> Self:\n"
+                    "        return cls()\n"
+                },
+                focus_path="app/builder.py",
                 expected_count=0,
                 public=False,
                 scenario="alternate-constructor",
             ),
-            RuleExample(
-                example_id="safe-autofix-subset",
+            "safe-autofix-subset": RuleExample(
                 title="A proven subset has a convergent automatic fix",
                 outcome=ExampleOutcome.MATCH,
-                files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        (
-                            "from typing import Self, final\n"
-                            "class Builder:\n"
-                            "    @final\n"
-                            '    def configure(self) -> "Builder":\n'
-                            "        return self\n"
-                        ),
-                    ),
-                ),
-                fixed_files=(
-                    ExampleFile.python(
-                        "app/service.py",
-                        (
-                            "from typing import Self, final\n"
-                            "class Builder:\n"
-                            "    @final\n"
-                            "    def configure(self) -> Self:\n"
-                            "        return self\n"
-                        ),
-                    ),
-                ),
-                focus_path=PurePosixPath("app/service.py"),
+                files={
+                    "app/service.py": "from typing import Self, final\n"
+                    "class Builder:\n"
+                    "    @final\n"
+                    '    def configure(self) -> "Builder":\n'
+                    "        return self\n"
+                },
+                fixed_files={
+                    "app/service.py": "from typing import Self, final\n"
+                    "class Builder:\n"
+                    "    @final\n"
+                    "    def configure(self) -> Self:\n"
+                    "        return self\n"
+                },
+                focus_path="app/service.py",
                 expected_count=1,
             ),
-        ),
+        },
     )
     description: str = documentation.summary
 
