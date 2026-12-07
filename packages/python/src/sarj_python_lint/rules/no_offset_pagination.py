@@ -138,8 +138,7 @@ class NoOffsetPagination(Rule):
             or not _MIGRATION_PARTS.isdisjoint(part.casefold() for part in path.parts)
         ):
             return []
-        tree = context.tree
-        if tree is None:
+        if context.tree is None:
             return []
 
         diags: list[Diagnostic] = []

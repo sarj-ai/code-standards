@@ -30,11 +30,6 @@ preview = true
 future-annotations = true
 # logger-objects accepts stdlib Logger equivalents; Loguru has different formatting
 # and exception arguments. SARJ508 checks Loguru's exc_info misuse separately.
-# TC001/2/3 stay advisory but are never auto-applied: their unsafe fixes can
-# move runtime-evaluated framework annotations into `TYPE_CHECKING`, changing
-# behavior under deferred annotations. Marking them unfixable preserves the
-# warning without applying a potentially breaking rewrite.
-unfixable = ["TC001", "TC002", "TC003"]
 
 # The D/DOC block below documents the deliberate docstring policy.
 ignore = [
@@ -50,6 +45,10 @@ ignore = [
   "TD002",
   "TD003",
   "TD004",
+
+  "TC001",
+  "TC002",
+  "TC003",
 
   # RUF068 ignores later mutation/rebinding and generated-file ownership; its
   # fix can change final __all__ behavior. SARJ098 remains the flow-aware owner.
@@ -179,24 +178,19 @@ force-single-line          = false
 lines-after-imports        = 2
 force-sort-within-sections = true
 
-# Under PEP 649 (py314) plain annotations are lazy, so TC001-003 moving their
-# imports into `TYPE_CHECKING` is safe — EXCEPT for constructs that eagerly read
-# `__annotations__` at class-creation time (pydantic models/settings, dataclasses,
-# NamedTuple, TypedDict) and FastAPI route decorators that resolve body/param
-# models at request time. Listing them stops TC001-003 from flagging (and its
-# unsafe fix from breaking) their field-type imports.
 [lint.flake8-type-checking]
+# Standard-library dataclasses and NamedTuple classes do not resolve their annotations,
+# and Python 3.14 defers annotation evaluation, so their fields keep TYPE_CHECKING-only
+# names unquoted (UP037) without TC004 asking for runtime imports.
 runtime-evaluated-base-classes = [
   "pydantic.BaseModel",
   "pydantic_settings.BaseSettings",
-  "typing.NamedTuple",
   "typing.TypedDict",
 ]
 runtime-evaluated-decorators = [
   "typer.Typer.command",
   "typer.Typer.callback",
   "pydantic.dataclasses.dataclass",
-  "dataclasses.dataclass",
   "fastapi.APIRouter.post",
   "fastapi.APIRouter.get",
   "fastapi.APIRouter.put",

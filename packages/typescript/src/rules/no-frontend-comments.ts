@@ -13,12 +13,14 @@ import { defineRule, type ESTree, type SourceCode } from "../types.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isFrontendSource } from "../utils/is-frontend-source.js";
 import { isGeneratedFile } from "../utils/paths.js";
-import { ownsTestComments } from "./no-test-comments.js";
+import { isDirectiveOrLegalComment, legalNoticeComments, ownsTestComments } from "./no-test-comments.js";
 
 interface Options { readonly allFiles?: boolean }
 
 type SourceRange = readonly [number, number];
 
+const ADDITIONAL_DIRECTIVE = /^(?:[#@]\s*source(?:Mapping)?URL\s*=|@(?:format|prettier)\b|oxfmt-ignore\b|(?:globals?|exported)\s)/u;
+const DEPRECATED_TAG = /^\s*\*?\s*@deprecated\b/mu;
 const LINE_TERMINATOR = /[\r\n\u2028\u2029]/u;
 
 export default defineRule({
@@ -27,7 +29,7 @@ export default defineRule({
     type: "suggestion",
     fixable: "code",
     docs: {
-      description: "Express frontend behavior through code instead of prose comments.",
+      description: "Express behavior through code instead of prose comments.",
       url: docsUrl("no-frontend-comments"),
     },
     schema: [{ type: "object", properties: { allFiles: { description: "Check comments without requiring frontend framework ownership.", type: "boolean" } }, additionalProperties: false }],
@@ -54,15 +56,25 @@ export default defineRule({
       "Program:exit"(): void {
         const comments = sourceCode.getAllComments();
         const [options] = context.options as unknown as readonly [Options?];
-        if (comments.length === 0 || !(options?.allFiles === true || isFrontendSource(context))) return;
+        if (comments.length === 0) return;
+        const frontend = isFrontendSource(context);
+        if (!frontend && options?.allFiles !== true) return;
+        const legal = frontend ? null : legalNoticeComments(comments);
         const ranges = emptyCommentRanges(comments, jsxRanges);
-        for (const comment of comments) context.report({
-          node: comment,
-          messageId: "noFrontendComments",
-          fix(fixer) {
-            return ranges.has(comment) ? fixer.replaceTextRange(comment.range, " ") : null;
-          },
-        });
+        for (const comment of comments) {
+          if (legal !== null && (
+            comment.type === "Shebang" || ADDITIONAL_DIRECTIVE.test(comment.value.trim().replace(/^\*\s*/u, "")) ||
+            (comment.type === "Block" && comment.value.startsWith("*") && DEPRECATED_TAG.test(comment.value)) ||
+            isDirectiveOrLegalComment(comment, sourceCode.text, legal)
+          )) continue;
+          context.report({
+            node: comment,
+            messageId: "noFrontendComments",
+            fix(fixer) {
+              return ranges.has(comment) ? fixer.replaceTextRange(comment.range, " ") : null;
+            },
+          });
+        }
       },
     };
   },

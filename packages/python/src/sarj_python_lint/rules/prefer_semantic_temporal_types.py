@@ -18,6 +18,7 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._declared_contracts import DeclaredClass, DeclaredContracts
 from sarj_python_lint.rules._paths import is_test_path
+from sarj_python_lint.rules._scalar_aliases import scalar_members
 from sarj_python_lint.rules._value_models import value_model
 
 
@@ -26,12 +27,11 @@ if TYPE_CHECKING:
 
     from sarj_python_lint._file_context import PythonFileContext
 
-_UNITS = frozenset(
-    {"ms", "milliseconds", "us", "microseconds", "ns", "nanoseconds", "s", "seconds", "minutes", "hours"}
-)
+_UNITS = frozenset({"ms", "milliseconds", "us", "microseconds", "s", "seconds", "minutes", "hours"})
 _INSTANTS = frozenset({"created", "updated", "expires", "expired", "deleted", "received", "sent", "timestamp"})
 _DURATIONS = frozenset({"ttl", "duration", "timeout", "elapsed", "delay", "interval", "latency"})
 _NUMERIC_TYPES = frozenset({"int", "float"})
+_CLI_PROVIDERS = ("typer.", "click.")
 _STRING_TYPE = frozenset({"str"})
 _STRING_INSTANT_SUFFIXES = ("_at", "_timestamp")
 _HEADER = "from pydantic import BaseModel\nclass CacheEntry(BaseModel):\n"
@@ -43,19 +43,52 @@ class PreferSemanticTemporalTypes(ProjectRule):
     id = "prefer-semantic-temporal-types"
     code = "SARJ573"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary=_SUMMARY,
         rationale="Primitive numbers erase the distinction between instants and durations and allow accidental mixing of units. Strings leave Pydantic instant fields unparsed.",
         remediation="Represent instants with datetime, or Pydantic AwareDatetime when timezone awareness is required. Represent durations and TTLs with timedelta. Convert explicit units at boundaries and preserve the serialized contract.",
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Numeric annotations require both a temporal role token and an explicit unit suffix. The rule checks parameters, return annotations using the function name, and annotated fields of import-proven dataclasses, Pydantic models and settings, TypedDicts, and NamedTuples.",
+            "Numeric annotations require both a temporal role token and an explicit unit suffix; nanosecond units are excluded because timedelta and datetime hold only microseconds. Named aliases over int or float (type statements, TypeAlias, plain Annotated assignments, local or imported) are resolved, so a DurationSeconds alias is still a number. A timedelta field in a Pydantic model serializes as an ISO 8601 duration by default, which changes a published JSON schema: keep the wire format with a PlainSerializer or a separate wire model when consumers expect seconds. The rule checks parameters, return annotations using the function name, and annotated fields of import-proven dataclasses, Pydantic models and settings, TypedDicts, and NamedTuples.",
             "String fields ending in _at or _timestamp receive ISO datetime advice only on import-proven Pydantic models and settings. Names identify candidates for review. The rule supports transparent Optional and Annotated forms and excludes class metadata, generated files, tests, and signed numeric defaults.",
-            "Convert numeric or ISO datetime values at external boundaries or use an explained local exception where the primitive is required. The warning has no autofix because a change can affect accepted values, timezone semantics, or JSON representation.",
+            "Parameters declared as Typer or Click options or arguments are skipped because those parsers read numbers, not timedelta. Numeric durations are errors; numeric instants and ISO string instants are warnings, because a name such as timestamp_ms can hold an offset rather than an instant. Convert numeric or ISO datetime values at external boundaries or use an explained local exception where the primitive is required. The rule has no autofix because a change can affect accepted values, timezone semantics, or JSON representation.",
             "When selected together, this temporal advice supersedes the generic SARJ530 numeric-domain warning at the same field. Exact-code suppressions retain the generic warning when temporal advice is suppressed.",
         ),
         examples=(
+            RuleExample(
+                example_id="numeric-duration-alias",
+                scenario="duration-alias",
+                title="A duration hides a float behind an alias",
+                outcome=ExampleOutcome.MATCH,
+                files=(
+                    ExampleFile.python(
+                        "app/message.py",
+                        "from typing import Annotated\nfrom pydantic import BaseModel, Field\n"
+                        "type DurationSeconds = Annotated[float, Field(ge=0, allow_inf_nan=False)]\n"
+                        "class PollPolicy(BaseModel):\n    poll_interval_s: DurationSeconds = 5.0\n    poll_timeout_s: DurationSeconds = 60.0\n",
+                    ),
+                ),
+                focus_path=PurePosixPath("app/message.py"),
+                expected_count=2,
+                public=True,
+            ),
+            RuleExample(
+                example_id="timedelta-duration",
+                scenario="duration-alias",
+                title="The durations are timedeltas",
+                outcome=ExampleOutcome.NO_MATCH,
+                files=(
+                    ExampleFile.python(
+                        "app/message.py",
+                        "from datetime import timedelta\nfrom pydantic import BaseModel\n"
+                        "class PollPolicy(BaseModel):\n    poll_interval: timedelta = timedelta(seconds=5)\n    poll_timeout: timedelta = timedelta(seconds=60)\n",
+                    ),
+                ),
+                focus_path=PurePosixPath("app/message.py"),
+                expected_count=0,
+                public=True,
+            ),
             RuleExample(
                 example_id="primitive-temporal-boundaries",
                 scenario="temporal-boundaries",
@@ -69,7 +102,7 @@ class PreferSemanticTemporalTypes(ProjectRule):
                 ),
                 focus_path=PurePosixPath("app/models.py"),
                 expected_count=2,
-                public=True,
+                public=False,
             ),
             RuleExample(
                 example_id="typed-temporal-boundaries",
@@ -84,7 +117,7 @@ class PreferSemanticTemporalTypes(ProjectRule):
                 ),
                 focus_path=PurePosixPath("app/models.py"),
                 expected_count=0,
-                public=True,
+                public=False,
             ),
             RuleExample(
                 example_id="epoch-instant",
@@ -95,7 +128,7 @@ class PreferSemanticTemporalTypes(ProjectRule):
                 ),
                 focus_path=PurePosixPath("app/models.py"),
                 expected_count=2,
-                public=True,
+                public=False,
             ),
             RuleExample(
                 example_id="typed-temporal-values",
@@ -109,7 +142,7 @@ class PreferSemanticTemporalTypes(ProjectRule):
                 ),
                 focus_path=PurePosixPath("app/models.py"),
                 expected_count=0,
-                public=True,
+                public=False,
             ),
             RuleExample(
                 example_id="numeric-settings-instant",
@@ -158,14 +191,15 @@ class PreferSemanticTemporalTypes(ProjectRule):
         if not functions and not has_field_candidates:
             return []
         facts = AnnotationOrigins(context)
+        contracts = DeclaredContracts(context)
         findings = [
             _temporal_diagnostic(annotation, kind, context, self.code)
             for annotation, kind in functions.items()
             if not context.suppressions.is_suppressed(annotation.lineno, self.code)
-            and _annotation_uses_builtin(annotation, _NUMERIC_TYPES, facts)
+            and _annotation_uses_builtin(annotation, _NUMERIC_TYPES, facts, contracts)
         ]
         if has_field_candidates:
-            findings.extend(_field_findings(context.tree, facts, self.code))
+            findings.extend(_field_findings(context.tree, facts, contracts, self.code))
         return findings
 
 
@@ -177,11 +211,21 @@ def _function_temporal_annotations(context: PythonFileContext) -> dict[ast.expr,
                 parameter.annotation is not None
                 and (kind := _temporal_kind(parameter.arg)) is not None
                 and not _negative_default(default)
+                and not _cli_option(parameter.annotation, default, context)
             ):
                 annotations[parameter.annotation] = kind
         if function.returns is not None and (kind := _temporal_kind(function.name)) is not None:
             annotations[function.returns] = kind
     return annotations
+
+
+def _cli_option(annotation: ast.expr, default: ast.expr | None, context: PythonFileContext) -> bool:
+    calls = [node for node in (*ast.walk(annotation), default) if isinstance(node, ast.Call)]
+    return any(
+        (qualified := context.module_imports.resolved_qualified_name(call.func)) is not None
+        and qualified.startswith(_CLI_PROVIDERS)
+        for call in calls
+    )
 
 
 def _parameter_defaults(arguments: ast.arguments) -> dict[ast.arg, ast.expr | None]:
@@ -197,14 +241,15 @@ def _parameter_defaults(arguments: ast.arguments) -> dict[ast.arg, ast.expr | No
     return defaults_by_parameter
 
 
-def _field_findings(tree: ast.Module, facts: AnnotationOrigins, code: str) -> Iterator[Diagnostic]:
+def _field_findings(
+    tree: ast.Module, facts: AnnotationOrigins, contracts: DeclaredContracts, code: str
+) -> Iterator[Diagnostic]:
     context = facts.context
-    contracts = DeclaredContracts(context)
     for model in _temporal_models(tree, contracts):
         for field in contracts.model_fields(model).values():
             if context.suppressions.is_suppressed(field.lineno, code):
                 continue
-            kind = _field_temporal_kind(field, facts)
+            kind = _field_temporal_kind(field, facts, contracts)
             if kind is None:
                 continue
             if kind == "string-instant" and not value_model(
@@ -225,14 +270,16 @@ def _temporal_models(tree: ast.Module, contracts: DeclaredContracts) -> Iterator
             yield model
 
 
-def _field_temporal_kind(field: ast.AnnAssign, facts: AnnotationOrigins) -> str | None:
+def _field_temporal_kind(field: ast.AnnAssign, facts: AnnotationOrigins, contracts: DeclaredContracts) -> str | None:
     if not isinstance(field.target, ast.Name):
         return None
     name = field.target.id
     if (kind := _temporal_kind(name)) is not None:
-        if not _negative_default(field.value) and _annotation_uses_builtin(field.annotation, _NUMERIC_TYPES, facts):
+        if not _negative_default(field.value) and _annotation_uses_builtin(
+            field.annotation, _NUMERIC_TYPES, facts, contracts
+        ):
             return kind
-    elif _string_instant_name(name) and _annotation_uses_builtin(field.annotation, _STRING_TYPE, facts):
+    elif _string_instant_name(name) and _annotation_uses_builtin(field.annotation, _STRING_TYPE, facts, contracts):
         return "string-instant"
     return None
 
@@ -241,10 +288,14 @@ def _string_instant_name(name: str) -> bool:
     return name.lower().endswith(_STRING_INSTANT_SUFFIXES)
 
 
-def _annotation_uses_builtin(annotation: ast.expr, names: frozenset[str], facts: AnnotationOrigins) -> bool:
+def _annotation_uses_builtin(
+    annotation: ast.expr, names: frozenset[str], facts: AnnotationOrigins, contracts: DeclaredContracts
+) -> bool:
     return any(
-        isinstance(member, ast.Name) and member.id in names and facts.builtin(member, member.id, annotation)
-        for member in facts.context.annotation_semantics.transparent_members(annotation)
+        member is not None
+        and member.primitive in names
+        and (not member.local or facts.builtin(member.node, member.primitive, annotation))
+        for member in scalar_members(annotation, contracts.unit, contracts.project)
     )
 
 
@@ -266,7 +317,7 @@ def _temporal_diagnostic(
         node.col_offset + 1,
         code,
         message,
-        severity=Severity.WARNING,
+        severity=Severity.ERROR if kind == "duration" else Severity.WARNING,
     )
 
 

@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import ast
-from pathlib import PurePosixPath
+from collections import defaultdict
+from dataclasses import dataclass
+from itertools import chain
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
@@ -16,8 +19,12 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
+from sarj_python_lint.rules._declared_contracts import MODEL_BASES, DeclaredContracts
+from sarj_python_lint.rules._local_source import LocalSourceFacts, unshadowed_import_namespace
 from sarj_python_lint.rules._mapping_shape_callbacks import RawMappingCallbacks
 from sarj_python_lint.rules._paths import is_test_path
+from sarj_python_lint.rules._sdk_metadata_fields import sdk_metadata_reads
+from sarj_python_lint.rules._test_composition import direct_nodes
 
 
 if TYPE_CHECKING:
@@ -39,6 +46,47 @@ _MAPPINGS = frozenset(
 _WRAPPERS = frozenset({"Annotated", "Final", "ClassVar", "Required", "NotRequired", "ReadOnly", "Optional"})
 _MAX_DEPTH = 32
 _MAPPING_ARITY = 2
+_MIN_VALIDATED_KEYS = 3
+_VALIDATION_METHODS = frozenset({"model_validate", "model_validate_json", "validate_python", "validate_json"})
+_FIELD_MESSAGE = "Declare this opaque mapping field in a named Pydantic model or a precise internal record."
+_HEADER_MESSAGE = "Parse these HTTP header fields through a named Pydantic model or FastAPI Header contract; preserve fallback precedence, defaults and scalar parsing behavior."
+_SDK_MESSAGE = (
+    "Parse this SDK metadata flag through a named Pydantic model or precise record; preserve truthiness and defaults."
+)
+_UNTYPED = frozenset(
+    {
+        "typing.Any",
+        "typing_extensions.Any",
+        "typing.Dict",
+        "typing.Mapping",
+        "typing.MutableMapping",
+        "collections.abc.Mapping",
+        "collections.abc.MutableMapping",
+    }
+)
+_JSON_PARSERS = frozenset({"json.load", "json.loads"})
+_REFLECTIVE_MAPPINGS = frozenset({"runpy.run_module", "runpy.run_path"})
+_HTTP_REQUESTS = frozenset({"fastapi.Request", "starlette.requests.Request", "starlette.requests.HTTPConnection"})
+_HEADER_COERCIONS = frozenset({"int", "float", "bool"})
+_MAX_RETURN_PROOFS = 512
+_BAD_GET = "def service_name(state: dict[str, object]):\n    return state.get('name')\n"
+_GOOD_GET = "from typing import TypedDict\nclass State(TypedDict):\n    name: str\ndef service_name(state: State) -> str | None:\n    return state.get('name')\n"
+_BAD_HTTP_HEADER = "from fastapi import Request\ndef attempt(request: Request) -> int:\n    return int(request.headers.get('x-delivery-attempt', '1'))\n"
+_GOOD_HTTP_HEADER = "from typing import Annotated\nfrom fastapi import Header\ndef attempt(value: Annotated[int, Header(alias='x-delivery-attempt')] = 1) -> int:\n    return value\n"
+_BAD_SDK_METADATA = "from livekit.agents.llm import ChatMessage\ndef enabled(message: ChatMessage) -> bool:\n    if message.extra.get('enabled'):\n        return True\n    return False\n"
+_GOOD_SDK_METADATA = "from typing import Annotated\nfrom livekit.agents.llm import ChatMessage\nfrom pydantic import BaseModel, BeforeValidator\nclass Flags(BaseModel):\n    enabled: Annotated[bool, BeforeValidator(bool)] = False\ndef enabled(message: ChatMessage) -> bool:\n    return Flags.model_validate(message.extra).enabled\n"
+
+_CASE_DECODING = (
+    "import json\n"
+    "from pydantic import RootModel\n\n"
+    "def decode_case(value: dict[str, object]) -> dict[str, object]:\n"
+    "    data = dict(value)\n"
+    "    if 'tags' in value:\n"
+    "        data['tags'] = RootModel[frozenset[str]].model_validate_json(json.dumps(value['tags']), strict=True).root\n"
+    "    if 'task_id' in value:\n"
+    "        data['task_id'] = RootModel[str].model_validate_json(json.dumps(value['task_id']), strict=True).root\n"
+)
+
 _BAD = (
     "def verified(raw: dict[str, object]) -> bool:\n"
     "    match raw.get('factor_age'):\n"
@@ -67,9 +115,9 @@ class RequirePydanticForMappingShape(Rule):
     code = "SARJ521"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
         default_level=Severity.WARNING,
-        summary="Declare opaque mapping field shapes in Pydantic instead of probing them by hand.",
+        summary="Declare named contracts for fixed fields read from opaque mappings.",
         rationale=(
-            "Fixed-key reads followed by runtime type, shape, or discriminator checks spread a record contract "
+            "Fixed-key reads and runtime type, shape, or discriminator checks spread a record contract "
             "across control flow. An object/Any/JsonValue mapping does not declare those field contracts."
         ),
         remediation=(
@@ -81,13 +129,172 @@ class RequirePydanticForMappingShape(Rule):
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Checks literal-string get/subscript reads on opaque string mappings and direct pydantic.JsonValue inputs. A shape/discriminator probe must consume the field; ordinary JSON forwarding remains allowed. Stable module type aliases, quoted annotations, wrappers and local value aliases are recognized with bounded resolution.",
-            "A field must feed builtin isinstance/type checks, literal comparisons, truth tests or a constrained match pattern. Ordinary reads/forwarding, dynamic keys, homogeneous typed maps, imported application aliases, attributes and ambiguous/rebound assignments are excluded.",
+            "Checks literal-string get reads on opaque mappings and literal-string get/subscript reads used in type, shape or discriminator probes. Bounded source resolution recognizes decoded JSON, stable aliases and source-visible helper returns. Computed keys, homogeneous typed maps, TypedDicts, and unresolved receivers are excluded.",
+            "Also checks literal HTTP header fields used in scalar coercions and known SDK metadata fields used in boolean conditions. Whole-value forwarding, reflective namespaces and individual reads directly consumed by an existing Pydantic model are excluded.",
+            "Checks separate validation of three or more distinct literal keys of one opaque mapping within a function, including reads wrapped in one import-resolved json.dumps call.",
             "Import-resolved Pydantic before/wrap decorators with literal or stable local mode aliases, metadata validators and registered Discriminator callbacks own raw normalization. Stable function aliases, functools.partial binding only keyword-only configuration and simple bound/static/class methods are recognized. Prefer declarative fields before introducing callbacks.",
             "Callback classes must be stable direct local declarations with no bases, class options, custom constructor or descriptor hooks. Import-proven typing.final and empty __slots__ preserve ownership. Other decorators, imported/inherited classes and directly mutated callback owners abstain. Nonescaping direct local helpers inherit raw ownership; escaped helpers remain checked. Generic type parameters shadow matching builtin/import annotation names.",
-            "Parsing helpers in authored tests are checked, but assert-contained test oracles are excluded. Generated/vendor sources and dynamic namespaces are excluded. This is a warning with no automatic rewrite because coercion, missing-field handling and error policy can differ.",
+            "Registered Pydantic schema callbacks, recursive JsonValue walkers, copy-on-write adapters with raw inputs and outputs, and assertion-only test helpers are excluded. Generated/vendor sources and dynamic namespaces are excluded. This is a warning with no automatic rewrite because coercion, missing-field handling and error policy can differ.",
         ),
         examples=(
+            RuleExample(
+                example_id="sdk-metadata-condition",
+                scenario="sdk-metadata-contract",
+                title="Name the interpreted SDK metadata fields",
+                outcome=ExampleOutcome.MATCH,
+                files=(ExampleFile.python("app/messages.py", _BAD_SDK_METADATA),),
+                focus_path=PurePosixPath("app/messages.py"),
+                expected_count=1,
+                public=True,
+            ),
+            RuleExample(
+                example_id="sdk-metadata-model",
+                scenario="sdk-metadata-contract",
+                title="Parse a metadata flag while preserving truthiness",
+                outcome=ExampleOutcome.NO_MATCH,
+                files=(ExampleFile.python("app/messages.py", _GOOD_SDK_METADATA),),
+                focus_path=PurePosixPath("app/messages.py"),
+                expected_count=0,
+                public=True,
+            ),
+            RuleExample(
+                example_id="http-header-coercion",
+                scenario="http-header-contract",
+                title="Name the parsed HTTP header contract",
+                outcome=ExampleOutcome.MATCH,
+                files=(ExampleFile.python("app/router.py", _BAD_HTTP_HEADER),),
+                focus_path=PurePosixPath("app/router.py"),
+                expected_count=1,
+                public=True,
+            ),
+            RuleExample(
+                example_id="http-header-contract",
+                scenario="http-header-contract",
+                title="FastAPI owns the typed header admission",
+                outcome=ExampleOutcome.NO_MATCH,
+                files=(ExampleFile.python("app/router.py", _GOOD_HTTP_HEADER),),
+                focus_path=PurePosixPath("app/router.py"),
+                expected_count=0,
+                public=True,
+            ),
+            RuleExample(
+                example_id="opaque-get",
+                scenario="fixed-field-read",
+                title="The field has no declared type",
+                outcome=ExampleOutcome.MATCH,
+                files=(ExampleFile.python("app/state.py", _BAD_GET),),
+                focus_path=PurePosixPath("app/state.py"),
+                expected_count=1,
+                public=True,
+            ),
+            RuleExample(
+                example_id="typed-get",
+                scenario="fixed-field-read",
+                title="TypedDict retains the field contract",
+                outcome=ExampleOutcome.NO_MATCH,
+                files=(ExampleFile.python("app/state.py", _GOOD_GET),),
+                focus_path=PurePosixPath("app/state.py"),
+                expected_count=0,
+                public=True,
+            ),
+            RuleExample(
+                example_id="per-key-decode",
+                scenario="per-key-validation",
+                title="Declare a contract for fields validated separately",
+                outcome=ExampleOutcome.MATCH,
+                files=(
+                    ExampleFile.python(
+                        "app/snapshot.py",
+                        _CASE_DECODING + "    if 'passed' in value:\n"
+                        "        data['passed'] = RootModel[bool].model_validate_json(json.dumps(value['passed']), strict=True).root\n"
+                        "    return data\n",
+                    ),
+                ),
+                focus_path=PurePosixPath("app/snapshot.py"),
+                expected_count=3,
+                public=True,
+            ),
+            RuleExample(
+                example_id="two-key-decode",
+                scenario="per-key-validation",
+                title="Two separately validated keys stay below the threshold",
+                outcome=ExampleOutcome.NO_MATCH,
+                files=(ExampleFile.python("app/snapshot.py", _CASE_DECODING + "    return data\n"),),
+                focus_path=PurePosixPath("app/snapshot.py"),
+                expected_count=0,
+                public=True,
+            ),
+            RuleExample(
+                example_id="unchecked-json",
+                scenario="decoded-json",
+                title="Decoded JSON still needs validation",
+                outcome=ExampleOutcome.MATCH,
+                files=(
+                    ExampleFile.python(
+                        "app/state.py",
+                        "import json\ndef name(text: str):\n    state = json.loads(text)\n    return state.get('name')\n",
+                    ),
+                ),
+                focus_path=PurePosixPath("app/state.py"),
+                expected_count=1,
+                public=True,
+            ),
+            RuleExample(
+                example_id="validated-json",
+                scenario="decoded-json",
+                title="Validate JSON before reading its fields",
+                outcome=ExampleOutcome.NO_MATCH,
+                files=(
+                    ExampleFile.python(
+                        "app/state.py",
+                        "from pydantic import BaseModel\nclass State(BaseModel):\n    name: str\ndef name(text: str) -> str:\n    return State.model_validate_json(text).name\n",
+                    ),
+                ),
+                focus_path=PurePosixPath("app/state.py"),
+                expected_count=0,
+                public=True,
+            ),
+            RuleExample(
+                example_id="imported-parser-contract",
+                scenario="imported-return",
+                title="Imported parsing helpers keep their raw mapping contract",
+                outcome=ExampleOutcome.MATCH,
+                files=(
+                    ExampleFile.python("app/__init__.py", "# package\n"),
+                    ExampleFile.python(
+                        "app/parser.py",
+                        "import json\ndef parse(text: str) -> dict[str, object]:\n    return json.loads(text)\n",
+                    ),
+                    ExampleFile.python(
+                        "app/state.py",
+                        "from .parser import parse\ndef name(text: str):\n    return parse(text).get('name')\n",
+                    ),
+                ),
+                focus_path=PurePosixPath("app/state.py"),
+                expected_count=1,
+                public=True,
+            ),
+            RuleExample(
+                example_id="imported-validated-model",
+                scenario="imported-return",
+                title="An imported parser validates a named model",
+                outcome=ExampleOutcome.NO_MATCH,
+                files=(
+                    ExampleFile.python("app/__init__.py", "# package\n"),
+                    ExampleFile.python(
+                        "app/parser.py",
+                        "from pydantic import BaseModel\nclass State(BaseModel):\n    labels: dict[str, str]\n"
+                        "def parse(text: str) -> State:\n    return State.model_validate_json(text)\n",
+                    ),
+                    ExampleFile.python(
+                        "app/state.py",
+                        "from .parser import parse\ndef name(text: str):\n    return parse(text).labels.get('name')\n",
+                    ),
+                ),
+                focus_path=PurePosixPath("app/state.py"),
+                expected_count=0,
+                public=True,
+            ),
             RuleExample(
                 example_id="opaque-json-field-shape",
                 scenario="json-value-input",
@@ -156,18 +363,205 @@ class RequirePydanticForMappingShape(Rule):
             if facts.raw_boundary(node) or _test_assertion(node, context):
                 continue
             sources.update(_probe_sources(node, facts))
-        return [
-            Diagnostic(
-                path=context.path,
-                line=node.lineno,
-                col=node.col_offset + 1,
-                code=self.code,
-                severity=Severity.WARNING,
-                message="Declare this mapping field's type, shape and discriminator in a named Pydantic model; use a precise named record for already trusted internals instead of probing an opaque get/subscript result.",
-            )
-            for node in sorted(sources, key=lambda source: (source.lineno, source.col_offset))
-            if not context.suppressions.is_suppressed(node.lineno, self.code)
-        ]
+        sources.update(_validated_reads(facts))
+        fields = dict.fromkeys(sources, _FIELD_MESSAGE)
+        if "get" in context.symbol_source:
+            fields.update(_fixed_reads(facts))
+        return _field_diagnostics(fields, facts, self.code)
+
+
+def _field_diagnostics(fields: dict[ast.expr, str], facts: MappingShapeFacts, code: str) -> list[Diagnostic]:
+    context = facts.context
+    positions: dict[tuple[int, int], Diagnostic] = {}
+    seen_fields: set[tuple[ast.stmt, ast.AST, str]] = set()
+    for field, message in sorted(fields.items(), key=lambda item: (item[0].lineno, item[0].col_offset)):
+        if context.suppressions.is_suppressed(field.lineno, code) or _assertion_helper(field, facts):
+            continue
+        if _raw_mapping_adapter(field, facts) or _walks_json_values(field, facts):
+            continue
+        if (key := _field_in_statement(field, facts)) is not None:
+            if key in seen_fields:
+                continue
+            seen_fields.add(key)
+        position = (field.lineno, field.col_offset + 1)
+        positions[position] = Diagnostic(context.path, *position, code, message, severity=Severity.WARNING)
+    return list(positions.values())
+
+
+def _assertion_helper(field: ast.expr, facts: MappingShapeFacts) -> bool:
+    context = facts.context
+    if not is_test_path(context.path) or (helper := facts.callbacks.enclosing_function(field)) is None:
+        return False
+    if helper.decorator_list or helper.name in facts.provenance.mutated | facts.provenance.external_bindings:
+        return False
+    reads = [read for read in facts.provenance.reads.get(helper.name, ()) if facts.binding(read.id, read) is helper]
+    return bool(reads) and all(
+        isinstance(call := context.parents.get(read), ast.Call) and call.func is read and _test_assertion(call, context)
+        for read in reads
+    )
+
+
+def _raw_mapping_adapter(field: ast.expr, facts: MappingShapeFacts) -> bool:
+    receiver = field.value if isinstance(field, ast.Subscript) else _get_receiver(field)
+    if not isinstance(receiver, ast.Name):
+        return False
+    binding = facts.binding(receiver.id, receiver)
+    owner = facts.callbacks.enclosing_function(field)
+    if not isinstance(binding, ast.arg) or owner is None or facts.context.parents.get(binding) is not owner.args:
+        return False
+    if not (_bare_object(binding.annotation, facts) and _bare_object(owner.returns, facts)):
+        return False
+    returned = [node.value for node in direct_nodes(owner) if isinstance(node, ast.Return)]
+    return any(_same_argument(value, binding, facts) for value in returned) and any(
+        isinstance(value, ast.Dict)
+        and any(
+            key is None and _same_argument(item, binding, facts)
+            for key, item in zip(value.keys, value.values, strict=True)
+        )
+        for value in returned
+    )
+
+
+def _walks_json_values(field: ast.expr, facts: MappingShapeFacts) -> bool:
+    receiver = field.value if isinstance(field, ast.Subscript) else _get_receiver(field)
+    if not isinstance(receiver, ast.Name):
+        return False
+    argument = facts.binding(receiver.id, receiver)
+    owner = facts.callbacks.enclosing_function(field)
+    if not isinstance(argument, ast.arg) or argument.annotation is None or owner is None:
+        return False
+    annotation = facts.resolve_annotation(argument.annotation)
+    if annotation is None or facts.qualified(annotation.expression, annotation.at) != "pydantic.JsonValue":
+        return False
+    return any(
+        isinstance(call := facts.context.parents.get(read), ast.Call)
+        and call.func is read
+        and facts.callbacks.enclosing_function(call) is owner
+        and _recurses_over_values(call, argument, facts)
+        for read in facts.provenance.binding_reads(owner.name, owner)
+    )
+
+
+def _recurses_over_values(call: ast.Call, argument: ast.arg, facts: MappingShapeFacts) -> bool:
+    match call:
+        case ast.Call(args=[ast.Name() as item], keywords=[]):
+            target = facts.binding(item.id, item)
+        case _:
+            return False
+    if not isinstance(target, ast.Name):
+        return False
+    match facts.context.parents.get(target):
+        case ast.comprehension(
+            target=target_node, iter=ast.Call(func=ast.Attribute(value=mapping, attr="values"), args=[], keywords=[])
+        ):
+            return target_node is target and _same_argument(mapping, argument, facts)
+        case _:
+            return False
+
+
+def _bare_object(annotation: ast.expr | None, facts: MappingShapeFacts) -> bool:
+    if annotation is None:
+        return False
+    parsed = facts.resolve_annotation(annotation)
+    return parsed is not None and facts.builtin(parsed.expression, "object", parsed.at)
+
+
+def _same_argument(node: ast.expr | None, binding: ast.arg, facts: MappingShapeFacts) -> bool:
+    return isinstance(node, ast.Name) and facts.binding(node.id, node) is binding
+
+
+def _field_in_statement(field: ast.expr, facts: MappingShapeFacts) -> tuple[ast.stmt, ast.AST, str] | None:
+    match field:
+        case ast.Call(func=ast.Attribute(value=ast.Name() as receiver, attr="get"), args=[key, *_]):
+            pass
+        case ast.Subscript(value=ast.Name() as receiver, slice=key):
+            pass
+        case _:
+            return None
+    if not isinstance(key, ast.Constant) or not isinstance(key.value, str):
+        return None
+    binding = facts.binding(receiver.id, receiver)
+    owner = facts.context.parents.get(field)
+    while owner is not None and not isinstance(owner, ast.stmt | ast.Lambda):
+        owner = facts.context.parents.get(owner)
+    return (owner, binding, key.value) if isinstance(owner, ast.stmt) and binding is not None else None
+
+
+def _fixed_reads(facts: MappingShapeFacts) -> dict[ast.expr, str]:
+    context = facts.context
+    contracts = _ReturnContracts(facts)
+    findings: dict[ast.expr, str] = {
+        call: _FIELD_MESSAGE
+        for call in context.nodes(ast.Call)
+        if (receiver := _get_receiver(call)) is not None
+        and not facts.raw_boundary(call)
+        and not _test_assertion(call, context)
+        and not _consumed_by_model(call, facts)
+        and not _reflective_mapping(receiver, facts)
+        and _untyped_receiver(receiver, facts, contracts)
+    }
+    findings.update((call, _HEADER_MESSAGE) for call in _header_coercions(facts))
+    findings.update((call, _SDK_MESSAGE) for call in sdk_metadata_reads(facts))
+    return findings
+
+
+def _validated_reads(facts: MappingShapeFacts) -> Iterator[ast.expr]:
+    groups: defaultdict[tuple[ast.FunctionDef | ast.AsyncFunctionDef, ast.AST], defaultdict[str, list[ast.expr]]] = (
+        defaultdict(lambda: defaultdict(list))
+    )
+    for call in facts.context.nodes(ast.Call):
+        if (
+            (field := _validated_field(call, facts)) is None
+            or (function := facts.callbacks.enclosing_function(call)) is None
+            or facts.raw_boundary(call)
+            or _test_assertion(call, facts.context)
+            or (site := _field_in_statement(field, facts)) is None
+        ):
+            continue
+        _, binding, key = site
+        groups[function, binding][key].append(field)
+    for reads in groups.values():
+        if len(reads) >= _MIN_VALIDATED_KEYS:
+            yield from chain.from_iterable(reads.values())
+
+
+def _validated_field(call: ast.Call, facts: MappingShapeFacts) -> ast.expr | None:
+    if not call.args or not isinstance(call.func, ast.Attribute) or call.func.attr not in _VALIDATION_METHODS:
+        return None
+    match call.args[0]:
+        case ast.Call(func=serializer, args=[inner, *_]) as outer if facts.qualified(serializer, outer) == "json.dumps":
+            field = inner
+        case field:
+            pass
+    return field if facts.field(field) is field else None
+
+
+def _consumed_by_model(call: ast.Call, facts: MappingShapeFacts) -> bool:
+    match facts.context.parents.get(call):
+        case ast.Call(func=ast.Attribute(value=receiver, attr="model_validate"), args=[first, *_]) if first is call:
+            contracts = DeclaredContracts(facts.context)
+            model = contracts.class_type(receiver)
+            bases = MODEL_BASES | {"pydantic.RootModel", "pydantic.root_model.RootModel"}
+            return model is not None and contracts.inherits(model, bases)
+        case _:
+            return False
+
+
+def _reflective_mapping(node: ast.expr, facts: MappingShapeFacts) -> bool:
+    for _ in range(_MAX_DEPTH):
+        match node:
+            case ast.Name() if isinstance(binding := facts.binding(node.id, node), ast.Name):
+                value = facts.provenance.assignment_value(binding, node)
+                if value is None:
+                    return False
+                node = value
+            case ast.Call(func=func):
+                return facts.qualified(func, node) in _REFLECTIVE_MAPPINGS or any(
+                    facts.builtin(func, name, node) for name in ("vars", "locals", "globals")
+                )
+            case _:
+                return False
+    return False
 
 
 class MappingShapeFacts(AnnotationOrigins):
@@ -260,10 +654,15 @@ class MappingShapeFacts(AnnotationOrigins):
             isinstance(node, ast.Subscript)
             and isinstance(node.ctx, ast.Load)
             and _string(node.slice)
+            and not _reflective_mapping(node.value, self)
             and self.mapping(node.value)
         ):
             return node
-        if (receiver := _get_receiver(node)) is not None and self.mapping(receiver):
+        if (
+            (receiver := _get_receiver(node)) is not None
+            and not _reflective_mapping(receiver, self)
+            and self.mapping(receiver)
+        ):
             return node
         return None
 
@@ -362,3 +761,315 @@ def _match_fields(subject: ast.expr, pattern: ast.pattern, facts: MappingShapeFa
                 yield from _match_fields(value, member, facts)
     elif not isinstance(pattern, ast.MatchStar) and (field := facts.field(subject)) is not None:
         yield field
+
+
+def _header_coercions(facts: MappingShapeFacts) -> list[ast.Call]:
+    candidates = [
+        call
+        for call in facts.context.nodes(ast.Call)
+        if isinstance(call.func, ast.Name)
+        and call.func.id in _HEADER_COERCIONS
+        and len(call.args) == 1
+        and not call.keywords
+        and any(facts.builtin(call.func, name, call) for name in _HEADER_COERCIONS)
+        and not facts.raw_boundary(call)
+        and _coerced_header(call.args[0], facts)
+    ]
+    eligible = set(candidates)
+    return [call for call in candidates if not _inside_coercion(call, eligible, facts)]
+
+
+def _inside_coercion(call: ast.Call, candidates: set[ast.Call], facts: MappingShapeFacts) -> bool:
+    parent = facts.context.parents.get(call)
+    while parent is not None and not isinstance(parent, ast.stmt | ast.Lambda):
+        if parent in candidates:
+            return True
+        parent = facts.context.parents.get(parent)
+    return False
+
+
+def _coerced_header(node: ast.expr, facts: MappingShapeFacts, depth: int = 0) -> bool:
+    if depth >= _MAX_DEPTH:
+        return False
+    match node:
+        case ast.Call(func=ast.Attribute(value=receiver, attr="get"), args=[ast.Constant(value=str()), *_]):
+            return _header_receiver(receiver, facts)
+        case ast.BoolOp(values=values):
+            return any(_coerced_header(value, facts, depth + 1) for value in values)
+        case ast.BinOp(left=left, right=right):
+            return _coerced_header(left, facts, depth + 1) or _coerced_header(right, facts, depth + 1)
+        case ast.UnaryOp(operand=operand):
+            return _coerced_header(operand, facts, depth + 1)
+        case ast.Call(func=func, args=[argument], keywords=[]) if any(
+            facts.builtin(func, name, node) for name in (*_HEADER_COERCIONS, "str")
+        ):
+            return _coerced_header(argument, facts, depth + 1)
+        case _:
+            return False
+
+
+def _header_receiver(node: ast.expr, facts: MappingShapeFacts, seen: frozenset[ast.AST] = frozenset()) -> bool:
+    if len(seen) >= _MAX_DEPTH:
+        return False
+    match node:
+        case ast.Attribute(value=request, attr="headers"):
+            return _request_receiver(request, facts, seen)
+        case ast.Name() if node.id not in facts.provenance.mutated | facts.provenance.external_bindings:
+            binding = facts.provenance.binding(node.id, node)
+            if not isinstance(binding, ast.Name) or binding in seen:
+                return False
+            value = facts.provenance.assignment_value(binding, node)
+            return value is not None and _header_receiver(value, facts, seen | {binding})
+        case _:
+            return False
+
+
+def _request_receiver(node: ast.expr, facts: MappingShapeFacts, seen: frozenset[ast.AST]) -> bool:
+    if (
+        len(seen) >= _MAX_DEPTH
+        or not isinstance(node, ast.Name)
+        or node.id in facts.provenance.mutated | facts.provenance.external_bindings
+    ):
+        return False
+    binding = facts.provenance.binding(node.id, node)
+    if binding is None or binding in seen:
+        return False
+    if isinstance(binding, ast.arg) and binding.annotation is not None:
+        resolved = facts.resolve_annotation(binding.annotation)
+        qualified = facts.qualified(resolved.expression, resolved.at) if resolved is not None else None
+        return (
+            qualified is not None
+            and qualified in _HTTP_REQUESTS
+            and unshadowed_import_namespace(
+                facts.context.path, qualified.partition(".")[0], facts=facts.context.session.first_party
+            )
+        )
+    value = facts.provenance.assignment_value(binding, node) if isinstance(binding, ast.Name) else None
+    return value is not None and _request_receiver(value, facts, seen | {binding})
+
+
+@dataclass(frozen=True, slots=True)
+class _FunctionReturn:
+    owner: MappingShapeFacts
+    definition: ast.FunctionDef | ast.AsyncFunctionDef
+
+
+@dataclass(frozen=True, slots=True)
+class _ImportLocation:
+    module: str
+    level: int
+    name: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _ReturnProofKey:
+    owner_path: Path
+    definition: ast.FunctionDef | ast.AsyncFunctionDef
+    seen: frozenset[ast.AST]
+
+
+class _ReturnContracts:
+    def __init__(self, facts: MappingShapeFacts) -> None:
+        self.owners = {facts.context.path: facts}
+        self.local_source = LocalSourceFacts(source_inputs=facts.context.session.source_inputs)
+        self._return_proofs: dict[_ReturnProofKey, bool] = {}
+        self._return_nodes: dict[Path, dict[ast.FunctionDef | ast.AsyncFunctionDef, tuple[ast.Return, ...]]] = {}
+
+    def returned_mapping(
+        self, owner: MappingShapeFacts, function: ast.FunctionDef | ast.AsyncFunctionDef, seen: frozenset[ast.AST]
+    ) -> bool:
+        key = _ReturnProofKey(owner_path=owner.context.path, definition=function, seen=seen)
+        if (cached := self._return_proofs.get(key)) is not None:
+            return cached
+        returned = self.return_nodes(owner, function)
+        result = bool(returned) and all(
+            node.value is not None and _untyped_receiver(node.value, owner, self, seen=seen | {function})
+            for node in returned
+        )
+        if len(self._return_proofs) < _MAX_RETURN_PROOFS:
+            self._return_proofs[key] = result
+        return result
+
+    def return_nodes(
+        self, owner: MappingShapeFacts, function: ast.FunctionDef | ast.AsyncFunctionDef
+    ) -> tuple[ast.Return, ...]:
+        path = owner.context.path
+        if path not in self._return_nodes:
+            grouped: dict[ast.FunctionDef | ast.AsyncFunctionDef, list[ast.Return]] = {}
+            for node in owner.context.nodes(ast.Return):
+                scope = owner.provenance.scope(node)
+                if isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef):
+                    grouped.setdefault(scope, []).append(node)
+            self._return_nodes[path] = {scope: tuple(nodes) for scope, nodes in grouped.items()}
+        return self._return_nodes[path].get(function, ())
+
+    def function(
+        self, expression: ast.expr, facts: MappingShapeFacts, seen: frozenset[ast.AST]
+    ) -> _FunctionReturn | None:
+        if len(seen) >= _MAX_DEPTH or facts.provenance.wildcard or facts.provenance.dynamic_namespace:
+            return None
+        attributes: list[str] = []
+        root = expression
+        while isinstance(root, ast.Attribute):
+            attributes.append(root.attr)
+            root = root.value
+        if (
+            not isinstance(root, ast.Name)
+            or facts.shadowed(root.id, expression)
+            or root.id in facts.provenance.mutated | facts.provenance.external_bindings
+        ):
+            return None
+        binding = facts.provenance.binding(root.id, expression)
+        if binding is None or binding in seen:
+            return None
+        match binding:
+            case ast.FunctionDef() | ast.AsyncFunctionDef() if not attributes:
+                return _FunctionReturn(facts, binding) if not binding.decorator_list else None
+            case ast.Name() if not attributes:
+                value = facts.provenance.assignment_value(binding, expression)
+                return (
+                    self.function(value, facts, seen | {binding})
+                    if isinstance(value, ast.Name | ast.Attribute)
+                    else None
+                )
+            case ast.alias():
+                return self.imported(binding, tuple(reversed(attributes)), facts, seen)
+            case _:
+                return None
+
+    def imported(
+        self, binding: ast.alias, attributes: tuple[str, ...], facts: MappingShapeFacts, seen: frozenset[ast.AST]
+    ) -> _FunctionReturn | None:
+        if len(seen) >= _MAX_DEPTH or binding in seen:
+            return None
+        location = _import_location(binding, attributes, facts)
+        if location is None:
+            return None
+        path = self.local_source.resolve_module(
+            facts.context.path, location.module, location.level, facts=facts.context.session.first_party
+        )
+        if path is None or _namespace_uncertain(facts, path):
+            return None
+        owner = self._owner(path, facts)
+        if (
+            owner is None
+            or owner.context.tree is None
+            or owner.provenance.wildcard
+            or owner.provenance.dynamic_namespace
+        ):
+            return None
+        bindings = owner.provenance.bindings.get(owner.context.tree, {}).get(location.name, ())
+        if len(bindings) != 1 or location.name in owner.provenance.mutated | owner.provenance.external_bindings:
+            return None
+        [target] = bindings
+        following = seen | {binding}
+        match target:
+            case ast.FunctionDef() | ast.AsyncFunctionDef():
+                result = _FunctionReturn(owner, target) if not target.decorator_list else None
+            case ast.alias():
+                result = self.imported(target, (), owner, following)
+            case _:
+                result = None
+        return result if result is not None and not _namespace_uncertain(facts, result.owner.context.path) else None
+
+    def _owner(self, path: Path, facts: MappingShapeFacts) -> MappingShapeFacts | None:
+        if path not in self.owners:
+            if len(self.owners) >= _MAX_DEPTH:
+                return None
+            module = self.local_source.read_module(path)
+            if module is None:
+                return None
+            from sarj_python_lint._file_context import PythonFileContext  # ruff: ignore[import-outside-top-level] -- source owners are constructed after analysis-session initialization.
+
+            self.owners[path] = MappingShapeFacts(PythonFileContext(path, module.source, facts.context.session))
+        return self.owners[path]
+
+
+def _import_location(
+    binding: ast.alias, attributes: tuple[str, ...], facts: MappingShapeFacts
+) -> _ImportLocation | None:
+    match facts.context.parents.get(binding):
+        case ast.ImportFrom(module=module, level=level):
+            parts = (*((module,) if module else ()), *((binding.name, *attributes[:-1]) if attributes else ()))
+            return _ImportLocation(".".join(parts), level, attributes[-1] if attributes else binding.name)
+        case ast.Import() if attributes:
+            prefix = binding.name if binding.asname else binding.name.partition(".")[0]
+            return _ImportLocation(".".join((prefix, *attributes[:-1])), 0, attributes[-1])
+        case _:
+            return None
+
+
+def _namespace_uncertain(facts: MappingShapeFacts, path: Path) -> bool:
+    if facts.provenance.mock_namespace_patching:
+        return True
+    target = path.resolve()
+    return any(
+        target == source or (source.name == "__init__.py" and target.is_relative_to(source.parent))
+        for source in facts.provenance.imported_namespace_hazards
+    )
+
+
+def _untyped_receiver(
+    node: ast.expr, facts: MappingShapeFacts, contracts: _ReturnContracts, *, seen: frozenset[ast.AST] = frozenset()
+) -> bool:
+    if len(seen) >= _MAX_DEPTH:
+        return False
+    if facts.mapping(node):
+        return True
+    match node:
+        case ast.Name():
+            return _name_receiver(node, facts, contracts, seen)
+        case ast.Call(func=func, keywords=keywords) if facts.qualified(func, node) in _JSON_PARSERS:
+            return not any(keyword.arg in {None, "object_hook", "object_pairs_hook", "cls"} for keyword in keywords)
+        case ast.Call(func=ast.Attribute(value=receiver, attr="get")) | ast.Subscript(value=receiver):
+            return _untyped_receiver(receiver, facts, contracts, seen=seen | {node})
+        case ast.Await(value=ast.Call() as call):
+            return _returned_mapping(call, facts, contracts, seen, awaited=True)
+        case ast.Call():
+            return _returned_mapping(node, facts, contracts, seen, awaited=False)
+        case _:
+            return False
+
+
+def _returned_mapping(
+    call: ast.Call, facts: MappingShapeFacts, contracts: _ReturnContracts, seen: frozenset[ast.AST], *, awaited: bool
+) -> bool:
+    resolved = contracts.function(call.func, facts, seen)
+    if resolved is None:
+        return False
+    owner, function = resolved.owner, resolved.definition
+    if function in seen or isinstance(function, ast.AsyncFunctionDef) != awaited:
+        return False
+    if function.returns is not None:
+        return owner.annotation(function.returns, function.returns, mapping=True) or _erased_annotation(
+            function.returns, owner
+        )
+    return contracts.returned_mapping(owner, function, seen)
+
+
+def _name_receiver(
+    node: ast.Name, facts: MappingShapeFacts, contracts: _ReturnContracts, seen: frozenset[ast.AST]
+) -> bool:
+    if node.id in facts.provenance.external_bindings:
+        return False
+    binding = facts.provenance.binding(node.id, node)
+    if binding is None or binding in seen:
+        return False
+    if isinstance(binding, ast.arg):
+        return binding.annotation is not None and _erased_annotation(binding.annotation, facts)
+    parent = facts.context.parents.get(binding)
+    if isinstance(parent, ast.AnnAssign):
+        return _erased_annotation(parent.annotation, facts)
+    value = facts.provenance.assignment_value(binding, node) if isinstance(binding, ast.Name) else None
+    return value is not None and _untyped_receiver(value, facts, contracts, seen=seen | {binding})
+
+
+def _erased_annotation(node: ast.expr, facts: MappingShapeFacts) -> bool:
+    resolved = facts.resolve_annotation(node)
+    if resolved is None:
+        return False
+    return (
+        facts.builtin(resolved.expression, "dict", resolved.at)
+        or facts.builtin(resolved.expression, "object", resolved.at)
+        or facts.qualified(resolved.expression, resolved.at) in _UNTYPED
+    )

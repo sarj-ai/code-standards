@@ -129,7 +129,7 @@ class _AssertionWrites:
 
 @dataclass(frozen=True, slots=True)
 class _ResolvedValidation:
-    owner: "PythonFileContext"
+    owner: PythonFileContext
     function: _Function
     namespaces: tuple[ResourceProvenance, ...]
 

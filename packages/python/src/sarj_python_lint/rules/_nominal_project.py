@@ -325,6 +325,7 @@ class NominalProjectFacts:
         return LiteralDomainIndex(
             _importable_domains(scope, (index.aliases for index in indexes)),
             _importable_domains(scope, (index.enums for index in indexes)),
+            _summed_counts(index.inline for index in indexes),
         )
 
     def _manifest(self, root: Path) -> _Distribution | None:
@@ -466,6 +467,14 @@ class NominalProjectFacts:
                 self._entries[root], self._generated_paths, include_generated=include_generated
             )
         return self._sources[key]
+
+
+def _summed_counts(counts: Iterable[Mapping[frozenset[str], int]]) -> dict[frozenset[str], int]:
+    total: dict[frozenset[str], int] = {}
+    for mapping in counts:
+        for key, count in mapping.items():
+            total[key] = total.get(key, 0) + count
+    return total
 
 
 def _importable_domains(

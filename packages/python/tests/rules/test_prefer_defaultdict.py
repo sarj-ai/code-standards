@@ -41,13 +41,14 @@ def test_owned_grouping_dictionary(rule: Rule, header: str) -> None:
     assert findings[0].severity is Severity.ERROR
 
 
-def test_split_grouping_supersedes_generic_inline_advice(tmp_path: Path) -> None:
+def test_split_grouping_keeps_blocking_inline_advice(tmp_path: Path) -> None:
     path = tmp_path / "group.py"
     rules = ["prefer-defaultdict", "inline-single-use-local"]
     path.write_text(_SPLIT_GROUP, encoding="utf-8")
     findings = analyze(rules, [path])
     assert [(item.code, item.line, item.col, item.severity) for item in findings] == [
-        ("SARJ579", 4, 9, Severity.WARNING)
+        ("SARJ579", 4, 9, Severity.WARNING),
+        ("SARJ592", 4, 9, Severity.ERROR),
     ]
 
     leaked = _SPLIT_GROUP.replace("return dict(groups)", "return groups")

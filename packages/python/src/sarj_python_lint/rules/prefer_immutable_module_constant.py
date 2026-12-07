@@ -263,8 +263,7 @@ def _is_final_annotation(annotation: ast.expr, context: PythonFileContext, non_i
         if isinstance(annotation.slice, ast.Tuple):
             return False
         annotation = annotation.value
-    root = _root_name(annotation)
-    return root not in non_import_bindings and context.module_imports.resolves(
+    return _root_name(annotation) not in non_import_bindings and context.module_imports.resolves(
         annotation, sources=_TYPING_SOURCES, symbol="Final"
     )
 
@@ -326,8 +325,7 @@ def _mutated_names(tree: ast.Module) -> frozenset[str]:
         for name, _ in _bindings(statement):
             module_bindings[name] = module_bindings.get(name, 0) + 1
     mutated.update(name for name, count in module_bindings.items() if count > 1)
-    visitor = _MutationVisitor(mutated, _module_bound_names(tree) & _NON_ESCAPING_CALLS)
-    visitor.visit(tree)
+    _MutationVisitor(mutated, _module_bound_names(tree) & _NON_ESCAPING_CALLS).visit(tree)
     return frozenset(mutated)
 
 
@@ -472,8 +470,7 @@ class _MutationVisitor(ast.NodeVisitor):
 
     def _module_roots(self, value: ast.expr, *, call_argument: bool = False) -> set[str]:
         roots: set[str] = set()
-        names = _referenced_container_names(value, call_argument=call_argument)
-        for name in names:
+        for name in _referenced_container_names(value, call_argument=call_argument):
             alias = next(
                 (scope[name] for scope in reversed(self._local_container_roots) if name in scope),
                 None,

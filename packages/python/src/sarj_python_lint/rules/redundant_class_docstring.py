@@ -85,8 +85,7 @@ class RedundantClassDocstring(Rule):
         path = context.path
         if context.generated:
             return []
-        tree = context.tree
-        if tree is None:
+        if context.tree is None:
             return []
         consumed_docstrings = context.consumed_docstring_names
         diags: list[Diagnostic] = []

@@ -297,8 +297,7 @@ def _is_literal_input(parts: tuple[str, ...], values: Mapping[str, str], *, glob
         if literal in _PROTOCOL_URLS:
             return False
         return bool(literal.strip() and (not global_selector or literal.strip().casefold() != "global"))
-    template = _deployment_template(parts)
-    if template:
+    if _deployment_template(parts):
         return True
     if global_selector:
         return False
@@ -396,8 +395,7 @@ def _deployment_inputs(module: tuple[Block, ...], values: Mapping[str, str]) -> 
         parts = resolve_local_tokens(tokens(attribute.value), values)
         if parts is None:
             continue
-        expressions = (" ".join(parts), *template_expressions(attribute.value))
-        for expression in expressions:
+        for expression in (" ".join(parts), *template_expressions(attribute.value)):
             inputs.update(
                 part.removeprefix("var.")
                 for part in tokens(expression)

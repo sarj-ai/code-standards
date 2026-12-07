@@ -191,8 +191,7 @@ def _is_declarative_field(node: ast.stmt | None) -> bool:
 def _structural_code_tokens(code: str) -> set[str]:
     structural: set[str] = set()
     try:
-        tokens = tokenize.generate_tokens(StringIO(code).readline)
-        for token in tokens:
+        for token in tokenize.generate_tokens(StringIO(code).readline):
             if token.type == tokenize.NAME:
                 structural.update(code_tokens(token.string))
     except IndentationError, tokenize.TokenError:

@@ -69,10 +69,10 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
     ],
     ids=["scheduler-kind", "optional-admission-reason"],
 )
-def test_literal_returns_warn_on_annotation(source: str, count: int, position: tuple[int, int]) -> None:
+def test_literal_returns_report_on_annotation(source: str, count: int, position: tuple[int, int]) -> None:
     [diagnostic] = _check(source)
     assert (diagnostic.line, diagnostic.col) == position
-    assert diagnostic.severity is Severity.WARNING
+    assert diagnostic.severity is Severity.ERROR
     assert f"Returns only {count} fixed tokens" in diagnostic.message
 
 
@@ -135,10 +135,10 @@ def test_literal_returns_leave_open_and_typed_domains_alone(source: str) -> None
     ],
     ids=["transcription-builders", "platform-environment", "generator-expression"],
 )
-def test_fixed_lookup_warns_on_parameter(source: str, line: int, parameter: str) -> None:
+def test_fixed_lookup_reports_on_parameter(source: str, line: int, parameter: str) -> None:
     [diagnostic] = _check(source)
     assert diagnostic.line == line
-    assert diagnostic.severity is Severity.WARNING
+    assert diagnostic.severity is Severity.ERROR
     assert f"`{parameter}` indexes a fixed string-keyed mapping" in diagnostic.message
 
 
@@ -1870,7 +1870,7 @@ def parse(payload) -> str:
     return "other"
 """
     [diagnostic] = _check(src)
-    assert diagnostic.severity is Severity.WARNING
+    assert diagnostic.severity is Severity.ERROR
     assert "Returns only 3 fixed tokens" in diagnostic.message
 
 
@@ -3109,3 +3109,16 @@ def ready(record: Record) -> bool:
     )
     diagnostics = analyze(["prefer-str-enum", "prefer-typed-settings-field"], [source])
     assert [(item.code, item.line, item.severity) for item in diagnostics] == [(expected_code, 5, Severity.WARNING)]
+
+
+@pytest.mark.parametrize(
+    ("returns", "expected"),
+    [(("first", "2-3", "4+"), 1), (("1", "2"), 0), (("[EMAIL]", "[CARD]"), 0), (("slow lane", "fast lane"), 0)],
+    ids=["digit-led-buckets", "digits-only", "placeholders", "prose"],
+)
+def test_literal_returns_accept_short_digit_led_tokens(returns: tuple[str, ...], expected: int) -> None:
+    branches = "".join(
+        f"    if turn == {index}:\n        return {value!r}\n" for index, value in enumerate(returns[:-1])
+    )
+    source = f"def turn_bucket(turn: int) -> str:\n{branches}    return {returns[-1]!r}\n"
+    assert [item.severity for item in _check(source)] == [Severity.ERROR] * expected

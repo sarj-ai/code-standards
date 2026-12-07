@@ -7,21 +7,27 @@ import re
 from typing import TYPE_CHECKING, final, override
 from urllib.parse import urlsplit
 
+from sarj_rule_contracts import DiagnosticSeverity
+
+from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     ExampleFile,
     ExampleOutcome,
+    Fix,
     ProjectRule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
     Severity,
+    TextEdit,
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._annotation_semantics import module_rebindings
 from sarj_python_lint.rules._declared_contracts import MODEL_BASES, SETTINGS_BASES, DeclaredContracts
 from sarj_python_lint.rules._imports import ImportIndex
+from sarj_python_lint.rules._scalar_aliases import ScalarMember, declares_bound, scalar_members
 
 
 if TYPE_CHECKING:
@@ -35,8 +41,19 @@ _ENUM_BASES = frozenset({"enum.StrEnum", "enum.Enum", "enum.IntEnum"})
 _FIELD_NAMES = frozenset({"pydantic.Field", "pydantic.fields.Field"})
 _FIELD_VALIDATOR_ARGUMENT_COUNT = 2
 _GUARD_AND_RETURN_STATEMENTS = 2
+_BASE_AND_FIELD = 2
 _NUMERIC_BOUNDS = frozenset({"gt", "ge", "lt", "le"})
 _COUNT_TOKENS = frozenset({"count", "length", "size", "attempt", "attempts", "page", "limit"})
+_COUNT_DOMAIN_TOKENS = _COUNT_TOKENS | frozenset({"bytes", "index", "num", "retries", "tokens", "total"})
+_SIGNED_TOKENS = frozenset(
+    {"adjustment", "balance", "change", "delta", "diff", "lag", "negative", "offset", "signed", "trend"}
+)
+_TEMPORAL_TOKENS = frozenset({"delay", "duration", "elapsed", "interval", "latency", "timeout", "ttl"})
+_UNIT_TOKENS = frozenset(
+    {"ms", "milliseconds", "us", "microseconds", "ns", "nanoseconds", "s", "seconds", "minutes", "hours"}
+)
+_PYDANTIC_TYPES = ("pydantic", "pydantic.types")
+_RECORD_COUNT_ADVICE = "Declare this record field with NonNegativeInt, or PositiveInt when zero is invalid. Outside Pydantic the annotation is not enforced at run time: it documents the domain and lets a later Pydantic boundary reuse it."
 _RECORD_CHOICE_SUFFIXES = frozenset(
     {
         "action",
@@ -91,6 +108,21 @@ class _FieldOptions:
 
 
 @dataclass(frozen=True, slots=True)
+class _Advice:
+    domain: str
+    severity: DiagnosticSeverity = Severity.WARNING
+    bound: _ManualBound | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _ManualBound:
+    preferred: str
+    keyword: ast.keyword
+    call: ast.Call
+    scalar: ScalarMember
+
+
+@dataclass(frozen=True, slots=True)
 class _FieldValidator:
     method: ast.FunctionDef
     decorator: ast.Call
@@ -101,14 +133,18 @@ class PreferTypedSettingsField(ProjectRule):
     id = "prefer-typed-settings-field"
     code = "SARJ530"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Declare numeric model domains and use typed choices for token-valued defaults.",
         rationale="Bare model numbers omit their valid domain; raw token defaults hide a choice or identifier domain. A primitive annotation can also erase an enum, nominal identifier or URL contract demonstrated by its default.",
         remediation="Reuse the default's enum or NewType, use a Pydantic URL type with the accepted schemes, and prefer PositiveInt/NonNegativeInt or PositiveFloat/NonNegativeFloat for exact zero bounds. Keep units, aliases and source precedence explicit. Use SecretStr for secrets, existing domain identifiers, nested settings with default_factory, declarative bounds and pure computed properties where their contracts justify them. Validate textual environment values; do not enable blanket strict mode or change coercion, optionality or startup behavior without checking real environment inputs.",
         category=RuleCategory.MAINTAINABILITY,
-        autofix=AutofixPolicy.NONE,
+        autofix=AutofixPolicy.SAFE,
         limitations=(
-            "Source-proven BaseSettings and BaseModel fields are checked, including source-visible local inheritance and standard import aliases. Existing constrained types, explicit signed bounds, private attributes, model_config and ClassVar/Final metadata remain valid.",
+            "Errors: an int model field whose only lower bound is Field(ge=0), Field(gt=0) or Field(ge=1) (use NonNegativeInt or PositiveInt and keep every other constraint in Field; the float forms NonNegativeFloat and PositiveFloat are warnings so money advice from prefer-decimal-money keeps precedence), and a plain int field whose name has a count, size, bytes, index, attempt, retries, page, length, limit, total, tokens or num token, in a model, dataclass, NamedTuple or TypedDict. Names with a signed token (offset, delta, lag, negative, diff, change, trend, balance, adjustment), a temporal token or unit suffix, or an id token, and negative defaults, stay out of the error tier. Every other numeric and token-default finding is a warning.",
+            "The bound rewrite is a safe autofix when the standard type is already imported from pydantic or the module imports pydantic itself; it edits the primitive and removes only the replaced bound keyword. Otherwise the finding has no fix.",
+            "Outside Pydantic a NonNegativeInt annotation is not enforced at run time: on a dataclass, NamedTuple or TypedDict it documents the domain and lets a later Pydantic boundary reuse it. Converting those records to Pydantic dataclasses is not suggested.",
+            "Function parameters are not checked: platform had 299 count-like int parameters in 98 files at dev 132ee92, where an annotation has no run-time effect.",
+            "Source-proven BaseSettings and BaseModel fields are checked, including source-visible local inheritance and standard import aliases. Existing constrained types, explicit signed bounds, named aliases whose Annotated metadata declares a bound (Field gt/ge/lt/le or annotated_types bounds, resolved through local, imported, type-statement and plain-assignment aliases under Optional and unions), private attributes, model_config and ClassVar/Final metadata remain valid. Integer fields named as identifiers (an id token) receive no numeric-domain advice.",
             "Raw numeric fields request an explicit valid domain. Exact zero bounds prefer the matching standard constrained type; stronger positive bounds retain every original constraint. Count/length/size/attempt/page/limit name tokens together with an exact zero default suggest a nonnegative domain; a positive default alone never proves a strictly positive minimum. An unchanged guard-and-return synchronous after-validator with proven classmethod binding can refine that guidance only on a direct native model with no other field/model validators or class-construction/schema override; inherited or transformed contracts retain generic advice. This heuristic is warning-only and a signed domain remains a deliberate option.",
             "Source-proven stdlib dataclasses and NamedTuple classes also receive the token-default warning on fields with a choice-like final name segment.",
             "Nonempty short identifier-like string defaults request a StrEnum for closed choices or a nominal string type for an open vocabulary. Empty strings, prose, URL handling and existing enum/NewType contracts remain distinct. A default does not prove that every possible value is in a finite enum.",
@@ -168,6 +204,76 @@ class PreferTypedSettingsField(ProjectRule):
                     ),
                 ),
                 focus_path=PurePosixPath("app/models.py"),
+                expected_count=0,
+                public=True,
+            ),
+            RuleExample(
+                example_id="manual-positive-bound",
+                scenario="manual-zero-bound",
+                title="A positive limit is spelled as a Field lower bound",
+                outcome=ExampleOutcome.MATCH,
+                files=(
+                    ExampleFile.python(
+                        "app/models.py",
+                        "from typing import Annotated\nimport pydantic\nMAX_CALL_LIMIT = 10\nclass CallRequest(pydantic.BaseModel):\n"
+                        "    call_limit: Annotated[int, pydantic.Field(ge=1, le=MAX_CALL_LIMIT)] | None = None\n",
+                    ),
+                ),
+                focus_path=PurePosixPath("app/models.py"),
+                expected_count=1,
+                public=True,
+                fixed_files=(
+                    ExampleFile.python(
+                        "app/models.py",
+                        "from typing import Annotated\nimport pydantic\nMAX_CALL_LIMIT = 10\nclass CallRequest(pydantic.BaseModel):\n"
+                        "    call_limit: Annotated[pydantic.PositiveInt, pydantic.Field(le=MAX_CALL_LIMIT)] | None = None\n",
+                    ),
+                ),
+            ),
+            RuleExample(
+                example_id="standard-positive-bound",
+                scenario="manual-zero-bound",
+                title="PositiveInt keeps the upper bound in Field",
+                outcome=ExampleOutcome.NO_MATCH,
+                files=(
+                    ExampleFile.python(
+                        "app/models.py",
+                        "from typing import Annotated\nimport pydantic\nMAX_CALL_LIMIT = 10\nclass CallRequest(pydantic.BaseModel):\n"
+                        "    call_limit: Annotated[pydantic.PositiveInt, pydantic.Field(le=MAX_CALL_LIMIT)] | None = None\n",
+                    ),
+                ),
+                focus_path=PurePosixPath("app/models.py"),
+                expected_count=0,
+                public=True,
+            ),
+            RuleExample(
+                example_id="record-count-unbounded",
+                scenario="record-count-domain",
+                title="A NamedTuple index has no declared domain",
+                outcome=ExampleOutcome.MATCH,
+                files=(
+                    ExampleFile.python(
+                        "app/search.py",
+                        "from typing import NamedTuple\nclass ScoredDocument(NamedTuple):\n    document_index: int\n    score: float\n",
+                    ),
+                ),
+                focus_path=PurePosixPath("app/search.py"),
+                expected_count=1,
+                public=True,
+            ),
+            RuleExample(
+                example_id="record-count-declared",
+                scenario="record-count-domain",
+                title="The index declares a nonnegative domain",
+                outcome=ExampleOutcome.NO_MATCH,
+                files=(
+                    ExampleFile.python(
+                        "app/search.py",
+                        "from typing import NamedTuple\nfrom pydantic import NonNegativeInt\n"
+                        "class ScoredDocument(NamedTuple):\n    document_index: NonNegativeInt\n    score: float\n",
+                    ),
+                ),
+                focus_path=PurePosixPath("app/search.py"),
                 expected_count=0,
                 public=True,
             ),
@@ -243,7 +349,7 @@ class PreferTypedSettingsField(ProjectRule):
             return []
         contracts = DeclaredContracts(context)
         facts: AnnotationOrigins | None = None
-        findings = _record_token_diagnostics(context, self.code)
+        findings = _record_diagnostics(context, contracts, self.code)
         for model in context.tree.body:
             if not isinstance(model, ast.ClassDef):
                 continue
@@ -256,37 +362,50 @@ class PreferTypedSettingsField(ProjectRule):
         return findings
 
 
-def _record_token_diagnostics(context: PythonFileContext, code: str) -> list[Diagnostic]:
-    if "dataclass" not in context.symbol_source and "NamedTuple" not in context.symbol_source:
+def _record_diagnostics(context: PythonFileContext, contracts: DeclaredContracts, code: str) -> list[Diagnostic]:
+    if not any(marker in context.symbol_source for marker in ("dataclass", "NamedTuple", "TypedDict")):
         return []
     facts = AnnotationOrigins(context)
     return [
         diagnostic
         for model in context.nodes(ast.ClassDef)
         if _is_native_record(model, facts)
-        for diagnostic in _record_fields(model, facts, code)
+        for diagnostic in _record_fields(model, facts, contracts, code)
     ]
 
 
 def _is_native_record(model: ast.ClassDef, facts: AnnotationOrigins) -> bool:
     decorators = (node.func if isinstance(node, ast.Call) else node for node in model.decorator_list)
     return any(facts.qualified(node, node) == "dataclasses.dataclass" for node in decorators) or any(
-        facts.qualified(base, base) in {"typing.NamedTuple", "typing_extensions.NamedTuple"} for base in model.bases
+        facts.qualified(base, base)
+        in {"typing.NamedTuple", "typing_extensions.NamedTuple", "typing.TypedDict", "typing_extensions.TypedDict"}
+        for base in model.bases
     )
 
 
-def _record_fields(model: ast.ClassDef, facts: AnnotationOrigins, code: str) -> Iterator[Diagnostic]:
+def _record_fields(
+    model: ast.ClassDef, facts: AnnotationOrigins, contracts: DeclaredContracts, code: str
+) -> Iterator[Diagnostic]:
     context = facts.context
     for field in model.body:
         if not isinstance(field, ast.AnnAssign) or not isinstance(field.target, ast.Name):
             continue
         name = field.target.id
-        if name.startswith("_") or name.lower().rsplit("_", 1)[-1] not in _RECORD_CHOICE_SUFFIXES:
+        if name.startswith("_") or context.suppressions.is_suppressed(field.lineno, code):
             continue
-        preferred = _token_domain(_record_default(field.value, facts))
-        if preferred is None or _primitive(field.annotation, context, facts) != "str":
+        scalar = _primitive(field.annotation, facts, contracts)
+        if scalar is None:
             continue
-        if not context.suppressions.is_suppressed(field.lineno, code):
+        default = _record_default(field.value, facts)
+        if scalar.primitive == "int" and _count_domain_name(name) and not _negative(default):
+            yield Diagnostic(
+                context.path, field.lineno, field.col_offset + 1, code, _RECORD_COUNT_ADVICE, severity=Severity.ERROR
+            )
+            continue
+        if name.lower().rsplit("_", 1)[-1] not in _RECORD_CHOICE_SUFFIXES:
+            continue
+        preferred = _token_domain(default)
+        if preferred is not None and scalar.primitive == "str":
             yield Diagnostic(
                 context.path,
                 field.lineno,
@@ -309,74 +428,185 @@ def _settings_fields(
     model: DeclaredClass, context: PythonFileContext, contracts: DeclaredContracts, facts: AnnotationOrigins, code: str
 ) -> Iterator[Diagnostic]:
     for field in contracts.model_fields(model).values():
-        primitive = _primitive(field.annotation, context, facts)
-        if primitive is None:
+        scalar = _primitive(field.annotation, facts, contracts)
+        if scalar is None:
             continue
-        preferred = _preferred(field, primitive, facts, contracts)
-        if preferred is not None and not context.suppressions.is_suppressed(field.lineno, code):
+        advice = _preferred(field, scalar, facts, contracts)
+        if advice is not None and not context.suppressions.is_suppressed(field.lineno, code):
             yield Diagnostic(
                 context.path,
                 field.lineno,
                 field.col_offset + 1,
                 code,
-                f"Declare this model field with {preferred}; preserve aliases, optionality, environment parsing and the accepted value domain.",
-                severity=Severity.WARNING,
+                f"Declare this model field with {advice.domain}; preserve aliases, optionality, environment parsing and the accepted value domain.",
+                severity=advice.severity,
+                fixes=_bound_fix(field, advice.bound, facts) if advice.bound is not None else (),
             )
 
 
-def _primitive(annotation: ast.expr, context: PythonFileContext, facts: AnnotationOrigins) -> str | None:
-    parsed = context.annotation_semantics.parse(annotation)
-    if isinstance(parsed, ast.Name) and facts.alias_value(parsed, annotation) is not None:
-        resolved = facts.resolve_annotation(annotation)
-        if resolved is not None and _numeric_alias_bound(resolved.expression, resolved.at, facts):
-            return None
-    primitives = [
-        member.id
-        for member in context.annotation_semantics.transparent_members(annotation)
-        if isinstance(member, ast.Name)
-        and member.id in {"str", "int", "float"}
-        and facts.builtin(member, member.id, annotation)
+def _primitive(annotation: ast.expr, facts: AnnotationOrigins, contracts: DeclaredContracts) -> ScalarMember | None:
+    scalars = [
+        member
+        for member in scalar_members(annotation, contracts.unit, contracts.project)
+        if member is not None and (not member.local or facts.builtin(member.node, member.primitive, annotation))
     ]
-    return primitives[0] if len(primitives) == 1 else None
-
-
-def _numeric_alias_bound(annotation: ast.expr, at: ast.expr, facts: AnnotationOrigins) -> bool:
-    current = facts.context.annotation_semantics.parse(annotation)
-    while (
-        isinstance(current, ast.Subscript)
-        and facts.qualified(current.value, at) in {"typing.Annotated", "typing_extensions.Annotated"}
-        and isinstance(current.slice, ast.Tuple)
-        and current.slice.elts
-    ):
-        base, *metadata = current.slice.elts
-        if any(
-            isinstance(item, ast.Call)
-            and facts.qualified(item.func, at) in _FIELD_NAMES
-            and any(keyword.arg in {"gt", "ge", "lt", "le"} for keyword in item.keywords)
-            for item in metadata
-        ):
-            return True
-        current = facts.context.annotation_semantics.parse(base)
-    return False
+    if len(scalars) != 1 or (scalars[0].alias is not None and declares_bound(scalars[0])):
+        return None
+    return scalars[0]
 
 
 def _preferred(
-    field: ast.AnnAssign, primitive: str, facts: AnnotationOrigins, contracts: DeclaredContracts
-) -> str | None:
+    field: ast.AnnAssign, scalar: ScalarMember, facts: AnnotationOrigins, contracts: DeclaredContracts
+) -> _Advice | None:
     default_contract = _field_options(field, facts, contracts.context)
     if default_contract is None:
         return None
     if (domain := _domain_type(default_contract.default, contracts)) is not None:
-        return domain
-    match primitive:
-        case "str":
-            return _string_domain(default_contract.default)
-        case "int" | "float":
-            return _numeric_type(
-                primitive, default_contract.options, field=field, default=default_contract.default, facts=facts
-            )
+        return _Advice(domain)
+    if scalar.primitive == "str":
+        string_domain = _string_domain(default_contract.default)
+        return _Advice(string_domain) if string_domain is not None else None
+    if (bound := _manual_bound(scalar, field, facts)) is not None:
+        return _Advice(bound.preferred, Severity.ERROR if scalar.primitive == "int" else Severity.WARNING, bound)
+    numeric = _numeric_type(
+        scalar.primitive, default_contract.options, field=field, default=default_contract.default, facts=facts
+    )
+    if numeric is None or not isinstance(field.target, ast.Name) or _identifier_name(field.target.id):
+        return None
+    counted = (
+        scalar.primitive == "int" and _count_domain_name(field.target.id) and not _negative(default_contract.default)
+    )
+    return _Advice(
+        numeric,
+        Severity.ERROR if counted and _NUMERIC_BOUNDS.isdisjoint(default_contract.options) else Severity.WARNING,
+    )
+
+
+def _identifier_name(name: str) -> bool:
+    return "id" in name.lower().split("_")
+
+
+def _count_domain_name(name: str) -> bool:
+    tokens = name.lower().split("_")
+    return (
+        not _COUNT_DOMAIN_TOKENS.isdisjoint(tokens)
+        and _SIGNED_TOKENS.isdisjoint(tokens)
+        and _TEMPORAL_TOKENS.isdisjoint(tokens)
+        and tokens[-1] not in _UNIT_TOKENS
+        and "id" not in tokens
+    )
+
+
+def _negative(expression: ast.expr | None) -> bool:
+    if isinstance(expression, ast.UnaryOp) and isinstance(expression.op, ast.USub):
+        return True
+    value = _numeric_literal(expression)
+    return value is not None and value < 0
+
+
+def _manual_bound(scalar: ScalarMember, field: ast.AnnAssign, facts: AnnotationOrigins) -> _ManualBound | None:
+    if not scalar.local or scalar.alias is not None:
+        return None
+    suffix = "Int" if scalar.primitive == "int" else "Float"
+    for call in _field_calls(field, facts, facts.context):
+        lower = [keyword for keyword in call.keywords if keyword.arg in {"gt", "ge"}]
+        if len(lower) == 1 and (preferred := _lower_bound_type(lower[0], suffix)) is not None:
+            return _ManualBound(preferred, lower[0], call, scalar)
+    return None
+
+
+def _lower_bound_type(keyword: ast.keyword, suffix: str) -> str | None:
+    match keyword.arg, keyword.value:
+        case "gt", ast.Constant(value=0 | 0.0):
+            return f"Positive{suffix}"
+        case "ge", ast.Constant(value=0 | 0.0):
+            return f"NonNegative{suffix}"
+        case "ge", ast.Constant(value=int() as value) if suffix == "Int" and value == 1 and type(value) is int:
+            return "PositiveInt"
         case _:
             return None
+
+
+def _bound_fix(field: ast.AnnAssign, bound: _ManualBound, facts: AnnotationOrigins) -> tuple[Fix, ...]:
+    context = facts.context
+    name = _importable_type(bound.preferred, field, facts)
+    node = bound.scalar.node
+    if name is None or not _spans_source(node, bound.scalar.primitive, context.source_lines):
+        return ()
+    if (edits := _removal_edits(field, bound, name, context)) is None:
+        return ()
+    return (Fix(f"Use {bound.preferred}", AutofixPolicy.SAFE, python_source_hash(context.source), edits),)
+
+
+def _importable_type(preferred: str, field: ast.AnnAssign, facts: AnnotationOrigins) -> str | None:
+    qualified = {f"{module}.{preferred}" for module in _PYDANTIC_TYPES}
+    if facts.qualified(ast.Name(id=preferred), field) in qualified:
+        return preferred
+    for statement in facts.context.tree.body if facts.context.tree is not None else ():
+        if not isinstance(statement, ast.Import):
+            continue
+        for alias in statement.names:
+            local = alias.asname or alias.name
+            if (
+                alias.name == "pydantic"
+                and facts.qualified(ast.Attribute(ast.Name(id=local), preferred), field) in qualified
+            ):
+                return f"{local}.{preferred}"
+    return None
+
+
+def _spans_source(node: ast.expr, text: str, lines: list[str]) -> bool:
+    if node.end_lineno != node.lineno or node.end_col_offset is None or not 0 < node.lineno <= len(lines):
+        return False
+    return lines[node.lineno - 1].encode("utf-8")[node.col_offset : node.end_col_offset] == text.encode("utf-8")
+
+
+def _removal_edits(
+    field: ast.AnnAssign, bound: _ManualBound, name: str, context: PythonFileContext
+) -> tuple[TextEdit, ...] | None:
+    call = bound.call
+    others = sorted((*call.args, *(keyword for keyword in call.keywords if keyword is not bound.keyword)), key=_start)
+    if others:
+        return (_replace(bound.scalar.node, name), _keyword_removal(bound.keyword, others))
+    if call is field.value and field.annotation.end_lineno is not None:
+        return (_replace(bound.scalar.node, name), _span(_end(field.annotation), _end(call), ""))
+    container = context.parents.get(call)
+    subscript = context.parents.get(container) if isinstance(container, ast.Tuple) else None
+    if not isinstance(subscript, ast.Subscript) or not isinstance(container, ast.Tuple):
+        return None
+    if len(container.elts) == _BASE_AND_FIELD and container.elts[0] is bound.scalar.node:
+        return (_replace(subscript, name),)
+    previous = container.elts[container.elts.index(call) - 1]
+    return (_replace(bound.scalar.node, name), _span(_end(previous), _end(call), ""))
+
+
+def _keyword_removal(keyword: ast.keyword, others: list[ast.expr | ast.keyword]) -> TextEdit:
+    following = [item for item in others if _start(item) > _start(keyword)]
+    if following:
+        return _span(_start(keyword), _start(following[0]), "")
+    return _span(_end(others[-1]), _end(keyword), "")
+
+
+@dataclass(frozen=True, slots=True, order=True)
+class _Point:
+    line: int
+    col: int
+
+
+def _start(node: ast.expr | ast.keyword) -> _Point:
+    return _Point(node.lineno, node.col_offset + 1)
+
+
+def _end(node: ast.expr | ast.keyword) -> _Point:
+    return _Point(node.end_lineno or node.lineno, (node.end_col_offset or 0) + 1)
+
+
+def _span(start: _Point, end: _Point, replacement: str) -> TextEdit:
+    return TextEdit(start.line, start.col, end.line, end.col, replacement)
+
+
+def _replace(node: ast.expr, replacement: str) -> TextEdit:
+    return _span(_start(node), _end(node), replacement)
 
 
 def _field_options(field: ast.AnnAssign, facts: AnnotationOrigins, context: PythonFileContext) -> _FieldOptions | None:

@@ -116,11 +116,9 @@ class NoDeleteStatement(Rule):
 
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         path = context.path
-        source = context.source
-        if "del" not in source or context.generated:
+        if "del" not in context.source or context.generated:
             return []
-        tree = context.tree
-        if tree is None:
+        if context.tree is None:
             return []
         return [
             Diagnostic(

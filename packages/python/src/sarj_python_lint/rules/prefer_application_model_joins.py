@@ -121,8 +121,7 @@ def _cross_relation_join(statement: exp.Expr) -> bool:
     for scope in traverse_scope(normalized):
         by_qualification: dict[int, tuple[str, ...]] = {}
         for relation in _direct_relations(scope):
-            previous = by_qualification.setdefault(len(relation), relation)
-            if previous != relation:
+            if by_qualification.setdefault(len(relation), relation) != relation:
                 return True
     return False
 

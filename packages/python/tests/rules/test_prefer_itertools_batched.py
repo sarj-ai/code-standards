@@ -14,6 +14,9 @@ if TYPE_CHECKING:
     from sarj_python_lint.rule_base import Diagnostic
 
 
+FILES = "files = list(load())\n"
+
+
 def _check(source: str, path: str = "app/batches.py") -> list[Diagnostic]:
     return PreferItertoolsBatched().check(Path(path), source)
 
@@ -22,11 +25,11 @@ def test_documented_examples() -> None:
     verify_native_rule(PreferItertoolsBatched, analyze)
 
 
-def test_warning_without_autofix_is_enabled_by_default() -> None:
+def test_error_without_autofix_is_enabled_by_default() -> None:
     rule = DEFAULT_REGISTRY["prefer-itertools-batched"]
     assert rule is PreferItertoolsBatched
     assert rule.documentation is not None
-    assert rule.documentation.default_level is Severity.WARNING
+    assert rule.documentation.default_level is Severity.ERROR
     assert rule.documentation.autofix is AutofixPolicy.NONE
 
 
@@ -39,15 +42,14 @@ def test_warning_without_autofix_is_enabled_by_default() -> None:
         "batches = {files[offset : offset + SIZE] for offset in range(0, len(files), SIZE)}\n",
         "batches = (files[offset : offset + SIZE] for offset in range(0, len(files), SIZE))\n",
         "for offset in range(0, len(files), SIZE):\n    run(files[offset : SIZE + offset])\n",
-        "for offset in range(0, len(self.files), SIZE):\n    run(self.files[offset : offset + SIZE])\n",
         "for offset in range(0, len(files), SIZE):\n    batch = files[offset : offset + SIZE]\n    run(tuple(str(path) for path in batch))\n",
     ],
-    ids=["loop", "enumerate", "list", "set", "generator", "reversed-add", "attribute", "unrelated-generator"],
+    ids=["loop", "enumerate", "list", "set", "generator", "reversed-add", "unrelated-generator"],
 )
 def test_reports_manual_chunking(source: str) -> None:
-    [finding] = _check(source)
+    [finding] = _check(FILES + source)
     assert finding.code == "SARJ605"
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
     assert "itertools.batched(" in finding.message
     assert "strict=False" in finding.message
     assert not finding.fixes
@@ -55,9 +57,9 @@ def test_reports_manual_chunking(source: str) -> None:
 
 def test_location_and_mismatched_width() -> None:
     [finding] = _check(
-        "def run(files):\n    for offset in range(0, len(files), SIZE):\n        consume(files[offset : offset + 128])\n"
+        "def run(files: list[str]):\n    for offset in range(0, len(files), SIZE):\n        consume(files[offset : offset + 128])\n"
     )
-    assert (finding.line, finding.col, finding.code, finding.severity) == (2, 5, "SARJ605", Severity.WARNING)
+    assert (finding.line, finding.col, finding.code, finding.severity) == (2, 5, "SARJ605", Severity.ERROR)
     assert "slice width `128` differs from the step `SIZE`" in finding.message
 
 
@@ -111,16 +113,19 @@ def test_location_and_mismatched_width() -> None:
     ],
 )
 def test_keeps_unsupported_and_observable_indices(source: str) -> None:
-    assert _check(source) == []
+    assert _check(FILES + source) == []
 
 
 @pytest.mark.parametrize("path", ["app/batches.pyi", "generated/batches.py", "vendor/batches.py"])
 def test_excludes_stubs_and_generated_paths(path: str) -> None:
-    assert _check("for offset in range(0, len(files), SIZE):\n    run(files[offset : offset + SIZE])\n", path) == []
+    assert (
+        _check(FILES + "for offset in range(0, len(files), SIZE):\n    run(files[offset : offset + SIZE])\n", path)
+        == []
+    )
 
 
 def test_generated_banner_and_exact_suppression() -> None:
-    source = "for offset in range(0, len(files), SIZE):\n    run(files[offset : offset + SIZE])\n"
+    source = FILES + "for offset in range(0, len(files), SIZE):\n    run(files[offset : offset + SIZE])\n"
     assert _check("# This file is generated; do not edit.\n" + source) == []
     assert _check(source.replace(":\n", ":  # sarj-noqa: SARJ605 -- tuple batches are incompatible here.\n", 1)) == []
     assert len(_check(source.replace(":\n", ":  # sarj-noqa: SARJ999 -- unrelated rule.\n", 1))) == 1
@@ -130,7 +135,7 @@ def test_generated_banner_and_exact_suppression() -> None:
 def test_declared_python_api_support(tmp_path: Path, minimum: str) -> None:
     (tmp_path / "pyproject.toml").write_text(f'[project]\nrequires-python = ">={minimum}"\n')
     findings = _check(
-        "for offset in range(0, len(files), SIZE):\n    run(files[offset : offset + SIZE])\n",
+        FILES + "for offset in range(0, len(files), SIZE):\n    run(files[offset : offset + SIZE])\n",
         str(tmp_path / "batches.py"),
     )
     if minimum in {"3.10", "3.11"}:
@@ -141,12 +146,12 @@ def test_declared_python_api_support(tmp_path: Path, minimum: str) -> None:
 
 
 def test_class_field_does_not_shadow_builtins_in_other_scopes() -> None:
-    source = "class Record:\n    range: object = None\n\ndef run(files):\n    for offset in range(0, len(files), SIZE):\n        consume(files[offset : offset + SIZE])\n"
+    source = "class Record:\n    range: object = None\n\ndef run(files: list[str]):\n    for offset in range(0, len(files), SIZE):\n        consume(files[offset : offset + SIZE])\n"
     assert len(_check(source)) == 1
 
 
 def test_class_body_loop_respects_its_class_bindings() -> None:
-    source = "class Record:\n    range = custom_range\n    for offset in range(0, len(files), SIZE):\n        consume(files[offset : offset + SIZE])\n"
+    source = "class Record:\n    range = custom_range\n    files = list(load())\n    for offset in range(0, len(files), SIZE):\n        consume(files[offset : offset + SIZE])\n"
     assert _check(source) == []
 
 
@@ -185,12 +190,39 @@ def test_skips_sequences_whose_slices_keep_their_type(source: str) -> None:
     "source",
     [
         "def run(files: list[str], size: int):\n    for offset in range(0, len(files), size):\n        consume(files[offset : offset + size])\n",
+        "def run(files: Sequence[Path] | None, size: int):\n    for offset in range(0, len(files), size):\n        consume(files[offset : offset + size])\n",
+        "def run(files: tuple[str, ...], size: int):\n    for offset in range(0, len(files), size):\n        consume(files[offset : offset + size])\n",
         "def run(size):\n    files = ['a', 'b']\n    for offset in range(0, len(files), size):\n        consume(files[offset : offset + size])\n",
-        "def run(source, size):\n    rows = source.fetch_rows()\n    for offset in range(0, len(rows), size):\n        consume(rows[offset : offset + size])\n",
-        "def outer(text: str):\n    def run(text, size):\n        for offset in range(0, len(text), size):\n            consume(text[offset : offset + size])\n    return run\n",
+        "def run(names, size):\n    files = [name.upper() for name in names]\n    for offset in range(0, len(files), size):\n        consume(files[offset : offset + size])\n",
+        "def run(names, size):\n    files: list[str] = load(names)\n    for offset in range(0, len(files), size):\n        consume(files[offset : offset + size])\n",
+        "def run(names, size):\n    files = sorted(names)\n    for offset in range(0, len(files), size):\n        consume(files[offset : offset + size])\n",
     ],
-    ids=["list-parameter", "list-literal", "other-call", "inner-scope-binding"],
+    ids=[
+        "list-parameter",
+        "optional-sequence",
+        "tuple-parameter",
+        "list-literal",
+        "list-comprehension",
+        "annotated-local",
+        "sorted",
+    ],
 )
-def test_reports_sequences_without_slice_preserving_evidence(source: str) -> None:
+def test_reports_sequences_proven_to_be_lists(source: str) -> None:
     [finding] = _check(source)
     assert finding.code == "SARJ605"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def run(source, size):\n    rows = source.fetch_rows()\n    for offset in range(0, len(rows), size):\n        consume(rows[offset : offset + size])\n",
+        "def run(text, size):\n    for offset in range(0, len(text), size):\n        consume(text[offset : offset + size])\n",
+        "def run(self, size):\n    for offset in range(0, len(self.pcm), size):\n        consume(self.pcm[offset : offset + size])\n",
+        "def run(size):\n    samples = tone_samples()\n    for offset in range(0, len(samples), size):\n        emit(samples[offset : offset + size].tobytes())\n",
+        "def run(names, size):\n    files = list(names)\n    if names:\n        files = names\n    for offset in range(0, len(files), size):\n        consume(files[offset : offset + size])\n",
+        "for offset in range(0, len(files), SIZE):\n    run(files[offset : offset + SIZE])\n",
+    ],
+    ids=["other-call", "unannotated-parameter", "attribute", "unknown-buffer", "one-unproven-binding", "unbound"],
+)
+def test_skips_sequences_without_list_evidence(source: str) -> None:
+    assert _check(source) == []

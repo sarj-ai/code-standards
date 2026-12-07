@@ -190,8 +190,7 @@ class NoBroadKeywordCapture(Rule):
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if "*" not in context.source or context.generated or context.path.suffix == ".pyi":
             return []
-        tree = context.tree
-        if tree is None:
+        if context.tree is None:
             return []
         semantics = _stable_annotation_semantics(context)
         mutated_members = _mutated_annotation_members(context, semantics)
