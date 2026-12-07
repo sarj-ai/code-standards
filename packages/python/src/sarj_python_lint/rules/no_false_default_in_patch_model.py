@@ -183,8 +183,7 @@ def _kind(node: ast.expr) -> str:
 
 
 def _typing_name(node: ast.expr, context: PythonFileContext) -> str | None:
-    qualified = context.imports.resolved_qualified_name(node)
-    if qualified is None:
+    if (qualified := context.imports.resolved_qualified_name(node)) is None:
         return None
     for prefix in ("typing.", "typing_extensions."):
         if qualified.startswith(prefix):
