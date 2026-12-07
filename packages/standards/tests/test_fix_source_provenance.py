@@ -183,6 +183,37 @@ def test_real_native_insertion_boundary_preserves_whole_captured_source_provenan
     assert path.read_bytes() == b"concurrently replaced source\n"
 
 
+def test_native_python_fix_orders_edits_before_normalization(tmp_path: Path) -> None:
+    path = tmp_path / "case.py"
+    raw = b"first = 1\nsecond = 2\n"
+    path.write_bytes(raw)
+    document = PythonSourceDocument.read(path)
+    native = NativeDiagnostic(
+        path,
+        1,
+        1,
+        "fixture",
+        "Replace both numbers",
+        fixes=(
+            NativeFix(
+                "Replace both numbers",
+                AutofixPolicy.SAFE,
+                document.source_hash,
+                (NativeTextEdit(2, 10, 2, 11, "4"), NativeTextEdit(1, 9, 1, 10, "3")),
+            ),
+        ),
+    )
+
+    diagnostic = normalize_native(
+        native, source="sarj-python-lint", root=tmp_path, metadata={}, documents={path.resolve(): document}
+    )
+
+    [fix] = diagnostic.fixes
+    assert tuple(edit.replacement for edit in fix.edits) == ("3", "4")
+    assert tuple(edit.expected_text_hash for edit in fix.edits) == (sha256(b"1").hexdigest(), sha256(b"2").hexdigest())
+    assert all(edit.expected_source_hash == sha256(raw).hexdigest() for edit in fix.edits)
+
+
 def test_real_native_latin1_insertion_hashes_physical_bytes_and_keeps_native_guard(tmp_path: Path) -> None:
     raw = b"# coding: latin-1\r\nname = '\xe9'\r\n"
     path = tmp_path / "case.py"
