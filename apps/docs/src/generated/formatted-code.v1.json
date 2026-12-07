@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "d12c52be73410598becbf4776305c278642775787516bf0720f7f649c231da3d",
-  "cliSha256": "a92ab19c14874e42d1e524ec6a87e6caa1f445c9fbedd86767cc72780105445e",
+  "catalogSha256": "c7317f0e7da76e991d93a8c9dddffeaaf182b07eded475157694b765ccaa1ce3",
+  "cliSha256": "86b4108d7394b64b6ab532281d001026a84cc430b4986c3656c494c6f68ee049",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -31756,6 +31756,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:baseline-gate-regeneration-command": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "check_baseline.py",
+              "source": "print(\"Baseline entries may only shrink; regenerate with: make update-baseline\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "check_baseline.py",
+          "id": "shrink-only-with-command",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The same warning names the command that rewrites the baseline"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "check_baseline.py",
+              "source": "print(\"Baseline entries may only shrink; remove the fixed entries.\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "check_baseline.py",
+          "id": "shrink-only-without-command",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The gate tells the author the baseline may only shrink and stops there"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:cloudbuild-contract": {
       "examples": [
         {
@@ -32336,6 +32371,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:no-collapsed-secrets-baseline": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": ".gitattributes",
+              "source": ".secrets.baseline linguist-generated=true\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".gitattributes",
+          "id": "generated-secrets-baseline",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A collapsed secrets baseline hides new entries"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": ".gitattributes",
+              "source": "dist/** linguist-generated=true\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".gitattributes",
+          "id": "visible-secrets-baseline",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Only unrelated generated files are collapsed"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:no-unsafe-command-argument-interpolation": {
       "examples": [
         {
@@ -32402,6 +32472,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not preapprove every secret-value read"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:repeated-instruction-text": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "AGENTS.md",
+              "source": "# Rules\n\nAlways run the focused test suite for the changed package before asking anyone for a review.\n\n## Review\n\nRequest review once the focused tests pass.\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "AGENTS.md",
+          "id": "distinct-instructions",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Each instruction appears once"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "AGENTS.md",
+              "source": "# Rules\n\nAlways run the focused test suite for the changed package before asking anyone for a review.\n\n## Review\n\nAlways run the focused test suite for the changed package before asking anyone for a review.\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "AGENTS.md",
+          "id": "repeated-sentence",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The same instruction appears twice in one file"
         }
       ],
       "optionsSchemaSource": null
@@ -32480,6 +32585,57 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The subshell propagates the worker failure"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:test-file-outside-testpaths": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "extras/test_extra.py",
+              "source": "def test_extra():\n    pass\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[tool.pytest.ini_options]\ntestpaths = [\"tests\"]\n"
+            },
+            {
+              "path": "tests/test_core.py",
+              "source": "def test_core():\n    pass\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "pyproject.toml",
+          "id": "test-outside-testpaths",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A test file outside the configured roots is never collected"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "pyproject.toml",
+              "source": "[tool.pytest.ini_options]\ntestpaths = [\"tests\"]\n"
+            },
+            {
+              "path": "tests/test_core.py",
+              "source": "def test_core():\n    pass\n"
+            },
+            {
+              "path": "tests/unit/test_more.py",
+              "source": "def test_more():\n    pass\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "pyproject.toml",
+          "id": "tests-inside-testpaths",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Every test file sits under a configured root"
         }
       ],
       "optionsSchemaSource": null
