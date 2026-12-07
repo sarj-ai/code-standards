@@ -96,7 +96,21 @@ def _count_value(value: str) -> bool:
         number = Decimal(value)
     except InvalidOperation:
         return False
-    return number.is_finite() and number >= 0 and number == number.to_integral_value()
+    return number.is_finite() and number > 1 and number == number.to_integral_value()
+
+
+def literal_unit_count(expression: str) -> int | None:
+    if len(expression) > _MAX_EXPRESSION_LENGTH:
+        return None
+    parts = _scan(expression.strip())
+    scalar = None if parts is None else _fold(parts)
+    if scalar is None or scalar.kind is not _ScalarKind.NUMBER:
+        return None
+    try:
+        number = Decimal(scalar.raw)
+    except InvalidOperation:
+        return None
+    return int(number) if number in {0, 1} else None
 
 
 def _attribute_edit(lines: list[str], attribute: Attribute) -> TextEdit | None:

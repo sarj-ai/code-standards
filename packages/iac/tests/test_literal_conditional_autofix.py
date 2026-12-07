@@ -31,7 +31,7 @@ _CLOSED_CASES = [
 
 
 @pytest.mark.parametrize(
-    ("expression", "expected"), [("true ? 1 : 0", "1"), ("false ? 1 : 0", "0"), ("true ? (false ? 2 : 3) : 0", "3")]
+    ("expression", "expected"), [("true ? 2 : 0", "2"), ("false ? 0 : 2", "2"), ("true ? (false ? 2 : 3) : 0", "3")]
 )
 @pytest.mark.parametrize("kind", ["resource", "module", "ephemeral"])
 @pytest.mark.parametrize("ending", ["\n", "\r\n"])
@@ -49,6 +49,8 @@ def test_literal_count_fixes_retain_the_attribute_addresses_and_other_content(
     "expression",
     [
         "var.enabled ? 1 : 0",
+        "true ? 1 : 0",
+        "false ? 1 : 0",
         'true ? 1 : "0"',
         "true ? 1.5 : 0",
         'true ? 1 : tonumber("0")',
@@ -62,10 +64,10 @@ def test_count_fix_refuses_unproved_types_inputs_and_invalid_selected_counts(exp
 
 
 def test_count_and_empty_comment_fixes_converge_together() -> None:
-    source = 'resource "terraform_data" "this" {\n  count = true ? 1 : 0 #\n}\n'
+    source = 'resource "terraform_data" "this" {\n  count = true ? 2 : 0 #\n}\n'
     rules = ["conditional-resource-presence", "no-terraform-comments"]
     fixed = fix_source(Path("main.tf"), source, rule_ids=rules)
-    assert "count = 1" in fixed
+    assert "count = 2" in fixed
     assert "?" not in fixed
     assert fix_source(Path("main.tf"), fixed, rule_ids=rules) == fixed
 
@@ -197,8 +199,8 @@ def test_combined_project_fixes_preserve_provider_free_plans_and_instance_addres
     implementation = tmp_path / "service.tf"
     implementation.write_text(
         'variable "name" {\n  type = string\n  default = "retained"\n}\n'
-        'resource "terraform_data" "kept" {\n  count = true ? 1 : 0 #\n  input = var.name\n}\n'
-        'module "child" {\n  source = "./child"\n  count = false ? 0 : 1\n}\n'
+        'resource "terraform_data" "kept" {\n  count = true ? 2 : 0 #\n  input = var.name\n}\n'
+        'module "child" {\n  source = "./child"\n  count = false ? 0 : 2\n}\n'
         'output "names" { value = terraform_data.kept[*].output }\n'
     )
     (tmp_path / "variables.tf").write_text('variable "other" {\n  type = string\n  default = "owned"\n}\n')
@@ -226,7 +228,7 @@ def test_combined_project_fixes_preserve_provider_free_plans_and_instance_addres
     _terraform_command(terraform_executable, tmp_path, "fmt", "-recursive")
 
     assert _planned_values(terraform_executable, tmp_path) == before
-    assert "count = 1" in implementation.read_text()
+    assert "count = 2" in implementation.read_text()
     assert 'variable "name"' in (tmp_path / "variables.tf").read_text()
     assert 'output "names"' in (tmp_path / "outputs.tf").read_text()
     fixed = {path: path.read_bytes() for path in sources}

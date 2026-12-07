@@ -5,6 +5,7 @@ import re
 from typing import TYPE_CHECKING, final, override
 
 from sarj_iac_lint._hcl import call_arguments, conditional_branches, header_comment_lines, literal_string, tokens
+from sarj_iac_lint._literal_conditional_fix import literal_unit_count
 from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
@@ -37,7 +38,7 @@ class ConditionalResourcePresence(Rule):
     code = "SARJ221"
     documentation = RuleDocumentation(
         default_level=DefaultLevel.WARNING,
-        summary="Prefer stable Terraform resource presence or an explicit review justification.",
+        summary="Declare fixed Terraform instances directly and review optional provisioning.",
         rationale=(
             "Conditional zero/empty instance selections duplicate provisioning paths and introduce indexed resource "
             "references. Temporary migration switches can outlive the migration and obscure the intended topology."
@@ -51,28 +52,38 @@ class ConditionalResourcePresence(Rule):
         autofix=AutofixPolicy.SAFE,
         limitations=(
             "This is a review advisory, not proof that optional infrastructure is wrong. No resource deletion or state-address rewrite is automatic.",
-            "Inspect count and for_each on resource, module and ephemeral blocks, including direct same-file local aliases and collection conversions. Plain multiplicity, ordinary value selections, data lookups and member-specific comprehension filters are not targeted.",
+            "Report fixed numeric counts of zero or one on resource, data, module and ephemeral blocks. Recognizes closed numeric literal conditionals and direct zero or one local aliases.",
+            "Inspect conditional count and for_each on resource, module and ephemeral blocks, including direct same-file local aliases and collection conversions. Ordinary value selections and member-specific comprehension filters are excluded.",
             "The shared analysis session resolves same-module cross-file local aliases. Object traversals and arbitrary function results remain opaque; cycles and ambiguous declarations are not guessed.",
             "The specific deployment-identity policy takes precedence; this warning takes precedence over a generic nested-selection warning at the same attribute when both rules are selected.",
             "Covers authored .tf and .tf.json; generated headers, fixtures and other HCL dialects are excluded. Review justification does not require adding a Terraform comment.",
-            "Safe fixes cover native HCL single-line count expressions whose conditions are Boolean literals and whose branches are homogeneous bounded scalar literals. The selected result must be a nonnegative integer. The count attribute, labels, indices and every other parsed attribute remain unchanged. Symbolic/default/date decisions, for_each, JSON, comments, unknown functions and mixed branch types are refused.",
+            "Safe fixes cover native HCL single-line count expressions whose conditions are Boolean literals and whose branches are homogeneous bounded scalar literals. The selected result must be an integer of at least two. The count attribute, labels, indices and every other parsed attribute remain unchanged. Symbolic/default/date decisions, for_each, JSON, comments, unknown functions and mixed branch types are refused.",
         ),
         examples={
             "literal-count": RuleExample(
                 scenario="literal-count",
-                title="Fold a literal gate while retaining indexed instances",
+                title="Fold a literal gate for a fixed group of instances",
                 outcome=ExampleOutcome.MATCH,
-                files={"main.tf": 'resource "example_service" "this" {\n  count = true ? 1 : 0\n}\n'},
-                fixed_files={"main.tf": 'resource "example_service" "this" {\n  count = 1\n}\n'},
+                files={"main.tf": 'resource "example_service" "this" {\n  count = true ? 2 : 0\n}\n'},
+                fixed_files={"main.tf": 'resource "example_service" "this" {\n  count = 2\n}\n'},
                 focus_path="main.tf",
                 expected_count=1,
                 public=True,
             ),
-            "stable-count-addresses": RuleExample(
-                scenario="literal-count",
-                title="The count attribute preserves instance addresses",
-                outcome=ExampleOutcome.NO_MATCH,
+            "fixed-singleton-count": RuleExample(
+                scenario="fixed-count",
+                title="A fixed singleton needs an explicit address migration",
+                outcome=ExampleOutcome.MATCH,
                 files={"main.tf": 'resource "example_service" "this" {\n  count = 1\n}\n'},
+                focus_path="main.tf",
+                expected_count=1,
+                public=True,
+            ),
+            "multiple-instances": RuleExample(
+                scenario="literal-count",
+                title="Multiple instances use a count",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"main.tf": 'resource "example_service" "this" {\n  count = 2\n}\n'},
                 focus_path="main.tf",
                 expected_count=0,
                 public=True,
@@ -86,9 +97,18 @@ class ConditionalResourcePresence(Rule):
                 public=True,
             ),
             "stable-provisioning": RuleExample(
+                scenario="fixed-count",
                 title="The desired resource is declared directly",
                 outcome=ExampleOutcome.NO_MATCH,
                 files={"main.tf": 'resource "example_service" "this" {}\n'},
+                focus_path="main.tf",
+                expected_count=0,
+                public=True,
+            ),
+            "configurable-pool-size": RuleExample(
+                title="A pool size can be configured without a migration gate",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"main.tf": 'resource "example_service" "this" {\n  count = var.pool_size\n}\n'},
                 focus_path="main.tf",
                 expected_count=0,
                 public=True,
@@ -102,27 +122,44 @@ class ConditionalResourcePresence(Rule):
 
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
-        if not is_terraform(path) or "?" not in source or any(part.lower() in _FIXTURE_DIRS for part in path.parts):
-            return []
-        if _GENERATED.search(" ".join(header_comment_lines(source, leading_only=True))):
+        if (
+            not is_terraform(path)
+            or any(part.lower() in _FIXTURE_DIRS for part in path.parts)
+            or _GENERATED.search(" ".join(header_comment_lines(source, leading_only=True)))
+        ):
             return []
         try:
             top = terraform_blocks(path, source)
             values = local_collections(self.session.blocks(path) if self.session is not None else top)
-            return [
-                Diagnostic(
-                    path,
-                    attribute.line,
-                    attribute.col,
-                    self.code,
-                    _gate_message(block.type, block.labels, attribute.name, tokens(attribute.value), values),
-                    severity=DefaultLevel.WARNING,
-                )
-                for block, attribute in _presence_attributes(top)
-                if _gates_presence(tokens(attribute.value), values, collection=attribute.name == "for_each")
-            ]
+            findings: list[Diagnostic] = []
+            for block, attribute in _presence_attributes(top):
+                if (message := _presence_message(block, attribute, values)) is not None:
+                    findings.append(
+                        Diagnostic(
+                            path, attribute.line, attribute.col, self.code, message, severity=DefaultLevel.WARNING
+                        )
+                    )
         except ValueError:
             return []
+        return findings
+
+
+def _presence_message(block: Block, attribute: Attribute, values: Mapping[str, str]) -> str | None:
+    parts = tokens(attribute.value)
+    if attribute.name == "count":
+        count = literal_unit_count(attribute.value)
+        if count is None:
+            resolved = resolve_local_tokens(parts, values)
+            if resolved in {("0",), ("1",)}:
+                count = 1 if resolved == ("1",) else 0
+        if count is not None:
+            identity = ".".join((block.type, *block.labels, attribute.name))
+            if count == 0:
+                return f"{identity} is always zero. Remove the disabled declaration and review its references and state history."
+            return f"{identity} is always one. Omit count and migrate existing [0] addresses with moved blocks where applicable."
+    if block.type == "data" or not _gates_presence(parts, values, collection=attribute.name == "for_each"):
+        return None
+    return _gate_message(block.type, block.labels, attribute.name, parts, values)
 
 
 def _gate_message(
@@ -206,3 +243,5 @@ def _presence_attributes(blocks: tuple[Block, ...]) -> Iterator[tuple[Block, Att
             for attribute in block.attributes:
                 if attribute.name in {"count", "for_each"}:
                     yield block, attribute
+        elif block.type == "data" and (attribute := block.attribute("count")) is not None:
+            yield block, attribute
