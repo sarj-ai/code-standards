@@ -319,6 +319,7 @@ from sarj_python_lint.rules.prefer_named_sql_parameters import PreferNamedSqlPar
 from sarj_python_lint.rules.prefer_next_over_search_loop import PreferNextOverSearchLoop
 from sarj_python_lint.rules.prefer_nominal_mapping_keys import PreferNominalMappingKeys
 from sarj_python_lint.rules.prefer_optional_composite import PreferOptionalComposite
+from sarj_python_lint.rules.prefer_optional_field_group import PreferOptionalFieldGroup
 from sarj_python_lint.rules.prefer_outcome_variants import PreferOutcomeVariants
 from sarj_python_lint.rules.prefer_precise_object_contract import PreferPreciseObjectContract
 from sarj_python_lint.rules.prefer_pydantic_model_assertion import PreferPydanticModelAssertion
@@ -444,6 +445,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoRedundantSqlAlias.id: NoRedundantSqlAlias,
         NoCustomControlFlowException.id: NoCustomControlFlowException,
         PreferOptionalComposite.id: PreferOptionalComposite,
+        PreferOptionalFieldGroup.id: PreferOptionalFieldGroup,
         AsyncSubprocessCancellationCleanup.id: AsyncSubprocessCancellationCleanup,
         CancelOwnedTaskWithoutJoin.id: CancelOwnedTaskWithoutJoin,
         AsyncExecutorShutdown.id: AsyncExecutorShutdown,

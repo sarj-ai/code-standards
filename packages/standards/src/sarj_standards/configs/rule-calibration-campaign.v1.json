@@ -4217,6 +4217,14 @@
       "outcome": "Ship SARJ773 at WARNING without autofix. Next narrowing before promotion: skip functions referenced as Annotated validators (AfterValidator, BeforeValidator) and parsers whose optional parameter is a str read from a request, header or argv boundary."
     },
     {
+      "task": "rule-audit/python/prefer-optional-field-group",
+      "family": "python",
+      "ruleId": "prefer-optional-field-group",
+      "state": "pending",
+      "evidence": "The platform Python corpus at 132ee927 has 88 classes whose nullable fields are correlated. A prototype over every keyword constructor found 11 records whose nullable fields are passed as `value if guard else None` under one shared guard or omitted together, all 11 read as true positives; allowing an unconditional setter added AgentProfileWithVoice, a false positive, so unconditional setters block a group. Behind the SARJ510 producer gates (keyword constructors only, no model_copy or replace, no namespace escapes) the rule reports 3 findings, all 3 true positives.",
+      "outcome": "Ship SARJ700 at WARNING without autofix. Recommend one optional nested model for the fields that travel together. Promote after a warning release."
+    },
+    {
       "task": "rule-audit/python/prefer-named-sql-parameters",
       "family": "python",
       "ruleId": "prefer-named-sql-parameters",

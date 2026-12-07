@@ -800,6 +800,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("prefer-optional-field-group"),
+        module="sarj_python_lint.rules.prefer_optional_field_group",
+        class_name="PreferOptionalFieldGroup",
+        code="SARJ700",
+        description="Group nullable fields that every constructor sets together into one optional nested model.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("async-subprocess-cancellation-cleanup"),
         module="sarj_python_lint.rules.async_subprocess_cancellation_cleanup",
         class_name="AsyncSubprocessCancellationCleanup",
