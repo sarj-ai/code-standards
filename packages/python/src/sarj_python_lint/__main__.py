@@ -332,6 +332,8 @@ _DIAGNOSTIC_PRECEDENCE = MappingProxyType(
     }
 )
 
+_ADVISORY_PRECEDENCE = frozenset({("SARJ611", "SARJ530")})
+
 _DOCSTRING_PRECEDENCE_CODES = frozenset(
     {"SARJ050", "SARJ084", "SARJ085", "SARJ086", "SARJ087", "SARJ088", "SARJ092", "SARJ099"}
 )
@@ -529,7 +531,11 @@ def _precedence_suppressions(codes: dict[str, set[Severity]]) -> set[tuple[str, 
         specific_severities = codes[specific]
         for generic in generics:
             for generic_severity in codes.get(generic, set()):
-                if generic_severity is Severity.WARNING or Severity.ERROR in specific_severities:
+                if (
+                    generic_severity is Severity.WARNING
+                    or Severity.ERROR in specific_severities
+                    or (specific, generic) in _ADVISORY_PRECEDENCE
+                ):
                     suppressed.add((generic, generic_severity))
     return suppressed
 
