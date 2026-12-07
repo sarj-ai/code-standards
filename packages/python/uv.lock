@@ -314,7 +314,7 @@ dev = [
 
 [[package]]
 name = "sarj-sql-lint"
-version = "0.54.4"
+version = "0.54.5"
 source = { editable = "../sql" }
 dependencies = [
     { name = "sarj-rule-contracts" },
