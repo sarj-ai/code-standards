@@ -10,6 +10,8 @@ tests.run("route-declares-access", rule, {
   valid: [
     ROUTE_DECLARES_ACCESS_DOCUMENTATION.examples[1].files[0].source,
     prefix + "api.use('/admin/*', auth); api.get('/admin/users', readUsers);",
+    prefix + "api.use('/*', async (c, next) => { if (!isTrusted(c.req.raw)) return c.text('Not found', 404); return next(); }); api.get('/health', health);",
+    prefix + "api.use('/admin/*', (c, next) => isTrusted(c.req.raw) ? next() : new Response(null, { status: 403 })); api.get('/admin/users', readUsers);",
     prefix + "api.use(auth); api.get('/admin', readAdmin);",
     prefix + "api.post('/admin', auth(env), save);",
     prefix + "api.get('/assets/*', proxy); api.all('/legacy', dispatch); api.options('/items', preflight);",
@@ -24,6 +26,9 @@ tests.run("route-declares-access", rule, {
   invalid: [
     ROUTE_DECLARES_ACCESS_DOCUMENTATION.examples[0].files[0].source,
     prefix + "api.use('/admin/*', auth); api.get('/health', health);",
+    prefix + "api.use('/admin/*', (c, next) => { if (!isTrusted(c.req.raw)) return c.text('Not found', 404); return next(); }); api.get('/health', health);",
+    prefix + "api.use('/*', async (c, next) => { await next(); return c.text('Handled'); }); api.get('/health', health);",
+    prefix + "api.use('/*', async (c, next) => { if (c.req.path) await next(); else await next(); return c.text('Handled'); }); api.get('/health', health);",
     prefix + "api.get('/admin', readAdmin); api.use('*', auth);",
     prefix + "api.get('/admin', logRequest, readAdmin);",
     prefix + "api.use(prefix, auth); api.get('/health', health);",

@@ -11,6 +11,8 @@ ruleTester().run("prefer-typed-cli", rule, {
   "import { z } from 'zod'; const Args = z.tuple([z.string().min(1)]); const [service] = Args.parse(process.argv.slice(2)); deploy(service);",
   "const result = JSON.parse(process.argv[2], (_key, value) => value);",
   "const result = Schema.parse(process.argv[2], options);",
+  "const args = process.argv.slice(2); const result = Schema.parse({ mode: args[0], limit: args[1] ?? '10', plan: args[2] || undefined });",
+  "const result = Schema.safeParse({ mode: enabled ? process.argv.at(2) : 'preview' });",
 
   "const result = Schema.parse(process.argv.includes(\"--dry\"));",
   "const result = Schema.safeParse(process.argv.indexOf(\"--dry\"));",
@@ -50,6 +52,10 @@ ruleTester().run("prefer-typed-cli", rule, {
 ],
   invalid: [
   { code: "Schema.parse('input', process.argv[2]);", errors: [{ messageId: "preferTypedCli" }] },
+  { code: "Schema.format({ mode: process.argv[2] || 'preview' });", errors: [{ messageId: "preferTypedCli" }] },
+  { code: "Schema.parse('input', { mode: process.argv[2] });", errors: [{ messageId: "preferTypedCli" }] },
+  { code: "Schema.parse({ [process.argv[2]]: 'preview' });", errors: [{ messageId: "preferTypedCli" }] },
+  { code: "Schema.parse({ mode: process.argv[2] ? 'preview' : 'apply' });", errors: [{ messageId: "preferTypedCli" }] },
 
   {
     "code": "deploy(process.argv[2]);",

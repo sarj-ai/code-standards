@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_SHARED_NONEMPTY_STRING_SCHEMA_DOCUMENTATION = {
-  defaultLevel: "error",
+  defaultLevel: "warning",
   summary: "Reuse a shared schema for a stock non-empty string constraint.",
   rationale: "A shared schema gives fields that accept the same string domain consistent validation and error behavior.",
   remediation: "Declare or reuse the project's non-empty string schema and apply optionality and field metadata at its use. Use the separate trimmed schema only when whitespace is already stripped.",
