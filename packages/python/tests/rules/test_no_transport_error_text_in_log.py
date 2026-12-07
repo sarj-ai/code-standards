@@ -272,7 +272,46 @@ CASES = (
 def test_labeled_cases(case: EvaluationCase) -> None:
     findings = NoTransportErrorTextInLog().check(_CASE_PATH, case.source)
     assert len(findings) == (1 if case.expected is ExpectedOutcome.MATCH else 0)
-    assert all(finding.severity is Severity.WARNING and not finding.fixes for finding in findings)
+    expected_severity = Severity.ERROR if case.case_id == "log-str" else Severity.WARNING
+    assert all(finding.severity is expected_severity and not finding.fixes for finding in findings)
+
+
+@pytest.mark.parametrize(
+    ("handler", "expected_severity"),
+    [
+        pytest.param(
+            "    except (ValueError, httpx.HTTPError) as exc:\n        logger.warning('failed', error=str(exc))\n",
+            Severity.ERROR,
+            id="mixed-handler",
+        ),
+        pytest.param(
+            "    except (ValueError, httpx.HTTPError) as exc:\n"
+            "        if isinstance(exc, ValueError):\n"
+            "            logger.warning('failed', error=str(exc))\n",
+            Severity.WARNING,
+            id="narrowed-local-error",
+        ),
+        pytest.param(
+            "    except httpx.HTTPError as exc:\n        exc = ValueError('fixed')\n"
+            "        logger.warning('failed', error=str(exc))\n",
+            Severity.WARNING,
+            id="rebound-error",
+        ),
+        pytest.param(
+            "    except httpx.HTTPError as exc:\n        str = sanitize\n        logger.warning('failed', error=str(exc))\n",
+            Severity.WARNING,
+            id="shadowed-builtin",
+        ),
+        pytest.param(
+            "    except* httpx.HTTPError as exc:\n        logger.warning('failed', error=str(exc))\n",
+            Severity.WARNING,
+            id="exception-group",
+        ),
+    ],
+)
+def test_direct_exception_coercion_severity(handler: str, expected_severity: Severity) -> None:
+    [finding] = NoTransportErrorTextInLog().check(_CASE_PATH, _HEAD + handler)
+    assert finding.severity is expected_severity
 
 
 _RESPONSE_BODY = """\
@@ -306,7 +345,15 @@ def test_each_sink_is_reported_once() -> None:
     source = (
         _HEAD + "    except httpx.HTTPError as exc:\n        logger.warning('failed: %s', str(exc), response.text)\n"
     )
-    assert len(NoTransportErrorTextInLog().check(_CASE_PATH, source)) == 1
+    [finding] = NoTransportErrorTextInLog().check(_CASE_PATH, source)
+    assert finding.severity is Severity.ERROR
+
+
+def test_advisory_log_call_inside_raise_keeps_log_message() -> None:
+    source = _HEAD + "    except httpx.HTTPError as exc:\n        raise logger.error('failed: %s', exc)\n"
+    [finding] = NoTransportErrorTextInLog().check(_CASE_PATH, source)
+    assert finding.severity is Severity.WARNING
+    assert finding.message.startswith("This log call")
 
 
 @pytest.mark.parametrize("path", [Path("sync/test_contacts.py"), Path("sync/conftest.py")])

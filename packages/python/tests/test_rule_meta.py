@@ -65,6 +65,14 @@ _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("fastapi-explicit-openapi-contract", "unannotated-record-response"): Severity.WARNING,
     ("fastapi-explicit-openapi-contract", "duplicate-operation-id"): Severity.WARNING,
     ("no-none-passthrough-parameter", "returns-on-none"): Severity.WARNING,
+    ("no-transport-error-text-in-log", "wraps-websocket-error-text"): Severity.WARNING,
+    ("prefer-pytest-dependency-fixtures", "repeated-service-subject"): Severity.WARNING,
+    ("prefer-pytest-dependency-fixtures", "bypassed-probe-factory"): Severity.WARNING,
+    ("prefer-pytest-dependency-fixtures", "helper-function-collaborator"): Severity.WARNING,
+    ("prefer-pytest-dependency-fixtures", "duplicate-supplied-store"): Severity.WARNING,
+    ("prefer-pytest-dependency-fixtures", "constructed-collaborator"): Severity.WARNING,
+    ("prefer-pytest-dependency-fixtures", "unrequested-plugin-collaborator"): Severity.WARNING,
+    ("no-validation-error-text-in-log", "logs-error-text"): Severity.WARNING,
 }
 
 _RENAMED_RULES = {
