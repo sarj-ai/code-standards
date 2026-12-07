@@ -4889,7 +4889,7 @@
       "ruleId": "no-repeated-isinstance-unwrap",
       "state": "pending",
       "evidence": "The platform Python corpus at ce1415fc has 57 x-if-isinstance-else-None unwraps in 20 production files; a seeded sample of those was 10/20 true. Reporting only modules with five or more unwraps of nested attributes yields 19 findings in 3 files, 18 reviewed true; the false one already converts at a single boundary function.",
-      "outcome": "Ship SARJ786 at WARNING, then promote to ERROR after its warning release (18/19 meets the error bar)."
+      "outcome": "Shipped SARJ786 at WARNING in 9.270.0; promoted to ERROR (18/19 meets the error bar). The one false finding already converts at a single boundary function."
     }
   ]
 }

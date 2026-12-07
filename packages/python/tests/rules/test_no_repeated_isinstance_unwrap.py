@@ -39,7 +39,7 @@ def test_reports_once_per_function_at_the_first_nested_unwrap(tmp_path: Path) ->
 
     findings = analyze([_RULE], [path])
 
-    assert [(finding.line, finding.severity) for finding in findings] == [(5, Severity.WARNING), (12, Severity.WARNING)]
+    assert [(finding.line, finding.severity) for finding in findings] == [(5, Severity.ERROR), (12, Severity.ERROR)]
 
 
 @pytest.mark.parametrize(
