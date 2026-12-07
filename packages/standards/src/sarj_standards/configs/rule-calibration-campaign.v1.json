@@ -3569,8 +3569,8 @@
       "family": "python",
       "ruleId": "prefer-single-psycopg-cursor",
       "state": "pending",
-      "evidence": "Executable examples and focused controls cover proven injected and typed cursor owners, lexical function boundaries, direct mutually exclusive branches, rebinding, exact suppression and malformed/generated sources. Shared redacted isolated-corpus and comparative performance evidence is recorded in packages/python/benchmarks/announcement-rule-gaps.json. Every introduced location in that bounded bundle was reviewed; the report discloses corpus selection, repeated measurements and workspace limitations. Broader independent application calibration remains pending.",
-      "outcome": "Introduce SARJ561 at WARNING without autofix. Review repeated cursor creation once per lexical function; consume results before considering reuse. Distinct row factories, connections and independent pipeline results can require multiple cursors. Preserve separate functions and directly mutually exclusive branches; broader path feasibility and helper-created cursors are not inferred."
+      "evidence": "At platform ce1415fc a seeded sample of 20 of the 46 findings was 0 true: the cursors had different row factories or overlapping scopes. Narrowed to adjacent scopes on one connection with the same row factory whose first result is fetched before the second begins: 1 finding, reviewed true.",
+      "outcome": "Keep SARJ561 at WARNING; one platform finding is not enough evidence to promote."
     },
     {
       "task": "rule-audit/python/prefer-validated-uuid-comparison",
@@ -4110,7 +4110,7 @@
       "ruleId": "no-fixed-message-property-on-model",
       "state": "pending",
       "evidence": "The platform Python corpus at 0fca162d yielded 54 findings. All 54 were reviewed as true positives, with 0 false positives.",
-      "outcome": "Ship SARJ632 at WARNING."
+      "outcome": "Shipped SARJ632 at WARNING in 9.230.9; promoted to ERROR (a seeded sample of 20 of the 54 platform findings at ce1415fc was 20 true)."
     },
     {
       "task": "rule-audit/python/no-collaborator-factory-parameter",
@@ -4207,6 +4207,30 @@
       "state": "pending",
       "evidence": "Platform dev 037758f3 has 123 production guards that return early when an optional parameter is None. A first sample of 20 had 11 true: guards that return a default, an empty collection or a named state are decisions, not pass-throughs. Keeping bare return and return None, and skipping Pydantic validator hooks, leaves 48 findings; a random sample of 20 had 14 true positives. The 6 false positives are boundary parsers of optional CLI, header or metadata input (4), a pagination cursor and a timezone function used as an Annotated validator.",
       "outcome": "Ship SARJ773 at WARNING without autofix. Next narrowing before promotion: skip functions referenced as Annotated validators (AfterValidator, BeforeValidator) and parsers whose optional parameter is a str read from a request, header or argv boundary."
+    },
+    {
+      "task": "rule-audit/python/prefer-named-sql-parameters",
+      "family": "python",
+      "ruleId": "prefer-named-sql-parameters",
+      "state": "pending",
+      "evidence": "The platform Python corpus at ce1415fc yielded 83 findings in 32 files. A seeded sample of 20 was 19 true; the false one binds one Python value under two PostgreSQL types on purpose.",
+      "outcome": "Ship SARJ780 at WARNING. Before promotion, require compatible bind contexts for the repeat-only form."
+    },
+    {
+      "task": "rule-audit/python/prefer-unique-collection-type",
+      "family": "python",
+      "ruleId": "prefer-unique-collection-type",
+      "state": "pending",
+      "evidence": "The platform Python corpus at ce1415fc yielded 6 findings outside Pydantic validator hooks, all reviewed as true positives. Checks whose function returns the checked sequence in order are not reported.",
+      "outcome": "Ship SARJ781 at WARNING, then promote to ERROR after its warning release (6/6 meets the error bar)."
+    },
+    {
+      "task": "rule-audit/python/no-optional-nominal-rewrap",
+      "family": "python",
+      "ruleId": "no-optional-nominal-rewrap",
+      "state": "pending",
+      "evidence": "The platform Python corpus at ce1415fc yielded 23 findings in 17 files. A seeded sample of 20 was 17 true; the 3 false ones wrap raw SDK or request input, or rely on an empty-string sentinel.",
+      "outcome": "Ship SARJ782 at WARNING. Before promotion, require a first-party annotation on the wrapped source."
     }
   ]
 }
