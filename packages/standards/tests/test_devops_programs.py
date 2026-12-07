@@ -12,6 +12,8 @@ from sarj_standards.libs.linting.devops_programs import (
     execution_blocks,
 )
 from sarj_standards.libs.linting.shell_ast import ShellSyntaxError, parse_shell
+from sarj_standards.libs.linting.toml_literals import TomlSource, parse_toml_string_lines
+from sarj_standards.libs.result import Failure, Success
 from sarj_standards.libs.rules.contracts import EvaluationCase, ExpectedOutcome, Language
 
 
@@ -1086,3 +1088,37 @@ def test_mise_array_commands_report_at_their_individual_use_sites(tmp_path: Path
 def test_mise_non_string_runtime_values_fail_analysis_coverage(source: str) -> None:
     with pytest.raises(ProgramProjectionError, match="mise task run must be"):
         execution_blocks("mise.toml", source)
+
+
+@pytest.mark.parametrize(
+    ("path", "source", "message"),
+    [
+        pytest.param("Dockerfile", "FROM test\nRUN [oops\n", "invalid Docker execution JSON", id="docker-json"),
+        pytest.param(
+            "compose.yaml",
+            'services:\n  check:\n    command: "python3 \'unterminated"\n',
+            "malformed Compose command quoting",
+            id="compose-quoting",
+        ),
+    ],
+)
+def test_unparseable_native_argv_fails_projection(path: str, source: str, message: str) -> None:
+    with pytest.raises(ProgramProjectionError, match=message):
+        execution_blocks(path, source)
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        pytest.param("exec -x python3 scripts/check.py", "interpreter option grammar", id="exec-option"),
+        pytest.param("printf %s $'\\U7fffffff'", "unsupported ANSI-C quoted codepoint", id="ansi-codepoint"),
+    ],
+)
+def test_unprovable_shell_words_fail_projection(source: str, message: str) -> None:
+    with pytest.raises(ProgramProjectionError, match=message):
+        block_embeds_program(ExecutionBlock(1, source), parse_shell=parse_shell)
+
+
+def test_toml_string_lines_return_typed_outcomes() -> None:
+    assert parse_toml_string_lines("[tasks\n") == Failure("invalid")
+    assert parse_toml_string_lines('a = "x"\n') == Success(TomlSource({"a": "x"}, {("a",): 1}))

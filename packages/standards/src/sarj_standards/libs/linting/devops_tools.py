@@ -15,9 +15,10 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
 from sarj_standards._meta import CONFIGS_DIR
-from sarj_standards.libs.json_boundary import parse_json
+from sarj_standards.libs.json_boundary import parse_json, parse_json_result
 from sarj_standards.libs.linting.external import DEFAULT_EXECUTOR, ProcessExecutor, ProcessOutput, process_request
 from sarj_standards.libs.linting.process import ToolResolution, executor_capabilities, raise_if_cancelled
+from sarj_standards.libs.result import Failure, Success
 from sarj_standards.libs.typed_containers import is_object_mapping
 
 
@@ -325,14 +326,18 @@ def _version_output(
 
 def _version(tool: NativeTool, source: str) -> str:
     if tool.name == "docker":
-        try:
-            value = parse_json(source)
-        except ValueError as error:
-            message = "Compose version protocol must be one JSON object"
-            raise NativeToolError(message) from error
-        if not is_object_mapping(value) or set(value) != {"version"} or not isinstance(value.get("version"), str):
-            message = "Compose version protocol must contain exactly one version string"
-            raise NativeToolError(message)
+        match parse_json_result(source):
+            case Failure():
+                message = "Compose version protocol must be one JSON object"
+                raise NativeToolError(message)
+            case Success(value=value):
+                if (
+                    not is_object_mapping(value)
+                    or set(value) != {"version"}
+                    or not isinstance(value.get("version"), str)
+                ):
+                    message = "Compose version protocol must contain exactly one version string"
+                    raise NativeToolError(message)
     matches = tuple(re.finditer(tool.version_pattern, source, re.MULTILINE))
     return matches[0].group("version") if len(matches) == 1 else "unknown"
 
