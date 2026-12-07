@@ -422,5 +422,6 @@
   "SARJ730": "store-method-repeats-entity",
   "SARJ643": "prefer-url-field-type",
   "SARJ644": "no-duplicate-type-alias",
-  "SARJ645": "prefer-shared-nonempty-str"
+  "SARJ645": "prefer-shared-nonempty-str",
+  "SARJ731": "escape-like-pattern-input"
 }

@@ -237,41 +237,51 @@ def upsert_pair(owner: ast.ClassDef, imports: ImportIndex) -> tuple[Function, Fu
 
 
 def compatible_collection_pair(
-    owner: ast.ClassDef, imports: ImportIndex, singleton_name: str, bulk_name: str
+    owner: ast.ClassDef, imports: ImportIndex, singleton_name: str, bulk_name: str, *, shared_context: bool = False
 ) -> _MethodPair | None:
-    pair = _method_pair(owner, imports, singleton_name, bulk_name)
+    pair = _method_pair(owner, imports, singleton_name, bulk_name, shared_context=shared_context)
     if pair is None:
         return None
     single, bulk = pair
-    one, many = method_parameters(single), method_parameters(bulk)
-    if one is None or many is None:
+    one, many, key = (
+        method_parameters(single),
+        method_parameters(bulk),
+        bulk_key(single, bulk, shared_context=shared_context),
+    )
+    if one is None or many is None or key is None:
         return None
-    item = collection_item(many[0].annotation, imports)
+    item = collection_item(many[key].annotation, imports)
     result = collection_item(bulk.returns, imports)
     if (
         item is None
         or result is None
-        or not same_type(one[0].annotation, item)
+        or not same_type(one[key].annotation, item)
         or not same_type(single.returns, result)
     ):
         return None
     return pair
 
 
-def read_pair(owner: ast.ClassDef, imports: ImportIndex, bulk_name: str) -> _MethodPair | None:
-    pair = _method_pair(owner, imports, "get", bulk_name)
+def read_pair(
+    owner: ast.ClassDef, imports: ImportIndex, bulk_name: str, *, shared_context: bool = False
+) -> _MethodPair | None:
+    pair = _method_pair(owner, imports, "get", bulk_name, shared_context=shared_context)
     if pair is None:
         return None
     single, bulk = pair
-    one, many = method_parameters(single), method_parameters(bulk)
-    if one is None or many is None:
+    one, many, key = (
+        method_parameters(single),
+        method_parameters(bulk),
+        bulk_key(single, bulk, shared_context=shared_context),
+    )
+    if one is None or many is None or key is None:
         return None
-    item = collection_item(many[0].annotation, imports)
-    result = _read_result(bulk.returns, one[0].annotation, imports)
+    item = collection_item(many[key].annotation, imports)
+    result = _read_result(bulk.returns, one[key].annotation, imports)
     if (
         item is None
         or result is None
-        or not same_type(one[0].annotation, item)
+        or not same_type(one[key].annotation, item)
         or not same_type(_read_scalar(single.returns, imports), result)
     ):
         return None
@@ -316,7 +326,9 @@ def _read_result(annotation: ast.expr | None, key: ast.expr | None, imports: Imp
     return None
 
 
-def _method_pair(owner: ast.ClassDef, imports: ImportIndex, singleton_name: str, bulk_name: str) -> _MethodPair | None:
+def _method_pair(
+    owner: ast.ClassDef, imports: ImportIndex, singleton_name: str, bulk_name: str, *, shared_context: bool
+) -> _MethodPair | None:
     if owner.keywords:
         return None
     declared = methods(owner)
@@ -333,10 +345,28 @@ def _method_pair(owner: ast.ClassDef, imports: ImportIndex, singleton_name: str,
         for decorator in method.decorator_list
     ):
         return None
-    one, many = method_parameters(single), method_parameters(bulk)
-    if one is None or many is None or len(one) != 1 or len(many) != 1:
+    if bulk_key(single, bulk, shared_context=shared_context) is None:
         return None
     return _MethodPair(single, bulk)
+
+
+def bulk_key(single: Function, bulk: Function, *, shared_context: bool = False) -> int | None:
+    one, many = method_parameters(single), method_parameters(bulk)
+    if one is None or many is None or len(one) != len(many) or not one:
+        return None
+    if len(one) == 1:
+        return 0
+    if not shared_context or [len(single.args.posonlyargs), len(single.args.kwonlyargs)] != [
+        len(bulk.args.posonlyargs),
+        len(bulk.args.kwonlyargs),
+    ]:
+        return None
+    differing = [
+        index
+        for index, (scalar, collection) in enumerate(zip(one, many, strict=True))
+        if scalar.arg != collection.arg or not same_type(scalar.annotation, collection.annotation)
+    ]
+    return differing[0] if len(differing) == 1 else None
 
 
 def collection_item(annotation: ast.expr | None, imports: ImportIndex) -> ast.expr | None:

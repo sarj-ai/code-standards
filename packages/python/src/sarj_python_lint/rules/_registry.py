@@ -16,6 +16,7 @@ from sarj_python_lint.rules.docstring_args_restate_signature import (
 from sarj_python_lint.rules.docstring_returns_restate_signature import (
     DocstringReturnsRestateSignature,
 )
+from sarj_python_lint.rules.escape_like_pattern_input import EscapeLikePatternInput
 from sarj_python_lint.rules.excessive_commentary import ExcessiveCommentary
 from sarj_python_lint.rules.fakes_in_shared_location import FakesInSharedLocation
 from sarj_python_lint.rules.fastapi_class_router_contract import FastapiClassRouterContract
@@ -360,6 +361,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         PreferUrlFieldType.id: PreferUrlFieldType,
         NoFixedMessagePropertyOnModel.id: NoFixedMessagePropertyOnModel,
         StoreMethodRepeatsEntity.id: StoreMethodRepeatsEntity,
+        EscapeLikePatternInput.id: EscapeLikePatternInput,
         NoDictLiteralFromDict.id: NoDictLiteralFromDict,
         NoPerCallClient.id: NoPerCallClient,
         NoWideInterface.id: NoWideInterface,

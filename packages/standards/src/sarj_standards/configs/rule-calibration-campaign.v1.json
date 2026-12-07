@@ -4167,6 +4167,14 @@
       "state": "pending",
       "evidence": "The platform Python corpus at 132ee927 yielded 63 findings. A random sample of 20 from the unnarrowed predicate had 19 true positives; the false positive (a set_ method whose noun names a state) is excluded by skipping set_, is_ and has_ methods.",
       "outcome": "Shipped SARJ730 at WARNING in 9.237.0; promoted to ERROR (19/20 meets the error bar)."
+    },
+    {
+      "task": "rule-audit/python/escape-like-pattern-input",
+      "family": "python",
+      "ruleId": "escape-like-pattern-input",
+      "state": "pending",
+      "evidence": "The platform Python corpus at 132ee927 yielded 6 findings across PostgreSQL and ClickHouse stores, all reviewed as true positives (caller search text wrapped in wildcards without escaping % and _); the escaped helper in the same corpus is not reported.",
+      "outcome": "Ship SARJ731 at WARNING, then promote to ERROR after its warning release (6/6 meets the error bar)."
     }
   ]
 }

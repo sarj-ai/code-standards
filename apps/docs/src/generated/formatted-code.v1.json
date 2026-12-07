@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "49210a615430e644c53d6131fcc61ee76d68f8fc2fd08f69cf317eae629dfc14",
-  "cliSha256": "b9f985fe7a3ab9de1a9f2897740c7e87cf90e83cad6c57a15ca0daa06c6da896",
+  "catalogSha256": "c823784f7566255ad3bcf8b5688de5020fa6f09407ff71f9e5ee9f1fad5c1e84",
+  "cliSha256": "6e7513c101236c3b5cd49d13b983b78102d91479f96054ab1c6fea09cbcb4ce0",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -12565,6 +12565,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "The same input schedules the dependent tests twice"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:escape-like-pattern-input": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/document_store.py",
+              "source": "def escape_like(value: str) -> str:\n    return value.replace(\"\\\\\", \"\\\\\\\\\").replace(\"%\", \"\\\\%\").replace(\"_\", \"\\\\_\")\n\n\ndef title_filter(search: str, conditions: list[str], params: list[str]) -> None:\n    conditions.append(\"title ILIKE %s\")\n    params.append(f\"%{escape_like(search)}%\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/document_store.py",
+          "id": "escaped-like-input",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Caller input is escaped before the wildcards are added"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/document_store.py",
+              "source": "def title_filter(search: str, conditions: list[str], params: list[str]) -> None:\n    conditions.append(\"title ILIKE %s\")\n    params.append(f\"%{search}%\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/document_store.py",
+          "id": "unescaped-like-input",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Caller input becomes a LIKE pattern unescaped"
         }
       ],
       "optionsSchemaSource": null
