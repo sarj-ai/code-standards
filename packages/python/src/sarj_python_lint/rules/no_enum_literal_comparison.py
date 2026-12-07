@@ -18,6 +18,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, module_rebindings, scope_bound_names
+from sarj_python_lint.rules._ast_names import root_node as _root
 from sarj_python_lint.rules._enum_declarations import class_enum_members, stdlib_enum_base
 from sarj_python_lint.rules._nominal_project import NominalSource
 from sarj_python_lint.rules._paths import is_generated
@@ -195,12 +196,6 @@ def _literal_pattern(pattern: ast.pattern) -> bool:
             return _literal_pattern(inner)
         case _:
             return False
-
-
-def _root(node: ast.expr) -> ast.Name | None:
-    while isinstance(node, ast.Attribute):
-        node = node.value
-    return node if isinstance(node, ast.Name) else None
 
 
 class _EnumResolution:

@@ -17,6 +17,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_index import nodes, parent_map, walk as walk_ast
 from sarj_python_lint.rules._ast_position import AstPosition, ast_position
+from sarj_python_lint.rules._imports import target_names as _target_names
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -580,17 +581,6 @@ def _alias_binding(node: ast.AST, handles: set[str]) -> tuple[str, str] | None:
             names = _target_names(node.optional_vars)
             return (next(iter(names)), expression.func.value.id) if len(names) == 1 else None
     return None
-
-
-def _target_names(node: ast.expr) -> set[str]:
-    match node:
-        case ast.Name():
-            return {node.id}
-        case ast.List() | ast.Tuple():
-            return {name for element in node.elts for name in _target_names(element)}
-        case _:
-            pass
-    return set()
 
 
 def _lexical_body_nodes(function: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) -> Iterator[ast.AST]:

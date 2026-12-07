@@ -16,6 +16,7 @@ import { isPresent } from "../utils/is-present.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import { existingOverloadBrandFix } from "./_existing-overload-brand-fix.js";
 import { identifierRole, rawCarrier, type Carrier } from "./_nominal-id-roles.js";
+import { contractUsesEstablishedId, establishedIdBrand } from "./_type-shapes-established-id.js";
 
 const NAME = "prefer-nominal-id-types";
 
@@ -24,6 +25,7 @@ type Identifier = Extract<Node, { type: "Identifier" }>;
 
 function checkBoundary(node: Boundary, context: Context): void {
   const roles = new Map<Carrier, string>();
+  let established: { readonly node: Identifier; readonly brand: string } | undefined;
   for (const parameter of node.params) {
     const identifier = parameterIdentifier(parameter);
     if (identifier === undefined || !isPresent(identifier.typeAnnotation)) continue;
@@ -49,7 +51,19 @@ function checkBoundary(node: Boundary, context: Context): void {
       return;
     }
     roles.set(carrier, role);
+    established ??= establishedBrandCandidate(identifier, carrier, context);
   }
+  if (established !== undefined) context.report({
+    node: established.node,
+    messageId: "useEstablishedId",
+    data: { brand: established.brand },
+  });
+}
+
+function establishedBrandCandidate(identifier: Identifier, carrier: Carrier, context: Context) {
+  const brand = establishedIdBrand(identifier, identifier.name, carrier, context);
+  if (brand === undefined || !contractUsesEstablishedId(identifier, identifier.name, brand, context.sourceCode)) return undefined;
+  return { node: identifier, brand };
 }
 
 function parameterIdentifier(parameter: Node): Identifier | undefined {
@@ -75,6 +89,7 @@ export default defineRule({
     },
     schema: [],
     messages: {
+      useEstablishedId: "Use the existing {{brand}} type for this identifier parameter.",
       preferNominalIds:
         "Distinct identifier roles share an interchangeable primitive type. Use distinct branded identifier types at this callable boundary.",
     },

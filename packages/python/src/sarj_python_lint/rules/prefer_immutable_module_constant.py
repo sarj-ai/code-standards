@@ -16,6 +16,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_names import argument_names as _argument_names
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
@@ -676,15 +677,6 @@ def _scope_bound_names(body: list[ast.stmt], *, include_imports: bool = True) ->
     for statement in body:
         collector.visit(statement)
     return collector.names
-
-
-def _argument_names(arguments: ast.arguments) -> set[str]:
-    names = {argument.arg for argument in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs)}
-    if arguments.vararg is not None:
-        names.add(arguments.vararg.arg)
-    if arguments.kwarg is not None:
-        names.add(arguments.kwarg.arg)
-    return names
 
 
 def _module_bound_names(tree: ast.Module) -> set[str]:

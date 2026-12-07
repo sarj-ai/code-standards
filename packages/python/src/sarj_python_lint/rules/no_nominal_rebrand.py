@@ -22,6 +22,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._ast_index import import_statements
+from sarj_python_lint.rules._ast_names import root_name as _root_name
 from sarj_python_lint.rules._domain_boundaries import NEW_TYPE_ORIGINS
 from sarj_python_lint.rules._nominal_project import NominalScope, nominal_constructor_names, nominal_factory_call
 from sarj_python_lint.rules._resource_provenance import import_name_for_binding
@@ -322,12 +323,6 @@ class _NominalBindings:
         ):
             return self.context.parents.get(method)
         return None
-
-
-def _root_name(expression: ast.expr) -> str | None:
-    while isinstance(expression, ast.Attribute):
-        expression = expression.value
-    return expression.id if isinstance(expression, ast.Name) else None
 
 
 def _declared_brand(origins: AnnotationOrigins, binding: ast.Name) -> _Brand | None:

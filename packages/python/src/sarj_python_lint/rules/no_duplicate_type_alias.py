@@ -41,7 +41,7 @@ class NoDuplicateTypeAlias(ProjectRule):
     id = "no-duplicate-type-alias"
     code = "SARJ644"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Import one shared type alias instead of redeclaring the same alias in another module.",
         rationale="Two modules that declare the same alias under the same name hold two copies of one domain. A later change to one copy, such as adding a pattern or a bound, silently leaves the other behind.",
         remediation="Keep one public definition in a module both callers can import, import it where the copy was, and delete the copy.",
@@ -113,7 +113,7 @@ class NoDuplicateTypeAlias(ProjectRule):
                     statement.col_offset + 1,
                     self.code,
                     f"This alias repeats `{name}` from `{peers[0].module}`; import that definition instead of redeclaring it.",
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return findings

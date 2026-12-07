@@ -52,6 +52,32 @@ def test_documented_examples() -> None:
             ),
             "records calls",
         ),
+        (
+            (
+                "from app.contract import TaskStore\nclass InMemoryTaskStore(TaskStore):\n"
+                "    def __init__(self, rows: dict[str, str]):\n        self.rows = rows\n"
+                "    async def upsert(self, task):\n        self.rows[task] = task\n"
+                "    async def get(self, key):\n        return self.rows.get(key)\n"
+            ),
+            "keeps rows in memory",
+        ),
+        (
+            (
+                "from app.contract import TaskStore\nclass SingleTaskStore(TaskStore):\n"
+                "    def __init__(self, task=None):\n        self.task = task\n"
+                "    async def upsert(self, task):\n        self.task = task\n"
+                "    async def get(self, key):\n        return self.task\n"
+            ),
+            "keeps rows in memory",
+        ),
+        (
+            (
+                "from app.contract import TaskStore\nclass GatedTaskStore(TaskStore):\n"
+                "    def __init__(self, gate):\n        self.gate = gate\n        self.rows = {}\n"
+                "    async def upsert(self, task):\n        await self.gate.wait()\n        self.rows[task] = task\n"
+            ),
+            "keeps rows in memory",
+        ),
     ],
 )
 def test_reports_in_memory_store_doubles(tmp_path: Path, double: str, kind: str) -> None:
@@ -69,6 +95,10 @@ def test_reports_in_memory_store_doubles(tmp_path: Path, double: str, kind: str)
         "from app.contract import TaskStore\nclass Spy(TaskStore):\n    def __init__(self, inner):\n        self.inner = inner\n        self.upserts = []\n    async def upsert(self, task):\n        self.upserts.append(task)\n        await self.inner.upsert(task)\n",
         "from app.psql import PsqlTaskStore\nclass RecordingTaskStore(PsqlTaskStore):\n    def __init__(self):\n        self.upserts = []\n    async def upsert(self, task):\n        self.upserts.append(task)\n        await super().upsert(task)\n",
         _RECORDING.replace("self.upserts.append(task)", "return task"),
+        (
+            "from app.contract import TaskStore\nclass Flagged(TaskStore):\n    def __init__(self):\n        self.seen = False\n"
+            "    async def upsert(self, task):\n        self.seen = True\n    async def get(self, key):\n        return self.seen\n"
+        ),
     ],
 )
 def test_skips_real_persistence_and_stateless_doubles(tmp_path: Path, double: str) -> None:

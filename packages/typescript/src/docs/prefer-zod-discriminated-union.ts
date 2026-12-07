@@ -1,0 +1,36 @@
+/** @fileoverview prefer-zod-discriminated-union — Document the Zod discriminator check. */
+
+import type { RuleDocumentation } from "../documentation.js";
+
+export const PREFER_ZOD_DISCRIMINATED_UNION_DOCUMENTATION = {
+  defaultLevel: "warning",
+  summary: "Declare shared literal discriminators on Zod object unions.",
+  rationale: "A required discriminator makes variant selection explicit and lets Zod choose the matching object validator directly.",
+  remediation: "Use z.discriminatedUnion with the shared literal property and keep every variant's field validators.",
+  category: "maintainability",
+  autofix: "none",
+  limitations: [
+    "Requires an import-resolved Zod union containing plain object schemas that all carry the same required property with distinct literal values. Resolves direct local const schemas, without schema factories or mutations.",
+    "Options, spreads, duplicate, optional or unproven tags and non-object alternatives are outside the check. Review custom error presentation when replacing a union.",
+  ],
+  examples: [
+    {
+      id: "existing-object-discriminator",
+      title: "Use the operation's shared literal tag",
+      outcome: "match",
+      files: [{ path: "src/command.ts", source: "import { z } from 'zod'; const CommandSchema = z.union([z.object({ kind: z.literal('start'), id: z.string() }), z.object({ kind: z.literal('stop'), reason: z.string() })]);" }],
+      focusPath: "src/command.ts",
+      expectedCount: 1,
+      public: true,
+    },
+    {
+      id: "discriminated-operation",
+      title: "Select the operation from its declared tag",
+      outcome: "no-match",
+      files: [{ path: "src/command.ts", source: "import { z } from 'zod'; const CommandSchema = z.discriminatedUnion('kind', [z.object({ kind: z.literal('start'), id: z.string() }), z.object({ kind: z.literal('stop'), reason: z.string() })]);" }],
+      focusPath: "src/command.ts",
+      expectedCount: 0,
+      public: true,
+    },
+  ],
+} as const satisfies RuleDocumentation;

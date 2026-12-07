@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_GENERIC_JSON_PARSER_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Parse known JSON fields with an object schema instead of an open JSON or record parser.",
   rationale: "An open JSON parser checks serialization or value kinds without declaring required fields, leaving application reads outside the validation contract.",
   remediation: "Define a focused z.object schema for the fields being read and infer its output type. Keep generic JSON at deliberate opaque forwarding or storage boundaries.",

@@ -14,6 +14,7 @@ import {
   labelStems,
   novelWords,
 } from "../../src/utils/comment-wall.js";
+import { probe } from "./_probe.js";
 
 describe("comment-wall thresholds", () => {
   it("keeps the shared defaults and schema in step", () => {
@@ -61,8 +62,10 @@ describe("comment-wall value floor", () => {
 
 describe("comment-wall labels and tokens", () => {
   it("normalises line and JSDoc bodies alike", () => {
-    expect(commentBody({ value: " links " } as never)).toBe("links");
-    expect(commentBody({ value: "*\n * links\n " } as never)).toBe("links");
+    const bodies = probe("// links \n/**\n * links\n */\nexport {};", ({ sourceCode }) =>
+      sourceCode.getAllComments().map(commentBody),
+    );
+    expect(bodies).toEqual(["links", "links"]);
   });
 
   it("distinguishes labels, tag directives and prose", () => {
