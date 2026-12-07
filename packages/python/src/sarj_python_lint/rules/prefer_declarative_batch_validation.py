@@ -40,6 +40,7 @@ _PROJECT_MODEL_BASES = frozenset(
     starmap(SymbolRef, (qualified.rpartition(".")[::2] for qualified in _BASE_MODELS | _ROOT_MODELS))
 )
 _MAX_ANCESTRY = 8
+_BATCH_SAFE_OPTIONS = frozenset({("from_attributes", True), ("strict", False)})
 _MIN_POSITIONAL_FIELDS = 2
 _COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 type _Comprehension = ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp
@@ -86,11 +87,11 @@ class PreferDeclarativeBatchValidation(ProjectRule):
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Locally proven, undecorated Pydantic BaseModel classes, local inheritance and unique aliases are recognized, as are first-party models imported under an unrebound name whose project-indexed ancestry reaches BaseModel or RootModel. Dynamic ancestry and third-party models remain unreported.",
+            "Locally proven, undecorated Pydantic BaseModel classes, local inheritance and unique aliases are recognized, as are first-party models imported (absolutely or relatively) under an unrebound name whose project-indexed ancestry reaches BaseModel or RootModel. Dynamic ancestry and third-party models remain unreported.",
             "The homogeneous-batch form remains a warning because a batch can change error aggregation and omission. Two per-item shapes are errors in any comprehension: re-validating each item's model_dump() as another proven model, and building a proven model from two or more positional fields of each row (or unpacking a proven RootModel's rows into names). Merged dumps, preprocessing and extra per-item data abstain.",
-            "Inputs must be a literal collection, an unambiguous list/tuple/Sequence declaration, or materialized rows from a locally bound Psycopg dict_row/class_row cursor. Unknown and streaming iterables are excluded.",
-            "Comprehensions must have one synchronous generator and no filter. Loops require an adjacent fresh list and one validation-only try block with a proven ValidationError handler that only logs and drops a record.",
-            "Changing models or context, preprocessing, rejection reports, secondary effects, observable loop locals, and validation options other than literal from_attributes=True are excluded.",
+            "Inputs must be a literal collection, an unambiguous list/tuple/Sequence declaration, materialized rows from a locally bound Psycopg dict_row/class_row cursor, a slice of one of these, or a decoded JSON body (a no-argument .json() call, optionally awaited and subscripted with string keys). Unknown and streaming iterables are excluded.",
+            "Comprehensions must have one synchronous generator and no filter: a list comprehension, or a generator expression passed as the only argument to builtin list() or tuple(). Loops require an adjacent fresh list and one validation-only try block with a proven ValidationError handler that only logs and drops a record.",
+            "Changing models or context, preprocessing, rejection reports, secondary effects, observable loop locals, and validation options other than literal from_attributes=True and strict=False are excluded; strict=True also rejects a non-list batch.",
             "Simple append loops remain owned by Ruff PERF401; its resulting model-validation comprehension is checked here. Proven SARJ013 cursor conversions take precedence over this warning.",
             "There is no autofix: collection validation can change error aggregation, record omission, logging, evaluation after the first invalid record, and failure timing. Tests, generated files and vendor sources are excluded.",
         ),
@@ -156,7 +157,9 @@ class PreferDeclarativeBatchValidation(ProjectRule):
             or context.tree is None
         ):
             return []
-        candidates = [node for node in context.nodes(ast.ListComp, ast.For) if _may_validate_batch(node)]
+        candidates = [
+            node for node in context.nodes(ast.ListComp, ast.GeneratorExp, ast.For) if _may_validate_batch(node)
+        ]
         shaped = [node for node in context.nodes(*_COMPREHENSIONS) if _may_reshape(node)]
         if not candidates and not shaped:
             return []
@@ -187,11 +190,11 @@ class PreferDeclarativeBatchValidation(ProjectRule):
         ]
 
     def _batch_findings(
-        self, context: PythonFileContext, candidates: list[ast.ListComp | ast.For], facts: _Facts
+        self, context: PythonFileContext, candidates: list[ast.ListComp | ast.GeneratorExp | ast.For], facts: _Facts
     ) -> list[Diagnostic]:
         findings: list[Diagnostic] = []
         for node in candidates:
-            matched = _comprehension(node, facts) if isinstance(node, ast.ListComp) else _drop_loop(node, facts)
+            matched = _drop_loop(node, facts) if isinstance(node, ast.For) else _comprehension(node, facts)
             if matched is None:
                 continue
             model, batch = matched
@@ -293,6 +296,8 @@ class _Facts:
                 return reference in bases
             case ast.Subscript():
                 return True
+            case ast.BinOp(op=ast.BitOr()) | ast.Tuple():
+                return _in_annotation(reference, self)
             case (
                 ast.arg(annotation=slot)
                 | ast.AnnAssign(annotation=slot)
@@ -343,13 +348,15 @@ class _Facts:
 
     def project_model(self, expression: ast.Name) -> bool:
         project = self.context.session.project
-        if project is None or expression.id in self.provenance.mutated:
+        tree = self.context.tree
+        if project is None or tree is None or expression.id in self.provenance.mutated:
             return False
-        if (qualified := self.context.module_imports.resolved_qualified_name(expression)) is None:
+        if (unit := project.unit_or_source(self.context.path, self.context.source, tree)) is None:
             return False
-        module, _, name = qualified.rpartition(".")
-        unit = project.source_unit(module)
-        summary = project.class_for(unit, ast.Name(id=name, ctx=ast.Load())) if unit is not None else None
+        summary = project.class_for(unit, expression)
+        if summary is None and (symbol := project.resolve(unit, expression)) is not None:
+            target = project.source_unit(symbol.module)
+            summary = project.class_for(target, ast.Name(id=symbol.name, ctx=ast.Load())) if target else None
         return summary is not None and _pydantic_ancestry(project, summary, _MAX_ANCESTRY)
 
     def declared_model(
@@ -397,7 +404,7 @@ class _Facts:
                 return read in bases
             case ast.Call():
                 return parent.func is read or self._class_row_consumer(parent, read)
-            case ast.Subscript() | ast.arg():
+            case ast.Subscript() | ast.Tuple() | ast.BinOp(op=ast.BitOr()) | ast.arg():
                 return _in_annotation(read, self)
             case ast.Assign() | ast.AnnAssign():
                 return _in_annotation(read, self) or self._type_alias(parent, read, seen)
@@ -421,6 +428,10 @@ class _Facts:
                 return _Batch()
             case ast.Name():
                 return self._named_batch(expression, seen)
+            case ast.Subscript(value=value, slice=ast.Slice()):
+                return self.batch(value, seen)
+            case _ if _decoded_json(expression):
+                return _Batch()
             case _:
                 pass
         value = expression.value if isinstance(expression, ast.Await) else expression
@@ -697,18 +708,18 @@ def _validation(value: ast.expr, item: str, facts: _Facts) -> str | None:
         or not facts.model(value.func.value)
     ):
         return None
-    if value.keywords and not (
-        len(value.keywords) == 1
-        and value.keywords[0].arg == "from_attributes"
-        and isinstance(value.keywords[0].value, ast.Constant)
-        and value.keywords[0].value.value is True
+    if not all(
+        isinstance(keyword.value, ast.Constant)
+        and isinstance(keyword.value.value, bool)
+        and (keyword.arg, keyword.value.value) in _BATCH_SAFE_OPTIONS
+        for keyword in value.keywords
     ):
         return None
     return ast.unparse(value.func.value)
 
 
-def _comprehension(node: ast.ListComp, facts: _Facts) -> tuple[str, _Batch] | None:
-    if len(node.generators) != 1:
+def _comprehension(node: ast.ListComp | ast.GeneratorExp, facts: _Facts) -> tuple[str, _Batch] | None:
+    if len(node.generators) != 1 or (isinstance(node, ast.GeneratorExp) and not _collected(node, facts)):
         return None
     generator = node.generators[0]
     if generator.is_async or generator.ifs or not isinstance(generator.target, ast.Name):
@@ -720,8 +731,26 @@ def _comprehension(node: ast.ListComp, facts: _Facts) -> tuple[str, _Batch] | No
     return (model, batch) if model is not None else None
 
 
-def _may_validate_batch(node: ast.ListComp | ast.For) -> bool:
-    if isinstance(node, ast.ListComp):
+def _collected(node: ast.GeneratorExp, facts: _Facts) -> bool:
+    match facts.context.parents.get(node):
+        case ast.Call(func=ast.Name(id="list" | "tuple") as builtin, args=[argument], keywords=[]):
+            return argument is node and facts.builtin(builtin.id, builtin)
+        case _:
+            return False
+
+
+def _decoded_json(expression: ast.expr) -> bool:
+    match expression:
+        case ast.Subscript(value=value, slice=ast.Constant(value=str())) | ast.Await(value=value):
+            return _decoded_json(value)
+        case ast.Call(func=ast.Attribute(attr="json"), args=[], keywords=[]):
+            return True
+        case _:
+            return False
+
+
+def _may_validate_batch(node: ast.ListComp | ast.GeneratorExp | ast.For) -> bool:
+    if isinstance(node, (ast.ListComp, ast.GeneratorExp)):
         return _is_validation_call(node.elt)
     if not node.body or not isinstance(node.body[0], ast.Try):
         return False

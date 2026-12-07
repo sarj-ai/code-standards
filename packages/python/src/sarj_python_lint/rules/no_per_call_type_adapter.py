@@ -39,7 +39,7 @@ class NoPerCallTypeAdapter(Rule):
     id = "no-per-call-type-adapter"
     code = "SARJ621"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Reuse pydantic TypeAdapters and named RootModel subclasses across calls.",
         rationale="Each TypeAdapter construction rebuilds the pydantic-core validator and serializer for its type. RootModel parametrization repeats a generic cache lookup and can rebuild the model after garbage collection.",
         remediation="Hoist the adapter to a module constant, or build it in a functools.cache factory keyed by the type when the type is only known at run time. Declare a named RootModel subclass at module level.",
@@ -109,7 +109,7 @@ class NoPerCallTypeAdapter(Rule):
                 line=node.lineno,
                 col=node.col_offset + 1,
                 code=self.code,
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
                 message=message,
             )
             for node in context.nodes(ast.Call, ast.Subscript)
