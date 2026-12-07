@@ -4,6 +4,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_call_recording_double import NoCallRecordingDouble
 
 
@@ -15,7 +16,7 @@ _CONTRACT = "from abc import ABC, abstractmethod\nclass Notifier(ABC):\n    @abs
 _HEAD = "from app.notifier import Notifier\nclass Recorder(Notifier):\n    def __init__(self, result=True):\n        self.sent = []\n        self.result = result\n"
 
 
-def _check(tmp_path: Path, body: str) -> int:
+def _check(tmp_path: Path, body: str) -> list[Severity]:
     (tmp_path / "pyproject.toml").write_text("[project]\nname = 'app'\n")
     (tmp_path / "app").mkdir()
     (tmp_path / "tests").mkdir()
@@ -23,7 +24,7 @@ def _check(tmp_path: Path, body: str) -> int:
     (tmp_path / "app" / "notifier.py").write_text(_CONTRACT)
     target = tmp_path / "tests" / "test_notifier.py"
     target.write_text(_HEAD + body)
-    return len(analyze([NoCallRecordingDouble.id], [target, tmp_path / "app" / "notifier.py"]))
+    return [item.severity for item in analyze([NoCallRecordingDouble.id], [target, tmp_path / "app" / "notifier.py"])]
 
 
 @pytest.mark.parametrize(
@@ -48,7 +49,7 @@ def _check(tmp_path: Path, body: str) -> int:
     ],
 )
 def test_call_recorders(tmp_path: Path, body: str, count: int) -> None:
-    assert _check(tmp_path, body) == count
+    assert _check(tmp_path, body) == [Severity.ERROR] * count
 
 
 def test_postgres_backed_contracts_belong_to_sarj544(tmp_path: Path) -> None:

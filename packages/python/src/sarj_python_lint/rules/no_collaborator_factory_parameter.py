@@ -65,7 +65,7 @@ class NoCollaboratorFactoryParameter(Rule):
     id = "no-collaborator-factory-parameter"
     code = "SARJ750"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Pass a constructed collaborator instead of a zero-argument factory.",
         rationale=(
             "A zero-argument factory cannot vary its product, so a constructor that takes one either builds the "
@@ -133,7 +133,7 @@ class NoCollaboratorFactoryParameter(Rule):
                 line=parameter.lineno,
                 col=parameter.col_offset + 1,
                 code=self.code,
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
                 message=f"`{parameter.arg}` is a zero-argument factory {use}; pass the constructed collaborator instead.",
             )
             for node in context.nodes(ast.ClassDef)

@@ -4,6 +4,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_collaborator_factory_parameter import NoCollaboratorFactoryParameter
 
 
@@ -54,7 +55,8 @@ _CLASS = "from collections.abc import Callable\nfrom datetime import datetime\ni
     ],
 )
 def test_factory_parameters(body: str, count: int) -> None:
-    assert len(NoCollaboratorFactoryParameter().check(Path("app/service.py"), _CLASS + body)) == count
+    findings = NoCollaboratorFactoryParameter().check(Path("app/service.py"), _CLASS + body)
+    assert [item.severity for item in findings] == [Severity.ERROR] * count
 
 
 def test_skips_tests() -> None:

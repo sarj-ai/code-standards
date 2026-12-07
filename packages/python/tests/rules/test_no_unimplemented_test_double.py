@@ -4,6 +4,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_unimplemented_test_double import NoUnimplementedTestDouble
 
 
@@ -43,7 +44,8 @@ _STUB = "    def {name}(self):\n        raise NotImplementedError\n"
     ],
 )
 def test_stubbed_doubles(source: str, count: int) -> None:
-    assert len(NoUnimplementedTestDouble().check(Path("tests/test_store.py"), source)) == count
+    findings = NoUnimplementedTestDouble().check(Path("tests/test_store.py"), source)
+    assert [item.severity for item in findings] == [Severity.ERROR] * count
 
 
 def test_skips_production_code() -> None:
