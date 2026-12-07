@@ -20,6 +20,7 @@ from sarj_python_lint.rule_base import (
     is_suppressed,
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_names import expression_root as _root_name
 from sarj_python_lint.rules._ast_position import AstPosition, ast_position
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
@@ -936,12 +937,6 @@ def _strip_await(node: ast.expr | None) -> ast.expr | None:
 def _as_call(node: ast.expr) -> ast.Call | None:
     unwrapped = _strip_await(node)
     return unwrapped if isinstance(unwrapped, ast.Call) else None
-
-
-def _root_name(node: ast.expr) -> str | None:
-    while isinstance(node, ast.Attribute | ast.Subscript):
-        node = node.value
-    return node.id if isinstance(node, ast.Name) else None
 
 
 def _scope_bindings(function: ast.FunctionDef | ast.AsyncFunctionDef) -> frozenset[str]:

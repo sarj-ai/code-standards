@@ -31,6 +31,7 @@ from sarj_standards.libs.diagnostics import (
     ToolReport,
     diagnostic_fingerprint,
 )
+from sarj_standards.libs.filesystem import contained_path as _contained_path
 from sarj_standards.libs.rules import RuleEngine, RuleSelection
 
 from . import shell_ast, textlint
@@ -275,17 +276,6 @@ def _selected_ids(selection: RuleSelection | None, engine: RuleEngine) -> frozen
     if selection is None:
         return None
     return frozenset(str(value) for value in selection.ids_for(engine))
-
-
-def _contained_path(value: str, root: Path) -> str:
-    path = Path(value)
-    resolved = (path if path.is_absolute() else root / path).resolve()
-    try:
-        resolved.relative_to(root)
-    except ValueError as exc:
-        msg = "analysis path is outside the repository root"
-        raise ValueError(msg) from exc
-    return str(resolved)
 
 
 def report_from_tools(

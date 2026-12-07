@@ -16,9 +16,9 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_names import dotted_parts
+from sarj_python_lint.rules._ast_names import dotted_parts, is_none as _is_none
 from sarj_python_lint.rules._validator_hook_fix import bound_fixes
-from sarj_python_lint.rules._validator_hook_shapes import ModelShape, helpers, raises, reads_clock, rewrites
+from sarj_python_lint.rules._validator_hook_shapes import ModelShape, helpers, raises, reads_clock, rewrites, self_root
 
 
 if TYPE_CHECKING:
@@ -365,9 +365,9 @@ def _bound_test(node: ast.AST, value: str) -> bool:
 def _measured(node: ast.expr, value: str) -> bool:
     match node:
         case ast.Call(func=ast.Name(id="len"), args=[measured], keywords=[]) if value == "self":
-            return _self_field(measured) is not None
+            return self_root(measured) is not None
         case _ if value == "self":
-            return _self_field(node) is not None
+            return self_root(node) is not None
         case ast.Name(id=name) | ast.Call(func=ast.Name(id="len"), args=[ast.Name(id=name)], keywords=[]):
             return name == value
         case _:
@@ -442,17 +442,17 @@ def _strict_returns(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
 
 def _model_test(test: ast.expr) -> str | None:
     compares = [node for node in ast.walk(test) if isinstance(node, ast.Compare) and len(node.ops) == 1]
-    guarded = {field for node in compares if _is_none(node.comparators[0]) and (field := _self_field(node.left))}
+    guarded = {field for node in compares if _is_none(node.comparators[0]) and (field := self_root(node.left))}
     for node in compares:
         sides, op = (node.left, node.comparators[0]), node.ops[0]
         if any(map(_is_none, sides)):
             continue
-        left, right = (set(filter(None, map(_self_field, ast.walk(side)))) for side in sides)
+        left, right = (set(filter(None, map(self_root, ast.walk(side)))) for side in sides)
         both_fields = bool(left and right)
         if guarded and isinstance(op, _SELECTORS) and not both_fields and (left | right) - guarded:
             return _SELECTION
         unequal = isinstance(op, ast.NotEq | ast.IsNot)
-        if unequal and not guarded and both_fields and any(map(_self_field, sides)) and not ast.compare(*sides):
+        if unequal and not guarded and both_fields and any(map(self_root, sides)) and not ast.compare(*sides):
             return _DERIVED
     return None
 
@@ -460,25 +460,9 @@ def _model_test(test: ast.expr) -> str | None:
 def _orders_fields(node: ast.AST) -> bool:
     match node:
         case ast.Compare(left=left, ops=[op], comparators=[right]) if isinstance(op, _ORDERS):
-            return _self_field(left) is not None and _self_field(right) is not None
+            return self_root(left) is not None and self_root(right) is not None
         case _:
             return False
-
-
-def _is_none(node: ast.expr) -> bool:
-    match node:
-        case ast.Constant(value=None):
-            return True
-        case _:
-            return False
-
-
-def _self_field(node: ast.AST) -> str | None:
-    match node:
-        case ast.Attribute() if (parts := dotted_parts(node)) and parts[0] == "self":
-            return parts[1]
-        case _:
-            return None
 
 
 def _presence_only(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:

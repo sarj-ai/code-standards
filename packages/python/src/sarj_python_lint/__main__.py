@@ -613,7 +613,9 @@ def _baseline_counts(diags: list[Diagnostic]) -> dict[str, dict[str, int]]:
     return counts
 
 
-def _baseline_path(path: Path, *, root: Path | None = None) -> str:
+def _baseline_path(  # sarj-noqa: SARJ760 -- sarj-iac-lint has its own CLI and does not depend on sarj-python-lint.
+    path: Path, *, root: Path | None = None
+) -> str:
     try:
         return path.resolve().relative_to((Path.cwd() if root is None else root).resolve()).as_posix()
     except ValueError:

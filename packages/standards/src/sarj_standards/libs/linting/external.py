@@ -49,6 +49,7 @@ from sarj_standards.libs.diagnostics import (
     ToolReport,
     TrustMode,
 )
+from sarj_standards.libs.filesystem import contained_path as _contained_path
 from sarj_standards.libs.json_boundary import parse_json
 from sarj_standards.libs.staged_git import staged_environment
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
@@ -3248,17 +3249,6 @@ def _prepare_inputs(
     return _PreparedInputs(
         repository, selected, grouped if grouped is not None else group_paths(selected, policy=policy)
     )
-
-
-def _contained_path(value: str, root: Path) -> str:
-    path = Path(value)
-    resolved = (path if path.is_absolute() else root / path).resolve()
-    try:
-        resolved.relative_to(root)
-    except ValueError as exc:  # sarj-noqa: SARJ585 -- Reject boundary paths without printing absolute private roots.
-        msg = "analysis path is outside the repository root"
-        raise ValueError(msg) from exc
-    return str(resolved)
 
 
 def _table(value: object, label: str) -> dict[str, object]:
