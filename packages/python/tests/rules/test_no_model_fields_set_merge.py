@@ -30,7 +30,7 @@ async def resolve(upload: ConfirmUploadRequest, replaced: File) -> tuple[str | N
     findings = NoModelFieldsSetMerge().check(Path("app/file_lifecycle.py"), source)
 
     assert [(finding.line, finding.col, finding.code, finding.severity) for finding in findings] == [
-        (7, 33, "SARJ783", Severity.WARNING)
+        (7, 33, "SARJ783", Severity.ERROR)
     ]
     assert "`original_file_key`, `source_type`" in findings[0].message
 

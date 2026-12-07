@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "provenance": {
-    "bundleVersion": "9.261.0",
+    "bundleVersion": "9.262.0",
     "consumerBaseSha": "245c49b80106a00586a4fb690546ad66dd0833b5",
-    "catalogDigest": "25a41c44de31a39240c8813d8d5bfc2ae2b9c7e33ccdd5680277acee04a0e651"
+    "catalogDigest": "b1f0af9bc14773348a32f22f7d584b8d7ef23599156c7fd561e586b0898808b6"
   },
   "diagnostics": [
     {
@@ -8068,6 +8068,356 @@
       "source": "sarj-python-lint",
       "ruleId": "prefer-walrus-awaited-none-guard",
       "path": "packages/standards/tests/test_native_attestation_memo.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "23169bc6823ec908dde5375019215ab858017b9d40388fd563bbbf1de7db71ff",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/python/src/sarj_python_lint/rules/_nominal_project.py",
+      "count": 3
+    },
+    {
+      "fingerprint": "23c59efcca92ae7ab9ca2910d63ab73e50f872875222b7f31b9a4d525171b21a",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/python/src/sarj_python_lint/rules/no_interpreter_source_arguments.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "4e8e1e11c4b6bb8b4b76c40d7fc386e591003eda7b635b93d15ba07da8b03189",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/python/src/sarj_python_lint/rules/prefer_pydantic_json_value.py",
+      "count": 4
+    },
+    {
+      "fingerprint": "d3c601dc3c6794ae22852f494b77a604fc5e3e76c713e56ec2858704c332742a",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/python/tests/conftest.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "a1d71ae334058d4ce14610c1de5469e3a77ff1379eda4cd8e1859f3ae43d32dd",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/sql/src/sarj_sql_lint/_autofix_literals.py",
+      "count": 44
+    },
+    {
+      "fingerprint": "3db76ff7aa4fd2aa673e81b060ef3797b65b9b9cc5b3c8ae1717cea5271d5bf5",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/api.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "61c13ceb75d53cfe04dcd60a21a7e83d1baf1211657933d184e5b3eb5480b2f5",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/adoption/doctor.py",
+      "count": 7
+    },
+    {
+      "fingerprint": "e96285b04588a131a06e4807e4cdc720e856f7dd31b22b74cd97448e88c25330",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/adoption/eslint_config.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "aeff7c6ef61033a44b717da74fd8214370e517da9ada9c7c40d5784a4214bf9a",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/adoption/hooks.py",
+      "count": 12
+    },
+    {
+      "fingerprint": "24940f508025f166feb7f5c12974a9b8b2d393adc2798585b134562b3a2019ef",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/adoption/launcher.py",
+      "count": 8
+    },
+    {
+      "fingerprint": "a19bdfa0145a55926e5d57cce4c074e464216ac61adef54aed7c2d0834063a9e",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/adoption/manifest.py",
+      "count": 14
+    },
+    {
+      "fingerprint": "7cb81846404acc2bc8c410e2f463edcc7dc94ec8b9e665842caff6c37fa57461",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/adoption/scaffold.py",
+      "count": 14
+    },
+    {
+      "fingerprint": "1ab01726719a34c127c48c6505205bde96c19d1a4888d062f7688f43604563dd",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/adoption/tsconfigs.py",
+      "count": 5
+    },
+    {
+      "fingerprint": "ae6630b1b22e8d24c3e331f163bdf3ee185e91716b1baabc353d4dfb86f5f14c",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/adoption/typescript_migration.py",
+      "count": 3
+    },
+    {
+      "fingerprint": "0f12d30717c07a11f4aa25fd8dd67fb69fcc6d5b00bc5a0b7ee21ccbe801ab2c",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/adoption/uvtool.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "2e65621b58f6a422bb3bfabce89a11a2a70a9ab740ee17fd1eb3edc94366fd77",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/corpus/manifest.py",
+      "count": 5
+    },
+    {
+      "fingerprint": "9f9a9e65742b948adbfe0ab17521eee28ca098a0c5a5249d703b102aea4e896c",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/diagnostics/baseline.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "23d932c41cbd41d65c971529b854ced5e52746def37f68958a4efb1cc7c59e91",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/linting/devops_programs.py",
+      "count": 25
+    },
+    {
+      "fingerprint": "da244977d8c4a3fccf3ff443341df1ec7b768d24ba80895842542e02630d7114",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/linting/devops_source.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "eef6cc662246aad90564d709176a3683bdfb06ee10a8f456471de1288562555e",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/linting/directive_formatter.py",
+      "count": 5
+    },
+    {
+      "fingerprint": "7019ee5187d225151966ec4c65cb04685bb620583bdd3dc597cc2b21dbddfb0f",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/linting/external.py",
+      "count": 19
+    },
+    {
+      "fingerprint": "aaf10fdf17a6bda3f8d2fc103d5f3f9631947340f819999480a66a84b7618944",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/linting/library_policy.py",
+      "count": 15
+    },
+    {
+      "fingerprint": "4596ed322a1ae4936161f49e683569e6b7a4451da6bb242d4c187f420c40486d",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/linting/oxfmt.py",
+      "count": 5
+    },
+    {
+      "fingerprint": "277ceae78ac944fee19f65f620a071538355ff3e7ef833e4fdf5d0387630aec8",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/linting/prepared_devops.py",
+      "count": 25
+    },
+    {
+      "fingerprint": "ef7900932e0201983a30f9959058b6f2bcf3abd0f63868cc87bc12e3ccfa6e56",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/linting/prepared_kubernetes.py",
+      "count": 22
+    },
+    {
+      "fingerprint": "43e6042702cbb36954dd6d49cb14a3b5e5a456a41a8aabccb8740c634363ca4a",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/linting/result_cache.py",
+      "count": 6
+    },
+    {
+      "fingerprint": "d2405af6537ebee04cf76d8e282ae1fb6c331505ccac8bd650619caa721b1f7f",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/linting/terraform_inputs.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "1541da52ace4aba2cae218ad0b8c7b9ae3ffb30db284bb3001ef9b83c1bea79f",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/linting/text_rules/_slack_payload.py",
+      "count": 21
+    },
+    {
+      "fingerprint": "1f466b674548634f2be19ca1313ad4576f98fe845ccb977541180e45c1a92f4c",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/linting/text_rules/concise_shell_prose.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "103dac364542dd0afe54c83ad81e9fa839719c23763ca43c314e994b5a0bc2d8",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/linting/unused_modules.py",
+      "count": 4
+    },
+    {
+      "fingerprint": "91fff7fdfa0a4e500fa5e051039f0f2f8c094ee95190680433b5c92e815bab26",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/release/artifacts.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "6948618dd81b7bce517ad043491f414b9dcaa4afa34b0965b6c93baff53f1928",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/release/registry.py",
+      "count": 4
+    },
+    {
+      "fingerprint": "c9d73f41288db304be4f5e12a868d78e6e7afce116cee1534354e2d3dac884de",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/release/release_age.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "e2fa991ed7abb000593fa134799aa28f72b10fede0492b4dfc225cc4277009e0",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/release/rollout.py",
+      "count": 40
+    },
+    {
+      "fingerprint": "dda336ed2be3624d5b47c65953af5e0fbdd6f3e67410705cca01f13793f99344",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/release/test_selection.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "3033f87732e082dff9ad6956a8b2a8d00c52ef66dfdd75d5ddbfd6f133fa1b31",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/release/typescript.py",
+      "count": 5
+    },
+    {
+      "fingerprint": "5e787a78b04aca5d7fe417e988c4dc21b4869f4a32b6fc07716b26f4024d2c66",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/repository/cloudbuild_schema_projection.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "196d8a233260b51d8e8eb1075f8951f786cd03c4ce38cdc334bf0539a00ba94d",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/repository/docs.py",
+      "count": 6
+    },
+    {
+      "fingerprint": "9d100440b30cb4a659563511e8412437c60df79733d323282d32134ce013e865",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/repository/hooks.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "5752f91ea30fd463fd24545d472aa7b6f7a6e997600a93ed0e05df096c9cdc43",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/repository/repository.py",
+      "count": 3
+    },
+    {
+      "fingerprint": "79ee40e1b2c73008df8694cec6c5a1cecffba030c2688571742972151f3bd619",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/repository/rule_catalog_artifact.py",
+      "count": 13
+    },
+    {
+      "fingerprint": "a0610aec7c3e8e7a1e1e6687bd4b4168926481bada297417d78ffa4d48003cfb",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/repository/rule_changes.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "960c421ef8915102fbf8ecb4dc9d17a8e94c00ef96c0e4af77d8d7e0dbf5d156",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/repository/rule_level_source.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "ea36e4b107a11da23f3b1a6e313d988df01f9ab87825531858578efff6564047",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/rules/oxlint_ids.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "26c03e1a02da23f0d0799ddd16fce33e06a56ea85ee8ead028472f4eb2c89d01",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/src/sarj_standards/libs/schema_boundary.py",
+      "count": 3
+    },
+    {
+      "fingerprint": "6ea1a32f6e1444b7432600f4469d0956aeb0688e80245ddf230cd949700e377b",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/tests/release/test_rollout_workflow.py",
+      "count": 8
+    },
+    {
+      "fingerprint": "0bc0fd61acef3bf5afa2afddbe0d094f6b43b5756c96c5089691aa9faa23368a",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/tests/test_consumer_cli.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "000df26e01bb074bfbb130f62ddc9a9ada6ce00ced77b4d1ebc6864e8ce1d824",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/tests/test_diagnostic_baseline.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "eaa6be2ce9d9f621aa6d5720898e5b1e9cc978248a61399175fe919e816ada52",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/tests/test_docs.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "c0b925ff660d53f022d6907161be0e594065d493dc0b452fc86958251ccc23c4",
+      "source": "sarj-python-lint",
+      "ruleId": "require-pydantic-for-mapping-shape",
+      "path": "packages/standards/tests/test_smoke.py",
       "count": 1
     }
   ]

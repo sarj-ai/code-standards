@@ -84,7 +84,7 @@ class NoModelFieldsSetMerge(Rule):
     id = "no-model-fields-set-merge"
     code = "SARJ783"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Use a typed patch for field-by-field Pydantic updates.",
         rationale=(
             "String membership in `model_fields_set` hides the distinction between an omitted field and a supplied "
@@ -147,7 +147,7 @@ def _diagnostic(context: PythonFileContext, matches: dict[ast.Compare, str]) -> 
         first.col_offset + 1,
         NoModelFieldsSetMerge.code,
         f"Use a typed patch to merge {fields}. Apply only supplied fields or give the patch fields an explicit unset state.",
-        severity=Severity.WARNING,
+        severity=Severity.ERROR,
     )
 
 
