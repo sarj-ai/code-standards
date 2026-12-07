@@ -269,6 +269,7 @@ from sarj_python_lint.rules.no_invalid_pydantic_bypass import NoInvalidPydanticB
 from sarj_python_lint.rules.no_invalid_pydantic_validator_return import NoInvalidPydanticValidatorReturn
 from sarj_python_lint.rules.no_literal_flag_argument import NoLiteralFlagArgument
 from sarj_python_lint.rules.no_magic_arithmetic import NoMagicArithmetic
+from sarj_python_lint.rules.no_model_dump_json_default import NoModelDumpJsonDefault
 from sarj_python_lint.rules.no_model_dump_revalidate import NoModelDumpRevalidate
 from sarj_python_lint.rules.no_model_fields_set_merge import NoModelFieldsSetMerge
 from sarj_python_lint.rules.no_nominal_rebrand import NoNominalRebrand
@@ -339,6 +340,7 @@ from sarj_python_lint.rules.prefer_typed_settings_field import PreferTypedSettin
 from sarj_python_lint.rules.prefer_unique_collection_type import PreferUniqueCollectionType
 from sarj_python_lint.rules.prefer_url_field_type import PreferUrlFieldType
 from sarj_python_lint.rules.prefer_validated_uuid_comparison import PreferValidatedUuidComparison
+from sarj_python_lint.rules.prefer_zoneinfo_type import PreferZoneinfoType
 from sarj_python_lint.rules.preserve_json_merge_patch_nulls import PreserveJsonMergePatchNulls
 from sarj_python_lint.rules.pytest_fixture_returns_closed_resource import PytestFixtureReturnsClosedResource
 from sarj_python_lint.rules.pytest_test_size_budget import PytestTestSizeBudget
@@ -359,6 +361,8 @@ from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOr
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        PreferZoneinfoType.id: PreferZoneinfoType,
+        NoModelDumpJsonDefault.id: NoModelDumpJsonDefault,
         NoEnumValueBridge.id: NoEnumValueBridge,
         NoModelFieldsSetMerge.id: NoModelFieldsSetMerge,
         NoOptionalNominalRewrap.id: NoOptionalNominalRewrap,
