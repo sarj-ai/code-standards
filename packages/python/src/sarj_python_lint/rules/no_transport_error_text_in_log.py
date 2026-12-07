@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._imports import ambiguous_import_names
 from sarj_python_lint.rules._logging import LOG_METHODS, is_logger_expr
 from sarj_python_lint.rules._paths import is_test_path
 
@@ -43,20 +44,33 @@ _MESSAGE = (
     "past log masking. Log the status code and the exception type, or a fixed message."
 )
 _REJECTED = """\
-import logging
-
-import httpx
-
-logger = logging.getLogger(__name__)
+import aiohttp
+from loguru import logger
 
 
-async def push(client: httpx.AsyncClient, payload: dict[str, str]) -> None:
+async def recognize(client: aiohttp.ClientSession, payload: dict[str, str]) -> None:
     try:
-        await client.post("https://api.example.test/contacts", json=payload)
-    except httpx.HTTPError as exc:
-        logger.warning("contact sync failed: %s", str(exc))
+        async with client.post("https://api.example.test/transcribe", json=payload) as response:
+            response.raise_for_status()
+    except aiohttp.ClientError as exc:
+        logger.exception("Hamsa API client error", error=str(exc))
 """
-_ACCEPTED = _REJECTED.replace("str(exc))", "type(exc).__name__)")
+_ACCEPTED = _REJECTED.replace(
+    'exception("Hamsa API client error", error=str(exc))',
+    'error("Hamsa API client error", error_type=type(exc).__name__)',
+)
+_ADVISORY_RAISE = """\
+import aiohttp
+
+
+async def receive(ws: aiohttp.ClientWebSocketResponse) -> str:
+    try:
+        return await ws.receive_str()
+    except aiohttp.WSMessageTypeError as exc:
+        message = f"Realtime STT stream ended with close code {ws.close_code}: {exc}"
+        raise ConnectionError(message) from exc
+"""
+_SAFE_RAISE = _ADVISORY_RAISE.replace(": {exc}", "")
 
 
 @final
@@ -64,7 +78,7 @@ class NoTransportErrorTextInLog(Rule):
     id = "no-transport-error-text-in-log"
     code = "SARJ660"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Do not log or raise the text of an HTTP transport error or a response body.",
         rationale=(
             "The text of an HTTP client exception includes the request URL, and a response body echoes whatever the "
@@ -79,6 +93,11 @@ class NoTransportErrorTextInLog(Rule):
         category=RuleCategory.SECURITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
+            (
+                "An error requires a direct log argument of the form `str(exc)`, with an unshadowed builtin and "
+                "an imported HTTP exception class among the types caught by `except`. The log statement must "
+                "precede control flow or rebinding in the handler. Other rendering forms and raised exceptions emit warnings."
+            ),
             (
                 "Checks an `except` handler that names an exception class imported from httpx, requests, aiohttp, "
                 "urllib3 or httpcore, and logger calls or `raise` expressions inside it that pass the bound "
@@ -101,18 +120,36 @@ class NoTransportErrorTextInLog(Rule):
             "logs-transport-error-text": RuleExample(
                 title="The log line renders the HTTP client exception",
                 outcome=ExampleOutcome.MATCH,
-                files={"sync/contacts.py": _REJECTED},
-                focus_path="sync/contacts.py",
+                files={"speech/hamsa.py": _REJECTED},
+                focus_path="speech/hamsa.py",
                 expected_count=1,
                 public=True,
             ),
             "logs-error-type": RuleExample(
                 title="The log line carries only the exception type",
                 outcome=ExampleOutcome.NO_MATCH,
-                files={"sync/contacts.py": _ACCEPTED},
-                focus_path="sync/contacts.py",
+                files={"speech/hamsa.py": _ACCEPTED},
+                focus_path="speech/hamsa.py",
                 expected_count=0,
                 public=True,
+            ),
+            "wraps-websocket-error-text": RuleExample(
+                title="A raised connection error includes the WebSocket exception text",
+                outcome=ExampleOutcome.MATCH,
+                files={"speech/stream.py": _ADVISORY_RAISE},
+                focus_path="speech/stream.py",
+                expected_count=1,
+                public=True,
+                scenario="websocket-close",
+            ),
+            "raises-with-websocket-close-code": RuleExample(
+                title="A raised connection error carries the WebSocket close code",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"speech/stream.py": _SAFE_RAISE},
+                focus_path="speech/stream.py",
+                expected_count=0,
+                public=True,
+                scenario="websocket-close",
             ),
         },
     )
@@ -126,13 +163,27 @@ class NoTransportErrorTextInLog(Rule):
         if not _imports_http_library(context):
             return []
         findings: list[Diagnostic] = []
+        ambiguous = ambiguous_import_names(context)
+        builtin_str = imports.builtin_is_unshadowed("str") and not ambiguous.intersection({"str", "*"})
         for handler in context.nodes(ast.ExceptHandler):
             if handler.name is None or not _catches_transport_error(handler.type, imports):
                 continue
-            findings.extend(_diagnostics(context, handler.body, handler.name, _MESSAGE))
+            error_calls: frozenset[ast.Call] = (
+                frozenset(_direct_coercion_logs(handler.body, handler.name))
+                if builtin_str
+                and not isinstance(context.parents[handler], ast.TryStar)
+                and _catches_transport_error(handler.type, imports, ambiguous)
+                else frozenset()
+            )
+            findings.extend(_diagnostics(context, handler.body, handler.name, error_calls=error_calls))
         for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
-            findings.extend(_diagnostics(context, function.body, None, _MESSAGE, function.args))
-        unique = {(item.line, item.col): item for item in findings}
+            findings.extend(_diagnostics(context, function.body, None, function.args))
+        unique: dict[tuple[int, int], Diagnostic] = {}
+        for item in findings:
+            location = (item.line, item.col)
+            previous = unique.get(location)
+            if previous is None or previous.severity is Severity.WARNING or item.severity is Severity.ERROR:
+                unique[location] = item
         return sorted(unique.values(), key=lambda item: (item.line, item.col))
 
 
@@ -147,11 +198,15 @@ def _imports_http_library(context: PythonFileContext) -> bool:
     return False
 
 
-def _catches_transport_error(node: ast.expr | None, imports: ImportIndex) -> bool:
+def _catches_transport_error(
+    node: ast.expr | None, imports: ImportIndex, ambiguous: frozenset[str] = frozenset()
+) -> bool:
     match node:
         case ast.Tuple(elts=elements):
-            return any(_catches_transport_error(element, imports) for element in elements)
+            return any(_catches_transport_error(element, imports, ambiguous) for element in elements)
         case ast.Name() | ast.Attribute():
+            if ambiguous and _chain_root(node) in ambiguous:
+                return False
             if (qualified := imports.resolved_qualified_name(node)) is None:
                 return False
             module, _, symbol = qualified.rpartition(".")
@@ -183,8 +238,9 @@ def _diagnostics(
     context: PythonFileContext,
     statements: list[ast.stmt],
     error: str | None,
-    template: str,
     arguments: ast.arguments | None = None,
+    *,
+    error_calls: frozenset[ast.Call] = frozenset(),
 ) -> Iterator[Diagnostic]:
     tainted: set[str] = set() if error is None else {error}
     bodies = _response_names(statements, context.imports, arguments)
@@ -205,9 +261,37 @@ def _diagnostics(
                 sink.call.lineno,
                 sink.call.col_offset + 1,
                 "SARJ660",
-                template.format(sink=sink.kind),
-                severity=Severity.WARNING,
+                _MESSAGE.format(sink=sink.kind),
+                severity=Severity.ERROR if sink.call in error_calls else Severity.WARNING,
             )
+
+
+def _direct_coercion_logs(statements: list[ast.stmt], error: str) -> Iterator[ast.Call]:
+    for statement in statements:
+        if not isinstance(statement, (ast.Assign, ast.AnnAssign, ast.Expr)) or any(
+            isinstance(node, ast.Name) and node.id == error and isinstance(node.ctx, ast.Store)
+            for node in ast.walk(statement)
+        ):
+            return
+        if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call):
+            continue
+        call = statement.value
+        if _sink(call) is not None and any(
+            _direct_str(argument, error)
+            for argument in (
+                *call.args,
+                *(keyword.value for keyword in call.keywords if keyword.arg not in _NON_MESSAGE_KEYWORDS),
+            )
+        ):
+            yield call
+
+
+def _direct_str(node: ast.expr, error: str) -> bool:
+    match node:
+        case ast.Call(func=ast.Name(id="str"), args=[ast.Name(id=name)], keywords=[]):
+            return name == error
+        case _:
+            return False
 
 
 def _alias(node: ast.AST) -> tuple[str, ast.expr] | None:

@@ -7,6 +7,7 @@ from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.autofix import fix_source
+from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules._project_index import ProjectIndexSet
 from sarj_python_lint.rules.prefer_pytest_dependency_fixtures import PreferPytestDependencyFixtures
 
@@ -195,7 +196,61 @@ def test_unresolved_argument_binding_keeps_dependency_ownership(rule: ProjectRul
 )
 def test_shared_module_collaborators_are_requested_as_fixtures(rule: ProjectRule, binding: str, argument: str) -> None:
     source = _SERVICE + binding + f"\ndef test_read():\n    service = Service({argument})\n"
-    assert len(rule.check(Path("tests/test_service.py"), source)) == 1
+    assert [finding.severity for finding in rule.check(Path("tests/test_service.py"), source)] == [Severity.WARNING]
+
+
+_SHARED_STORE = (
+    "class SeededStore(Store):\n"
+    "    def __init__(self, values: list[int]) -> None: self.values = values\n"
+    "_STORE = SeededStore([])\n"
+)
+_SHARED_STORE_USES = (
+    "def test_first():\n    assert Service(_STORE).read() == 1\n"
+    "def test_second():\n    assert Service(store=_STORE).read() > 0\n"
+)
+
+
+def test_shared_collaborator_errors_preserve_locations_and_leave_local_setup_advisory(rule: ProjectRule) -> None:
+    path = Path("tests/test_service.py")
+    source = (
+        _SERVICE + _SHARED_STORE + _SHARED_STORE_USES + "def test_local():\n    assert Service(Store()).read() == 1\n"
+    )
+    findings = rule.check(path, source)
+    assert [(finding.col, finding.severity) for finding in findings] == [
+        (20, Severity.ERROR),
+        (26, Severity.ERROR),
+        (20, Severity.WARNING),
+    ]
+    assert [source.splitlines()[finding.line - 1].strip() for finding in findings] == [
+        "assert Service(_STORE).read() == 1",
+        "assert Service(store=_STORE).read() > 0",
+        "assert Service(Store()).read() == 1",
+    ]
+    assert {finding.message for finding in findings} == {
+        "Request this service, collaborator or settings value through a fixture; preserve function-scoped isolation and use typed factories for variants or fresh instances."
+    }
+    assert fix_source(path, source, rule_ids=[rule.id]) == source
+
+
+@pytest.mark.parametrize(
+    ("binding", "extra"),
+    [
+        (_SHARED_STORE, "def observe_store():\n    return _STORE\n"),
+        (_SHARED_STORE, "def test_identity():\n    assert _STORE is _STORE\n"),
+        (_SHARED_STORE, "__all__ = ['_STORE']\n"),
+        (_SHARED_STORE, "namespace = globals()\n"),
+        (_SHARED_STORE.replace("SeededStore([])", "SeededStore([1])"), ""),
+    ],
+    ids=["escaped", "identity-observed", "exported", "dynamic-namespace", "configured-input"],
+)
+def test_shared_collaborator_without_closed_empty_setup_stays_advisory(
+    rule: ProjectRule, binding: str, extra: str
+) -> None:
+    source = _SERVICE + binding + _SHARED_STORE_USES + extra
+    assert [finding.severity for finding in rule.check(Path("tests/test_service.py"), source)] == [
+        Severity.WARNING,
+        Severity.WARNING,
+    ]
 
 
 _CONTRACT = "from abc import ABC, abstractmethod\nclass Store(ABC):\n    @abstractmethod\n    def read(self) -> int: ...\nclass SqlStore(Store):\n    def read(self) -> int: return 1\n"

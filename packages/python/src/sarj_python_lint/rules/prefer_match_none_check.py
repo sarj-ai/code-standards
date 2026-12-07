@@ -22,11 +22,19 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules.prefer_walrus_awaited_none_guard import NoneGuardCandidate
 
 
 _BINARY_CASES = 2
 _MATCH_PYTHON = (3, 10)
 _WALRUS_PYTHON = (3, 8)
+_MAX_DIRECT_LOOKUP_ARGUMENTS = 2
+_MAX_DIRECT_GUARD_COLUMNS = 100
+_DIRECT_RETURN_FIXED = (
+    "def validate_columns(_missing_columns_error):\n"
+    "    if (missing_columns_error := _missing_columns_error()) is not None:\n"
+    "        return missing_columns_error\n"
+)
 
 
 @final
@@ -44,7 +52,8 @@ class PreferMatchNoneCheck(Rule):
             "Move the unconditional `case None:` below the concrete value cases while keeping a final catchall "
             "last. When absence exits early or the present arm is `pass`, use a guard clause such as "
             "`if (value := lookup()) is None: raise ...`; when absence is `pass`, use `if (value := lookup()) is not None:`. "
-            "Otherwise prefer `if value is not None:` with an `else` for absence."
+            "Otherwise prefer `if value is not None:` with an `else` for absence. "
+            "Bind a short lookup directly in the presence guard when that guard immediately returns the value."
         ),
         category=RuleCategory.STYLE,
         autofix=AutofixPolicy.SAFE,
@@ -52,7 +61,8 @@ class PreferMatchNoneCheck(Rule):
         limitations=(
             "Case order is an error only when the later patterns can be proved disjoint from None. Literal, sequence, mapping, unshadowed builtin, ordinary local class and standard AST node patterns are recognized. Unresolved class or value references, guarded None, overlapping alternatives and observable comparisons are excluded. A final unconditional wildcard or capture keeps its position.",
             "A two-arm match that handles None then accepts the remaining values is a binary presence check. A bare capture or wildcard guarded by a direct identity check against the matched name also proves presence. Preserve any capture that is observed after the match or in its absence branch. Case ordering and capture preservation require manual changes.",
-            "A compact synchronous lookup immediately returned or raised under an is-not-None guard still receives a warning and a safe inline-binding fix. SARJ432 owns awaited lookups and SARJ081 owns regex lookups. Stubs, generated code and syntax unsupported by the declared Python target are excluded.",
+            "A synchronous lookup under an is-not-None guard is an error when the guard only returns the lookup value, the call uses a bare name or a single attribute on a name with at most two positional name arguments, and the inline guard header fits 100 columns. Other detected lookup guards remain warnings. Both severities retain the safe inline-binding fix.",
+            "SARJ432 owns awaited lookups and SARJ081 owns regex lookups. Stubs, generated code and syntax unsupported by the declared Python target are excluded.",
         ),
         examples={
             "absence-before-concrete-case": RuleExample(
@@ -134,6 +144,30 @@ class PreferMatchNoneCheck(Rule):
                 expected_count=1,
                 public=True,
             ),
+            "direct-lookup-return": RuleExample(
+                scenario="direct-lookup-return",
+                title="A missing-columns lookup is returned directly from its guard",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "service.py": "def validate_columns(_missing_columns_error):\n"
+                    "    missing_columns_error = _missing_columns_error()\n"
+                    "    if missing_columns_error is not None:\n"
+                    "        return missing_columns_error\n"
+                },
+                fixed_files={"service.py": _DIRECT_RETURN_FIXED},
+                focus_path="service.py",
+                expected_count=1,
+                public=True,
+            ),
+            "inline-direct-lookup-return": RuleExample(
+                scenario="direct-lookup-return",
+                title="The presence guard binds and directly returns the lookup result",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"service.py": _DIRECT_RETURN_FIXED},
+                focus_path="service.py",
+                expected_count=0,
+                public=True,
+            ),
             "inline-lookup-binding": RuleExample(
                 scenario="lookup-binding",
                 title="A lookup is evaluated once in the guard that consumes it",
@@ -167,7 +201,7 @@ class PreferMatchNoneCheck(Rule):
                     line=candidate.assignment.lineno,
                     col=candidate.assignment.col_offset + 1,
                     code=self.code,
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR if _returns_lookup_directly(candidate) else Severity.WARNING,
                     message=none_guard_message(candidate, "a lookup"),
                 )
                 for candidate in none_guard_candidates(
@@ -210,6 +244,22 @@ def _none_before_values(statement: ast.Match) -> list[ast.match_case]:
         if len(candidates) > 1:
             return candidates
     return []
+
+
+def _returns_lookup_directly(candidate: NoneGuardCandidate) -> bool:
+    match candidate.assignment.value, candidate.guard.body:
+        case (
+            ast.Call(func=ast.Name() | ast.Attribute(value=ast.Name()), args=arguments, keywords=[]),
+            [ast.Return(value=ast.Name(id=returned))],
+        ):
+            return (
+                returned == candidate.name
+                and len(arguments) <= _MAX_DIRECT_LOOKUP_ARGUMENTS
+                and all(isinstance(argument, ast.Name) for argument in arguments)
+                and candidate.assignment.col_offset + len(candidate.binding) <= _MAX_DIRECT_GUARD_COLUMNS
+            )
+        case _:
+            return False
 
 
 def _catchall(case: ast.match_case) -> bool:
