@@ -36,7 +36,16 @@ _CLASS = "from collections.abc import Callable\nfrom datetime import datetime\ni
         ),
         ("    def __init__(self, clock: Callable[[], datetime]):\n        self.started = clock()\n", 0),
         ("    def __init__(self, sleep: Callable[[], Awaitable[None]]):\n        self.sleep = sleep\n", 0),
-        ("    def __init__(self, factory: Callable[[int], Room]):\n        self.room = factory(1)\n", 0),
+        ("    def __init__(self, factory: Callable[[int], Room]):\n        self.room = factory(1)\n", 1),
+        (
+            "    def __init__(self, session, room, factory: Callable[[S, R], Audio]):\n        self.audio = factory(session, room=room)\n",
+            1,
+        ),
+        ("    def __init__(self, factory: Callable[[S], Audio]):\n        self.audio = factory(self)\n", 0),
+        (
+            "    def __init__(self, session, factory: Callable[[S], Audio]):\n        bound = session.bind()\n        self.audio = factory(bound)\n",
+            0,
+        ),
         (
             (
                 "    def __init__(self, factory: Callable[[], Room]):\n        self.factory = factory\n"

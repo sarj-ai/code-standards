@@ -61,6 +61,17 @@ _MUTATORS = frozenset(
 )
 _RECORDERS = frozenset({"append", "appendleft", "extend"})
 _COLLECTIONS = frozenset({"list", "dict", "set", "defaultdict", "OrderedDict", "Counter", "deque"})
+_COLLECTION_TYPES = _COLLECTIONS | {
+    "frozenset",
+    "tuple",
+    "Mapping",
+    "MutableMapping",
+    "Sequence",
+    "MutableSequence",
+    "Set",
+    "AbstractSet",
+    "Collection",
+}
 _SQL_PREFIXES = ("Psql", "Postgres")
 
 
@@ -92,14 +103,18 @@ class NoRecordingStore(ProjectRule):
                 "stub, that base's own first base."
             ),
             (
-                "The class must initialize a collection on self in __init__ (a list, dict or set display, or a call to "
-                "list, dict, set, defaultdict, OrderedDict, Counter or deque) and mutate it in another method through a "
-                "collection method or a subscript write."
+                "The class must initialize a collection on self in __init__ (a list, dict or set display, a call to "
+                "list, dict, set, defaultdict, OrderedDict, Counter or deque, or a parameter annotated as a collection) "
+                "and mutate it in another method through a "
+                "collection method or a subscript write; or keep one row: a method assigns an attribute set in "
+                "__init__ from its own arguments and another method returns that attribute."
             ),
             (
-                "Subclasses of a Psql* or Postgres* store keep real persistence and are skipped. Unknown bases, "
-                "dataclass fields and class-level collections are not inferred. One warning is emitted per class, with "
-                "no automatic rewrite."
+                "Subclasses of a Psql* or Postgres* store keep real persistence and are skipped, as are spies: classes "
+                "that call super() or forward an operation to the same method of an object injected through __init__. "
+                "Seeded collections passed to __init__ are rows, not injected objects. Unknown bases, dataclass fields "
+                "and class-level collections are not inferred. One finding is emitted per class, with no automatic "
+                "rewrite."
             ),
         ),
         examples=(
@@ -191,11 +206,55 @@ def _in_memory_kind(node: ast.ClassDef) -> str | None:
     init = next((method for method in methods if method.name == "__init__"), None)
     if init is None:
         return None
-    collections = {name for statement in init.body if (name := _initialized_collection(statement)) is not None}
+    collections = _collections(init)
     used = {mutation for method in methods if method is not init for mutation in _mutations(method, collections)}
-    if not used or _delegates(init, methods):
+    if _delegates(init, methods) or not (used or _stores_row(init, methods)):
         return None
-    return "records calls" if used <= _RECORDERS else "keeps rows in memory"
+    return "records calls" if used and used <= _RECORDERS else "keeps rows in memory"
+
+
+def _collections(init: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
+    seeded = {argument.arg for argument in _init_arguments(init) if _collection_annotation(argument.annotation)}
+    return {name for statement in init.body if (name := _initialized_collection(statement, seeded)) is not None}
+
+
+def _stores_row(
+    init: ast.FunctionDef | ast.AsyncFunctionDef, methods: list[ast.FunctionDef | ast.AsyncFunctionDef]
+) -> bool:
+    fields = {
+        name
+        for statement in init.body
+        if isinstance(statement, ast.Assign | ast.AnnAssign) and (name := _self_target(statement)) is not None
+    }
+    others = [method for method in methods if method is not init]
+    return any(
+        name in fields and name in _returned_fields(reader)
+        for writer in others
+        for name in _stored_arguments(writer)
+        for reader in others
+        if reader is not writer
+    )
+
+
+def _stored_arguments(method: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
+    parameters = {argument.arg for argument in (*method.args.args[1:], *method.args.kwonlyargs)}
+    return {
+        name
+        for node in ast.walk(method)
+        if isinstance(node, ast.Assign)
+        and (name := _self_target(node)) is not None
+        and any(isinstance(item, ast.Name) and item.id in parameters for item in ast.walk(node.value))
+    }
+
+
+def _returned_fields(method: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
+    return {
+        item.attr
+        for node in ast.walk(method)
+        if isinstance(node, ast.Return) and node.value is not None
+        for item in ast.walk(node.value)
+        if isinstance(item, ast.Attribute) and isinstance(item.value, ast.Name) and item.value.id == "self"
+    }
 
 
 def _mutations(method: ast.FunctionDef | ast.AsyncFunctionDef, collections: set[str]) -> set[str]:
@@ -205,7 +264,7 @@ def _mutations(method: ast.FunctionDef | ast.AsyncFunctionDef, collections: set[
 def _delegates(
     init: ast.FunctionDef | ast.AsyncFunctionDef, methods: list[ast.FunctionDef | ast.AsyncFunctionDef]
 ) -> bool:
-    parameters = {argument.arg for argument in (*init.args.args[1:], *init.args.kwonlyargs)}
+    parameters = {argument.arg for argument in _init_arguments(init) if not _collection_annotation(argument.annotation)}
     injected = {
         name
         for statement in init.body
@@ -214,7 +273,24 @@ def _delegates(
         and statement.value.id in parameters
         and (name := _self_target(statement)) is not None
     }
-    return any(_delegation(item, injected) for method in methods if method is not init for item in ast.walk(method))
+    return any(
+        _delegation(item, injected, method.name)
+        for method in methods
+        if method is not init
+        for item in ast.walk(method)
+    )
+
+
+def _init_arguments(init: ast.FunctionDef | ast.AsyncFunctionDef) -> tuple[ast.arg, ...]:
+    return (*init.args.args[1:], *init.args.kwonlyargs)
+
+
+def _collection_annotation(annotation: ast.expr | None) -> bool:
+    match annotation.value if isinstance(annotation, ast.Subscript) else annotation:
+        case ast.Name(id=name) | ast.Attribute(attr=name):
+            return name in _COLLECTION_TYPES
+        case _:
+            return False
 
 
 def _self_target(statement: ast.Assign | ast.AnnAssign) -> str | None:
@@ -228,22 +304,22 @@ def _self_target(statement: ast.Assign | ast.AnnAssign) -> str | None:
             return None
 
 
-def _delegation(node: ast.AST, injected: set[str]) -> bool:
+def _delegation(node: ast.AST, injected: set[str], operation: str) -> bool:
     match node:
         case ast.Call(func=ast.Attribute(value=ast.Call(func=ast.Name(id="super")))):
             return True
-        case ast.Call(func=ast.Attribute(value=ast.Attribute(value=ast.Name(id="self"), attr=name))):
-            return name in injected
+        case ast.Call(func=ast.Attribute(value=ast.Attribute(value=ast.Name(id="self"), attr=name), attr=called)):
+            return name in injected and called == operation
         case _:
             return False
 
 
-def _initialized_collection(statement: ast.stmt) -> str | None:
+def _initialized_collection(statement: ast.stmt, seeded: set[str]) -> str | None:
     match statement:
         case (
             ast.Assign(targets=[ast.Attribute(value=ast.Name(id="self"), attr=name)], value=value)
             | ast.AnnAssign(target=ast.Attribute(value=ast.Name(id="self"), attr=name), value=value)
-        ) if value is not None and _collection(value):
+        ) if value is not None and (_collection(value) or (isinstance(value, ast.Name) and value.id in seeded)):
             return name
         case _:
             return None
