@@ -152,7 +152,13 @@
     "@sarj/no-search-param-filter-read-outside-parser": { "level": "warn" },
     "@sarj/no-stale-search-params-in-timer": { "level": "warn" },
     "@sarj/no-time-derived-list-key": { "level": "warn" },
-    "@sarj/require-draggable-keyboard-alternative": { "level": "warn" }
+    "@sarj/require-draggable-keyboard-alternative": { "level": "warn" },
+    "@sarj/no-default-on-nullable-override": { "level": "warn" },
+    "@sarj/no-hardcoded-model-id-list": { "level": "warn" },
+    "@sarj/no-hardcoded-model-render-condition": { "level": "warn" },
+    "@sarj/no-one-sided-normalized-comparison": { "level": "warn" },
+    "@sarj/no-placeholder-analytics-id": { "level": "warn" },
+    "@sarj/require-analytics-position-context": { "level": "warn" }
   },
   "later": {
     "@sarj/zustand-require-selector": "port ashStack's zustand/require-selector into @sarj, detecting stores from the zustand create() call"
