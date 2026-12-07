@@ -14,6 +14,7 @@ import pytest
 
 from sarj_standards.libs.release import rollout, verification_process
 from sarj_standards.libs.release.verification_process import BaseWatch
+from sarj_standards.libs.result import Failure, Result, Success
 
 
 if TYPE_CHECKING:
@@ -93,8 +94,8 @@ def test_stale_candidate_exits_before_amending_or_publishing(tmp_path: Path, mon
     )
     consumer = rollout.Consumer("Example", "example/consumer", "main", (sys.executable, "-c", script))
 
-    def read_base(_consumer: rollout.Consumer, _runner: rollout.CommandRunner) -> str:
-        return "b" * 40 if ready.exists() else "a" * 40
+    def read_base(_consumer: rollout.Consumer, _runner: rollout.CommandRunner) -> Result[str, str]:
+        return Success("b" * 40 if ready.exists() else "a" * 40)
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- supplies deterministic remote ref evidence while real verification subprocesses run.
         rollout, "live_consumer_base_sha", read_base
@@ -173,8 +174,8 @@ def test_full_transaction_cancels_dependency_update_before_staging(
     ) -> rollout.ProvisionedTools:
         return rollout.ProvisionedTools({"PATH": str(tmp_path)}, ())
 
-    def read_base(_consumer: rollout.Consumer, _runner: rollout.CommandRunner) -> str:
-        return "b" * 40 if ready.exists() else "a" * 40
+    def read_base(_consumer: rollout.Consumer, _runner: rollout.CommandRunner) -> Result[str, str]:
+        return Success("b" * 40 if ready.exists() else "a" * 40)
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- deterministic remote status; the actual update and cancellation run as subprocesses.
         rollout, "status_one", missing_status
@@ -218,8 +219,10 @@ def test_timeout_escalates_owned_group_and_retains_partial_output() -> None:
 def test_preparation_completes_on_stable_or_unavailable_base(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, available: bool
 ) -> None:
-    def read_base(_consumer: rollout.Consumer, _runner: rollout.CommandRunner) -> str | None:
-        return "a" * 40 if available else None
+    def read_base(_consumer: rollout.Consumer, _runner: rollout.CommandRunner) -> Result[str, str]:
+        return (
+            Success("a" * 40) if available else Failure("managed rollout current consumer base ref could not be read")
+        )
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- supplies remote evidence while actual preparation subprocesses run.
         rollout, "live_consumer_base_sha", read_base
@@ -240,8 +243,8 @@ def test_base_move_cancels_checked_preparation_and_classifies_pending(
     ready = tmp_path / "ready"
     finished = tmp_path / "finished"
 
-    def read_base(_consumer: rollout.Consumer, _runner: rollout.CommandRunner) -> str:
-        return "b" * 40 if ready.exists() else "a" * 40
+    def read_base(_consumer: rollout.Consumer, _runner: rollout.CommandRunner) -> Result[str, str]:
+        return Success("b" * 40 if ready.exists() else "a" * 40)
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- deterministic remote movement after the preparation process starts.
         rollout, "live_consumer_base_sha", read_base
@@ -433,11 +436,11 @@ def test_confirmed_base_move_during_overflow_cleanup_still_wins_outer_reconcilia
         "signal.signal(signal.SIGTERM,stop)\nos.write(1,b'x'*65)\ntime.sleep(30)\n"
     )
 
-    def read_base(_consumer: rollout.Consumer, _runner: rollout.CommandRunner) -> str:
+    def read_base(_consumer: rollout.Consumer, _runner: rollout.CommandRunner) -> Result[str, str]:
         if terminating.exists():
             observed.touch()
-            return "b" * 40
-        return "a" * 40
+            return Success("b" * 40)
+        return Success("a" * 40)
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- supplies confirmed base movement only after real overflow termination begins.
         rollout, "live_consumer_base_sha", read_base

@@ -23,6 +23,7 @@ from sarj_standards.libs.adoption import (
 )
 from sarj_standards.libs.linting import oxlint_directives
 from sarj_standards.libs.release import retirement, rollout
+from sarj_standards.libs.result import Result, Success
 
 from .fakes import FakeRolloutRunner as FakeRunner
 
@@ -39,6 +40,16 @@ if TYPE_CHECKING:
 @dataclass(slots=True)
 class _CallbackState:
     pull_request_calls: int = 0
+
+
+def _succeeded[T](result: Result[T, str]) -> T:
+    assert result.kind == "success", result
+    return result.value
+
+
+def _failed[T](result: Result[T, str]) -> str:
+    assert result.kind == "failure", result
+    return result.error
 
 
 def consumer() -> rollout.Consumer:
@@ -693,15 +704,41 @@ class TestNativePinPermissions:
                 original.replace(b"1.2.3", b"1.2.4"), "100644"
             )
         }
-        with pytest.raises(rollout.RolloutError, match="canonical native bootstrap"):
+        assert "canonical native bootstrap" in _failed(
             rollout.validate_rollout_native_pins(native_pin_repository.repo, expected, native_pin_repository.runner)
+        )
         source.write_bytes(expected[source.relative_to(native_pin_repository.repo).as_posix()].contents)
-        allowed = rollout.validate_rollout_native_pins(
-            native_pin_repository.repo, expected, native_pin_repository.runner
+        allowed = _succeeded(
+            rollout.validate_rollout_native_pins(native_pin_repository.repo, expected, native_pin_repository.runner)
         )
         rollout.reject_unsafe_diff(
             (source.relative_to(native_pin_repository.repo).as_posix(),), allowed_source_paths=allowed
         )
+
+    def test_amend_rejects_an_unproven_native_pin_source_with_the_retirement_detail(
+        self, native_pin_repository: NativePinRepository
+    ) -> None:
+        source = native_pin_repository.source
+        relative = source.relative_to(native_pin_repository.repo).as_posix()
+        expected = rollout.native_bootstrap_rewrites(
+            native_pin_repository.repo,
+            native_pin_repository.base,
+            (relative,),
+            native_pin_repository.runner,
+            version="1.2.4",
+        )
+        source.write_bytes(expected[relative].contents + b"printf unauthorized-body\n")
+
+        with pytest.raises(rollout.RolloutError) as raised:
+            rollout.amend_safe_changes(
+                native_pin_repository.repo,
+                native_pin_repository.runner,
+                version="1.2.4",
+                allowed_workflow_paths=frozenset(),
+                native_pin_rewrites=expected,
+            )
+
+        assert str(raised.value) == "source differs from the canonical native bootstrap pin rewrite"
 
     def test_commit_replacement_cannot_change_immutable_native_pin_expectation(
         self, native_pin_repository: NativePinRepository
@@ -729,15 +766,16 @@ class TestNativePinPermissions:
         )
         source.write_bytes(original.replace(b"1.2.3", b"1.2.4"))
         source.chmod(0o644)
-        allowed = rollout.validate_rollout_native_pins(
-            native_pin_repository.repo, expected, native_pin_repository.runner
+        allowed = _succeeded(
+            rollout.validate_rollout_native_pins(native_pin_repository.repo, expected, native_pin_repository.runner)
         )
         rollout.reject_unsafe_diff(
             (source.relative_to(native_pin_repository.repo).as_posix(),), allowed_source_paths=allowed
         )
         source.write_bytes(original.replace(b"1.2.3", b"1.2.4") + b"printf unauthorized-body\n")
-        with pytest.raises(rollout.RolloutError, match="canonical native bootstrap"):
+        assert "canonical native bootstrap" in _failed(
             rollout.validate_rollout_native_pins(native_pin_repository.repo, expected, native_pin_repository.runner)
+        )
 
     def test_untracked_native_call_cannot_grant_source_permission(
         self, native_pin_repository: NativePinRepository
@@ -807,10 +845,11 @@ class TestNativePinPermissions:
         native_pin_repository.runner.run(("git", "commit", "-m", "altered candidate"), cwd=native_pin_repository.repo)
         source.write_bytes(expected[source.relative_to(native_pin_repository.repo).as_posix()].contents)
         source.chmod(0o644)
-        with pytest.raises(rollout.RolloutError, match="committed native bootstrap"):
+        assert "committed native bootstrap" in _failed(
             rollout.validate_rollout_native_pins(
                 native_pin_repository.repo, expected, native_pin_repository.runner, revision="HEAD"
             )
+        )
 
     @pytest.mark.parametrize("mutation", ["body", "mode", "wrong-target", "deleted", "symlink"])
     def test_verification_cannot_amend_an_unproven_native_pin_change(
@@ -868,7 +907,9 @@ def test_action_pins_are_updated_before_rollout_permissions_are_planned(
         native_pin_repository.repo, native_pin_repository.base, changed, native_pin_repository.runner, version="1.2.4"
     )
     assert set(expected) == {native_pin_repository.source.relative_to(native_pin_repository.repo).as_posix()}
-    allowed = rollout.validate_rollout_native_pins(native_pin_repository.repo, expected, native_pin_repository.runner)
+    allowed = _succeeded(
+        rollout.validate_rollout_native_pins(native_pin_repository.repo, expected, native_pin_repository.runner)
+    )
     rollout.reject_unsafe_diff(changed, allowed_source_paths=allowed)
 
 
@@ -918,12 +959,13 @@ def test_rollout_allows_only_the_updated_package_pin_in_legacy_composite_actions
 
     changed = rollout.changed_paths(fixture.repo, fixture.runner)
     expected = rollout.native_bootstrap_rewrites(fixture.repo, fixture.base, changed, fixture.runner, version="9.242.1")
-    allowed = rollout.validate_rollout_native_pins(fixture.repo, expected, fixture.runner)
+    allowed = _succeeded(rollout.validate_rollout_native_pins(fixture.repo, expected, fixture.runner))
     rollout.reject_unsafe_diff(changed, allowed_source_paths=allowed)
 
     fixture.source.write_text(updated.replace("aqua:hadolint/hadolint@2.15.1", "aqua:hadolint/hadolint@2.15.2"))
-    with pytest.raises(rollout.RolloutError, match="canonical native bootstrap"):
+    assert "canonical native bootstrap" in _failed(
         rollout.validate_rollout_native_pins(fixture.repo, expected, fixture.runner)
+    )
 
 
 @pytest.mark.parametrize("native_pin_repository", [".github/actions/bootstrap/action.yml"], indirect=True)
@@ -978,7 +1020,9 @@ def test_aliased_action_step_rewrites_each_literal_only_once(native_pin_reposito
     )
     assert expected == {path: retirement.NativePinRewrite(original.replace("1.2.3", "1.2.4").encode(), "100644")}
     native_pin_repository.source.write_bytes(expected[path].contents)
-    allowed = rollout.validate_rollout_native_pins(native_pin_repository.repo, expected, native_pin_repository.runner)
+    allowed = _succeeded(
+        rollout.validate_rollout_native_pins(native_pin_repository.repo, expected, native_pin_repository.runner)
+    )
     rollout.reject_unsafe_diff((path,), allowed_source_paths=allowed)
 
 
@@ -1570,6 +1614,26 @@ class TestStatus:
 
         assert result.state == "blocked"
         assert result.detail == expected_detail
+
+    @pytest.mark.parametrize(
+        ("returncode", "response", "expected_detail"),
+        [
+            (1, "not found", "managed rollout current consumer base ref could not be read"),
+            (0, "not-json", "managed rollout current consumer base ref is malformed"),
+            (0, live_base_ref_payload("short"), "managed rollout current consumer base ref has no valid commit SHA"),
+        ],
+        ids=("unreadable-live-base-ref", "malformed-live-base-ref", "invalid-live-base-sha"),
+    )
+    def test_unusable_live_base_ref_fails_before_verification(
+        self, returncode: int, response: str, expected_detail: str
+    ) -> None:
+        runner = FakeRunner([(returncode, response)])
+
+        with pytest.raises(rollout.RolloutError) as raised:
+            rollout.assert_consumer_base_current(consumer(), "a" * 40, runner)
+
+        assert type(raised.value) is rollout.RolloutError
+        assert str(raised.value) == expected_detail
 
     def test_open_pr_with_invalid_live_base_sha_is_blocked(self) -> None:
         payload = managed_open_pr_payload("5.8.1", "a" * 40, "b" * 40)
@@ -2886,7 +2950,7 @@ def test_rollout_scope_links_the_exact_commit_instead_of_repeating_paths() -> No
 def test_consumer_body_policy_is_loaded_and_satisfied(tmp_path: Path, required: tuple[str, ...]) -> None:
     write_consumer_body_policy(tmp_path, required)
 
-    sections = rollout.rollout_body_sections(tmp_path)
+    sections = _succeeded(rollout.rollout_body_sections(tmp_path))
     body = rollout.rollout_pull_body(
         consumer(),
         "9.8.1",
@@ -2926,7 +2990,7 @@ def test_consumer_body_policy_is_optional_for_unconfigured_repositories(
         policy = tmp_path / ".repo-standards/repository.toml"
         policy.parent.mkdir()
         policy.write_text(configuration)
-    assert rollout.rollout_body_sections(tmp_path) == ()
+    assert rollout.rollout_body_sections(tmp_path) == Success(())
 
 
 def test_consumer_body_policy_rejects_malformed_configuration(tmp_path: Path) -> None:
@@ -2934,8 +2998,7 @@ def test_consumer_body_policy_rejects_malformed_configuration(tmp_path: Path) ->
     policy.parent.mkdir()
     policy.write_text("[invalid")
 
-    with pytest.raises(rollout.RolloutError, match="body policy"):
-        rollout.rollout_body_sections(tmp_path)
+    assert "body policy" in _failed(rollout.rollout_body_sections(tmp_path))
 
 
 def test_consumer_body_policy_refuses_to_publish_missing_sections() -> None:

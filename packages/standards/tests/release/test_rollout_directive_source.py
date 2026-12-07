@@ -15,6 +15,7 @@ from sarj_standards.libs.adoption.lifecycle import Command
 from sarj_standards.libs.adoption.manifest import Manifest
 from sarj_standards.libs.linting import oxlint_directives
 from sarj_standards.libs.release import rollout
+from sarj_standards.libs.result import Success
 
 
 if TYPE_CHECKING:
@@ -98,8 +99,39 @@ def test_directive_commit_proof_requires_the_actual_git_blob_and_mode(tmp_path: 
 
     _git(tmp_path, "add", "--", source.name)
     _git(tmp_path, "commit", "-qm", "canonical directive projection")
-    assert rollout.validate_rollout_directives(tmp_path, expected, runner, revision="HEAD") == frozenset({source.name})
+    assert rollout.validate_rollout_directives(tmp_path, expected, runner, revision="HEAD") == Success(
+        frozenset({source.name})
+    )
     assert stat.S_IMODE(source.stat().st_mode) == 0o640
+
+
+class _TreeListingRunner:
+    def __init__(self, listing: str) -> None:
+        self.listing = listing
+
+    def run(
+        self,
+        command: Sequence[str],
+        *,
+        cwd: Path | None = None,
+        check: bool = True,
+        env: Mapping[str, str] | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        if "ls-tree" in command:
+            return subprocess.CompletedProcess(list(command), 0, self.listing, "")
+        return _Runner().run(command, cwd=cwd, check=check, env=env)
+
+
+@pytest.mark.parametrize("record", ["100644 blob literal[glob].ts", "100644 blob\tliteral[glob].ts"])
+def test_malformed_committed_directive_tree_record_is_rejected(tmp_path: Path, record: str) -> None:
+    source = _repository(tmp_path).source
+    expected = _proof(source)
+    source.write_bytes(_AFTER)
+
+    with pytest.raises(rollout.RolloutError) as raised:
+        rollout.validate_rollout_directives(tmp_path, expected, _TreeListingRunner(record + "\0"), revision="HEAD")
+
+    assert str(raised.value) == "committed directive tree record is malformed"
 
 
 @pytest.mark.parametrize("mutation", ["body", "mode", "symlink"])
@@ -171,7 +203,9 @@ def test_exact_native_source_projection_can_amend_and_then_converges_without_ano
         directive_rewrites=expected,
     )
     committed = _git(tmp_path, "rev-parse", "HEAD")
-    assert rollout.validate_rollout_directives(tmp_path, expected, runner, revision="HEAD") == frozenset({source.name})
+    assert rollout.validate_rollout_directives(tmp_path, expected, runner, revision="HEAD") == Success(
+        frozenset({source.name})
+    )
     assert not rollout.amend_safe_changes(
         tmp_path,
         runner,
