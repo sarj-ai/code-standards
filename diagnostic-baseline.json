@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "provenance": {
-    "bundleVersion": "9.247.3",
+    "bundleVersion": "9.248.0",
     "consumerBaseSha": "8881df73254d3c6da267810103fc8f661d376b51",
-    "catalogDigest": "a394a8c0f4f034adc129137efc4df13bf6e9b2585cc6d2f519f5eab1c5807630"
+    "catalogDigest": "40e337f8ab4576779cdd2e7058c9bd34baff23033efb0a5ef82e09b3a1df20af"
   },
   "diagnostics": [
     {
@@ -4281,6 +4281,62 @@
       "source": "sarj-python-lint",
       "ruleId": "prefer-typed-settings-field",
       "path": "packages/standards/tests/test_source_schema_reuse.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "8204339b5afcbf5176c4e56f70a730a96979d06094865b2422baeab496a0578f",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-unique-collection-type",
+      "path": "packages/contracts/src/sarj_rule_contracts/contracts.py",
+      "count": 3
+    },
+    {
+      "fingerprint": "150108ce429a46cf5c23e2b03e9201cfd817aa6749f6ffb116232afef18b47a2",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-unique-collection-type",
+      "path": "packages/iac/src/sarj_iac_lint/guard_contracts.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "57a7bf50042af021e7e1b2740260bf65757bf35dae0b3786332f95fbd3756011",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-unique-collection-type",
+      "path": "packages/standards/src/sarj_standards/libs/catalogs/slack_automations.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "e37d27e698542d92ecf40cfd9bc84e74e4acf4b5942728b3462d2a8f1498beb4",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-unique-collection-type",
+      "path": "packages/standards/src/sarj_standards/libs/corpus/manifest.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "63bada05cd19577c95c7af8bb9ba4343e27f0ca32993d135fc22ebb0d187e428",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-unique-collection-type",
+      "path": "packages/standards/src/sarj_standards/libs/diagnostics/models.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "642110ed011612932e46ffa622ebfd090d5759a6f6ba709218b32e39662e43be",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-unique-collection-type",
+      "path": "packages/standards/src/sarj_standards/libs/linting/iac_guard_contracts.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "686a50767d8ce2d7a69eb5d71a1874045b63f1ca4bb2fd2a9b44dcb26162433d",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-unique-collection-type",
+      "path": "packages/standards/src/sarj_standards/libs/linting/prepared_devops.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "87e3592ae479e845efe279171bce99896a4a6f8487a958ce0b542a3d675ed59b",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-unique-collection-type",
+      "path": "packages/standards/src/sarj_standards/libs/rules/capabilities.py",
       "count": 1
     },
     {

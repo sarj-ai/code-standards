@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "a412893b0122b39731ef68865a049b512d94603a473d244ea5e4ced035ce4b7d",
-  "cliSha256": "7c23fbc3e3a1e84736d5dd28be53ee6934114a26dcd3eb759eec06517c7bdf29",
+  "catalogSha256": "4fc5766f974f9901a4e9eb4e5921182024fdda61ea6d0102a5afa52ec60a48c7",
+  "cliSha256": "7c084dd469c677ba1e15f15dfc6c3c87dbc199a2a5c8b2933892337e12388275",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -15753,7 +15753,7 @@
           "files": [
             {
               "path": "app/models.py",
-              "source": "from typing import Literal\nfrom pydantic import BaseModel\n\n\nclass Failure(BaseModel):\n    code: Literal[\"x\", \"y\"]\n\n    @property\n    def message(self) -> str:\n        if self.code == \"x\":\n            return \"Sentence one\"\n        return \"Sentence two\"\n"
+              "source": "from datetime import datetime\nfrom typing import Literal\n\nfrom pydantic import BaseModel\n\n\nclass LifecycleDeadlineFailure(BaseModel, frozen=True, extra=\"forbid\", strict=True):\n    code: Literal[\"stop_margin\", \"materialization_deadline\", \"workflow_deadline\"]\n    observed_at: datetime\n    deadline: datetime\n\n    @property\n    def rendered_message(self) -> str:\n        match self.code:\n            case \"stop_margin\":\n                return \"Stop missed its pre-due safety margin\"\n            case \"materialization_deadline\":\n                return \"Batch materialization missed Stop deadline\"\n            case _:\n                return \"Workflow deadline exceeded\"\n"
             }
           ],
           "fixedFiles": [],
@@ -15761,14 +15761,14 @@
           "id": "fixed-text-on-model",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "A model property returns fixed sentences"
+          "title": "A lifecycle deadline model renders its own failure message"
         },
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "app/formatting.py",
-              "source": "from collections.abc import Mapping\nfrom typing import Literal\n\ntype Reason = Literal[\"x\", \"y\"]\n_TEXT: Mapping[Reason, str] = {\"x\": \"Sentence one\", \"y\": \"Sentence two\"}\n\n\ndef text(reason: Reason) -> str:\n    return _TEXT[reason]\n"
+              "source": "from collections.abc import Mapping\nfrom datetime import datetime\nfrom typing import Literal\n\nfrom pydantic import BaseModel\n\n\ntype DeadlineCode = Literal[\n    \"stop_margin\", \"materialization_deadline\", \"workflow_deadline\"\n]\n\n\nclass LifecycleDeadlineFailure(BaseModel, frozen=True, extra=\"forbid\", strict=True):\n    code: DeadlineCode\n    observed_at: datetime\n    deadline: datetime\n\n\n_DEADLINE_MESSAGES: Mapping[DeadlineCode, str] = {\n    \"stop_margin\": \"Stop missed its pre-due safety margin\",\n    \"materialization_deadline\": \"Batch materialization missed Stop deadline\",\n    \"workflow_deadline\": \"Workflow deadline exceeded\",\n}\n\n\ndef render_lifecycle_deadline_failure(code: DeadlineCode) -> str:\n    return _DEADLINE_MESSAGES[code]\n"
             }
           ],
           "fixedFiles": [],
@@ -15776,7 +15776,7 @@
           "id": "formatter-with-typed-mapping",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "A formatter looks up text by its tag"
+          "title": "A formatter looks up every deadline message by its code"
         }
       ],
       "optionsSchemaSource": null
@@ -17211,6 +17211,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Page selected with an offset"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-optional-nominal-rewrap": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/transfer.py",
+              "source": "from typing import NewType\n\nfrom pydantic import BaseModel\n\nSipAccountId = NewType(\"SipAccountId\", int)\n\n\nclass TransferExecutionContext(BaseModel):\n    sip_account_id: SipAccountId | None\n\n\ndef account_for_transfer(ctx: TransferExecutionContext) -> SipAccountId | None:\n    return ctx.sip_account_id\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/transfer.py",
+          "id": "optional-sip-account-pass-through",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The transfer context carries the optional SIP account ID"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/transfer.py",
+              "source": "from typing import NewType\n\nfrom pydantic import BaseModel\n\nSipAccountId = NewType(\"SipAccountId\", int)\n\n\nclass TransferExecutionContext(BaseModel):\n    sip_account_id: int | None\n\n\ndef account_for_transfer(ctx: TransferExecutionContext) -> SipAccountId | None:\n    return SipAccountId(ctx.sip_account_id) if ctx.sip_account_id is not None else None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/transfer.py",
+          "id": "optional-sip-account-rewrap",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A transfer context carries an unbranded SIP account ID"
         }
       ],
       "optionsSchemaSource": null
@@ -22358,6 +22393,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:prefer-named-sql-parameters": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/organization_variable_store.py",
+              "source": "from psycopg import AsyncCursor\n\n\nasync def create(cursor: AsyncCursor, variable):\n    await cursor.execute(\n        \"INSERT INTO organization_variable (key, created_by, updated_by) VALUES (%(key)s, %(created_by)s, %(created_by)s)\",\n        {\"key\": variable.key, \"created_by\": variable.created_by},\n    )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/organization_variable_store.py",
+          "id": "named-created-by",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "One named parameter supplies both columns"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/organization_variable_store.py",
+              "source": "from psycopg import AsyncCursor\n\n\nasync def create(cursor: AsyncCursor, variable):\n    await cursor.execute(\n        \"INSERT INTO organization_variable (key, created_by, updated_by) VALUES (%s, %s, %s)\",\n        (variable.key, variable.created_by, variable.created_by),\n    )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/organization_variable_store.py",
+          "id": "repeated-created-by",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Positional parameters repeat the creator for two columns"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:prefer-native-string-check": {
       "examples": [
         {
@@ -23987,7 +24057,7 @@
           "files": [
             {
               "path": "app/store.py",
-              "source": "from psycopg import AsyncConnection\n\n\nasync def load(connection: AsyncConnection):\n    async with connection.cursor() as cursor:\n        await cursor.execute(\"SELECT id FROM item\")\n        rows = await cursor.fetchall()\n        await cursor.execute(\"SELECT id FROM owner\")\n        return rows, await cursor.fetchall()\n"
+              "source": "from dataclasses import dataclass\n\nfrom psycopg import AsyncConnection\nfrom psycopg.rows import class_row\n\n\n@dataclass\nclass RequestId:\n    id: str\n\n\nasync def replace_request(conn: AsyncConnection):\n    async with conn.transaction():\n        async with conn.cursor(row_factory=class_row(RequestId)) as cursor:\n            await cursor.execute(\n                \"UPDATE publish_request SET status = 'closed' WHERE status = 'pending' RETURNING id\"\n            )\n            closed = await cursor.fetchall()\n            await cursor.execute(\n                \"INSERT INTO publish_request (status) VALUES ('pending') RETURNING id\"\n            )\n            return closed, await cursor.fetchone()\n"
             }
           ],
           "fixedFiles": [],
@@ -24002,7 +24072,7 @@
           "files": [
             {
               "path": "app/store.py",
-              "source": "from psycopg import AsyncConnection\n\n\nasync def load(connection: AsyncConnection):\n    async with connection.cursor() as cursor:\n        await cursor.execute(\"SELECT id FROM item\")\n    async with connection.cursor() as cursor:\n        await cursor.execute(\"SELECT id FROM owner\")\n"
+              "source": "from dataclasses import dataclass\n\nfrom psycopg import AsyncConnection\nfrom psycopg.rows import class_row\n\n\n@dataclass\nclass RequestId:\n    id: str\n\n\nasync def replace_request(conn: AsyncConnection):\n    async with conn.transaction():\n        async with conn.cursor(row_factory=class_row(RequestId)) as cursor:\n            await cursor.execute(\n                \"UPDATE publish_request SET status = 'closed' WHERE status = 'pending' RETURNING id\"\n            )\n            closed = await cursor.fetchall()\n        async with conn.cursor(row_factory=class_row(RequestId)) as cursor:\n            await cursor.execute(\n                \"INSERT INTO publish_request (status) VALUES ('pending') RETURNING id\"\n            )\n            return closed, await cursor.fetchone()\n"
             }
           ],
           "fixedFiles": [],
@@ -24010,7 +24080,7 @@
           "id": "repeated-scopes",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "Review repeated cursor scopes"
+          "title": "Two cursor scopes run adjacent queries"
         }
       ],
       "optionsSchemaSource": null
@@ -24551,6 +24621,41 @@
           "outcome": "reject",
           "scenarioId": "numeric-model-domain",
           "title": "A measurement has no declared numeric domain"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-unique-collection-type": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/approvals.py",
+              "source": "from collections.abc import Mapping\nfrom dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass McpMethodApproval:\n    description: str\n\n\ndef approved_methods(approvals: Mapping[str, McpMethodApproval]) -> list[str]:\n    return list(approvals)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/approvals.py",
+          "id": "approvals-by-method-name",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Each method name keys one approval"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/approvals.py",
+              "source": "from collections.abc import Sequence\nfrom dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass McpMethodApproval:\n    name: str\n\n\ndef approved_methods(approvals: Sequence[McpMethodApproval]) -> list[str]:\n    if len({approval.name for approval in approvals}) != len(approvals):\n        raise ValueError(\"Method approved twice\")\n    return [approval.name for approval in approvals]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/approvals.py",
+          "id": "duplicate-method-approval",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A sequence admits duplicate method approval names"
         }
       ],
       "optionsSchemaSource": null

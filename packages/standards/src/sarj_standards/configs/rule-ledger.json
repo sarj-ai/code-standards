@@ -127,6 +127,7 @@
       "no-nullable-collaborator",
       "no-nullable-dependency-fallback",
       "no-offset-pagination",
+      "no-optional-nominal-rewrap",
       "no-partial-type-is",
       "no-per-call-client",
       "no-per-call-http-client",
@@ -219,6 +220,7 @@
       "prefer-monkeypatch-for-process-state-in-test",
       "prefer-monotonic-for-elapsed-time",
       "prefer-named-literal-alias",
+      "prefer-named-sql-parameters",
       "prefer-native-string-check",
       "prefer-next-over-search-loop",
       "prefer-nominal-id-types",
@@ -250,6 +252,7 @@
       "prefer-struct-over-namedtuple",
       "prefer-typed-cli",
       "prefer-typed-settings-field",
+      "prefer-unique-collection-type",
       "prefer-url-field-type",
       "prefer-validated-uuid-comparison",
       "prefer-walrus-awaited-none-guard",
@@ -844,7 +847,10 @@
       "SARJ770",
       "SARJ771",
       "SARJ772",
-      "SARJ773"
+      "SARJ773",
+      "SARJ780",
+      "SARJ781",
+      "SARJ782"
     ],
     "sql": [
       "SARJ101",
