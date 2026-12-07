@@ -16,7 +16,12 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._async_lifecycle import AsyncApiProof, method_receiver
+from sarj_python_lint.rules._async_lifecycle import (
+    AsyncApiProof,
+    child_owner_member as _child_owner_member,
+    child_owner_namespaces as _child_owner_namespaces,
+    method_receiver,
+)
 
 
 if TYPE_CHECKING:
@@ -195,25 +200,6 @@ def _global_child_owner(context: PythonFileContext) -> bool:
                 if isinstance(node, ast.Attribute) and _child_owner_member(node, namespaces):
                     return True
     return False
-
-
-def _child_owner_namespaces(context: PythonFileContext) -> dict[str, set[str]]:
-    namespaces: dict[str, set[str]] = {}
-    for node in context.nodes(ast.Import):
-        for alias in node.names:
-            if alias.name in {"os", "signal"}:
-                namespaces.setdefault(alias.asname or alias.name, set()).add(alias.name)
-    return namespaces
-
-
-def _child_owner_member(node: ast.Attribute, namespaces: dict[str, set[str]]) -> bool:
-    root: ast.expr = node.value
-    while isinstance(root, ast.Attribute):
-        root = root.value
-    if not isinstance(root, ast.Name):
-        return False
-    modules = namespaces.get(root.id, set())
-    return ("os" in modules and node.attr in _GLOBAL_REAPERS) or ("signal" in modules and node.attr == "SIGCHLD")
 
 
 def _imports_child_owner(node: ast.ImportFrom) -> bool:

@@ -11,7 +11,9 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from sarj_python_lint._source import read_python_source
 from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_names import unqualified_name as flat_name
 from sarj_python_lint.rules._imports import ImportIndex
+from sarj_python_lint.rules._paths import checkout_root
 
 
 if TYPE_CHECKING:
@@ -109,14 +111,6 @@ class _ImportedReference:
     module: str
     level: int
     symbol: str
-
-
-def flat_name(node: ast.expr) -> str:
-    match node:
-        case ast.Name(id=name) | ast.Attribute(attr=name):
-            return name
-        case _:
-            return ""
 
 
 def _binding_name(node: ast.expr) -> str:
@@ -979,8 +973,7 @@ def _owned_statement_blocks(statement: ast.stmt) -> tuple[list[ast.stmt], ...]:
 
 def _resolve_module_path(current: Path, reference: _ImportedReference) -> Path | None:
     current = current.resolve()
-    checkout = _checkout_root(current)
-    if checkout is None:
+    if (checkout := checkout_root(current, max_ancestors=_MAX_PATH_ANCESTORS)) is None:
         return _resolve_module_path_without_checkout(current, reference)
     module_parts = tuple(part for part in reference.module.split(".") if part)
     candidates: set[Path] = set()
@@ -1035,15 +1028,6 @@ def _relative_package(current: Path, level: int) -> Path | None:
             return None
         package = parent
     return package
-
-
-def _checkout_root(current: Path) -> Path | None:
-    for depth, ancestor in enumerate(current.parents):
-        if depth >= _MAX_PATH_ANCESTORS:
-            break
-        if (ancestor / ".git").exists():
-            return ancestor.resolve()
-    return None
 
 
 def _existing_module_files(base: Path, checkout: Path) -> frozenset[Path]:

@@ -18,11 +18,17 @@ export function isFrameworkEntrypoint(filename: string, exportKey: string): bool
   const owner = packageOwner(normalized);
   if (owner === null) return false;
   const path = relative(owner.root, normalized).replaceAll("\\", "/");
-  if (declaresFramework(owner.metadata, "next") && isNextEntrypoint(path, exportKey)) return true;
-  return declaresFramework(owner.metadata, "astro") && isAstroEntrypoint(path, exportKey);
+  const entry = { path, exportKey };
+  if (declaresFramework(owner.metadata, "next") && isNextEntrypoint(entry)) return true;
+  return declaresFramework(owner.metadata, "astro") && isAstroEntrypoint(entry);
 }
 
-function isNextEntrypoint(path: string, exportKey: string): boolean {
+interface RuntimeExport {
+  readonly path: string;
+  readonly exportKey: string;
+}
+
+function isNextEntrypoint({ path, exportKey }: RuntimeExport): boolean {
   const privateAppFolder = /^(?:src\/)?app\/(?:.*\/)?_[^/]+\//u.test(path);
   if (!privateAppFolder && (NEXT_COMPONENT.test(path) || NEXT_METADATA.test(path)) && exportKey === "default" || !privateAppFolder && NEXT_ROUTE.test(path) && HTTP_METHODS.has(exportKey) || /^(?:src\/)?pages\/.*\.[jt]sx?$/u.test(path) && exportKey === "default") return true;
   if (/^(?:src\/)?instrumentation\.[jt]s$/u.test(path)) {
@@ -32,7 +38,7 @@ function isNextEntrypoint(path: string, exportKey: string): boolean {
   return middleware !== null && (exportKey === "default" || exportKey === middleware[1]);
 }
 
-function isAstroEntrypoint(path: string, exportKey: string): boolean {
+function isAstroEntrypoint({ path, exportKey }: RuntimeExport): boolean {
   return (
     // Astro pages implicitly export their rendered component, including when only a routing hook is explicit.
     /^src\/pages\/.*\.astro$/u.test(path) ||

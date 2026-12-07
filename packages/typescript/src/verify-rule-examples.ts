@@ -57,7 +57,7 @@ export async function verifyRuleExamples(rule: DocumentedRule, setup: Setup = {}
 async function writeProject(root: string, example: RuleExample, setup: Setup): Promise<void> {
   for (const file of example.files) {
     const path = fixturePath(root, file.path);
-    validateFixtureSyntax(example.id, file, path);
+    validateFixtureSyntax(file, { exampleId: example.id, path });
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, file.source);
   }
@@ -82,7 +82,7 @@ function fixturePath(root: string, path: string): string {
   return resolved;
 }
 
-function validateFixtureSyntax(exampleId: string, file: ExampleFile, path: string): void {
+function validateFixtureSyntax(file: ExampleFile, { exampleId, path }: { readonly exampleId: string; readonly path: string }): void {
   if (!/\.[cm]?[jt]sx?$/u.test(file.path)) return;
   const [error] = parseSync(path, file.source).errors;
   if (error !== undefined) throw new Error(`${exampleId}: invalid fixture ${file.path}: ${error.message}`);

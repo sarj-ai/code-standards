@@ -16,7 +16,8 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._model_scope import field_statements, parse_annotation, pydantic_models, tail_name
+from sarj_python_lint.rules._ast_names import terminal_name
+from sarj_python_lint.rules._model_scope import field_statements, parse_annotation, pydantic_models
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -216,7 +217,7 @@ def _annotated_positions(context: PythonFileContext) -> Iterator[_Position]:
 
 
 def _rebuilds_models(context: PythonFileContext) -> bool:
-    return any(tail_name(call.func) in _REBUILD_CALLS for call in context.nodes(ast.Call))
+    return any(terminal_name(call.func) in _REBUILD_CALLS for call in context.nodes(ast.Call))
 
 
 def _fastapi_reads_return_annotation(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:

@@ -16,12 +16,12 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._model_scope import (
     field_default,
     field_statements,
     is_none,
     pydantic_models,
-    tail_name,
     unwrap_annotation,
 )
 from sarj_python_lint.rules._paths import is_test_path
@@ -191,7 +191,7 @@ def _optional_enum(context: PythonFileContext, field: ast.AnnAssign, enums: froz
     unwrapped = unwrap_annotation(field.annotation)
     if unwrapped.core is None:
         return False
-    name = tail_name(unwrapped.core)
+    name = terminal_name(unwrapped.core)
     if name is None or not (name in enums or (name not in _local_names(context) and _TYPE_NAME.search(name))):
         return False
     default = field_default(field.value)

@@ -17,6 +17,8 @@ import { hasIdentifierNamed, isUnusedPrivateBinding } from "../utils/unused-priv
 import { projectedBooleanEvidence, projectedBooleanPairs, type ProjectedBooleanPair } from "./_discriminated-union-projections.js";
 import { discriminatedUnionReturns, type DiscriminatedReturn } from "./_discriminated-union-returns.js";
 
+import { typeShapesDeclaredUnion } from "./_type-shapes-declared-union.js";
+
 const NAME = "prefer-discriminated-union";
 
 type Producer = ESTree.ArrowFunctionExpression | ESTree.Function;
@@ -28,11 +30,12 @@ export default defineRule({
     fixable: "code",
     docs: {
       description:
-        "Preserve producer-proven tag/payload and Boolean state relationships in return types.",
+        "Preserve produced state relationships and give declared record variants a literal tag.",
       url: docsUrl(NAME),
     },
     schema: [],
     messages: {
+      preferDeclaredTag: "Give the declared record variants one required property with disjoint literal values.",
       preferProducedVariants:
         "This producer returns tag-specific payloads for `{{tag}}`, but its flat return contract makes them optional. If these variants define the domain, use a discriminated union with each variant's required payload, or give this producer a precise return type separate from the broader contract.",
       preferProducedState:
@@ -72,6 +75,9 @@ export default defineRule({
         const file = { filename: context.filename, cwd: context.cwd };
         if (isTestFile(file) || isGeneratedFile(file, context.sourceCode.text)) return false;
         return undefined;
+      },
+      TSTypeAliasDeclaration(node) {
+        if (typeShapesDeclaredUnion(node, context.sourceCode)) context.report({ node, messageId: "preferDeclaredTag" });
       },
       ArrowFunctionExpression: rememberProducer,
       FunctionDeclaration: rememberProducer,

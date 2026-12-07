@@ -185,14 +185,17 @@ def rewrite_native_bootstrap_pin(source: bytes, *, version: str) -> bytes | None
         arguments = tuple(word[0] for word in words)
         if arguments == ("set", "-euo", "pipefail"):
             continue
-        prefix = ("uv", "run", "--no-config", "--no-project", "--python", TOOL_PYTHON, "--with")
-        if arguments[: len(prefix)] != prefix or arguments[len(prefix) + 1 :] != (
+        python_prefix = ("uv", "run", "--no-config", "--no-project", "--python")
+        current_bootstrap = (*python_prefix, TOOL_PYTHON, "--with")
+        legacy_bootstrap = (*python_prefix, "3.15.0", "--with")
+        pin_index = len(current_bootstrap)
+        if arguments[:pin_index] not in {current_bootstrap, legacy_bootstrap} or arguments[pin_index + 1 :] != (
             "python",
             "-m",
             "sarj_standards.libs.adoption.native_bootstrap",
         ):
             return None
-        package, start, end = words[7]
+        package, start, end = words[pin_index]
         old_version = package.removeprefix(f"{PACKAGE}==")
         if package == old_version or _VERSION.fullmatch(old_version) is None or old_version == version:
             return None

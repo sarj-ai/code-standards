@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import hashlib
 import re
 from typing import TYPE_CHECKING
 
 from repo_standards.core.canonical import scope_digest
+from repo_standards.core.engine import ratchet_findings
 from repo_standards.repository import (
     RepositoryAnalysisRequest,
     analyze_repository,
@@ -17,8 +19,10 @@ from sarj_standards.libs.json_boundary import parse_unique_json
 
 
 if TYPE_CHECKING:
-    from collections.abc import Collection
+    from collections.abc import Collection, Iterator
     from pathlib import Path
+
+    from repo_standards.core.models import Baseline, Manifest
 
 
 PATH = ".repo-standards/baseline.json"
@@ -35,8 +39,12 @@ _COMPATIBLE_TRANSITIONS = frozenset(
         (30, 31),
         (30, 32),
         (32, 33),
+        (40, 41),
+        (41, 42),
+        (42, 49),
     }
 )
+_TRANSITIONS_REQUIRING_FINGERPRINT_PROOF = frozenset({(49, 53), (53, 58)})
 _POLICY_VERSION = re.compile(rb'("policy_version"\s*:\s*)[0-9]+(?=\s*[,}])')
 _SCOPE_DIGEST = re.compile(rb'("scope_digest"\s*:\s*")[0-9a-f]{64}(?=")')
 _FINGERPRINTS = re.compile(rb'("fingerprints"\s*:\s*\[)([^\]]*)(\])')
@@ -62,7 +70,7 @@ def compatible_policy_change(root: Path, before: bytes, after: bytes) -> bool:
     try:
         configured = (root / ".repo-standards/repository.toml").read_bytes()
         target = parse_baseline_bytes(after).policy_version
-        return after == migrate(before, configured, target_policy_version=target)
+        return after == migrate(before, configured, target_policy_version=target, root=root)
     except OSError, TypeError, ValueError:
         return False
 
@@ -110,7 +118,7 @@ def _without_fingerprints(contents: bytes, removed: frozenset[str]) -> bytes:
     return contents[: selected.start()] + selected[1] + body + selected[3] + contents[selected.end() :]
 
 
-def migrate(contents: bytes, manifest: bytes, *, target_policy_version: int) -> bytes:
+def migrate(contents: bytes, manifest: bytes, *, target_policy_version: int, root: Path | None = None) -> bytes:
     baseline = parse_baseline_bytes(contents)
     configured = parse_manifest_bytes(manifest)
     parse_unique_json(contents.decode("utf-8"))
@@ -125,6 +133,42 @@ def migrate(contents: bytes, manifest: bytes, *, target_policy_version: int) -> 
         raise ValueError(msg)
     if baseline.policy_version == target_policy_version:
         return contents
+    current_fingerprints: frozenset[str] | None = None
+    previous = baseline.policy_version
+    for upcoming in _policy_targets(before=previous, target=target_policy_version):
+        transition = (previous, upcoming)
+        previous = upcoming
+        if _compatible_transition(transition, baseline, configured):
+            continue
+        if root is not None and transition in _TRANSITIONS_REQUIRING_FINGERPRINT_PROOF:
+            if current_fingerprints is None:
+                current_fingerprints = _current_baseline_fingerprints(
+                    root,
+                    manifest,
+                    target_policy_version=target_policy_version,
+                    include_warnings=baseline.include_warnings,
+                )
+            if current_fingerprints.issuperset(baseline.fingerprints):
+                continue
+        msg = (
+            f"repository baseline migration {transition[0]} -> {transition[1]} "
+            "requires a separately reviewed compatibility decision"
+        )
+        raise ValueError(msg)
+    matches = tuple(_POLICY_VERSION.finditer(contents))
+    if len(matches) != 1:
+        msg = "cannot safely locate the canonical repository baseline policy_version field"
+        raise ValueError(msg)
+    selected = matches[0]
+    return (
+        contents[: selected.start()]
+        + selected[1]
+        + str(target_policy_version).encode("ascii")
+        + contents[selected.end() :]
+    )
+
+
+def _policy_targets(*, before: int, target: int) -> Iterator[int]:
     predecessor = {
         58: 53,
         53: 49,
@@ -139,16 +183,18 @@ def migrate(contents: bytes, manifest: bytes, *, target_policy_version: int) -> 
         _MERGE_RISK_POLICY: _PR_TEMPLATE_POLICY,
         _PR_TEMPLATE_POLICY: _MIGRATION_COUNTS_POLICY,
         _MIGRATION_COUNTS_POLICY: _IMAGE_ERROR_POLICY,
-    }.get(target_policy_version)
-    if predecessor is not None and baseline.policy_version < predecessor:
-        intermediate = migrate(contents, manifest, target_policy_version=predecessor)
-        return migrate(intermediate, manifest, target_policy_version=target_policy_version)
-    if baseline.policy_version < _IMAGE_POLICY_BASE and target_policy_version in {31, 32}:
-        intermediate = migrate(contents, manifest, target_policy_version=_IMAGE_POLICY_BASE)
-        return migrate(intermediate, manifest, target_policy_version=target_policy_version)
-    transition = (baseline.policy_version, target_policy_version)
-    empty_compatible = (
-        transition
+    }.get(target)
+    if predecessor is not None and before < predecessor:
+        yield from _policy_targets(before=before, target=predecessor)
+    elif before < _IMAGE_POLICY_BASE and target in {31, 32}:
+        yield from _policy_targets(before=before, target=_IMAGE_POLICY_BASE)
+    yield target
+
+
+def _compatible_transition(transition: tuple[int, ...], baseline: Baseline, configured: Manifest) -> bool:
+    empty_compatible = not baseline.fingerprints and (
+        transition in _TRANSITIONS_REQUIRING_FINGERPRINT_PROOF
+        or transition
         in {
             (27, 28),
             (27, 29),
@@ -160,36 +206,25 @@ def migrate(contents: bytes, manifest: bytes, *, target_policy_version: int) -> 
             (37, 38),
             (38, 39),
             (39, 40),
-            (40, 41),
-            (41, 42),
-            (42, 49),
-            (49, 53),
-            (53, 58),
         }
-        and not baseline.fingerprints
     )
     error_only_compatible = transition in {(29, 30), (31, 32)} and not baseline.include_warnings
     review_policy_absent = configured.pull_request is None or configured.pull_request.review_policy is None
     template_compatible = transition in {(33, 34), (34, 35)} and (not baseline.fingerprints or review_policy_absent)
+    return transition in _COMPATIBLE_TRANSITIONS or empty_compatible or error_only_compatible or template_compatible
+
+
+def _current_baseline_fingerprints(
+    root: Path, manifest: bytes, *, target_policy_version: int, include_warnings: bool
+) -> frozenset[str]:
+    report = analyze_repository(RepositoryAnalysisRequest(root=root))
     if (
-        transition not in _COMPATIBLE_TRANSITIONS
-        and not empty_compatible
-        and not error_only_compatible
-        and not template_compatible
+        report.completion != "complete"
+        or report.policy_version != target_policy_version
+        or report.input_provenance is None
+        or report.input_provenance.manifest_digest != hashlib.sha256(manifest).hexdigest()
     ):
-        msg = (
-            f"repository baseline migration {baseline.policy_version} -> {target_policy_version} "
-            "requires a separately reviewed compatibility decision"
-        )
-        raise ValueError(msg)
-    matches = tuple(_POLICY_VERSION.finditer(contents))
-    if len(matches) != 1:
-        msg = "cannot safely locate the canonical repository baseline policy_version field"
-        raise ValueError(msg)
-    selected = matches[0]
-    return (
-        contents[: selected.start()]
-        + selected[1]
-        + str(target_policy_version).encode("ascii")
-        + contents[selected.end() :]
+        return frozenset()
+    return frozenset(
+        item.fingerprint for item in ratchet_findings(report, include_warnings=include_warnings) if item.baselineable
     )

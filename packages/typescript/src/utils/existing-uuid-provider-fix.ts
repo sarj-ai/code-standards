@@ -18,6 +18,8 @@ const RECIPE_STATEMENT_COUNT = 4;
 const IMPORT_COUNT = 2;
 const UUID_TEMPLATE = "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx";
 
+type UuidModuleKind = "package" | "recipe";
+
 interface UuidModule {
   provider: ESTree.VariableDeclarator;
   native: ESTree.Function;
@@ -29,7 +31,7 @@ interface UuidModule {
 export function existingUuidProviderFix(
   sourceCode: Readonly<SourceCode>,
   reported: ESTree.CallExpression,
-  kind: "package" | "recipe",
+  kind: UuidModuleKind,
 ): FixFn | null {
   const module = uuidModule(sourceCode, kind);
   if (module === null || module.provider.id.type !== "Identifier") return null;
@@ -75,7 +77,7 @@ export function existingUuidProviderFix(
   ];
 }
 
-function uuidModule(sourceCode: Readonly<SourceCode>, kind: "package" | "recipe"): UuidModule | null {
+function uuidModule(sourceCode: Readonly<SourceCode>, kind: UuidModuleKind): UuidModule | null {
   const statements = sourceCode.ast.body;
   if (
     sourceCode.getAllComments().length > 0 ||

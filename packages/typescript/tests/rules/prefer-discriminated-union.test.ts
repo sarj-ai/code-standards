@@ -389,3 +389,15 @@ ruleTester().run("prefer-discriminated-union switch bindings", rule, {
   valid: cases.filter(test => !test.match).map(({ test }) => ({ name: test.name, code: test.code })),
   invalid: cases.filter(test => test.match).map(({ test }) => test),
 });
+
+ruleTester().run("declared-record-variants", rule, {
+  valid: [
+    'type Result = { kind: "ready" | "cached"; url: string } | { kind: "failed"; message: string };',
+    'import type { External } from "./external.js"; type Result = External | { message: string };',
+    'type Props = { href: string } | { onClick: () => void };',
+  ],
+  invalid: [
+    { code: "type Result = { url: string } | { message: string };", errors: [{ messageId: "preferDeclaredTag" }] },
+    { code: "interface Ready { url: string } interface Failure { message: string } type Result = Ready | Failure;", errors: [{ messageId: "preferDeclaredTag" }] },
+  ],
+});

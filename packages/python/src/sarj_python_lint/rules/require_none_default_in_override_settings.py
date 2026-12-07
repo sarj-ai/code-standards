@@ -16,13 +16,13 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._model_scope import (
     field_default,
     field_statements,
     has_default_factory,
     is_none,
     pydantic_models,
-    tail_name,
     unwrap_annotation,
 )
 from sarj_python_lint.rules._paths import is_test_path
@@ -125,7 +125,7 @@ class RequireNoneDefaultInOverrideSettings(Rule):
 
 def _is_literal(annotation: ast.expr) -> bool:
     core = unwrap_annotation(annotation).core
-    return isinstance(core, ast.Subscript) and tail_name(core.value) == "Literal"
+    return isinstance(core, ast.Subscript) and terminal_name(core.value) == "Literal"
 
 
 def _concrete_default(value: ast.expr) -> bool:

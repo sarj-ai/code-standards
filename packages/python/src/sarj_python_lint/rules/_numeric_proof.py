@@ -130,7 +130,7 @@ def local_function(context: PythonFileContext, node: ast.expr) -> ast.FunctionDe
     return binding
 
 
-def function_body(function: ast.FunctionDef) -> list[ast.stmt]:
+def function_body(function: ast.FunctionDef | ast.AsyncFunctionDef) -> list[ast.stmt]:
     body = function.body
     if (
         body
@@ -169,3 +169,13 @@ def returns_none(statement: ast.stmt) -> bool:
     return isinstance(statement, ast.Return) and (
         statement.value is None or (isinstance(statement.value, ast.Constant) and statement.value.value is None)
     )
+
+
+def numeric_value(value: object) -> float | None:
+    match value:
+        case bool():
+            return None
+        case int() | float():
+            return float(value)
+        case _:
+            return None

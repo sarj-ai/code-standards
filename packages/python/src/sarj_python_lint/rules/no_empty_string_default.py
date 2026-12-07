@@ -15,12 +15,12 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._model_scope import (
     field_call,
     field_default,
     field_statements,
     pydantic_models,
-    tail_name,
     unwrap_annotation,
 )
 from sarj_python_lint.rules._paths import is_test_path
@@ -181,7 +181,7 @@ def _is_plain_str(annotation: ast.expr) -> bool:
 def _empty_default(value: ast.expr | None) -> bool:
     call = field_call(value)
     if call is not None and any(
-        keyword.arg == "default_factory" and tail_name(keyword.value) == "str" for keyword in call.keywords
+        keyword.arg == "default_factory" and terminal_name(keyword.value) == "str" for keyword in call.keywords
     ):
         return True
     return _is_empty_literal(field_default(value))

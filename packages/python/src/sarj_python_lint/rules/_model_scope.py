@@ -4,6 +4,8 @@ import ast
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
+from sarj_python_lint.rules._ast_names import terminal_name
+
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -24,14 +26,6 @@ _FIELD_FUNCTIONS: Final = frozenset({"Field", "field"})
 class ModelClass:
     node: ast.ClassDef
     settings: bool
-
-
-def tail_name(node: ast.expr) -> str | None:
-    match node:
-        case ast.Name(id=name) | ast.Attribute(attr=name):
-            return name
-        case _:
-            return None
 
 
 def pydantic_models(context: PythonFileContext) -> dict[str, ModelClass]:
@@ -77,7 +71,7 @@ def is_classvar(annotation: ast.expr) -> bool:
     target = annotation.value if isinstance(annotation, ast.Subscript) else annotation
     if isinstance(target, ast.Constant) and isinstance(target.value, str):
         return target.value.lstrip().startswith(("ClassVar", "typing.ClassVar"))
-    return tail_name(target) == "ClassVar"
+    return terminal_name(target) == "ClassVar"
 
 
 def parse_annotation(annotation: ast.expr) -> ast.expr | None:
@@ -96,8 +90,8 @@ def union_members(node: ast.expr) -> Iterator[ast.expr]:
         match current:
             case ast.BinOp(op=ast.BitOr(), left=left, right=right):
                 pending.extend((right, left))
-            case ast.Subscript(value=value, slice=inner) if tail_name(value) in {"Optional", "Union"}:
-                if tail_name(value) == "Optional":
+            case ast.Subscript(value=value, slice=inner) if terminal_name(value) in {"Optional", "Union"}:
+                if terminal_name(value) == "Optional":
                     pending.append(ast.Constant(value=None))
                 pending.extend(reversed(inner.elts if isinstance(inner, ast.Tuple) else [inner]))
             case _:
@@ -119,7 +113,7 @@ def unwrap_annotation(annotation: ast.expr) -> UnwrappedAnnotation:
     optional = False
     while node is not None:
         match node:
-            case ast.Subscript(value=value, slice=ast.Tuple(elts=[first, *_])) if tail_name(value) == "Annotated":
+            case ast.Subscript(value=value, slice=ast.Tuple(elts=[first, *_])) if terminal_name(value) == "Annotated":
                 node = parse_annotation(first)
             case _:
                 members = list(union_members(node))
@@ -134,7 +128,7 @@ def unwrap_annotation(annotation: ast.expr) -> UnwrappedAnnotation:
 
 
 def field_call(value: ast.expr | None) -> ast.Call | None:
-    if isinstance(value, ast.Call) and tail_name(value.func) in _FIELD_FUNCTIONS:
+    if isinstance(value, ast.Call) and terminal_name(value.func) in _FIELD_FUNCTIONS:
         return value
     return None
 
@@ -212,7 +206,7 @@ def _config_value(statement: ast.stmt) -> ast.expr | None:
 
 def _entries(value: ast.expr) -> Iterator[tuple[str, ast.expr]]:
     match value:
-        case ast.Call(func=function, keywords=keywords) if tail_name(function) in _CONFIG_CALLS:
+        case ast.Call(func=function, keywords=keywords) if terminal_name(function) in _CONFIG_CALLS:
             for keyword in keywords:
                 yield SPREAD if keyword.arg is None else keyword.arg, keyword.value
         case ast.Dict(keys=keys, values=values):

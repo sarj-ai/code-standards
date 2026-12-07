@@ -5,7 +5,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from sarj_python_lint.rule_base import Diagnostic, Severity
-from sarj_python_lint.rules._exception_classes import exception_class_facts, plain_body, reference_name
+from sarj_python_lint.rules._ast_names import terminal_name as reference_name
+from sarj_python_lint.rules._exception_classes import exception_class_facts, plain_body
 
 
 if TYPE_CHECKING:
@@ -43,7 +44,8 @@ def constructor_argument_rejections(context: PythonFileContext, rejection_branch
         if found is None:
             continue
         inputs = _constructor_inputs(found)
-        if inputs is None or not inputs.single_input_test(found.guard.test) or _suppressed(raised, context):
+        hint = None if inputs is None else _guard_hint(inputs, found)
+        if hint is None or _suppressed(raised, context):
             continue
         findings.append(
             Diagnostic(
@@ -52,7 +54,7 @@ def constructor_argument_rejections(context: PythonFileContext, rejection_branch
                 raised.col_offset + 1,
                 CODE,
                 f"`{found.owner.name}.{found.constructor.name}` rejects an argument its parameter types admit; "
-                f"{_hint(found.guard.test)} so callers cannot build the invalid state and this raise disappears. "
+                f"{hint} so callers cannot build the invalid state and this raise disappears. "
                 "Keep a run-time check only where untyped input is parsed.",
                 severity=Severity.ERROR,
             )
@@ -78,6 +80,8 @@ def unhandled_exception_classes(context: PythonFileContext, reported: set[int]) 
 
 
 def translated_outcome_classes(context: PythonFileContext, reported: set[int]) -> list[Diagnostic]:
+    if "services" in context.path.parts[:-1]:
+        return []
     findings: list[Diagnostic] = []
     facts: ExceptionClassFacts | None = None
     for attempt in context.nodes(ast.Try):
@@ -238,6 +242,7 @@ class _Inputs:
             for node in ast.walk(found.constructor)
             if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
         } | self.names
+        self.sources: dict[str, frozenset[str]] = {}
 
     def collect(self, statement: ast.Assign) -> None:
         if len(statement.targets) != 1 or not self.derived(statement.value):
@@ -246,6 +251,7 @@ class _Inputs:
         match statement.targets[0]:
             case ast.Name(id=name):
                 self.names.add(name)
+                self.sources[name] = self._fields(self.used(statement.value), name)
             case ast.Attribute(value=ast.Name(id=base), attr=attribute) if base == self.receiver:
                 self.names.add(f"{self.receiver}.{attribute}")
             case _:
@@ -258,7 +264,15 @@ class _Inputs:
         return {key for node in ast.walk(expression) if (key := self._key(node)) is not None and key in self.names}
 
     def single_input_test(self, test: ast.expr) -> bool:
-        return self.derived(test) and len(self.used(test)) == 1
+        return self.derived(test) and len(self.weights(self.used(test))) == 1
+
+    def weights(self, keys: set[str]) -> set[str]:
+        return {weight for key in keys for weight in self.sources.get(key, {key})}
+
+    def _fields(self, keys: set[str], name: str) -> frozenset[str]:
+        weights = self.weights(keys)
+        fields = {weight for weight in weights if weight.startswith(f"{self.receiver}.")}
+        return frozenset(fields | ({name} if weights - fields else set()))
 
     def derived(self, expression: ast.expr) -> bool:
         bound = _comprehension_names(expression)
@@ -307,6 +321,59 @@ def _constructor_inputs(found: _ConstructorGuard) -> _Inputs | None:
         elif not (_super_call(statement) or _raise_guard(statement)):
             inputs.names -= inputs.used_names(statement)
     return None
+
+
+def _guard_hint(inputs: _Inputs, found: _ConstructorGuard) -> str | None:
+    test = found.guard.test
+    if isinstance(test, ast.NamedExpr):
+        if not _guard_local(test.target.id, found):
+            return None
+        test = test.value
+    if _uncovered_keys(inputs, test):
+        return "pair each element with its counterpart (one sequence of records, or a mapping keyed by the same field),"
+    return _hint(test) if inputs.single_input_test(test) else None
+
+
+def _guard_local(name: str, found: _ConstructorGuard) -> bool:
+    inside = {id(node) for node in ast.walk(found.guard)}
+    return not any(
+        isinstance(node, ast.Name) and node.id == name and id(node) not in inside
+        for node in ast.walk(found.constructor)
+    )
+
+
+def _uncovered_keys(inputs: _Inputs, test: ast.expr) -> bool:
+    match test:
+        case ast.ListComp(
+            elt=element,
+            generators=[
+                ast.comprehension(
+                    target=ast.Name(id=item),
+                    iter=source,
+                    ifs=[ast.Compare(left=key, ops=[ast.NotIn()], comparators=[counterpart])],
+                    is_async=0,
+                )
+            ],
+        ):
+            pass
+        case _:
+            return False
+    sources = [inputs.used(source), inputs.used(counterpart)]
+    return (
+        all(len(keys) == 1 and len(inputs.weights(keys)) == 1 for keys in sources)
+        and inputs.weights(sources[0]) != inputs.weights(sources[1])
+        and all(_names(part) == {item} and _attribute_path(part) for part in (element, key))
+    )
+
+
+def _attribute_path(expression: ast.expr) -> bool:
+    match expression:
+        case ast.Name():
+            return True
+        case ast.Attribute(value=value):
+            return _attribute_path(value)
+        case _:
+            return False
 
 
 def _raise_guard(statement: ast.stmt) -> bool:
