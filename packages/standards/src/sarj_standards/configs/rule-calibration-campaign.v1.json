@@ -4626,6 +4626,22 @@
       "state": "pending",
       "evidence": "The platform Python corpus at 037758f3 yielded 1 finding: agent/salla.py:151, json.dumps(default=pydantic.BaseModel.model_dump), which consolidates the 9 Salla call sites lane 07 counted at 132ee927. It is a true positive: model_dump() defaults to Python mode, so a nested datetime, UUID or Decimal reaches json.dumps unconverted and raises TypeError. No other sarj-ai repository contains the pattern; code-standards itself reports 0.",
       "outcome": "Ship SARJ762 at WARNING. 1/1 true; the population is too small to promote."
+    },
+    {
+      "task": "rule-audit/python/no-empty-string-absence-default",
+      "family": "python",
+      "ruleId": "no-empty-string-absence-default",
+      "state": "pending",
+      "evidence": "The platform Python corpus at ce1415fc yielded 27 findings in 14 files: a str field defaulting to the empty string that first-party code tests for truthiness or compares with the empty string. A seeded sample of 20 was 15 true. The 5 false ones are text where empty is a real value that a reader merely normalises, and request fields whose truth test only feeds analytics.",
+      "outcome": "Ship SARJ785 at WARNING. Before promotion, skip request models and consumers that only normalise display or wire text."
+    },
+    {
+      "task": "rule-audit/python/no-repeated-isinstance-unwrap",
+      "family": "python",
+      "ruleId": "no-repeated-isinstance-unwrap",
+      "state": "pending",
+      "evidence": "The platform Python corpus at ce1415fc has 57 x-if-isinstance-else-None unwraps in 20 production files; a seeded sample of those was 10/20 true. Reporting only modules with five or more unwraps of nested attributes yields 19 findings in 3 files, 18 reviewed true; the false one already converts at a single boundary function.",
+      "outcome": "Ship SARJ786 at WARNING, then promote to ERROR after its warning release (18/19 meets the error bar)."
     }
   ]
 }

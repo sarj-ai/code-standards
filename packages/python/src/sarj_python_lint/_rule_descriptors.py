@@ -8,6 +8,24 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-repeated-isinstance-unwrap"),
+        module="sarj_python_lint.rules.no_repeated_isinstance_unwrap",
+        class_name="NoRepeatedIsinstanceUnwrap",
+        code="SARJ786",
+        description="Normalize generated-client fields in an adapter before repeated use.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("no-empty-string-absence-default"),
+        module="sarj_python_lint.rules.no_empty_string_absence_default",
+        class_name="NoEmptyStringAbsenceDefault",
+        code="SARJ785",
+        description="Use a nullable type for a string field whose empty default signals absence.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-method-contradicting-route"),
         module="sarj_python_lint.rules.no_method_contradicting_route",
         class_name="NoMethodContradictingRoute",
