@@ -117,8 +117,7 @@ class PreferOrPattern(Rule):
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         path = context.path
         source = context.source
-        tree = context.tree
-        if tree is None:
+        if context.tree is None:
             return []
         match_nodes = [node for node in context.nodes(ast.Match) if _has_structural_candidate(node)]
         if not match_nodes:

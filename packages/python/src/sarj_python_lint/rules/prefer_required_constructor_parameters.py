@@ -18,9 +18,8 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_position import AstPosition, ast_position
-from sarj_python_lint.rules._imports import ABC_SOURCES, TYPING_SOURCES
+from sarj_python_lint.rules._imports import TYPING_SOURCES
 from sarj_python_lint.rules._paths import is_test_path
-from sarj_python_lint.rules._project_index import SymbolRef
 
 
 if TYPE_CHECKING:
@@ -30,12 +29,6 @@ if TYPE_CHECKING:
     from sarj_python_lint.rules._resource_provenance import ResourceProvenance
 
 
-_CONTRACT_BASES = frozenset(
-    {
-        *(SymbolRef(source, "Protocol") for source in TYPING_SOURCES),
-        *(SymbolRef(source, "ABC") for source in ABC_SOURCES),
-    }
-)
 _BUILTIN_NAMES = frozenset(dir(builtins))
 _VALUE_MODULES = frozenset({"builtins", "collections.abc", "datetime", "decimal", "pathlib", "typing", "uuid"})
 _NESTED_SCOPES = (
@@ -73,13 +66,11 @@ class PreferRequiredConstructorParameters(ProjectRule):
             "Defaulted constructor parameters hide choices at the composition boundary. Replacing None with an empty "
             "string, a constant, or a factory still permits an implicit choice. A required nullable parameter makes "
             "a meaningful absent value explicit without inventing a sentinel. None is not meaningful when the "
-            "constructor immediately replaces it with a constructed fallback, or when it stands for a disabled "
-            "service that every consumer must re-check instead of receiving a disabled implementation."
+            "constructor immediately replaces it with a constructed fallback."
         ),
         remediation=(
             "Require the parameter and update callers to pass their choice explicitly; preserve meaningful None values. "
-            "Pass the fallback from the composition root, and model a disabled service as an implementation of its "
-            "interface. Suppress intentional framework or public-library defaults with a compatibility reason."
+            "Pass the fallback from the composition root; SARJ751 owns nullable collaborators. Suppress intentional framework or public-library defaults with a compatibility reason."
         ),
         category=RuleCategory.ARCHITECTURE,
         autofix=AutofixPolicy.NONE,
@@ -89,7 +80,7 @@ class PreferRequiredConstructorParameters(ProjectRule):
             "Only directly defined __init__ signatures are checked, including class-suite branches and static/class methods; assigned or generated constructors and dataclass fields are not inferred.",
             "Tests, generated files, stubs, and proven overload declarations are excluded. Ambiguous imports, namespace mutation, or escaped overload handles retain the advisory conservatively.",
             "Dynamic decorator replacement and cross-function mutation timing are not inferred.",
-            "Required `T | None` parameters warn only when __init__ replaces None with a call-built fallback, or with a class or function reference retained on self and called, or when T is a project-indexed first-party ABC or Protocol declaring a method. Builtin, typing, collections.abc, datetime, decimal, pathlib and uuid value types, rebound parameters, nested-scope fallbacks, Optional/Union spellings and fallbacks outside __init__ are not inferred.",
+            "Required `T | None` parameters warn only when __init__ replaces None with a call-built fallback, or with a class or function reference retained on self and called. Nullable collaborators typed by a first-party class with operations belong to SARJ751 no-nullable-collaborator. Builtin, typing, collections.abc, datetime, decimal, pathlib and uuid value types, rebound parameters, nested-scope fallbacks, Optional/Union spellings and fallbacks outside __init__ are not inferred.",
             "Removing defaults can break callers, so the rule does not autofix signatures.",
         ),
         examples=(
@@ -207,11 +198,6 @@ def _nullable_findings(
                 f"Constructor parameter `{name}` accepts None only to construct a fallback; "
                 "require callers to pass the dependency explicitly."
             )
-        elif (interface := _interface(context, member)) is not None:
-            message = (
-                f"Constructor dependency `{name}` is nullable; require a `{interface}` and represent "
-                "absence with a disabled implementation of that interface."
-            )
         else:
             continue
         yield Diagnostic(
@@ -249,14 +235,6 @@ def _nullable_member(annotation: ast.expr | None) -> ast.expr | None:
             return None
 
 
-def _reference(member: ast.expr) -> ast.expr:
-    match member:
-        case ast.Subscript(value=value):
-            return value
-        case _:
-            return member
-
-
 def _value_type(context: PythonFileContext, member: ast.expr) -> bool:
     match _reference(member):
         case ast.Name(id=name) if name in _BUILTIN_NAMES and context.imports.builtin_is_unshadowed(name):
@@ -266,28 +244,12 @@ def _value_type(context: PythonFileContext, member: ast.expr) -> bool:
             return module in _VALUE_MODULES and name != "Callable"
 
 
-def _interface(context: PythonFileContext, member: ast.expr) -> str | None:
-    project = context.session.project
-    unit = project.unit(context.path) if project is not None else None
-    if project is None or unit is None:
-        return None
-    summary = project.class_for(unit, _reference(member))
-    if summary is None or _CONTRACT_BASES.isdisjoint(summary.bases):
-        return None
-    source = project.source_unit(summary.symbol.module)
-    declaration = next(
-        (
-            item
-            for item in (source.tree.body if source is not None and source.tree is not None else ())
-            if isinstance(item, ast.ClassDef) and item.name == summary.symbol.name
-        ),
-        None,
-    )
-    if declaration is None or not any(
-        isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef) for item in declaration.body
-    ):
-        return None
-    return summary.symbol.name
+def _reference(member: ast.expr) -> ast.expr:
+    match member:
+        case ast.Subscript(value=value):
+            return value
+        case _:
+            return member
 
 
 def _constructed_fallbacks(

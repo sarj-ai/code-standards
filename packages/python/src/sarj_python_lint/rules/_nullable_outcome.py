@@ -12,6 +12,10 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
 
+RESULT_SHAPE = (
+    "`Success[T] | Failure[E]`: two frozen generic variants with a Literal `kind` discriminator joined by one "
+    "`type Result[T, E]` alias"
+)
 _RECORD_BASES = frozenset(
     {
         "pydantic.BaseModel",
@@ -19,6 +23,7 @@ _RECORD_BASES = frozenset(
         "typing.TypedDict",
         "typing_extensions.TypedDict",
         "msgspec.Struct",
+        "typing.NamedTuple",
     }
 )
 _RECORD_DECORATORS = frozenset({"dataclasses.dataclass", "attrs.define", "attrs.frozen", "attr.s", "attr.dataclass"})
@@ -40,6 +45,7 @@ _WRAPPERS = frozenset(
 _METADATA = frozenset({"typing.ClassVar", "typing_extensions.ClassVar", "typing.Final", "typing_extensions.Final"})
 _LITERAL = frozenset({"typing.Literal", "typing_extensions.Literal"})
 _ERROR_FIELDS = frozenset({"error", "err", "failure", "exception", "error_message", "failure_reason"})
+_STATUS_FIELDS = frozenset({"status", "state", "phase", "outcome"})
 _SUCCESS_FIELDS = frozenset({"ok", "passed", "success", "succeeded", "is_success", "is_successful"})
 _PAYLOAD_FIELDS = frozenset({"value", "data", "payload", "result", "output", "response"})
 _SUCCESS_TAGS = frozenset({"ok", "success", "succeeded", "passed", "complete", "completed"})
@@ -72,9 +78,7 @@ def nullable_outcome_diagnostics(context: PythonFileContext, code: str) -> list[
         return []
     facts = AnnotationOrigins(context)
     findings: list[Diagnostic] = []
-    for model in context.tree.body:
-        if not isinstance(model, ast.ClassDef) or not _record(model, facts):
-            continue
+    for model in _records(context.tree, facts):
         first = nullable_outcome_field(model, record_fields(model, facts), facts)
         if first is None or context.suppressions.is_suppressed(first.lineno, code):
             continue
@@ -84,10 +88,11 @@ def nullable_outcome_diagnostics(context: PythonFileContext, code: str) -> list[
                 first.lineno,
                 first.col_offset + 1,
                 code,
-                f"{model.name} combines a nullable error with success/payload state; model recoverable outcomes "
-                "as Success | Error variants with an explicit discriminator and non-null variant payloads. "
-                "Keep partial progress as typed error context when needed.",
-                severity=Severity.WARNING,
+                f"{model.name} holds a nullable error beside success, payload or status state; return "
+                f"{RESULT_SHAPE}, keeping partial progress as typed context on the failure variant. For a published "
+                "or persisted shape, add the discriminator with a default tag and accept the old shape on input "
+                "until every reader has migrated.",
+                severity=Severity.ERROR,
             )
         )
     return findings
@@ -99,13 +104,33 @@ def nullable_outcome_field(
     errors = [field for name, field in fields.items() if _failure_field(name, field.annotation, facts)]
     if not errors:
         return None
-    flags = any(name in _SUCCESS_FIELDS and _boolean(field.annotation, facts) for name, field in fields.items())
+    flags = any(
+        (name in _SUCCESS_FIELDS and _boolean(field.annotation, facts))
+        or (name in _STATUS_FIELDS and not nullable_annotation(field.annotation, facts))
+        for name, field in fields.items()
+    )
     finite_tag = any(_outcome_tag(field.annotation, facts) for field in fields.values())
     payload = any(
         name in _PAYLOAD_FIELDS and nullable_annotation(field.annotation, facts) for name, field in fields.items()
     )
     named_result = model.name.endswith(("Result", "Outcome")) and len(fields) > len(errors)
     return errors[0] if flags or finite_tag or payload or named_result else None
+
+
+def _records(tree: ast.Module, facts: AnnotationOrigins) -> list[ast.ClassDef]:
+    classes = [node for node in tree.body if isinstance(node, ast.ClassDef)]
+    names = {model.name for model in classes if _record(model, facts)}
+    inherited = {
+        model.name: base.id
+        for model in classes
+        if model.name not in names
+        and not model.decorator_list
+        and len(model.bases) == 1
+        and isinstance(base := model.bases[0], ast.Name)
+    }
+    while extended := {name for name, base in inherited.items() if base in names and name not in names}:
+        names |= extended
+    return [model for model in classes if model.name in names]
 
 
 def record_fields(model: ast.ClassDef, facts: AnnotationOrigins) -> dict[str, ast.AnnAssign]:

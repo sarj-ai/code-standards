@@ -6,6 +6,7 @@ import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
 
 from sarj_python_lint.rule_base import Severity
+from sarj_python_lint.rules._project_index import ProjectIndexSet
 from sarj_python_lint.rules.prefer_class_row import PreferClassRow
 from sarj_python_lint.rules.prefer_collection_comprehension import PreferCollectionComprehension
 from sarj_python_lint.rules.prefer_declarative_batch_validation import PreferDeclarativeBatchValidation
@@ -96,7 +97,7 @@ def test_supported_drop_loop_shapes(body: str) -> None:
     assert "RootModel" in finding.message
     assert "class_row" in finding.message
     assert "reject" in finding.message
-    assert "TypeAdapter" not in finding.message
+    assert "module-level TypeAdapter(list[Item])" in finding.message
 
 
 @pytest.mark.parametrize(
@@ -472,3 +473,94 @@ _PUBLIC_EXAMPLES = PreferDeclarativeBatchValidation.public_examples()
 def test_public_examples_are_executable(example: RuleExample) -> None:
     focus = example.focus_file
     assert len(PreferDeclarativeBatchValidation().check(Path(focus.path), focus.source)) == example.expected_count
+
+
+_TARGETS = (
+    "from pydantic import BaseModel, RootModel\n\n"
+    "class Update(BaseModel):\n    name: str\n\n"
+    "class Field(BaseModel):\n    name: str\n\n"
+    "class Point(BaseModel):\n    bucket: int\n    inbound: int\n\n"
+    "class Metrics(RootModel[list[tuple[str, int, list[tuple[str, int, int]]]]]):\n    pass\n\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        pytest.param(
+            "def convert(fields: list[Update]):\n    return [Field.model_validate(u.model_dump()) for u in fields]\n",
+            "dumped and re-validated as `Field`",
+            id="dump-revalidate-list",
+        ),
+        pytest.param(
+            "def convert(rows):\n"
+            "    return {row.key: Field.model_validate(row.model_dump(exclude={'key'})) for row in rows}\n",
+            "dumped and re-validated as `Field`",
+            id="dump-revalidate-keyed",
+        ),
+        pytest.param(
+            "def points(result):\n"
+            "    return [Point.model_validate({'bucket': row[0], 'inbound': row[1]}) for row in result.result_rows]\n",
+            "built from positional fields",
+            id="positional-row-fields",
+        ),
+        pytest.param(
+            "def points(result):\n"
+            "    return [Point.model_validate(dict(zip(Point.model_fields, row, strict=True))) for row in result]\n",
+            "built from positional fields",
+            id="zipped-row-fields",
+        ),
+        pytest.param(
+            "def metrics(result):\n"
+            "    return {kb: (count, languages) for kb, count, languages in Metrics.model_validate(result).root}\n",
+            "unpacked by position",
+            id="unpacked-root-rows",
+        ),
+    ],
+)
+def test_reports_per_item_reshaping_as_an_error(source: str, expected: str) -> None:
+    [finding] = _check(source, header=_TARGETS)
+    assert finding.severity is Severity.ERROR
+    assert expected in finding.message
+    assert "module-level TypeAdapter" in finding.message or "row model" in finding.message
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def convert(fields):\n    return [Field.model_validate(u.model_dump() | {'x': 1}) for u in fields]\n",
+        "def convert(fields):\n    return [Field.model_validate({**u.model_dump(), 'x': 1}) for u in fields]\n",
+        "def convert(fields):\n    return [Field.model_validate(prepare(u.model_dump())) for u in fields]\n",
+        "def convert(fields):\n    return [Field.model_validate(other.model_dump()) for u in fields]\n",
+        "def convert(fields, rules):\n    return [Field.model_validate(u.model_dump(), context=rules) for u in fields]\n",
+        "def points(rows):\n    return [Point.model_validate({'bucket': row[0], 'inbound': 1}) for row in rows]\n",
+        "def points(rows):\n    return [Point.model_validate({'bucket': row.a, 'inbound': row.b}) for row in rows]\n",
+        "def pairs(rows):\n    return {kb: count for kb, count in rows}\n",
+        "def pairs(raw):\n    return {kb: count for kb, count in Point.model_validate(raw).model_dump().items()}\n",
+    ],
+)
+def test_keeps_per_item_shapes_with_extra_data_or_named_access(source: str) -> None:
+    assert _check(source, header=_TARGETS) == []
+
+
+def test_resolves_imported_first_party_models(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname="sample"\nversion="0.1.0"\n')
+    package = tmp_path / "app"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    models = package / "models.py"
+    models.write_text(
+        "from pydantic import BaseModel\n\nclass Base(BaseModel):\n    pass\n\nclass Update(Base):\n    name: str\n"
+    )
+    target = package / "sinks.py"
+    source = (
+        "from app.models import Update\n\n"
+        "def convert(fields):\n    return [Update.model_validate(field.model_dump()) for field in fields]\n\n"
+        "def load(rows: list[object]):\n    return [Update.model_validate(row) for row in rows]\n"
+    )
+    target.write_text(source)
+    rule = PreferDeclarativeBatchValidation()
+    rule.prepare(ProjectIndexSet.build([target, models], {target: source, models: models.read_text()}))
+    findings = rule.check(target, source)
+    assert [(finding.line, finding.severity) for finding in findings] == [(4, Severity.ERROR), (7, Severity.WARNING)]
+    assert "TypeAdapter(list[Update])" in findings[1].message

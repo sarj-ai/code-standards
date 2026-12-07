@@ -25,7 +25,8 @@ for rule in "${python_rules[@]}"; do
   rule_args+=(--rule "$rule")
 done
 set +e
-output="$(uv run --quiet --project packages/python --frozen sarj-python-lint check --jobs "${1:-1}" "${rule_args[@]}" -- "${python_files[@]}" 2>&1)"
+output="$(uv run --quiet --project packages/standards --frozen python .github/scripts/dogfood-python.py \
+  --jobs "${1:-1}" "${rule_args[@]}" -- "${python_files[@]}" 2>&1)"
 status=$?
 set -e
 if ((status != 0)); then
@@ -33,10 +34,9 @@ if ((status != 0)); then
   exit "$status"
 fi
 if [[ -n "$output" ]]; then
-  printf '%s\n' "$output" | awk '
-    NR <= 50 { print }
-    END {
-      if (NR > 50) printf "dogfood: %d additional output lines omitted; run sarj-python-lint check directly for full output\n", NR - 50
-    }'
+  printf '%s\n' "$output" | awk -v full="${DOGFOOD_FULL_OUTPUT:-0}" '
+    /^code-standards/ || full == "1" || ++shown <= 50 { print; next }
+    { omitted++ }
+    END { if (omitted) printf "dogfood: %d diagnostic lines omitted; rerun with DOGFOOD_FULL_OUTPUT=1 for full output\n", omitted }'
 fi
 printf 'dogfood: %d Python rules, %d source files, 0 blocking diagnostics\n' "${#python_rules[@]}" "${#python_files[@]}"

@@ -4,6 +4,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint._fixes import apply_fixes
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.prefer_typed_settings_field import PreferTypedSettingsField
 
@@ -396,7 +397,7 @@ def test_direct_annotated_field_constraint_is_active(rule: PreferTypedSettingsFi
         ),
         ("from typing import NamedTuple", "class Record(NamedTuple):", "status: str = 'has already completed'", 0),
         ("from dataclasses import dataclass", "@dataclass\nclass Record:", "title: str = 'record'", 0),
-        ("from dataclasses import dataclass", "@dataclass\nclass Record:", "retry_count: int = 0", 0),
+        ("from dataclasses import dataclass", "@dataclass\nclass Record:", "retry_label: int = 0", 0),
         (
             "from dataclasses import dataclass",
             "@dataclass\nclass Record:",
@@ -428,3 +429,143 @@ def test_stdlib_record_token_defaults(
         assert [(item.line, item.col, item.severity) for item in diagnostics] == [
             (len(source.splitlines()), 5, Severity.WARNING)
         ]
+
+
+_COUNT_RECORDS = (
+    ("from typing import NamedTuple", "class Scored(NamedTuple):"),
+    ("from dataclasses import dataclass", "@dataclass(frozen=True)\nclass Scored:"),
+    ("from typing import TypedDict", "class Scored(TypedDict):"),
+)
+
+
+@pytest.mark.parametrize(("imports", "header"), _COUNT_RECORDS, ids=["namedtuple", "dataclass", "typeddict"])
+@pytest.mark.parametrize(
+    ("declaration", "expected"),
+    [
+        ("document_index: int", 1),
+        ("retry_count: int = 0", 1),
+        ("max_bytes: int | None", 1),
+        ("negative_trigger_length: int", 0),
+        ("lag_samples: int", 0),
+        ("sentinel_index: int = -1", 0),
+        ("reference_id: int", 0),
+        ("total_seconds: int", 0),
+        ("score: float", 0),
+    ],
+)
+def test_count_like_record_fields_are_errors(
+    rule: PreferTypedSettingsField, imports: str, header: str, declaration: str, expected: int
+) -> None:
+    source = f"{imports}\n{header}\n    {declaration}\n"
+    diagnostics = rule.check(Path("app/records.py"), source)
+    assert [(item.severity, "not enforced at run time" in item.message) for item in diagnostics] == [
+        (Severity.ERROR, True)
+    ] * expected
+
+
+@pytest.mark.parametrize(
+    ("declaration", "severity"),
+    [
+        ("byte_size: int", Severity.ERROR),
+        ("character_count: int", Severity.ERROR),
+        ("page: int = 1", Severity.ERROR),
+        ("ratio: float", Severity.WARNING),
+        ("priority: int", Severity.WARNING),
+        ("cart_reference_id: int | None = None", None),
+        ("id: int", None),
+    ],
+)
+def test_model_count_names_promote_and_identifiers_abstain(
+    rule: PreferTypedSettingsField, declaration: str, severity: Severity | None
+) -> None:
+    source = f"from pydantic import BaseModel\nclass Size(BaseModel):\n    {declaration}\n"
+    diagnostics = rule.check(Path("app/models.py"), source)
+    assert [item.severity for item in diagnostics] == ([] if severity is None else [severity])
+
+
+@pytest.mark.parametrize(
+    "alias",
+    [
+        "type Count = Annotated[int, Field(ge=0)]",
+        "Count = Annotated[int, Field(ge=0)]",
+        "Count: TypeAlias = Annotated[int, annotated_types.Ge(0)]",
+    ],
+)
+def test_bounded_aliases_under_optional_are_resolved(rule: PreferTypedSettingsField, alias: str) -> None:
+    source = (
+        "from typing import Annotated, TypeAlias\nimport annotated_types\nfrom pydantic import BaseModel, Field\n"
+        f"{alias}\nclass Evidence(BaseModel):\n    observation_count: Count | None = None\n"
+    )
+    assert rule.check(Path("app/models.py"), source) == []
+
+
+def test_imported_bounded_alias_is_resolved(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'fixture'\nversion = '0.1.0'\n", encoding="utf-8")
+    package = tmp_path / "app"
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "types.py").write_text(
+        "from typing import Annotated\nfrom pydantic import Field\ntype Count = Annotated[int, Field(ge=0)]\n",
+        encoding="utf-8",
+    )
+    model = package / "models.py"
+    model.write_text(
+        "from pydantic import BaseModel\nfrom app.types import Count\n"
+        "class Evidence(BaseModel):\n    turn_count: Count\n    retry_count: int\n",
+        encoding="utf-8",
+    )
+    diagnostics = [
+        item for item in analyze(["prefer-typed-settings-field"], [model], root=tmp_path) if item.code == "SARJ530"
+    ]
+    assert [item.line for item in diagnostics] == [5]
+
+
+@pytest.mark.parametrize(
+    ("imports", "declaration", "fixed"),
+    [
+        (
+            "from typing import Annotated\nimport pydantic",
+            "call_limit: Annotated[int, pydantic.Field(ge=1, le=MAX_CALL_LIMIT)] | None = None",
+            "call_limit: Annotated[pydantic.PositiveInt, pydantic.Field(le=MAX_CALL_LIMIT)] | None = None",
+        ),
+        (
+            "from pydantic import BaseModel, Field, PositiveInt",
+            "page: int = Field(default=1, ge=1)",
+            "page: PositiveInt = Field(default=1)",
+        ),
+        (
+            "from pydantic import BaseModel, Field, NonNegativeInt",
+            "size: int = Field(ge=0)",
+            "size: NonNegativeInt",
+        ),
+        (
+            "from typing import Annotated\nfrom pydantic import BaseModel, Field, PositiveFloat",
+            "weight: Annotated[float, Field(gt=0)]",
+            "weight: PositiveFloat",
+        ),
+        (
+            "from pydantic import BaseModel, Field, PositiveInt",
+            "limit: int = Field(10, gt=0, description='rows')",
+            "limit: PositiveInt = Field(10, description='rows')",
+        ),
+    ],
+)
+def test_zero_and_one_lower_bounds_autofix_to_standard_types(
+    rule: PreferTypedSettingsField, imports: str, declaration: str, fixed: str
+) -> None:
+    header = f"{imports}\nimport pydantic\nMAX_CALL_LIMIT = 5\nclass Request(pydantic.BaseModel):\n    "
+    source = header + declaration + "\n"
+    [diagnostic] = rule.check(Path("app/models.py"), source)
+    assert diagnostic.severity is (Severity.WARNING if "Float" in fixed else Severity.ERROR)
+    assert apply_fixes(source, diagnostic.fixes) == header + fixed + "\n"
+
+
+@pytest.mark.parametrize(
+    "declaration",
+    ["page: int = Field(default=1, ge=1)", "ratio: float = Field(ge=1)", "count: int = Field(ge=0, gt=0)"],
+)
+def test_bounds_without_an_importable_type_or_exact_mapping_have_no_fix(
+    rule: PreferTypedSettingsField, declaration: str
+) -> None:
+    source = f"from pydantic import BaseModel, Field\nclass Request(BaseModel):\n    {declaration}\n"
+    assert all(not item.fixes for item in rule.check(Path("app/models.py"), source))

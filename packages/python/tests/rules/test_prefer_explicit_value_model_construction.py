@@ -50,7 +50,7 @@ def test_warns_on_named_value_initialization_hooks(declaration: str, hook: str) 
     findings = PreferExplicitValueModelConstruction().check(_PATH, declaration + _HOOK.replace("__post_init__", hook))
     assert len(findings) == 1
     assert findings[0].code == "SARJ572"
-    assert findings[0].severity is Severity.WARNING
+    assert findings[0].severity is Severity.ERROR
     assert hook in findings[0].message
 
 

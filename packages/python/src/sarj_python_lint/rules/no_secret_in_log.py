@@ -135,8 +135,7 @@ class NoSecretInLog(Rule):
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         path = context.path
-        tree = context.tree
-        if tree is None:
+        if context.tree is None:
             return []
         provenance: ResourceProvenance | None = None
         untouched = False

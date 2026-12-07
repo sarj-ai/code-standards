@@ -629,8 +629,7 @@ def _field_contract(
         (value for call in reversed(calls) if (value := _literal_keyword(call, "description")) is not None),
         None,
     )
-    default = _ordinal_field_default(field, assignment_call, calls)
-    return default, description, calls
+    return _ordinal_field_default(field, assignment_call, calls), description, calls
 
 
 def _annotated_metadata(
