@@ -21,12 +21,14 @@ from sarj_sql_lint.rules.no_comment_cruft import NoCommentCruft
 from sarj_sql_lint.rules.no_create_trigger import NoCreateTrigger
 from sarj_sql_lint.rules.no_database_functions import NoDatabaseFunctions
 from sarj_sql_lint.rules.no_duplicate_index import NoDuplicateIndex
+from sarj_sql_lint.rules.no_file_metadata_outside_files_table import NoFileMetadataOutsideFilesTable
 from sarj_sql_lint.rules.no_migration_comments import NoMigrationComments
 from sarj_sql_lint.rules.no_noop_migration_down import NoNoopMigrationDown
 from sarj_sql_lint.rules.no_null_comparison import NoNullComparison
 from sarj_sql_lint.rules.no_offset_pagination import NoOffsetPagination
 from sarj_sql_lint.rules.no_pg_enum import NoPgEnum
 from sarj_sql_lint.rules.no_redundant_nullability import NoRedundantNullability
+from sarj_sql_lint.rules.no_transaction_clock_after_lock import NoTransactionClockAfterLock
 from sarj_sql_lint.rules.prefer_constrained_status import PreferConstrainedStatus
 from sarj_sql_lint.rules.prefer_jsonb import PreferJsonb
 from sarj_sql_lint.rules.prefer_text_over_varchar import PreferTextOverVarchar
@@ -79,5 +81,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoCommentCruft.id: NoCommentCruft,
         NoCreateTrigger.id: NoCreateTrigger,
         MixedMigrationPhases.id: MixedMigrationPhases,
+        NoTransactionClockAfterLock.id: NoTransactionClockAfterLock,
+        NoFileMetadataOutsideFilesTable.id: NoFileMetadataOutsideFilesTable,
     }
 )

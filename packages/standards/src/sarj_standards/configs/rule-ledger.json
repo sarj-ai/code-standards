@@ -353,6 +353,7 @@
       "no-database-functions",
       "no-database-triggers",
       "no-duplicate-index",
+      "no-file-metadata-outside-files-table",
       "no-migration-comment-cruft",
       "no-migration-comments",
       "no-noop-migration-down",
@@ -360,6 +361,7 @@
       "no-offset-pagination",
       "no-pg-enum",
       "no-redundant-nullability",
+      "no-transaction-clock-after-lock",
       "prefer-constrained-status",
       "prefer-jsonb",
       "prefer-text-over-varchar",
@@ -983,7 +985,9 @@
       "SARJ133",
       "SARJ134",
       "SARJ135",
-      "SARJ136"
+      "SARJ136",
+      "SARJ140",
+      "SARJ141"
     ],
     "iac": [
       "SARJ201",

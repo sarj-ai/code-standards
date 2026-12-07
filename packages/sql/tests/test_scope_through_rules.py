@@ -149,6 +149,8 @@ MIGRATION_RULES = tuple(
         "SARJ134",
         "SARJ135",
         "SARJ136",
+        "SARJ140",
+        "SARJ141",
     }
 )
 DUMP_EXEMPT = MIGRATION_RULES
