@@ -870,8 +870,7 @@ def _nested_tfvars(root: Path, suffix: str, inputs: _InputFiles) -> Iterator[tup
 
 
 def _stem_environment(name: str) -> str:
-    stem = name.removesuffix(_TFVARS_JSON_SUFFIX).removesuffix(_TFVARS_SUFFIX)
-    return stem.removesuffix(_AUTO_STEM_SUFFIX)
+    return name.removesuffix(_TFVARS_JSON_SUFFIX).removesuffix(_TFVARS_SUFFIX).removesuffix(_AUTO_STEM_SUFFIX)
 
 
 def _structural_blind(root: Path, files: dict[str, list[Path]], inputs: _InputFiles) -> Iterator[_BlindEnvironment]:

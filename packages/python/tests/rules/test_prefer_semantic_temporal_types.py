@@ -37,7 +37,7 @@ def test_temporal_roles_remain_distinct(field: str, preferred: str) -> None:
     findings = PreferSemanticTemporalTypes().check(Path("app/models.py"), _HEADER + "    " + field + "\n")
     assert len(findings) == 1
     assert preferred in findings[0].message
-    assert findings[0].severity is Severity.WARNING
+    assert findings[0].severity is (Severity.ERROR if preferred == "timedelta" else Severity.WARNING)
     if preferred != "timedelta":
         assert "timedelta" not in findings[0].message
 
@@ -105,7 +105,7 @@ async def elapsed_s() -> float: ...
 """
     findings = PreferSemanticTemporalTypes().check(Path("app/client.py"), source)
     assert [finding.line for finding in findings] == [4, 6, 7, 8, 9, 12]
-    assert all("timedelta" in finding.message and finding.severity is Severity.WARNING for finding in findings)
+    assert all("timedelta" in finding.message and finding.severity is Severity.ERROR for finding in findings)
 
 
 @pytest.mark.parametrize(
@@ -282,3 +282,43 @@ def test_temporal_settings_opt_in_preserves_hook_rule_scope(tmp_path: Path) -> N
 def test_reports_production_code_only(path: str) -> None:
     findings = PreferSemanticTemporalTypes().check(Path(path), _HEADER + "    timeout_seconds: int\n")
     assert len(findings) == (1 if path == "app/models.py" else 0)
+
+
+def test_imported_numeric_duration_alias_is_resolved(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'fixture'\nversion = '0.1.0'\n", encoding="utf-8")
+    package = tmp_path / "app"
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "duration.py").write_text(
+        "from typing import Annotated\nfrom pydantic import Field\n"
+        "type DurationSeconds = Annotated[float, Field(ge=0, allow_inf_nan=False)]\n",
+        encoding="utf-8",
+    )
+    model = package / "message.py"
+    model.write_text(
+        "from datetime import timedelta\nfrom pydantic import BaseModel\nfrom app.duration import DurationSeconds\n"
+        "class Poll(BaseModel):\n    poll_interval_s: DurationSeconds\n    poll_timeout_s: DurationSeconds | None = None\n"
+        "    grace_period: timedelta\n",
+        encoding="utf-8",
+    )
+    findings = [
+        item for item in analyze(["prefer-semantic-temporal-types"], [model], root=tmp_path) if item.code == "SARJ573"
+    ]
+    assert [item.line for item in findings] == [5, 6]
+
+
+@pytest.mark.parametrize(
+    "parameter",
+    [
+        "lock_timeout_ms: Annotated[int, typer.Option(min=1)] = 5000",
+        "lock_timeout_ms: int = typer.Option(5000)",
+    ],
+)
+def test_cli_option_parameters_are_skipped(parameter: str) -> None:
+    source = f"from typing import Annotated\nimport typer\ndef main({parameter}) -> None: ...\n"
+    assert PreferSemanticTemporalTypes().check(Path("app/cli.py"), source) == []
+
+
+def test_nanosecond_durations_stay_numeric() -> None:
+    source = "def covered_duration_ns(window: int) -> int: ...\n"
+    assert PreferSemanticTemporalTypes().check(Path("app/turns.py"), source) == []

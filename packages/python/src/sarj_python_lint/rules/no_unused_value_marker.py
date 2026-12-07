@@ -152,8 +152,7 @@ class NoUnusedValueMarker(Rule):
         source = context.source
         if "_" not in source or "=" not in source or context.generated:
             return []
-        tree = context.tree
-        if tree is None:
+        if context.tree is None:
             return []
         markers = [
             node

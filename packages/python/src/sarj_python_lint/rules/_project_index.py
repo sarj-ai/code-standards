@@ -19,6 +19,7 @@ from sarj_rule_contracts import SourceSnapshot
 from sarj_python_lint._prepared_sources import CapturedSource, NeedsSerialSourceError
 from sarj_python_lint._source import decode_python_source, read_python_source, symbol_prefilter_source
 from sarj_python_lint.json_boundary import is_object_mapping
+from sarj_python_lint.rules._annotation_semantics import bit_or_members
 from sarj_python_lint.rules._ast_index import (
     NodeIndex,
     SharedModule,
@@ -80,6 +81,9 @@ _TRANSFERABLE_FACTS = (
     "_mock_specs",
 )
 _NEW_TYPE_MIN_ARGS = 2
+_MIN_SHARED_ROLE_TOKENS = 2
+_NOMINAL_CARRIERS = frozenset({"UUID", "int", "str"})
+_FORMAT_VALIDATORS = frozenset({"AfterValidator", "BeforeValidator", "PlainValidator", "WrapValidator"})
 _CLASS_VALUE_NODES = (ast.Name, ast.Attribute)
 _BUILTIN_TYPE_PROVIDERS = frozenset({"dict", "frozenset", "list", "set", "tuple", "type"})
 _GENERIC_TYPE_SOURCES = frozenset({"typing", "typing_extensions", "collections.abc"})
@@ -366,7 +370,6 @@ class ProjectIndexSet:
             }
         )
         classes: dict[SymbolRef, ClassSummary] = {}
-        nominals: dict[str, set[SymbolRef]] = {}
         unit_symbols: dict[Path, tuple[SourceUnit, _UnitSymbols | None]] = {}
         for key, unit in units.items():
             previous = reuse_symbols.get(key) if reuse_symbols is not None else None
@@ -375,11 +378,11 @@ class ProjectIndexSet:
             if collected is None:
                 continue
             classes.update(collected.classes)
-            for field_key, nominal in collected.nominals:
-                nominals.setdefault(field_key, set()).add(nominal)
         self._unit_symbols = unit_symbols
         self._classes = MappingProxyType(classes)
-        self._nominals = MappingProxyType({key: frozenset(value) for key, value in nominals.items()})
+        self._nominal_index = _NominalIndex.collect(
+            [collected for _, collected in unit_symbols.values() if collected is not None]
+        )
 
     @property
     def value_origins_complete(self) -> bool:
@@ -529,9 +532,8 @@ class ProjectIndexSet:
             imports=MappingProxyType(_imports(module, tree, is_package=path.name == "__init__.py")),
         )
 
-    def nominal_for_field(self, name: str) -> SymbolRef | None:
-        matches = self._nominals.get(name)
-        return next(iter(matches)) if matches is not None and len(matches) == 1 else None
+    def nominal_for_field(self, name: str) -> NominalType | None:
+        return self._nominal_index.for_field(name)
 
     @staticmethod
     def resolve(unit: SourceUnit, expression: ast.expr) -> SymbolRef | None:
@@ -1540,24 +1542,117 @@ def _direct_base_symbol(unit: SourceUnit, expression: ast.expr) -> SymbolRef | N
 
 
 @dataclass(frozen=True, slots=True)
+class NominalType:
+    symbol: SymbolRef
+    carrier: str
+    validated: bool
+
+
+@dataclass(frozen=True, slots=True)
 class _UnitSymbols:
     classes: tuple[tuple[SymbolRef, ClassSummary], ...]
-    nominals: tuple[tuple[str, SymbolRef], ...]
+    nominals: tuple[NominalType, ...]
+    uses: tuple[tuple[str, SymbolRef], ...]
 
 
 def _unit_symbols(unit: SourceUnit) -> _UnitSymbols | None:
     if unit.module is None or unit.tree is None:
         return None
     classes: list[tuple[SymbolRef, ClassSummary]] = []
-    nominals: list[tuple[str, SymbolRef]] = []
+    nominals: list[NominalType] = []
     for statement in unit.tree.body:
         if isinstance(statement, ast.ClassDef):
             symbol = SymbolRef(unit.module, statement.name)
             classes.append((symbol, _class_summary(unit, statement, symbol)))
-        nominal = _new_type(statement, unit.module)
+        nominal = _new_type(statement, unit.module) or _validated_alias(statement, unit.module)
         if nominal is not None:
-            nominals.append((_field_key(nominal.name), nominal))
-    return _UnitSymbols(tuple(classes), tuple(nominals))
+            nominals.append(nominal)
+    if is_test_path(unit.path) or is_test_support_path(unit.path) or "scripts" in unit.path.parts:
+        return _UnitSymbols(tuple(classes), (), ())
+    return _UnitSymbols(tuple(classes), tuple(nominals), tuple(_named_uses(unit, unit.tree)))
+
+
+@dataclass(frozen=True, slots=True)
+class _NominalIndex:
+    named: Mapping[str, frozenset[SymbolRef]]
+    types: Mapping[SymbolRef, NominalType]
+    uses: Mapping[str, frozenset[SymbolRef]]
+
+    @classmethod
+    def collect(cls, collected: list[_UnitSymbols]) -> Self:
+        named: dict[str, set[SymbolRef]] = {}
+        types: dict[SymbolRef, NominalType] = {}
+        uses: dict[str, set[SymbolRef]] = {}
+        for symbols in collected:
+            for nominal in symbols.nominals:
+                named.setdefault(_field_key(nominal.symbol.name), set()).add(nominal.symbol)
+                types[nominal.symbol] = nominal
+            for name, used in symbols.uses:
+                uses.setdefault(name, set()).add(used)
+        return cls(
+            MappingProxyType({key: frozenset(value) for key, value in named.items()}),
+            MappingProxyType(types),
+            MappingProxyType({key: frozenset(value & types.keys()) for key, value in uses.items()}),
+        )
+
+    def for_field(self, name: str) -> NominalType | None:
+        matches = self.named.get(name) or frozenset(
+            symbol for symbol in self.uses.get(name, ()) if _shared_role(name, _field_key(symbol.name))
+        )
+        return self.types[next(iter(matches))] if len(matches) == 1 else None
+
+
+def _named_uses(unit: SourceUnit, tree: ast.Module) -> Iterator[tuple[str, SymbolRef]]:
+    for node in walk_ast(tree):
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            name, annotation = node.target.id, node.annotation
+        elif isinstance(node, ast.arg) and node.annotation is not None:
+            name, annotation = node.arg, node.annotation
+        else:
+            continue
+        members = [member for member in bit_or_members(annotation) if not _none_constant(member)]
+        if len(members) == 1 and isinstance(members[0], _CLASS_VALUE_NODES):
+            symbol = ProjectIndexSet.resolve(unit, members[0])
+            if symbol is not None:
+                yield name, symbol
+
+
+def _none_constant(node: ast.expr) -> bool:
+    return (isinstance(node, ast.Constant) and node.value is None) or (isinstance(node, ast.Name) and node.id == "None")
+
+
+def _shared_role(field_name: str, type_key: str) -> bool:
+    suffix = field_name.split("_")[-_MIN_SHARED_ROLE_TOKENS:]
+    return len(suffix) == _MIN_SHARED_ROLE_TOKENS and type_key.split("_")[-_MIN_SHARED_ROLE_TOKENS:] == suffix
+
+
+def _validated_alias(statement: ast.stmt, module: str) -> NominalType | None:
+    match statement:
+        case (
+            ast.Assign(targets=[ast.Name(id=name)], value=value)
+            | ast.TypeAlias(name=ast.Name(id=name), value=value, type_params=[])
+        ):
+            pass
+        case ast.AnnAssign(target=ast.Name(id=name), annotation=annotation, value=value) if (
+            value is not None and _tail(annotation) == "TypeAlias"
+        ):
+            pass
+        case _:
+            return None
+    match value:
+        case ast.Subscript(value=origin, slice=ast.Tuple(elts=[base, *metadata])) if _tail(origin) == "Annotated":
+            carrier = _tail(base)
+        case _:
+            return None
+    if carrier not in _NOMINAL_CARRIERS or not any(_format_metadata(item) for item in metadata):
+        return None
+    return NominalType(SymbolRef(module, name), carrier, validated=True)
+
+
+def _format_metadata(item: ast.expr) -> bool:
+    return isinstance(item, ast.Call) and (
+        _tail(item.func) in _FORMAT_VALIDATORS or any(keyword.arg == "pattern" for keyword in item.keywords)
+    )
 
 
 def _field_key(type_name: str) -> str:
@@ -1565,7 +1660,7 @@ def _field_key(type_name: str) -> str:
     return re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", first).lower()
 
 
-def _new_type(statement: ast.stmt, module: str) -> SymbolRef | None:
+def _new_type(statement: ast.stmt, module: str) -> NominalType | None:
     target: ast.Name | None = None
     value: ast.expr | None = None
     if isinstance(statement, ast.Assign) and len(statement.targets) == 1 and isinstance(statement.targets[0], ast.Name):
@@ -1581,11 +1676,9 @@ def _new_type(statement: ast.stmt, module: str) -> SymbolRef | None:
         return None
     declared = value.args[0]
     carrier = value.args[1]
-    if not (
-        isinstance(declared, ast.Constant) and declared.value == target.id and _tail(carrier) in {"UUID", "int", "str"}
-    ):
+    if not (isinstance(declared, ast.Constant) and declared.value == target.id and _tail(carrier) in _NOMINAL_CARRIERS):
         return None
-    return SymbolRef(module, target.id)
+    return NominalType(SymbolRef(module, target.id), _tail(carrier), validated=False)
 
 
 def _class_summary(unit: SourceUnit, statement: ast.ClassDef, symbol: SymbolRef) -> ClassSummary:

@@ -566,8 +566,7 @@ def _clause_end(statement: str, start: int) -> int:
     depth = 0
     for match in sql_code_matches(_CLAUSE_DELIMITER, statement, pos=start):
         position = match.start()
-        char = match.group()
-        match char:
+        match match.group():
             case "(":
                 depth += 1
             case ")":

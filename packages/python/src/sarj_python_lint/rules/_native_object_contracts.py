@@ -67,6 +67,12 @@ class NativeObjectContracts:
         )
 
     def arguments(self, call: ast.Call) -> tuple[ast.expr, ...]:
+        if (
+            isinstance(call.func, ast.Attribute)
+            and call.func.attr in {"trace", "debug", "info", "success", "warning", "error", "critical", "exception"}
+            and self.qualified(call.func.value, call) == "loguru.logger"
+        ):
+            return tuple(keyword.value for keyword in call.keywords if keyword.arg is None)
         if self._function_value(call.func):
             if any(isinstance(value, ast.Starred) for value in call.args) or any(
                 keyword.arg is None for keyword in call.keywords
@@ -81,6 +87,15 @@ class NativeObjectContracts:
         ):
             return (call.args[0],)
         return ()
+
+    def optional_attribute(self, call: ast.Call) -> ast.expr | None:
+        match call:
+            case ast.Call(args=[receiver, ast.Constant(value=str()), ast.Constant(value=None)], keywords=[]) if (
+                self.builtin(call.func, "getattr", call)
+            ):
+                return receiver
+            case _:
+                return None
 
     def output(self, value: ast.expr, function: _Function) -> bool:
         match value:
@@ -548,8 +563,7 @@ class _NamespaceEscapes:
         self.remaining = _MAX_ESCAPE_NODES
         self.seen = set()
         self.at = call
-        execution = self._execution_escape(call)
-        if execution is not None:
+        if (execution := self._execution_escape(call)) is not None:
             return execution
         if self._native_call(call):
             return False

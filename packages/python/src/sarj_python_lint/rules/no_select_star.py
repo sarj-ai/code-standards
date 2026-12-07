@@ -262,8 +262,7 @@ class NoSelectStar(Rule):
             or any(part.lower() in _NON_PRODUCTION_SQL_PARTS for part in path.parts)
         ):
             return []
-        tree = context.tree
-        if tree is None:
+        if context.tree is None:
             return []
 
         diags: list[Diagnostic] = []

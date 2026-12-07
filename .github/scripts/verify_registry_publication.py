@@ -238,8 +238,7 @@ def _pypi_provenance_matches(provenance: dict[str, JsonValue], artifact: Path, s
         for bundle in bundles:
             if not isinstance(bundle, dict):
                 continue
-            publisher = bundle.get("publisher")
-            if publisher == {
+            if bundle.get("publisher") == {
                 "environment": environment,
                 "kind": "GitHub",
                 "repository": REPOSITORY,
@@ -526,8 +525,7 @@ def _npm_artifact(tarball: Path, identity: PackageIdentity) -> NpmArtifact:
 
 
 def _verify_npm_provenance(artifact: NpmArtifact, *, commit: str, environment: str) -> None:
-    document = _json(artifact.attestation_url)
-    entries = document.get("attestations")
+    entries = _json(artifact.attestation_url).get("attestations")
     commits = (
         (
             _npm_provenance_commit(

@@ -20,6 +20,19 @@ _BEHAVIOR = (
     "    async def evaluate(self):\n"
     "        return await self.client.send(self.settings)\n"
 )
+_LEASE = (
+    "import asyncio\n"
+    "from typing_extensions import final\n"
+    "@final\n"
+    "class Lease:\n"
+    "    def __init__(self, event):\n"
+    "        self._lost = asyncio.Event()\n"
+    "    def healthy(self): ...\n"
+    "    def invalidate(self): ...\n"
+)
+_LEASE_PROTOCOL = (
+    "from typing import Protocol as Port\nclass Heartbeat(Port):\n    def __call__(self, lease: Lease) -> None: ...\n"
+)
 
 
 def test_documented_examples() -> None:
@@ -40,6 +53,35 @@ def test_annotated_collaborator_and_lifecycle_assignments_need_a_contract() -> N
         "self.client = client", "self.client: AsyncClient = client"
     ).replace("self.cancelled = False", "self.cancelled: bool = False")
     assert len(PreferExplicitClassContract().check(Path("app/runner.py"), source)) == 1
+
+
+@pytest.mark.parametrize(
+    ("source", "expected_count"),
+    [
+        (_LEASE + _LEASE_PROTOCOL, 1),
+        (
+            _LEASE + "import abc as contracts\n"
+            "from contextlib import AbstractAsyncContextManager\n"
+            "class LockStore(contracts.ABC):\n"
+            "    @contracts.abstractmethod\n"
+            "    def hold(self) -> AbstractAsyncContextManager[Lease | None]: ...\n",
+            1,
+        ),
+        (_LEASE + "def heartbeat(lease: Lease) -> None: ...\n", 0),
+        (_LEASE.replace("    def invalidate(self): ...\n", "") + _LEASE_PROTOCOL, 0),
+        (_LEASE.replace("asyncio.Event()", "event") + _LEASE_PROTOCOL, 0),
+        ("from abc import ABC\n" + _LEASE.replace("class Lease:", "class Lease(ABC):") + _LEASE_PROTOCOL, 0),
+    ],
+    ids=["protocol-parameter", "abstract-return", "concrete-signature", "one-operation", "parameter-only", "abc-base"],
+)
+def test_same_module_contract_names_stateful_class(source: str, expected_count: int) -> None:
+    findings = PreferExplicitClassContract().check(Path("app/runner.py"), source)
+    assert [finding.message for finding in findings] == [
+        (
+            "This stateful class is named by a contract in this module; declare a focused ABC or Protocol "
+            "for it and type the contract against that. Marking it final does not help: the contract already exposes it."
+        )
+    ] * expected_count
 
 
 @pytest.mark.parametrize(

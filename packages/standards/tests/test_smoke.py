@@ -255,14 +255,22 @@ def test_sarj_rule_complements_ruff_dunder_all_validation(config: Path) -> None:
     )
 
 
-def test_ruff_rejects_quoted_type_checking_union_annotations(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("imports", "header"),
+    [
+        pytest.param("", "class Context:\n", id="plain-class"),
+        pytest.param(
+            "from dataclasses import dataclass\n", "@dataclass(frozen=True)\nclass Context:\n", id="dataclass"
+        ),
+        pytest.param("from typing import NamedTuple\n", "class Context(NamedTuple):\n", id="named-tuple"),
+    ],
+)
+def test_ruff_rejects_quoted_type_checking_union_annotations(tmp_path: Path, imports: str, header: str) -> None:
     source = tmp_path / "context.py"
     source.write_text(
-        "from typing import TYPE_CHECKING\n\n"
+        imports + "from typing import TYPE_CHECKING\n\n"
         "if TYPE_CHECKING:\n"
-        "    from example import BatchId, ScenarioId\n\n\n"
-        "class Context:\n"
-        '    agent_id: "ScenarioId | None"\n'
+        "    from example import BatchId, ScenarioId\n\n\n" + header + '    agent_id: "ScenarioId | None"\n'
         '    batch_id: "BatchId | None" = None\n',
         encoding="utf-8",
     )

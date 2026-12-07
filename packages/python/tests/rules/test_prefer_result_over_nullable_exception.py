@@ -42,7 +42,7 @@ _ERRORS = "class BaseError(Exception):\n    pass\nclass ParsingError(BaseError):
 def test_reports_nullable_exception_returns(source: str) -> None:
     findings = _check(source)
 
-    assert [item.severity for item in findings] == [Severity.WARNING]
+    assert [item.severity for item in findings] == [Severity.ERROR]
     assert "Success[T] | Failure[E]" in findings[0].message
 
 

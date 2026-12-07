@@ -58,8 +58,7 @@ def _is_files_table(table: str) -> bool:
 
 
 def _created_columns(masked: str, open_index: int) -> set[str] | None:
-    close = matching_paren(masked, open_index)
-    if close is None:
+    if (close := matching_paren(masked, open_index)) is None:
         return None
     names: set[str] = set()
     for item in split_commas(masked[open_index + 1 : close]):

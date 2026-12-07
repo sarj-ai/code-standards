@@ -40,7 +40,7 @@ class NoTestComments(Rule):
     id = "no-test-comments"
     code = "SARJ551"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Express test behavior in names and assertions instead of ordinary comments.",
         rationale="Test prose can drift from the setup and assertion it describes; executable contracts keep the explanation checked.",
         remediation="Remove the comment, clarify the test or helper name, or express the invariant with an assertion. Preserve legal notices and required tool directives.",
@@ -50,7 +50,7 @@ class NoTestComments(Rule):
             "Checks real comment tokens in recognized test and test-support paths, including inline comments; string contents and docstrings are outside this policy.",
             "Ambiguous test-like filenames require collected test declarations; test and test-support directories and conftest own their source independently of declarations.",
             "Generated files, malformed source, legal notices, shebangs, encoding declarations and tool directives are excluded. Existing comment rules retain their own diagnostic ownership.",
-            "This is an explicitly requested style policy, released as a warning. Safe fixes reuse the existing ordered-narration proof only when every line in the complete standalone paragraph is an unsuppressed finding owned by this rule and exactly repeats its corresponding flat zero-argument action or the closed accumulation shape. Every removed comment retains its blank line; all other rationale remains manual.",
+            "This is an explicitly requested style policy, enforced as an error. Safe fixes reuse the existing ordered-narration proof only when every line in the complete standalone paragraph is an unsuppressed finding owned by this rule and exactly repeats its corresponding flat zero-argument action or the closed accumulation shape. Every removed comment retains its blank line; all other rationale remains manual.",
         ),
         examples=(
             RuleExample(
@@ -148,7 +148,7 @@ class NoTestComments(Rule):
                 col=comment.col,
                 code=self.code,
                 message="Move this test comment's meaning into a test name, helper or assertion.",
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
             )
             for comment in comments
             if comment.body.strip()
