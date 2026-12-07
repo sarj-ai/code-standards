@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "6538d14fc2171fd5218cabe62490c968b8ec150cef8d98d8616508a60c2d5491",
-  "cliSha256": "eb046ca6e81fa980c7a30edd6977c92df69336fb4c0c1de4dafa941fe51ecaab",
+  "catalogSha256": "7dbb7299fcdfdd563ad9e248148c9e187c8c15f3b0364ee753821abafbbd3a40",
+  "cliSha256": "9e1efa00b2de64b0262fc2df7262a8f4027573f00e1011110ab2eaef71b61fd2",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -14232,6 +14232,21 @@
           "title": "Operation with an explicit OpenAPI contract"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "api.py",
+              "source": "from fastapi import APIRouter, HTTPException, Request\nfrom pydantic import BaseModel\n\n\nclass OnboardingScenarioResponse(BaseModel):\n    scenario_id: str | None\n\n\nrouter = APIRouter()\n\n\n@router.get(\n    \"/onboarding-scenario\",\n    status_code=200,\n    response_model=OnboardingScenarioResponse,\n    responses={400: {\"description\": \"No home organization\"}},\n)\nasync def get_onboarding_scenario_id(request: Request) -> OnboardingScenarioResponse:\n    if not getattr(request.state, \"home_organization_id\", None):\n        raise HTTPException(status_code=400, detail=\"No organization\")\n    return OnboardingScenarioResponse(scenario_id=None)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "api.py",
+          "id": "documented-raised-status",
+          "outcome": "accept",
+          "scenarioId": "raised-status",
+          "title": "Onboarding operation documents its 400 response"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -14320,6 +14335,21 @@
           "outcome": "reject",
           "scenarioId": "unannotated-record",
           "title": "Unnamed record leaves the response schema implicit"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "api.py",
+              "source": "from fastapi import APIRouter, HTTPException, Request\nfrom pydantic import BaseModel\n\n\nclass OnboardingScenarioResponse(BaseModel):\n    scenario_id: str | None\n\n\nrouter = APIRouter()\n\n\n@router.get(\n    \"/onboarding-scenario\",\n    status_code=200,\n    response_model=OnboardingScenarioResponse,\n)\nasync def get_onboarding_scenario_id(request: Request) -> OnboardingScenarioResponse:\n    if not getattr(request.state, \"home_organization_id\", None):\n        raise HTTPException(status_code=400, detail=\"No organization\")\n    return OnboardingScenarioResponse(scenario_id=None)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "api.py",
+          "id": "undocumented-raised-status",
+          "outcome": "reject",
+          "scenarioId": "raised-status",
+          "title": "Onboarding operation raises an undocumented 400"
         },
         {
           "expectedCount": 0,
