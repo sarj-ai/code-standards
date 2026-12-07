@@ -12,7 +12,9 @@ def parse_json(text: str) -> object:
         raise ValueError(message) from error
 
 
-def _unique_pairs[T](pairs: list[tuple[str, T]]) -> dict[str, T]:
+def _unique_pairs[T](  # sarj-noqa: SARJ760 -- sarj-python-lint cannot depend on code-standards.
+    pairs: list[tuple[str, T]],
+) -> dict[str, T]:
     result: dict[str, T] = {}
     for key, value in pairs:
         if key in result:

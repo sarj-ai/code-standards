@@ -32,22 +32,17 @@ type _ResolutionKey = tuple[Path, str | None, int]
 class _WorkerState:
     rules: list[Rule]
     session: AnalysisSession
-    resolutions: frozenset[_ResolutionKey] = frozenset()
-    modules: frozenset[Path] = frozenset()
     needs_serial: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class FrozenResolutions:
     resolutions: tuple[tuple[_ResolutionKey, Path | None], ...]
-    modules: frozenset[Path]
 
 
 @dataclass(frozen=True, slots=True)
 class _FileResult:
     diagnostics: list[Diagnostic]
-    resolutions: frozenset[_ResolutionKey]
-    modules: frozenset[Path]
     needs_serial: bool = False
 
 
@@ -73,7 +68,7 @@ def _initialize(
         session.nominal_project.restore_literal_dependencies(literal_dependencies)
     if frozen is not None:
         session.local_source.restore_resolutions(frozen.resolutions)
-    _state = _WorkerState(rules, session, resolutions=session.local_source.cache_keys().resolutions)
+    _state = _WorkerState(rules, session)
     try:
         with retained_allocations():
             _prepare_worker(_state, snapshot, source_inputs=source_inputs)
@@ -112,22 +107,19 @@ def _check_file(item: tuple[Path, str | None]) -> _FileResult:
         raise RuntimeError(msg)
     path, source = item
     if _state.needs_serial:
-        return _FileResult([], frozenset(), frozenset(), needs_serial=True)
+        return _FileResult([], needs_serial=True)
     try:
         if source is None:
             source = _selected_worker_source(_state.session, path)
         diagnostics = check_source(_state.rules, path, source, session=_state.session)
     except NeedsSerialSourceError:
         _state.needs_serial = True
-        return _FileResult([], frozenset(), frozenset(), needs_serial=True)
+        return _FileResult([], needs_serial=True)
     project = _state.session.project
     if project is not None and not project.value_origins_complete:
         _state.needs_serial = True
-        return _FileResult([], frozenset(), frozenset(), needs_serial=True)
-    keys = _state.session.local_source.cache_keys()
-    result = _FileResult(diagnostics, keys.resolutions - _state.resolutions, keys.modules - _state.modules)
-    _state.resolutions, _state.modules = keys.resolutions, keys.modules
-    return result
+        return _FileResult([], needs_serial=True)
+    return _FileResult(diagnostics)
 
 
 def _selected_worker_source(session: AnalysisSession, path: Path) -> str:
@@ -170,8 +162,6 @@ def check_parallel(
         ),
     )
     diagnostics: list[Diagnostic] = []
-    resolutions: set[_ResolutionKey] = set()
-    modules: set[Path] = set() if frozen is None else set(frozen.modules)
     needs_serial = False
     try:
         items = (
@@ -188,17 +178,9 @@ def check_parallel(
         for result in pool.map(_check_file, items, chunksize=1, buffersize=workers * _BUFFERED_ITEMS_PER_WORKER):
             if needs_serial:
                 continue
-            resolutions.update(result.resolutions)
-            modules.update(result.modules)
-            if (
-                result.needs_serial
-                or len(resolutions) >= LOCAL_SOURCE_CACHE_LIMIT
-                or len(modules) >= LOCAL_SOURCE_CACHE_LIMIT
-            ):
+            if result.needs_serial:
                 needs_serial = True
                 diagnostics.clear()
-                resolutions.clear()
-                modules.clear()
                 continue
             diagnostics.extend(result.diagnostics)
         return None if needs_serial else diagnostics

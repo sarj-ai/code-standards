@@ -18,6 +18,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics
+from sarj_python_lint.rules._ast_names import empty_literal_iterable as _empty
 from sarj_python_lint.rules._store_writes import depends_on_target, discarded_call, known_single_iteration, sql_query
 from sarj_python_lint.rules.no_psycopg_execution_outside_injected_owner import psycopg_execution_calls
 
@@ -214,16 +215,6 @@ def _at_most_once(generators: list[ast.comprehension]) -> bool:
     return any(_empty(item.iter) for item in generators) or all(
         known_single_iteration(item.iter) for item in generators
     )
-
-
-def _empty(iterable: ast.expr) -> bool:
-    match iterable:
-        case ast.List(elts=[]) | ast.Tuple(elts=[]) | ast.Set(elts=[]) | ast.Dict(keys=[]):
-            return True
-        case ast.Constant(value=str() | bytes() as value):
-            return not value
-        case _:
-            return False
 
 
 def _cursor_uses_are_batch_safe(

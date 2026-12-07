@@ -48,7 +48,12 @@ from sarj_standards.libs.rules.contracts import (
     RuleCategory,
     RuleExample,
 )
-from sarj_standards.libs.yaml_boundary import mapping_items, parse_yaml_documents, sequence_items
+from sarj_standards.libs.yaml_boundary import (
+    mapping_items,
+    parse_yaml_documents,
+    scalar_text as _scalar_value,
+    sequence_items,
+)
 
 
 _SHELL_COMMENT_HEADER_LINES = 12
@@ -1810,13 +1815,6 @@ def _mapping_value(node: Node | None, key: str) -> Node | None:
         (value for candidate, value in pairs if isinstance(candidate, ScalarNode) and _scalar_value(candidate) == key),
         None,
     )
-
-
-def _scalar_value(node: Node | None) -> str:
-    if not isinstance(node, ScalarNode):
-        return ""
-    value: object = node.value  # pyright: ignore[reportAny] -- PyYAML leaves node/token values and span attributes untyped; this parser checks their runtime classes.
-    return value if isinstance(value, str) else ""
 
 
 def _workflow_step_nodes(source: str) -> list[MappingNode]:

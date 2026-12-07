@@ -1,16 +1,12 @@
 /**
- * @fileoverview require-jwt-lifetime — Require an expiration claim or a maximum token age when returning a verified JWT.
- *
- * Port of the 18.x `require-jwt-lifetime` rule. The rule is untyped, so
- * the port covers all of it.
+ * @fileoverview require-jwt-lifetime — Require a lifetime when verifying a JWT.
  */
 
 import { defineRule, type ESTree, type Node } from "../types.js";
-import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { writtenMember } from "../utils/stable-value-binding.js";
-import { findVariable, getPropertyName } from "../utils/static-string.js";
+import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
 
 const NAME = "require-jwt-lifetime";
 
@@ -24,20 +20,13 @@ export default defineRule({
   meta: {
     type: "problem",
     docs: {
-      description: "Require an expiration claim or a maximum token age when returning a verified JWT.",
+      description: "Require an expiration claim or a maximum token age when verifying a JWT.",
       url: docsUrl(NAME),
     },
     schema: [],
-    messages: { lifetime: "Require the JWT exp claim or set maxTokenAge before returning this verification result." },
+    messages: { lifetime: "Require the JWT exp claim or set maxTokenAge in the verification options." },
   },
   createOnce(context) {
-    function inspect(input: Node | null): void {
-      if (input === null) return;
-      let node = unwrapExpression(input);
-      if (node.type === "AwaitExpression") node = unwrapExpression(node.argument);
-      if (node.type !== "CallExpression" || !isVerifier(node.callee) || !missingLifetime(node.arguments[2])) return;
-      context.report({ node, messageId: "lifetime" });
-    }
     function isVerifier(node: Node): boolean {
       node = unwrapExpression(node);
       if (node.type === "Identifier") return isNamedVerifierImport(node);
@@ -58,47 +47,44 @@ export default defineRule({
     }
     function missingLifetime(options: ESTree.Argument | undefined): boolean {
       if (options === undefined) return true;
-      if (options.type !== "ObjectExpression" || options.properties.some(property => property.type !== "Property" || property.computed)) return false;
-      return !options.properties.some(property => property.type === "Property" && lifetimeProperty(property));
-    }
-    function lifetimeProperty(property: ESTree.ObjectProperty): boolean {
-      const name = property.key.type === "Identifier" ? property.key.name : property.key.type === "Literal" ? property.key.value : null;
-      if (name === "maxTokenAge") {
-        if (property.value.type !== "Literal") return true;
-        return typeof property.value.value === "number" && Number.isFinite(property.value.value) || typeof property.value.value === "string" && property.value.value.trim() !== "";
+      const value = unwrapExpression(options);
+      if (value.type !== "ObjectExpression") return false;
+      const properties = new Map<string, Node>();
+      for (const property of value.properties) {
+        if (property.type !== "Property" || property.kind !== "init" || property.method) return false;
+        const name = getPropertyName(property);
+        if (name === null || name === "__proto__") return false;
+        properties.set(name, unwrapExpression(property.value));
       }
-      if (name !== "requiredClaims") return false;
-      if (property.value.type !== "ArrayExpression" || property.value.elements.some(element => element?.type !== "Literal")) return true;
-      return property.value.elements.some(element => element?.type === "Literal" && element.value === "exp");
+      return !hasMaxAge(properties.get("maxTokenAge")) && !hasExpirationClaim(properties.get("requiredClaims"));
+    }
+    function hasMaxAge(value: Node | undefined): boolean {
+      if (value === undefined) return false;
+      const duration = staticString(value);
+      if (duration !== null) return duration.trim() !== "";
+      if (value.type !== "Literal") return true;
+      return typeof value.value === "number" && Number.isFinite(value.value);
+    }
+    function hasExpirationClaim(value: Node | undefined): boolean {
+      if (value === undefined) return false;
+      if (value.type !== "ArrayExpression") return true;
+      return value.elements.some(element => {
+        if (element === null) return false;
+        const claim = unwrapExpression(element);
+        return claim.type !== "Literal" || claim.value === "exp";
+      });
     }
     return {
       before() {
-        if (isGeneratedFile({ filename: context.filename, cwd: context.cwd }, context.sourceCode.text) || isTestFile(context.filename)) return false;
-        return undefined;
+        const file = { filename: context.filename, cwd: context.cwd };
+        return !isGeneratedFile(file, context.sourceCode.text) && !isTestFile(file) &&
+          context.sourceCode.ast.body.some(isJoseValueImport);
       },
-      VariableDeclarator(node) {
-        const declaration = parentOf(node);
-        if (declaration?.type !== "VariableDeclaration" || declaration.kind !== "const" || node.id.type !== "ObjectPattern" || node.init === null) return;
-        const property = node.id.properties.find(property => property.type === "Property" && !property.computed && getPropertyName(property) === "payload");
-        if (property?.type !== "Property" || property.value.type !== "Identifier") return;
-        const init = unwrapExpression(node.init);
-        if (init.type !== "AwaitExpression") return;
-        const call = unwrapExpression(init.argument);
-        if (call.type !== "CallExpression" || !isVerifier(call.callee) || !missingLifetime(call.arguments[2])) return;
-        const local = property.value.name;
-        const payload = context.sourceCode.getDeclaredVariables(node).find(variable => variable.name === local);
-        const references = payload?.references.filter(reference => reference.init !== true) ?? [];
-        if (!references.some(reference => reference.isRead()) || !references.every(reference => {
-          const value = outerExpression(reference.identifier);
-          const member = parentOf(value);
-          if (member?.type !== "MemberExpression" || member.object !== value || writtenMember(member)) return false;
-          const name = getPropertyName(member);
-          return name !== null && name !== "exp" && name !== "iat" && name !== "nbf";
-        })) return;
-        context.report({ node: call, messageId: "lifetime" });
+      CallExpression(node) {
+        if (!isVerifier(node.callee) || node.arguments.slice(0, 3).some(argument => argument.type === "SpreadElement") ||
+          !missingLifetime(node.arguments[2])) return;
+        context.report({ node, messageId: "lifetime" });
       },
-      ReturnStatement(node) { inspect(node.argument); },
-      ArrowFunctionExpression(node) { if (node.expression) inspect(node.body); },
     };
   },
 });

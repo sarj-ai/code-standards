@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_SHARED_MUTABLE_ZOD_DEFAULT_DOCUMENTATION = {
-  "defaultLevel": "warning",
+  "defaultLevel": "error",
   "summary": "Return a fresh mutable value from each Zod default factory.",
   "rationale": "Zod 4 returns function defaults directly. A factory returning one captured mutable object lets one parsed result mutate defaults observed by later parses.",
   "remediation": "Allocate a fresh array, object or collection in the factory. Preserve any intended immutable shared values; do not blindly introduce a shallow clone for nested state.",

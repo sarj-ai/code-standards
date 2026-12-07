@@ -1,0 +1,113 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from sarj_rule_contracts.examples import verify_native_rule
+
+from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rule_base import Severity
+from sarj_python_lint.rules.no_optional_status_enum_field import NoOptionalStatusEnumField
+
+
+_PATH = Path("app/models.py")
+_HEAD = (
+    "from dataclasses import dataclass\nfrom enum import Enum, StrEnum\nfrom typing import Annotated, Optional\n"
+    "from pydantic import BaseModel, Field\nfrom pydantic_settings import BaseSettings\nfrom app.kinds import RunStatus\n"
+    "class Phase(StrEnum):\n    A = 'a'\nclass Mode(Enum):\n    A = 1\nclass Sub(Phase):\n    pass\n"
+)
+
+
+def _lines(source: str, path: Path = _PATH) -> list[int]:
+    return [issue.line for issue in NoOptionalStatusEnumField().check(path, source)]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param("class A(BaseModel):\n    status: Phase | None = None\n", id="pipe-none"),
+        pytest.param("class A(BaseModel):\n    status: Optional[Phase]\n", id="optional-required"),
+        pytest.param("class A(BaseModel):\n    status: Phase = None\n", id="default-none"),
+        pytest.param("class A(BaseModel):\n    state: Mode | None = None\n", id="state-name"),
+        pytest.param("class A(BaseModel):\n    status: 'Phase | None' = None\n", id="quoted"),
+        pytest.param("class A(BaseModel):\n    status: Annotated[Phase | None, Field()] = None\n", id="annotated"),
+        pytest.param("class A(BaseModel):\n    status: Phase | None = Field(default=None)\n", id="field-default"),
+        pytest.param("class A(BaseModel):\n    status: Sub | None = None\n", id="enum-subclass"),
+        pytest.param("class A(BaseModel):\n    status: RunStatus | None = None\n", id="imported-status-type"),
+        pytest.param("class A(BaseModel):\n    status: Optional[app.kinds.RunStatus] = None\n", id="attribute-type"),
+        pytest.param("@dataclass\nclass A:\n    status: Phase | None = None\n", id="dataclass"),
+        pytest.param("class A(BaseSettings):\n    status: Phase | None = None\n", id="settings"),
+    ],
+)
+def test_reports(body: str) -> None:
+    found = NoOptionalStatusEnumField().check(_PATH, _HEAD + body)
+    assert len(found) == 1
+    assert found[0].severity is Severity.WARNING
+    assert not found[0].fixes
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param("class A(BaseModel):\n    status: Phase\n", id="required"),
+        pytest.param("class A(BaseModel):\n    status: Phase = Phase.A\n", id="member-default"),
+        pytest.param("class A(BaseModel):\n    status: str | None = None\n", id="plain-string"),
+        pytest.param("class A(BaseModel):\n    status: Other | None = None\n", id="unknown-type"),
+        pytest.param("class A(BaseModel):\n    kind: Phase | None = None\n", id="other-name"),
+        pytest.param("class A(BaseModel):\n    call_status: Phase | None = None\n", id="prefixed-name"),
+        pytest.param("class RetryEvidence(BaseModel):\n    status: Phase | None = None\n", id="evidence-model"),
+        pytest.param("class A(BaseModel):\n    statuses: Phase | None = None\n", id="plural-name"),
+        pytest.param("class A(BaseModel):\n    _status: Phase | None = None\n", id="private"),
+        pytest.param("class A:\n    status: Phase | None = None\n", id="plain-class"),
+        pytest.param(
+            "class RunStatus:\n    pass\nclass A(BaseModel):\n    status: RunStatus | None = None\n",
+            id="local-non-enum",
+        ),
+        pytest.param("class UpdateA(BaseModel):\n    status: Phase | None = None\n", id="update-model"),
+        pytest.param("class CallFilter(BaseModel):\n    status: Phase | None = None\n", id="filter-model"),
+        pytest.param(
+            "class A(BaseModel):\n    status: Phase | None = None  # sarj-noqa: SARJ682 -- wire contract\n",
+            id="suppressed",
+        ),
+    ],
+)
+def test_near_misses(body: str) -> None:
+    assert not _lines(_HEAD + body)
+
+
+def test_deep_union_does_not_recurse() -> None:
+    members = " | ".join(["int"] * 3000)
+    assert not _lines(_HEAD + f"class A(BaseModel):\n    status: Phase | {members} | None = None\n")
+
+
+def test_tests_are_excluded() -> None:
+    assert not _lines(_HEAD + "class A(BaseModel):\n    status: Phase | None = None\n", Path("tests/test_models.py"))
+
+
+def test_documented_examples() -> None:
+    verify_native_rule(NoOptionalStatusEnumField, analyze)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(
+            "from app.kinds import AgentState\nclass A(BaseModel):\n    state: AgentState | None = None\n",
+            id="imported-state",
+        ),
+        pytest.param(
+            "FlowState = dict[str, int]\nclass A(BaseModel):\n    state: FlowState | None = None\n", id="dict-alias"
+        ),
+        pytest.param(
+            "FlowStatus = Literal['a']\nclass A(BaseModel):\n    status: FlowStatus | None = None\n", id="literal-alias"
+        ),
+        pytest.param("class PlayList(BaseModel):\n    status: Phase | None = None\n", id="list-word-is-partial"),
+    ],
+)
+def test_non_enum_names_and_list_models(body: str) -> None:
+    assert _lines("from typing import Literal\n" + _HEAD + body) == []
+
+
+@pytest.mark.parametrize("name", ["Playlist", "Listener", "Checklist"])
+def test_names_containing_list_letters_are_inspected(name: str) -> None:
+    assert _lines(_HEAD + f"class {name}(BaseModel):\n    status: Phase | None = None\n")

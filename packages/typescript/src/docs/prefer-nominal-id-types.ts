@@ -14,11 +14,32 @@ export const PREFER_NOMINAL_ID_TYPES_DOCUMENTATION = {
   autofix: "safe",
   limitations: [
     "Automatic fixes only copy two existing distinct exported string-brand parameter types from a sole public overload into its empty ordinary implementation. The complete module must contain only those two nongeneric brands and the overload/implementation pair; comments, imports, additional declarations, defaults/rest/optional parameters and all operational bodies remain manual.",
-    "Requires two distinct Id/Ids or _id/_ids parameter roles with the same proven string, number, or homogeneous array carrier. Plural names require array carriers. Scalars and arrays remain distinct; object fields, destructuring, tuples, inferred types and generic aliases are not checked.",
+    "The interchangeable-roles profile requires two distinct Id/Ids or _id/_ids parameter roles with the same proven string, number, or homogeneous array carrier. Plural names require array carriers. Scalars and arrays remain distinct; object fields, destructuring, tuples, inferred types and generic aliases are not checked.",
+    "A single raw ID parameter also qualifies in an interface or object type whose other fields or callables use the same role with a matching local brand. The brand must be a primitive intersected with a required unique-symbol field or the output of a proven local branded Zod schema.",
     "Resolves only scope-correct file-local transparent aliases, up to 16 levels. Intersections, imported types, ambiguous declarations and mixed branded/raw pairs are deliberately skipped.",
     "Generated files and request, trace, span, correlation, process, thread, timeout and interval identifiers are excluded. Raw wire object schemas are not callable boundaries; required external callable signatures need a local suppression. API and adapter paths are not blanket-excluded.",
   ],
   examples: [
+    {
+      id: "established-organization-id",
+      scenarioId: "shared-identifier-contract",
+      title: "Use the same identifier brand throughout the service contract",
+      outcome: "match",
+      files: [{ path: "src/organizations.ts", source: "type OrganizationId = string & { readonly organization: unique symbol }; interface Organizations { load: (organizationId: string) => void; update: (input: { organizationId: OrganizationId }) => void }" }],
+      focusPath: "src/organizations.ts",
+      expectedCount: 1,
+      public: true,
+    },
+    {
+      id: "reused-organization-id",
+      scenarioId: "shared-identifier-contract",
+      title: "Keep the same nominal role in both methods",
+      outcome: "no-match",
+      files: [{ path: "src/organizations.ts", source: "type OrganizationId = string & { readonly organization: unique symbol }; interface Organizations { load: (organizationId: OrganizationId) => void; update: (input: { organizationId: OrganizationId }) => void }" }],
+      focusPath: "src/organizations.ts",
+      expectedCount: 0,
+      public: true,
+    },
     {
       id: "safe-autofix",
       title: "Reuse the existing public overload's identifier brands",

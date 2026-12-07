@@ -55,8 +55,9 @@ class _Producer:
 
 @final
 class ProducerCorrelations:
-    def __init__(self, project: ProjectIndexSet) -> None:
+    def __init__(self, project: ProjectIndexSet, *, grouped: bool) -> None:
         self.project = project
+        self.grouped = grouped
         self._session = AnalysisSession()
         self._session.project = project
 
@@ -70,14 +71,47 @@ class ProducerCorrelations:
             if not context.suppressions.is_suppressed(model.lineno, code)
         ]
 
+    def group_diagnostics(self, context: PythonFileContext, code: str) -> list[Diagnostic]:
+        unit = self.project.unit(context.path)
+        if unit is None or unit.module is None or unit.source != context.source:
+            return []
+        return [
+            Diagnostic(context.path, model.lineno, model.col_offset + 1, code, message, severity=Severity.WARNING)
+            for model, message in self._groups.get(unit.module, ())
+            if not context.suppressions.is_suppressed(model.lineno, code)
+        ]
+
+    @cached_property
+    def _produced(self) -> list[tuple[SymbolRef, _Record, list[_Producer]]]:
+        records = self._records()
+        return [
+            (symbol, records[symbol], producers) for symbol, producers in self._producers(frozenset(records)).items()
+        ]
+
     @cached_property
     def _findings(self) -> dict[str, list[tuple[ast.ClassDef, str]]]:
-        records = self._records()
         findings: dict[str, list[tuple[ast.ClassDef, str]]] = {}
-        for symbol, producers in self._producers(frozenset(records)).items():
-            record = records[symbol]
+        for symbol, record, producers in self._produced:
             if (message := _message(record, producers)) is not None:
                 findings.setdefault(symbol.module, []).append((record.model, message))
+        return findings
+
+    @cached_property
+    def _groups(self) -> dict[str, list[tuple[ast.ClassDef, str]]]:
+        findings: dict[str, list[tuple[ast.ClassDef, str]]] = {}
+        for symbol, record, producers in self._produced:
+            for group in _guarded_groups(record, producers):
+                fields = ", ".join(f"`{field}`" for field in group)
+                findings.setdefault(symbol.module, []).append(
+                    (
+                        record.model,
+                        (
+                            f"Every constructor of `{record.model.name}` sets {fields} together under one guard and "
+                            "leaves them None together otherwise; hold them in one optional nested model so a partial "
+                            "set cannot be built."
+                        ),
+                    )
+                )
         return findings
 
     def _records(self) -> dict[SymbolRef, _Record]:
@@ -100,7 +134,9 @@ class ProducerCorrelations:
         if not any(marker in context.symbol_source for marker in ("BaseModel", "TypedDict", "dataclass")):
             return
         typed_dict_hint = "TypedDict" in unit.source
-        models = [node for node in tree.body if _potential_record(node, typed_dict_hint=typed_dict_hint)]
+        models = [
+            node for node in tree.body if _potential_record(node, typed_dict_hint=typed_dict_hint or self.grouped)
+        ]
         if not models or model_namespace_hazards(context, escape_symbols=_MODEL_FIELDS | _MODEL_BASES):
             return
         facts = AnnotationOrigins(context)
@@ -132,14 +168,9 @@ class ProducerCorrelations:
             or nullable_outcome_field(model, fields, facts) is not None
         ):
             return None
-        typed_dict = bool(model.bases) and facts.context.module_imports.resolves(
-            model.bases[0], sources=TYPING_SOURCES, symbol="TypedDict"
-        )
-        payloads = tuple(
-            name
-            for name, field in fields.items()
-            if _nullable_payload(field, facts, required=required, typed_dict=typed_dict)
-        )
+        payloads = self._payloads(model, fields, facts, required=required)
+        if self.grouped:
+            return _Record(model, {}, payloads) if len(payloads) > 1 else None
         if not payloads:
             return None
         tags = {
@@ -148,6 +179,24 @@ class ProducerCorrelations:
             if (domain := self._domain(field.annotation, facts, unit)) is not None
         }
         return _Record(model, tags, payloads) if tags else None
+
+    def _payloads(
+        self, model: ast.ClassDef, fields: dict[str, ast.AnnAssign], facts: AnnotationOrigins, *, required: bool
+    ) -> tuple[str, ...]:
+        if self.grouped:
+            return tuple(
+                name
+                for name, field in fields.items()
+                if nullable_annotation(field.annotation, facts) and not _is_none(field.annotation)
+            )
+        typed_dict = bool(model.bases) and facts.context.module_imports.resolves(
+            model.bases[0], sources=TYPING_SOURCES, symbol="TypedDict"
+        )
+        return tuple(
+            name
+            for name, field in fields.items()
+            if _nullable_payload(field, facts, required=required, typed_dict=typed_dict)
+        )
 
     def _domain(self, annotation: ast.expr, facts: AnnotationOrigins, unit: SourceUnit) -> _Domain | None:
         resolved = facts.resolve_annotation(annotation)
@@ -486,6 +535,28 @@ def _literal_tag(value: ast.expr) -> str | None:
     ):
         return repr(-value.operand.value)
     return None
+
+
+def _guarded_groups(record: _Record, producers: list[_Producer]) -> list[tuple[str, ...]]:
+    groups: dict[tuple[str, ...], list[str]] = {}
+    for payload in record.payloads:
+        states = [_guard(producer.keywords.get(payload)) for producer in producers]
+        guards = tuple(state for state in states if state is not None)
+        if len(guards) == len(states) and any(guard != "absent" for guard in guards):
+            groups.setdefault(guards, []).append(payload)
+    return [tuple(fields) for fields in groups.values() if len(fields) > 1]
+
+
+def _guard(value: ast.expr | None) -> str | None:
+    match value:
+        case None | ast.Constant(value=None):
+            return "absent"
+        case ast.IfExp(test=test, body=body, orelse=ast.Constant(value=None)) if not _is_none(body):
+            return ast.dump(test)
+        case ast.IfExp(test=test, body=ast.Constant(value=None), orelse=other) if not _is_none(other):
+            return "not " + ast.dump(test)
+        case _:
+            return None
 
 
 def _message(record: _Record, producers: list[_Producer]) -> str | None:

@@ -48,7 +48,7 @@ class NoGatherFirstExceptionReraise(Rule):
     id = "no-gather-first-exception-reraise"
     code = "SARJ598"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Raise every gathered failure instead of only the first.",
         rationale=(
             "asyncio.gather(..., return_exceptions=True) waits for every operation and returns their failures as "
@@ -154,7 +154,7 @@ class NoGatherFirstExceptionReraise(Rule):
                             col=raised.col_offset + 1,
                             code=self.code,
                             message=_MESSAGE,
-                            severity=Severity.WARNING,
+                            severity=Severity.ERROR,
                         )
                     )
         return sorted(diagnostics, key=lambda item: (item.line, item.col))

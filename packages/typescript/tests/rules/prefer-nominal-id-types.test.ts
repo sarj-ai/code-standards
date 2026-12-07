@@ -385,3 +385,15 @@ RULE_TESTER.run("prefer-nominal-id-types", rule, {
     },
   ],
 });
+
+ruleTester().run("established-identifier-contract", rule, {
+  valid: [
+    "type UserId = string; interface Users { load: (userId: string) => void; update: (input: { userId: UserId }) => void }",
+    "type UserId = string & { readonly user: unique symbol }; interface Users { parse: (userId: string) => UserId }",
+    "type UserId = string & { readonly user: unique symbol }; interface Users { load: (userId: UserId) => void; update: (input: { userId: UserId }) => void }",
+  ],
+  invalid: [{
+    code: "type UserId = string & { readonly user: unique symbol }; interface Users { load: (userId: string) => void; update: (input: { userId: UserId }) => void }",
+    errors: [{ messageId: "useEstablishedId" }],
+  }],
+});

@@ -17,12 +17,13 @@ from sarj_python_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
     Severity,
-    is_suppressed,
 )
 from sarj_python_lint.rules._ast_index import comprehension_results, walk as walk_ast
 from sarj_python_lint.rules._ast_names import root_name as _root_name
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._paths import is_test_path
+from sarj_python_lint.rules._pytest import dunder_test_owner as _test_attribute_owner
+from sarj_python_lint.rules._suppression_comments import node_is_suppressed as _node_is_suppressed
 
 
 if TYPE_CHECKING:
@@ -533,27 +534,8 @@ def _module_test_opt_outs(tree: ast.Module) -> frozenset[str]:
     return frozenset(names)
 
 
-def _test_attribute_owner(node: ast.expr) -> str | None:
-    if isinstance(node, ast.Attribute) and node.attr == "__test__" and isinstance(node.value, ast.Name):
-        return node.value.id
-    return None
-
-
 def _literal_true(node: ast.expr | None) -> bool:
     return isinstance(node, ast.Constant) and node.value is True
-
-
-def _node_is_suppressed(source_lines: list[str], node: ast.AST, code: str) -> bool:
-    start = getattr(  # sarj-noqa: SARJ557 -- Generic AST markers may omit optional suppression-range source locations.
-        node, "lineno", 0
-    )
-    end = (
-        getattr(  # sarj-noqa: SARJ557 -- Generic AST markers may omit optional suppression-range source locations.
-            node, "end_lineno", None
-        )
-        or start
-    )
-    return any(is_suppressed(source_lines, line, code) for line in range(start, end + 1))
 
 
 class FunctionAnalyzer(ast.NodeVisitor):

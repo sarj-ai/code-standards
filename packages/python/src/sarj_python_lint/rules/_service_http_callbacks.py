@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from sarj_python_lint.rules._ast_index import children, walk
+from sarj_python_lint.rules._ast_names import self_field as _returned_field
 from sarj_python_lint.rules._imports import ImportIndex
 
 
@@ -384,16 +385,6 @@ def _native_constructor(expression: ast.expr | None, context: PythonFileContext)
         and _stable_constructor(expression, context)
         and context.imports.resolved_qualified_name(expression.func) in _NATIVE_CLIENTS
     )
-
-
-def _returned_field(expression: ast.expr | None) -> str | None:
-    if (
-        isinstance(expression, ast.Attribute)
-        and isinstance(expression.value, ast.Name)
-        and expression.value.id == "self"
-    ):
-        return expression.attr
-    return None
 
 
 def _function_owner(node: ast.AST, context: PythonFileContext) -> ast.AST | None:

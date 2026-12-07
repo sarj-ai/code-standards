@@ -11,6 +11,27 @@ const reply = (body: string, status = "500"): string => `return Response.json(${
 const action = (body: string, prefix = '"use server";'): string => `${prefix}\nexport async function save(){try{await persist();}catch(error){${body}}}`;
 const MESSAGE_HELPER = 'const errorMessage = (error: unknown) => error instanceof Error ? error.message : "Unknown error";';
 
+const honoHandler = (body: string, receiver = "app"): string =>
+  `import { Hono as Router } from 'hono'; const app = new Router(); ${receiver}.get('/items', (c) => { try { work(); } catch (error) { ${body} } });`;
+
+RULE_TESTER.run("no-exception-text-in-5xx-response HTTP adapters", rule, {
+  valid: [
+    { name: "Hono uses a stable public message", code: honoHandler("return c.json({message:'Unavailable'}, 503);") },
+    { name: "Hono client errors may have public detail", code: honoHandler("return c.json({message:error.message}, 409);") },
+    { name: "another router's context is unproven", code: honoHandler("return c.json({message:error.message}, 503);", "other") },
+    { name: "a local sanitizer shadows the global conversion", code: honoHandler("const String = publicMessage; return c.text(String(error), 503);") },
+    { name: "the constructor uses a client status", code: handler("return new Response(error.message, {status:400});") },
+    { name: "the constructor is shadowed", code: handler("return new Response(error.message, {status:500});", "const Response = PublicResponse;") },
+  ],
+  invalid: [
+    { name: "Hono inline handler returns caught detail", code: honoHandler("return c.json({message:error.message}, 503);") },
+    { name: "readonly OpenAPI router proves the inline context", code: "import { OpenAPIHono } from '@hono/zod-openapi'; class API { readonly routes: OpenAPIHono; constructor() { this.routes = new OpenAPIHono(); this.routes.openapi(route, (c) => { try { work(); } catch (error) { return c.text(String(error), 503); } }); } }" },
+    { name: "a Context annotation proves a helper's response boundary", code: "import type { Context as RequestContext } from 'hono'; function handle(ctx: RequestContext) { try { work(); } catch (error) { return ctx.body(error.stack, 500); } }" },
+    { name: "onError receives the thrown error and the context", code: "import { Hono } from 'hono'; const app = new Hono(); app.onError((error, ctx) => ctx.json({ message: error.message }, 500));" },
+    { name: "the Response constructor returns caught text", code: handler("return new Response(`Failed: ${error.message}`, {status:502});") },
+  ].map(entry => ({ ...entry, filename: PRODUCTION, errors: [{ messageId: "exceptionText" as const }] })),
+});
+
 RULE_TESTER.run("no-exception-text-in-5xx-response", rule, {
   valid: [
     { name: "escaping alias", code: handler("const e = error as { message?: string }; console.error('failed', e); " + reply("{error:e.message}")) },

@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_UNSIGNALED_POLL_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Await the event a test depends on instead of polling spy or mock state until a deadline.",
   rationale: "Polling a spy races the code under test against the poll deadline: under CI load the call lands after the deadline and the test fails, and a negated call assertion passes before the call can happen.",
   remediation: "Await the operation that makes the call, or have the test double resolve a promise when it is called and await that promise before asserting on the spy.",
