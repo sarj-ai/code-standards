@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "provenance": {
-    "bundleVersion": "9.273.0",
+    "bundleVersion": "9.274.0",
     "consumerBaseSha": "245c49b80106a00586a4fb690546ad66dd0833b5",
-    "catalogDigest": "7cb2d71435553ebc8a1b044bce304d25442e1eb5bdcf20bfa86588f75e4bbd17"
+    "catalogDigest": "78a3a2e573849f88dffa4d587ad3904ae810e073554f92ae075cfd8a6aaf74b3"
   },
   "diagnostics": [
     {

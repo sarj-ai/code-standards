@@ -366,7 +366,9 @@
       "prefer-timestamp-range-predicate",
       "prefer-uuidv7-default",
       "require-fk-index",
-      "require-fk-on-delete"
+      "require-fk-on-delete",
+      "require-org-column-on-child",
+      "require-org-composite-fk"
     ],
     "iac": [
       "canonical-terraform-declarations",
@@ -979,7 +981,9 @@
       "SARJ130",
       "SARJ132",
       "SARJ133",
-      "SARJ134"
+      "SARJ134",
+      "SARJ135",
+      "SARJ136"
     ],
     "iac": [
       "SARJ201",

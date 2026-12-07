@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "9eece39cd8a56437e8fe6d53b3a87d774f2b1cd0efcaefb34f5a9dfe540a6e0c",
-  "cliSha256": "d5ed308f84cb232ea8c0dd56bc8c365ba5e04176461e53cfb0de2ab79a544b03",
+  "catalogSha256": "5a9c672a23c7caf4a373cfdb1c1d0d32ae59d08ce28f650bb89d862280ba6f20",
+  "cliSha256": "bf7458f2f6fb057fbd315792af526a64bd1f8febfb7bcf9c08c2d3908841cbbd",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -31752,6 +31752,76 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Foreign key without a delete action"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "sql:require-org-column-on-child": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "migrations/001_notes.sql",
+              "source": "-- migrate:up\nCREATE TABLE note (\n  id UUID PRIMARY KEY,\n  organization_id UUID NOT NULL\n);\n\nCREATE TABLE note_tag (\n  organization_id UUID NOT NULL,\n  note_id UUID NOT NULL REFERENCES note (id),\n  tag TEXT NOT NULL\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/001_notes.sql",
+          "id": "child-with-organization",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "New table declares its own organization column"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "migrations/001_notes.sql",
+              "source": "-- migrate:up\nCREATE TABLE note (\n  id UUID PRIMARY KEY,\n  organization_id UUID NOT NULL\n);\n\nCREATE TABLE note_tag (\n  note_id UUID NOT NULL REFERENCES note (id),\n  tag TEXT NOT NULL\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/001_notes.sql",
+          "id": "child-without-organization",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "New table references an organization-scoped table but has no organization column"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "sql:require-org-composite-fk": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "migrations/001_templates.sql",
+              "source": "-- migrate:up\nCREATE TABLE template (\n  id UUID PRIMARY KEY,\n  organization_id UUID NOT NULL,\n  UNIQUE (organization_id, id)\n);\n\nCREATE TABLE template_default (\n  organization_id UUID NOT NULL,\n  template_id UUID NOT NULL,\n  FOREIGN KEY (organization_id, template_id) REFERENCES template (organization_id, id)\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/001_templates.sql",
+          "id": "composite-reference",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Child references the parent by organization and id"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "migrations/001_templates.sql",
+              "source": "-- migrate:up\nCREATE TABLE template (\n  id UUID PRIMARY KEY,\n  organization_id UUID NOT NULL,\n  UNIQUE (organization_id, id)\n);\n\nCREATE TABLE template_default (\n  organization_id UUID NOT NULL,\n  template_id UUID NOT NULL REFERENCES template (id)\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/001_templates.sql",
+          "id": "single-column-reference",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Child references an organization-scoped parent by id alone"
         }
       ],
       "optionsSchemaSource": null
