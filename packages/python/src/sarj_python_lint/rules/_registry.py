@@ -314,6 +314,7 @@ from sarj_python_lint.rules.prefer_named_literal_alias import PreferNamedLiteral
 from sarj_python_lint.rules.prefer_next_over_search_loop import PreferNextOverSearchLoop
 from sarj_python_lint.rules.prefer_nominal_mapping_keys import PreferNominalMappingKeys
 from sarj_python_lint.rules.prefer_optional_composite import PreferOptionalComposite
+from sarj_python_lint.rules.prefer_optional_field_group import PreferOptionalFieldGroup
 from sarj_python_lint.rules.prefer_outcome_variants import PreferOutcomeVariants
 from sarj_python_lint.rules.prefer_precise_object_contract import PreferPreciseObjectContract
 from sarj_python_lint.rules.prefer_pydantic_model_assertion import PreferPydanticModelAssertion
@@ -350,6 +351,7 @@ from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOr
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        PreferOptionalFieldGroup.id: PreferOptionalFieldGroup,
         NoCallRecordingDouble.id: NoCallRecordingDouble,
         NoNullableCollaborator.id: NoNullableCollaborator,
         NoUnimplementedTestDouble.id: NoUnimplementedTestDouble,

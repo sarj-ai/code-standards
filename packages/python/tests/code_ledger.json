@@ -423,5 +423,6 @@
   "SARJ643": "prefer-url-field-type",
   "SARJ644": "no-duplicate-type-alias",
   "SARJ645": "prefer-shared-nonempty-str",
-  "SARJ731": "escape-like-pattern-input"
+  "SARJ731": "escape-like-pattern-input",
+  "SARJ700": "prefer-optional-field-group"
 }

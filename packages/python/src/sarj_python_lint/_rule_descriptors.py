@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("prefer-optional-field-group"),
+        module="sarj_python_lint.rules.prefer_optional_field_group",
+        class_name="PreferOptionalFieldGroup",
+        code="SARJ700",
+        description="Group nullable fields that every constructor sets together into one optional nested model.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-call-recording-double"),
         module="sarj_python_lint.rules.no_call_recording_double",
         class_name="NoCallRecordingDouble",

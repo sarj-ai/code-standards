@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "provenance": {
-    "bundleVersion": "9.241.0",
-    "consumerBaseSha": "d5c8af59170f0e3db7648a0b0fa863cba4f41698",
-    "catalogDigest": "8a85358d91041aa33255f263d1863a0416a8cd29f72489c8628337afb535e391"
+    "bundleVersion": "9.243.0",
+    "consumerBaseSha": "b9b68533013c8637f69919104b76b3d6164c95c7",
+    "catalogDigest": "b35119dc30bf1b8c1b6f18296072136e4c2ded0789389757ac336eeb8095b3d3"
   },
   "diagnostics": [
     {
@@ -1981,13 +1981,6 @@
       "count": 2
     },
     {
-      "fingerprint": "3da4cb1f3d05605aa908c926ee6076c7edb4e24289cfbdb7cea369d17f395bb5",
-      "source": "sarj-python-lint",
-      "ruleId": "no-pydantic-validator-decorator",
-      "path": "packages/standards/src/sarj_standards/libs/adoption/manifest.py",
-      "count": 2
-    },
-    {
       "fingerprint": "9edaa37ca86435ac8c24fa175662416dda929cb0edd53e578786b6c3d46a6803",
       "source": "sarj-python-lint",
       "ruleId": "no-pydantic-validator-decorator",
@@ -1995,18 +1988,25 @@
       "count": 1
     },
     {
+      "fingerprint": "ad7a502388b1a44614431c45f9a105c52cc84c56c7790589532c27f0dd49eda2",
+      "source": "sarj-python-lint",
+      "ruleId": "no-pydantic-validator-decorator",
+      "path": "packages/standards/src/sarj_standards/libs/adoption/manifest.py",
+      "count": 2
+    },
+    {
       "fingerprint": "4179187f942c73f174d7bd506d7880746f5986cc9548cf49dbef94890c4ed208",
       "source": "sarj-python-lint",
       "ruleId": "no-pydantic-validator-decorator",
       "path": "packages/standards/src/sarj_standards/libs/catalogs/slack_automations.py",
-      "count": 23
+      "count": 6
     },
     {
       "fingerprint": "bba3ef89343df56edb136f0f06ed981cd44e168b06b8bd8480d3eaf8df6f524f",
       "source": "sarj-python-lint",
       "ruleId": "no-pydantic-validator-decorator",
       "path": "packages/standards/src/sarj_standards/libs/catalogs/slack_automations.py",
-      "count": 1
+      "count": 16
     },
     {
       "fingerprint": "f70d8699d4589f1d58350ef6c411974e83ac568819f0aab8bb87cf5096158809",
@@ -2014,6 +2014,13 @@
       "ruleId": "no-pydantic-validator-decorator",
       "path": "packages/standards/src/sarj_standards/libs/catalogs/slack_automations.py",
       "count": 1
+    },
+    {
+      "fingerprint": "fee7944c2c6a415dc4d80ecbc5a65689a267f00b5edab4062f415e35ce6da4a6",
+      "source": "sarj-python-lint",
+      "ruleId": "no-pydantic-validator-decorator",
+      "path": "packages/standards/src/sarj_standards/libs/catalogs/slack_automations.py",
+      "count": 2
     },
     {
       "fingerprint": "4e20e3f00830162e525bcec3f3b2f40e3e61a25d75ec1dc1d8687a3a77ea9e3d",
@@ -2030,7 +2037,7 @@
       "count": 1
     },
     {
-      "fingerprint": "b6de498ccdf0bfb3c57268c5c28287a09096392b12ab21482f38a4e11073e382",
+      "fingerprint": "67e674369bf60c7c20ceacda9b97d851b8832d4033b383389c1962e7d404588b",
       "source": "sarj-python-lint",
       "ruleId": "no-pydantic-validator-decorator",
       "path": "packages/standards/src/sarj_standards/libs/security/web.py",

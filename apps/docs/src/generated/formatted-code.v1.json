@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "88a8b1757fb46a8e9e3f1958fac51511cdbb07c78a04e3db4a907bf8e45b0c0e",
-  "cliSha256": "9ba5ffb569d65a5b4eb237e650e7847138c4b5cd22c904360ae4c7126c53452a",
+  "catalogSha256": "47e9750fe65f664d226e2cac6b2b741e2cb146e0226d17a6d479a61be46ef98c",
+  "cliSha256": "5d9d640917ccaaadf616e859b0a3390b345c1d0b9b09acb0c8ffe2f725c83d45",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -22584,6 +22584,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Review a usage value split across nullable fields"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-optional-field-group": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/usage.py",
+              "source": "from pydantic import BaseModel\n\n\nclass CallUsage(BaseModel):\n    llm_input_tokens: int\n    llm_fallback_input_tokens: int | None = None\n    llm_fallback_output_tokens: int | None = None\n\n\ndef measured_usage(\n    tokens: int, fallback: tuple[int, int], *, measured: bool\n) -> CallUsage:\n    return CallUsage(\n        llm_input_tokens=tokens,\n        llm_fallback_input_tokens=fallback[0] if measured else None,\n        llm_fallback_output_tokens=fallback[1] if measured else None,\n    )\n\n\ndef counts_only(tokens: int) -> CallUsage:\n    return CallUsage(llm_input_tokens=tokens)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/usage.py",
+          "id": "fields-set-under-one-guard",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Fallback token counts are set together only when measured"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/usage.py",
+              "source": "from pydantic import BaseModel\n\n\nclass FallbackTokens(BaseModel):\n    input_tokens: int\n    output_tokens: int\n\n\nclass CallUsage(BaseModel):\n    llm_input_tokens: int\n    llm_fallback: FallbackTokens | None = None\n\n\ndef measured_usage(\n    tokens: int, fallback: tuple[int, int], *, measured: bool\n) -> CallUsage:\n    tokens_used = FallbackTokens(input_tokens=fallback[0], output_tokens=fallback[1])\n    return CallUsage(\n        llm_input_tokens=tokens, llm_fallback=tokens_used if measured else None\n    )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/usage.py",
+          "id": "one-optional-nested-model",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "One optional nested model holds the fields that travel together"
         }
       ],
       "optionsSchemaSource": null
