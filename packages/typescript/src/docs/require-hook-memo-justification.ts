@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const REQUIRE_HOOK_MEMO_JUSTIFICATION_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Require an adjacent justification comment on useMemo and useCallback.",
   rationale:
     "Memoization adds dependency bookkeeping and the risk of a stale value, and it is usually unnecessary. Naming the measured cost or the reference-equality need next to the hook lets a reviewer judge it and lets the next reader remove it when the need goes away.",
