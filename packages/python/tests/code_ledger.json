@@ -437,5 +437,7 @@
   "SARJ783": "no-model-fields-set-merge",
   "SARJ784": "no-enum-value-bridge",
   "SARJ761": "prefer-zoneinfo-type",
-  "SARJ762": "no-model-dump-json-default"
+  "SARJ762": "no-model-dump-json-default",
+  "SARJ650": "no-task-spawn-in-constructor",
+  "SARJ651": "no-uninspected-speech-handle-await"
 }
