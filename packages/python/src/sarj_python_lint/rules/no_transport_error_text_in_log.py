@@ -156,8 +156,7 @@ def _catches_transport_error(node: ast.expr | None, imports: ImportIndex) -> boo
         case ast.Tuple(elts=elements):
             return any(_catches_transport_error(element, imports) for element in elements)
         case ast.Name() | ast.Attribute():
-            qualified = imports.resolved_qualified_name(node)
-            if qualified is None:
+            if (qualified := imports.resolved_qualified_name(node)) is None:
                 return False
             module, _, symbol = qualified.rpartition(".")
             return module.split(".", maxsplit=1)[0] in _HTTP_LIBRARIES and (
@@ -298,8 +297,7 @@ def _http_kind(node: ast.expr | None, imports: ImportIndex) -> str | None:
     target = inner.func if isinstance(inner, ast.Call) else inner
     if not isinstance(target, (ast.Name, ast.Attribute)):
         return None
-    qualified = imports.resolved_qualified_name(target)
-    if qualified is None:
+    if (qualified := imports.resolved_qualified_name(target)) is None:
         return None
     module, _, symbol = qualified.rpartition(".")
     if module.split(".", maxsplit=1)[0] not in _HTTP_LIBRARIES:
@@ -406,7 +404,6 @@ def _rooted_in(owner: ast.expr, error: str | None, bodies: frozenset[str]) -> bo
 
 
 def _renders_attribute(owner: ast.expr, attribute: str, error: str | None, bodies: frozenset[str]) -> bool:
-    root = _chain_root(owner)
-    if root is None:
+    if (root := _chain_root(owner)) is None:
         return False
     return (root == error and attribute in _ERROR_ATTRIBUTES) or (root in bodies and attribute in _BODY_ATTRIBUTES)
