@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "de443de9c3d2c4ef5125d0d33ab2fe537cec994bf5cb4a3049a150bcae34a603",
-  "cliSha256": "01f01185f7f53559682c29e83b239d65e86f144a21281088192d9e5edfba2097",
+  "catalogSha256": "e0ef2395cd08c2b18f3c173e6caf328f2dda9b3733fc6449003cf4613f0db32c",
+  "cliSha256": "f92ba000d7a2f7eb4b92760a64afb2fd5b27f2e0fd029fe3af3694022923a02b",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -92,27 +92,22 @@
     "iac:conditional-resource-presence": {
       "examples": [
         {
-          "expectedCount": 1,
+          "expectedCount": 0,
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"example_service\" \"this\" {\n  count = true ? 1 : 0\n}\n"
+              "source": "resource \"example_service\" \"this\" {\n  count = var.pool_size\n}\n"
             }
           ],
-          "fixedFiles": [
-            {
-              "path": "main.tf",
-              "source": "resource \"example_service\" \"this\" {\n  count = 1\n}\n"
-            }
-          ],
+          "fixedFiles": [],
           "focusPath": "main.tf",
-          "id": "literal-count",
-          "outcome": "reject",
-          "scenarioId": "literal-count",
-          "title": "Fold a literal gate while retaining indexed instances"
+          "id": "configurable-pool-size",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A pool size can be configured without a migration gate"
         },
         {
-          "expectedCount": 0,
+          "expectedCount": 1,
           "files": [
             {
               "path": "main.tf",
@@ -121,10 +116,45 @@
           ],
           "fixedFiles": [],
           "focusPath": "main.tf",
-          "id": "stable-count-addresses",
+          "id": "fixed-singleton-count",
+          "outcome": "reject",
+          "scenarioId": "fixed-count",
+          "title": "A fixed singleton needs an explicit address migration"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"example_service\" \"this\" {\n  count = true ? 2 : 0\n}\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "main.tf",
+              "source": "resource \"example_service\" \"this\" {\n  count = 2\n}\n"
+            }
+          ],
+          "focusPath": "main.tf",
+          "id": "literal-count",
+          "outcome": "reject",
+          "scenarioId": "literal-count",
+          "title": "Fold a literal gate for a fixed group of instances"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"example_service\" \"this\" {\n  count = 2\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "multiple-instances",
           "outcome": "accept",
           "scenarioId": "literal-count",
-          "title": "The count attribute preserves instance addresses"
+          "title": "Multiple instances use a count"
         },
         {
           "expectedCount": 0,
@@ -138,7 +168,7 @@
           "focusPath": "main.tf",
           "id": "stable-provisioning",
           "outcome": "accept",
-          "scenarioId": "primary",
+          "scenarioId": "fixed-count",
           "title": "The desired resource is declared directly"
         },
         {

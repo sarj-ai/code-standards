@@ -44,7 +44,6 @@ def test_warns_on_conditional_presence(attribute: str, expression: str) -> None:
     [
         ("count", "var.replicas"),
         ("count", "2"),
-        ("count", "0"),
         ("count", "var.enabled ? 1 : 2"),
         ("count", "var.enabled ? 0 : 0"),
         ("count", "length(var.targets)"),
@@ -62,6 +61,37 @@ def test_preserves_multiplicity_and_ordinary_selection(attribute: str, expressio
     source = f'resource "example_service" "this" {{\n  {attribute} = {expression}\n}}\n'
 
     assert ConditionalResourcePresence().check(Path("main.tf"), source) == []
+
+
+@pytest.mark.parametrize(
+    "header", ['resource "example_service" "this"', 'module "service"', 'data "example_service" "this"']
+)
+@pytest.mark.parametrize(("expression", "cardinality"), [("0", "zero"), ("1", "one"), ("(1.0e0)", "one")])
+def test_reports_fixed_counts_without_migrating_state(header: str, expression: str, cardinality: str) -> None:
+    source = f"{header} {{\n  count = {expression}\n}}\n"
+    path = Path("main.tf")
+    rule = ConditionalResourcePresence()
+
+    (finding,) = rule.check(path, source)
+
+    assert (finding.line, finding.col) == (2, 3)
+    assert f"always {cardinality}" in finding.message
+    assert fix_source(path, source, rule_ids=[rule.id]) == source
+
+
+def test_reports_a_fixed_count_in_json() -> None:
+    source = '{"resource": {"example_service": {"this": {"count": 1}}}}'
+    (finding,) = ConditionalResourcePresence().check(Path("main.tf.json"), source)
+
+    assert "always one" in finding.message
+
+
+def test_reports_a_fixed_count_at_the_local_alias_consumer() -> None:
+    source = 'locals { instances = 0 }\nresource "example_service" "this" { count = local.instances }\n'
+    (finding,) = ConditionalResourcePresence().check(Path("main.tf"), source)
+
+    assert finding.line == 2
+    assert "always zero" in finding.message
 
 
 @pytest.mark.parametrize("header", ['module "service"', 'ephemeral "example_service" "this"'])

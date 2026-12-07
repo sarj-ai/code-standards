@@ -55,7 +55,7 @@ def test_formatter_retains_ordinary_comments_and_literal_comment_markers(tmp_pat
 def test_source_observation_refuses_even_a_literal_gate_fix(tmp_path: Path, engine: str) -> None:
     path = tmp_path / "main.tf"
     source = (
-        'resource "terraform_data" "this" {\n  count = true ? 1 : 0\n}\n'
+        'resource "terraform_data" "this" {\n  count = true ? 2 : 0\n}\n'
         'locals { fingerprint = filesha256("${path.module}/main.tf") }\n'
     )
     path.write_text(source)

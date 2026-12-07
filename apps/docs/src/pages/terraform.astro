@@ -75,14 +75,17 @@ import { siteHref } from '../lib/site';
     SARJ220 reuses <code>Retire by:</code>, <code>Remove when:</code> and <code>Permanent:</code>
     description metadata. Dates, defaults and observed environment values cannot prove rollout
     readiness. Review supported configurations, rollback and count/index/key addresses before retiring
-    a flag. SARJ221's recommendations retain that distinction.
+    a flag. SARJ221 reports fixed zero and one counts. Remove a disabled declaration after
+    reviewing state and references. For a singleton, omit <code>count</code> and migrate existing
+    indexed instances with a reviewed <code>moved</code> block where applicable.
   </p>
   <h2>Automatic changes and review boundaries</h2>
   <p>
     Supported Core <code>check --fix</code>, <code>fix</code> and staged checks use the real fix pathway.
     Safe profiles cover existing lexical cruft fixes, empty ordinary comments, precisely redundant
-    unprotected assertions, closed homogeneous literal selections, and literal numeric count folding
-    that retains count and instance addresses. Nonempty rationale, legal notices and directives require
+    unprotected assertions, closed homogeneous literal selections, and literal count folding for
+    two or more instances. Those fixes retain count and instance addresses. Nonempty rationale,
+    legal notices and directives require
     review. Symbolic gates, input/output deletion, hardcoded binding replacement, JSON declaration
     movement and module extraction have no established safe automatic transformation.
     Core's native HCL formatter uses pinned Terraform on stdin within the same source transaction.
