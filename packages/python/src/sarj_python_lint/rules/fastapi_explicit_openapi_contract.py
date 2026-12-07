@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rule_base import DiagnosticSeverity
 
 
 class _FunctionParameter(NamedTuple):
@@ -58,6 +59,25 @@ _STATUS_CODE_DIGITS = 3
 _MIN_HTTP_STATUS = 100
 _MAX_HTTP_STATUS = 599
 _DOCUMENTATION_EXAMPLE_DIR_NAMES = frozenset({"docs_src"})
+_ONBOARDING_SCENARIO_EXAMPLE = """\
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel
+
+class OnboardingScenarioResponse(BaseModel):
+    scenario_id: str | None
+
+router = APIRouter()
+
+@router.get(
+    "/onboarding-scenario",
+    status_code=200,
+    response_model=OnboardingScenarioResponse,
+{responses})
+async def get_onboarding_scenario_id(request: Request) -> OnboardingScenarioResponse:
+    if not getattr(request.state, "home_organization_id", None):
+        raise HTTPException(status_code=400, detail="No organization")
+    return OnboardingScenarioResponse(scenario_id=None)
+"""
 _CONVERTER_PATTERNS = MappingProxyType(
     {
         "str": r"[^/]+",
@@ -74,13 +94,14 @@ class _Finding:
     node: ast.expr | ast.stmt | ast.arg
     message: str
     subject: DiagnosticSubject | None = None
+    severity: DiagnosticSeverity = Severity.WARNING
 
 
 class FastapiExplicitOpenapiContract(Rule):
     id: str = "fastapi-explicit-openapi-contract"
     code: str = "SARJ094"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Visible FastAPI operations pin locally reviewable metadata and avoid statically provable OpenAPI gaps.",
         rationale=(
             "FastAPI can infer valid schemas and default statuses. This stricter organizational policy pins locally "
@@ -107,6 +128,33 @@ class FastapiExplicitOpenapiContract(Rule):
             "Imported dependency aliases are followed only through unique, nonsymlinked relative or same-package modules inside the detected checkout; traversal is bounded and ambiguity remains diagnostic.",
         ),
         examples=(
+            RuleExample(
+                example_id="undocumented-raised-status",
+                title="Onboarding operation raises an undocumented 400",
+                outcome=ExampleOutcome.MATCH,
+                files=(ExampleFile.python("api.py", _ONBOARDING_SCENARIO_EXAMPLE.format(responses="")),),
+                focus_path=PurePosixPath("api.py"),
+                expected_count=1,
+                scenario="raised-status",
+                public=True,
+            ),
+            RuleExample(
+                example_id="documented-raised-status",
+                title="Onboarding operation documents its 400 response",
+                outcome=ExampleOutcome.NO_MATCH,
+                files=(
+                    ExampleFile.python(
+                        "api.py",
+                        _ONBOARDING_SCENARIO_EXAMPLE.format(
+                            responses='    responses={400: {"description": "No home organization"}},\n',
+                        ),
+                    ),
+                ),
+                focus_path=PurePosixPath("api.py"),
+                expected_count=0,
+                scenario="raised-status",
+                public=True,
+            ),
             RuleExample(
                 example_id="missing-operation-metadata",
                 title="Visible operation without an explicit success status",
@@ -289,7 +337,7 @@ class FastapiExplicitOpenapiContract(Rule):
                 col=finding.node.col_offset + 1,
                 code=self.code,
                 message=finding.message,
-                severity=Severity.WARNING,
+                severity=finding.severity,
                 subject=finding.subject,
             )
             for finding in sorted(
@@ -768,6 +816,7 @@ def _check_direct_responses(
                 _Finding(
                     route.decorator,
                     f"[responses] document directly raised status codes: {', '.join(map(str, missing))}.",
+                    severity=Severity.ERROR,
                 )
             )
     return findings

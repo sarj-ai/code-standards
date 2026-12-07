@@ -60,6 +60,10 @@ _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("require-pydantic-for-mapping-shape", "imported-parser-contract"): Severity.WARNING,
     ("require-pydantic-for-mapping-shape", "opaque-json-field-shape"): Severity.WARNING,
     ("require-pydantic-for-mapping-shape", "manual-mapping-shape"): Severity.WARNING,
+    ("fastapi-explicit-openapi-contract", "missing-operation-metadata"): Severity.WARNING,
+    ("fastapi-explicit-openapi-contract", "schema-erasing-response"): Severity.WARNING,
+    ("fastapi-explicit-openapi-contract", "unannotated-record-response"): Severity.WARNING,
+    ("fastapi-explicit-openapi-contract", "duplicate-operation-id"): Severity.WARNING,
 }
 
 _RENAMED_RULES = {

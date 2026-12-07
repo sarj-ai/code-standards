@@ -31,6 +31,9 @@ class SomeModel:
 
 
 def test_documented_examples() -> None:
+    documentation = NoEnumValueBridge.documentation
+    assert documentation is not None
+    assert documentation.default_level is Severity.ERROR
     verify_native_rule(NoEnumValueBridge, analyze)
 
 
@@ -43,8 +46,57 @@ def test_reports_typed_values_and_named_members_in_test_files() -> None:
     """)
     findings = NoEnumValueBridge().check(Path("tests/test_adapter.py"), source)
     assert len(findings) == 3
-    assert all(finding.severity is Severity.WARNING for finding in findings)
+    assert all(finding.severity is Severity.ERROR for finding in findings)
     assert all("Mapping[ClientCode, DomainCode] (SARJ600)" in finding.message for finding in findings)
+
+
+@pytest.mark.parametrize(
+    ("extra_source_member", "expected_lines"),
+    [('OTHER = "other"', [18]), ("OTHER = auto()", [15, 18])],
+)
+def test_subset_exemption_requires_complete_literal_values(extra_source_member: str, expected_lines: list[int]) -> None:
+    source = dedent(f"""\
+        from enum import StrEnum, auto
+
+        class Source(StrEnum):
+            SCHEDULED = "scheduled"
+            {extra_source_member}
+
+            @property
+            def is_scheduled(self) -> bool:
+                return self.value in Scheduled
+
+        class Scheduled(StrEnum):
+            WORKFLOW = "scheduled"
+
+        def project(name: Source) -> Scheduled:
+            return Scheduled(name.value)
+
+        def expand(kind: Scheduled) -> Source:
+            return Source(kind.value)
+    """)
+    findings = NoEnumValueBridge().check(_PATH, source)
+    assert [finding.line for finding in findings] == expected_lines
+
+
+@pytest.mark.parametrize(
+    ("path", "expected_lines"),
+    [
+        pytest.param(Path("tests/test_adapter.py"), [19, 20], id="test-module"),
+        pytest.param(_PATH, [18, 19, 20], id="production-module"),
+    ],
+)
+def test_only_the_expected_assert_operand_is_exempt(path: Path, expected_lines: list[int]) -> None:
+    source = _TYPES + dedent("""\
+
+
+        async def test_status(client: ClientCode, actual: DomainCode) -> None:
+            assert actual is DomainCode(client.value)
+            assert DomainCode(client.value) == actual
+            saved = DomainCode(client.value)
+            assert saved is actual
+    """)
+    assert sorted(finding.line for finding in NoEnumValueBridge().check(path, source)) == expected_lines
 
 
 @pytest.mark.parametrize(
