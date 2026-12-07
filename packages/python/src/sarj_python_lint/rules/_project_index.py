@@ -30,6 +30,7 @@ from sarj_python_lint.rules._ast_index import (
     share_module,
     walk as walk_ast,
 )
+from sarj_python_lint.rules._ast_names import unqualified_name as _tail
 from sarj_python_lint.rules._first_party import FirstPartyFacts, project_root
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._namespace_access import dynamic_namespace_access
@@ -1506,14 +1507,6 @@ def _is_type_checking_guard(node: ast.expr) -> bool:
         and node.value.id in {"typing", "typing_extensions"}
         and node.attr == "TYPE_CHECKING"
     )
-
-
-def _tail(node: ast.expr) -> str:
-    match node:
-        case ast.Name(id=name) | ast.Attribute(attr=name):
-            return name
-        case _:
-            return ""
 
 
 def _resolve(unit: SourceUnit, expression: ast.expr) -> SymbolRef | None:

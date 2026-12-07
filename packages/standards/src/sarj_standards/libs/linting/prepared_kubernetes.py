@@ -59,7 +59,7 @@ def _json_table(value: JsonValue, label: str) -> dict[str, JsonValue]:
     raise ValueError(msg)
 
 
-def _json_list(value: JsonValue, message: str) -> list[JsonValue]:
+def json_list(value: JsonValue, message: str) -> list[JsonValue]:
     if isinstance(value, list):
         return value
     raise ValueError(message)
@@ -368,7 +368,7 @@ def _native_reports(payload: str, spec: Mapping[str, object] | None) -> tuple[di
         if spec is not None and _windows(spec)
         else {*NATIVE_CHECKS, *((OMISSION_CHECK,) if spec is not None else ())}
     )
-    checks = _json_list(parsed.get("Checks"), "kube-linter did not account for its enabled checks")
+    checks = json_list(parsed.get("Checks"), "kube-linter did not account for its enabled checks")
     names = [_text(_json_table(check, "native enabled check"), "name") for check in checks]
     if len(names) != len(allowed) or set(names) != allowed:
         msg = "kube-linter enabled check set is incomplete or unexpected"

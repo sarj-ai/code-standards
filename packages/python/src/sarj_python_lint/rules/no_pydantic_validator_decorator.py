@@ -15,7 +15,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_names import dotted_parts
+from sarj_python_lint.rules._ast_names import dotted_parts, is_none as _is_none
 
 
 if TYPE_CHECKING:
@@ -336,14 +336,6 @@ def _orders_fields(node: ast.AST) -> bool:
     match node:
         case ast.Compare(left=left, ops=[op], comparators=[right]) if isinstance(op, _ORDERS):
             return _self_field(left) is not None and _self_field(right) is not None
-        case _:
-            return False
-
-
-def _is_none(node: ast.expr) -> bool:
-    match node:
-        case ast.Constant(value=None):
-            return True
         case _:
             return False
 

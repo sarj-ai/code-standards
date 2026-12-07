@@ -18,6 +18,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_names import root_node as _root
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._logging import LOG_METHODS
 from sarj_python_lint.rules._paths import is_test_path
@@ -629,12 +630,6 @@ def _positional_read(value: ast.expr, target: str) -> bool:
         and isinstance(node.slice.value, int)
         for node in ast.walk(value)
     )
-
-
-def _root(expression: ast.expr) -> ast.Name | None:
-    while isinstance(expression, ast.Attribute):
-        expression = expression.value
-    return expression if isinstance(expression, ast.Name) else None
 
 
 def _import_name(expression: ast.expr, index: ImportIndex) -> str | None:

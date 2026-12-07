@@ -15,7 +15,8 @@ from sarj_python_lint.rule_base import (
     RuleExample,
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
-from sarj_python_lint.rules._fastapi import FastapiIndex, Route, flat_name
+from sarj_python_lint.rules._ast_names import unqualified_name as flat_name
+from sarj_python_lint.rules._fastapi import FastapiIndex, Route
 from sarj_python_lint.rules._paths import is_test_path
 
 

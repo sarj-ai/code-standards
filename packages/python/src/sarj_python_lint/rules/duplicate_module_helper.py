@@ -132,7 +132,7 @@ class DuplicateModuleHelper(ProjectRule):
                     line=function.lineno,
                     col=function.col_offset + 1,
                     code=self.code,
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                     message=(
                         f"`{function.name}` repeats `{other.name}` at {other.path.name}:{other.line}; "
                         "keep one implementation and import it."
