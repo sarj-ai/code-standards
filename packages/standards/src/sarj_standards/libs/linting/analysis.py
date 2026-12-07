@@ -129,6 +129,12 @@ class _BaselineDiagnostic(Protocol):
 
 
 @runtime_checkable
+class _ScopedDiagnostic(Protocol):
+    @property
+    def end_line(self) -> int | None: ...
+
+
+@runtime_checkable
 class _FixDiagnostic(Protocol):
     @property
     def fixes(self) -> tuple[PythonFix, ...]: ...
@@ -625,11 +631,24 @@ def normalize_native(
         message=item.message,
         severity=_severity(item),
         source=source,
-        location=Location(relative_path, position=position),
+        location=_native_location(item, relative_path, position, document),
         help=help_text,
         tags=tags,
         fixes=_python_fixes(item, document, relative_path) if source == "sarj-python-lint" else (),
     )
+
+
+def _native_location(
+    item: _NativeDiagnostic,
+    path: str,
+    position: Position | None,
+    document: SourceDocument | PythonSourceDocument | None,
+) -> Location:
+    end_line = item.end_line if isinstance(item, _ScopedDiagnostic) else None
+    if end_line is None or position is None or document is None:
+        return Location(path, position=position)
+    end = document.point(line=end_line + 1, column=1)
+    return Location(path, position=position) if end is None else Location(path, region=Region(position, end))
 
 
 def _native_document(snapshot: SourceSnapshot, source: str) -> SourceDocument | PythonSourceDocument:

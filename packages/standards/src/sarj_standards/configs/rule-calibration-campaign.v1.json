@@ -100,7 +100,7 @@
       "ruleId": "no-duplicate-type-alias",
       "state": "pending",
       "evidence": "Platform python/ at dev 132ee92 has 356 module-level alias definitions with 16 structurally equal groups; 8 groups (17 definitions) also share a name. The rule reports the 9 later copies and all 9 are true duplicates (NonEmptyStr, Port, Mask, Milliseconds, ScenarioIdUUID, ScheduleConfigIdUUID, ReadOrganization, WriteOrganization). Differently named equal structures were not adopted because names such as GroupId and AccountId mark distinct domains.",
-      "outcome": "Ship SARJ644 at WARNING without autofix (new rules enter at warning by release policy; 9/9 supports promotion after a warning release): report a module-level alias equal in name and normalized structure to one in an earlier module of the project."
+      "outcome": "Shipped SARJ644 at WARNING in 9.239.1; promoted to ERROR without autofix (9/9 meets the error bar): report a module-level alias equal in name and normalized structure to one in an earlier module of the project."
     },
     {
       "task": "rule-audit/python/no-nonlocal-statement",
@@ -212,7 +212,7 @@
       "ruleId": "prefer-shared-nonempty-str",
       "state": "pending",
       "evidence": "Platform python/ at dev 132ee92 has 184 str fields with min_length=1, 71 with no other constraint. A first sample of 20 was 13/20: strip validators, identifiers and phone_number, which has its own validating type. After skipping other Annotated metadata, id names and names matching a project alias, the rule reports 46 and a fresh sample of 20 was 18/20 (a repr=False token that wants SecretStr and an email field).",
-      "outcome": "Ship SARJ645 at WARNING without autofix (new rules enter at warning by release policy; 18/20 supports promotion after a warning release). The message names a shared alias found by structure, or asks for one NonEmptyStr alias."
+      "outcome": "Shipped SARJ645 at WARNING in 9.239.1; promoted to ERROR without autofix (18/20 meets the error bar). The message names a shared alias found by structure, or asks for one NonEmptyStr alias."
     },
     {
       "task": "rule-audit/python/prefer-url-field-type",
@@ -220,7 +220,7 @@
       "ruleId": "prefer-url-field-type",
       "state": "pending",
       "evidence": "Platform python/ at dev 132ee92 has 119 str URL-named fields; 101 are on Pydantic models. Pydantic 2.14.4 accepts a Python str for HttpUrl under strict config, adds a trailing slash to bare hosts and returns a Url object. A random sample of 20 of the 91 findings was 18/20 true (a SIP uri and an OAuth redirect_url); redirect_url is now exempt with redirect_uri and DSN names.",
-      "outcome": "Ship SARJ643 at WARNING without autofix (new rules enter at warning by release policy; the 18/20 sample supports promotion after a warning release): report str model fields named url, uri, *_url or *_uri and recommend HttpUrl, AnyWebsocketUrl, AnyUrl or a project alias, or a NewType for relative paths."
+      "outcome": "Shipped SARJ643 at WARNING in 9.239.1; promoted to ERROR without autofix (18/20 meets the error bar): report str model fields named url, uri, *_url or *_uri and recommend HttpUrl, AnyWebsocketUrl, AnyUrl or a project alias, or a NewType for relative paths."
     },
     {
       "task": "rule-audit/python/require-hidden-settings-input",
