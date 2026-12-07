@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "a7319fde65b63d11e49fb9cc548951623a36a40087c4ffff59955ac7598f4571",
-  "cliSha256": "69fa4d6cde6bfe09cef2822c7006138874a9d4615f95aa3a44b4bfd86a089a74",
+  "catalogSha256": "abdfbd009dfaba6686960bc029aebdda5dbcb6181024c9d58f3409d7dc62853c",
+  "cliSha256": "340afba82a76de042779cb5284d038cb263ed9805d36d23ef38356d8753193ee",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -14434,6 +14434,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:http-exception-detail-is-code": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/tickets.py",
+              "source": "from enum import StrEnum\nfrom fastapi import HTTPException\n\n\nclass TicketError(StrEnum):\n    CLOSED = \"ticket_closed\"\n\n\nasync def read(ticket_id: str) -> None:\n    raise HTTPException(status_code=400, detail=TicketError.CLOSED)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/tickets.py",
+          "id": "enum-detail",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The detail is an enum code"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/tickets.py",
+              "source": "from fastapi import HTTPException\n\n\nasync def read(ticket_id: str) -> None:\n    raise HTTPException(status_code=400, detail=\"Ticket is closed\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/tickets.py",
+          "id": "human-detail",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The detail is a sentence"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:iac-source-coupled-test": {
       "examples": [
         {
@@ -15135,6 +15170,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "A named diagnostic retains the dependency boundary explanation"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-blob-bytes-response": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/documents.py",
+              "source": "from fastapi import APIRouter, Response\n\nrouter = APIRouter()\n\n\n@router.get(\"/documents/{document_id}/content\")\nasync def content(document_id: str) -> Response:\n    return Response(content=b\"\", media_type=\"application/pdf\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/documents.py",
+          "id": "route-returns-bytes",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A route returns a PDF through the API"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/documents.py",
+              "source": "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n\n@router.get(\"/documents/{document_id}/download-url\")\nasync def download_url(document_id: str) -> SignedUrl: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/documents.py",
+          "id": "route-returns-signed-url",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A route returns a signed download URL"
         }
       ],
       "optionsSchemaSource": null
@@ -17790,6 +17860,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-http-exception-not-found": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/tickets.py",
+              "source": "from fastapi import HTTPException\n\n\nasync def get_ticket(ticket_id: str) -> None:\n    raise HTTPException(status_code=404, detail=\"ticket_not_found\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/tickets.py",
+          "id": "inline-404",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A lookup raises HTTPException with status 404"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/tickets.py",
+              "source": "class TicketNotFoundError(NotFoundError): ...\n\n\nasync def get_ticket(ticket_id: str) -> None:\n    raise TicketNotFoundError(ticket_id)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/tickets.py",
+          "id": "not-found-subclass",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A lookup raises a not-found domain exception"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-impossible-pydantic-field-bounds": {
       "examples": [
         {
@@ -18390,6 +18495,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "The contract is implicit"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-method-contradicting-route": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/tickets.py",
+              "source": "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n\n@router.put(\"/tickets/{ticket_id}\")\nasync def replace_ticket(ticket_id: str) -> None: ...\n@router.delete(\"/tickets/{ticket_id}\")\nasync def delete_ticket(ticket_id: str) -> None: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/tickets.py",
+          "id": "consistent-method",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Handler names and paths agree with their methods"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/tickets.py",
+              "source": "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n\n@router.put(\"/tickets/create\")\nasync def save_ticket() -> None: ...\n@router.delete(\"/tickets/{ticket_id}\")\nasync def update_ticket(ticket_id: str) -> None: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/tickets.py",
+          "id": "contradicting-method",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A PUT create path and a DELETE handler that updates"
         }
       ],
       "optionsSchemaSource": null

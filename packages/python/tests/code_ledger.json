@@ -448,5 +448,10 @@
   "SARJ672": "no-wall-clock-in-event-identity",
   "SARJ660": "no-transport-error-text-in-log",
   "SARJ661": "no-credential-delete-on-any-error-status",
-  "SARJ662": "no-chained-logger-bind"
+  "SARJ662": "no-chained-logger-bind",
+  "SARJ690": "no-method-contradicting-route",
+  "SARJ691": "no-http-exception-not-found",
+  "SARJ692": "http-exception-detail-is-code",
+  "SARJ693": "require-schema-hidden-excluded-field",
+  "SARJ694": "no-blob-bytes-response"
 }

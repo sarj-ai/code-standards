@@ -21,6 +21,7 @@ from sarj_python_lint.rules.excessive_commentary import ExcessiveCommentary
 from sarj_python_lint.rules.fakes_in_shared_location import FakesInSharedLocation
 from sarj_python_lint.rules.fastapi_class_router_contract import FastapiClassRouterContract
 from sarj_python_lint.rules.fastapi_explicit_openapi_contract import FastapiExplicitOpenapiContract
+from sarj_python_lint.rules.http_exception_detail_is_code import HttpExceptionDetailIsCode
 from sarj_python_lint.rules.iac_source_coupled_test import IacSourceCoupledTest
 from sarj_python_lint.rules.invalid_pydantic_field_default import (
     InvalidPydanticFieldDefault,
@@ -37,6 +38,7 @@ from sarj_python_lint.rules.no_any_mapping_types import NoAnyMappingTypes
 from sarj_python_lint.rules.no_async_function_cache import NoAsyncFunctionCache
 from sarj_python_lint.rules.no_before_validator_input_mutation import NoBeforeValidatorInputMutation
 from sarj_python_lint.rules.no_blanket_suppression import NoBlanketSuppression
+from sarj_python_lint.rules.no_blob_bytes_response import NoBlobBytesResponse
 from sarj_python_lint.rules.no_broad_keyword_capture import NoBroadKeywordCapture
 from sarj_python_lint.rules.no_chained_logger_bind import NoChainedLoggerBind
 from sarj_python_lint.rules.no_comment_cruft import NoCommentCruft
@@ -70,12 +72,14 @@ from sarj_python_lint.rules.no_generic_single_export_module import NoGenericSing
 from sarj_python_lint.rules.no_hidden_constructor_fallback import (
     NoHiddenConstructorFallback,
 )
+from sarj_python_lint.rules.no_http_exception_not_found import NoHttpExceptionNotFound
 from sarj_python_lint.rules.no_injected_module_loader import NoInjectedModuleLoader
 from sarj_python_lint.rules.no_input_model_mutation import NoInputModelMutation
 from sarj_python_lint.rules.no_interpreter_source_arguments import NoInterpreterSourceArguments
 from sarj_python_lint.rules.no_invalid_argument_name_suppression import NoInvalidArgumentNameSuppression
 from sarj_python_lint.rules.no_loguru_exc_info import NoLoguruExcInfo
 from sarj_python_lint.rules.no_loguru_printf_format import NoLoguruPrintfFormat
+from sarj_python_lint.rules.no_method_contradicting_route import NoMethodContradictingRoute
 from sarj_python_lint.rules.no_mocked_pydantic_value_object import NoMockedPydanticValueObject
 from sarj_python_lint.rules.no_mutating_container_transform import NoMutatingContainerTransform
 from sarj_python_lint.rules.no_mutating_input_with_result import NoMutatingInputWithResult
@@ -374,6 +378,10 @@ from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOr
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoMethodContradictingRoute.id: NoMethodContradictingRoute,
+        NoHttpExceptionNotFound.id: NoHttpExceptionNotFound,
+        HttpExceptionDetailIsCode.id: HttpExceptionDetailIsCode,
+        NoBlobBytesResponse.id: NoBlobBytesResponse,
         NoTransportErrorTextInLog.id: NoTransportErrorTextInLog,
         NoCredentialDeleteOnAnyErrorStatus.id: NoCredentialDeleteOnAnyErrorStatus,
         NoChainedLoggerBind.id: NoChainedLoggerBind,
