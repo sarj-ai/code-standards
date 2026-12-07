@@ -998,6 +998,52 @@
           ],
           "summary": "re-record the diagnostic baseline after reviewed cleanup",
           "usage": "code-standards baseline update [-h] [--jobs JOBS] [--output OUTPUT] [--budget BUDGET] [--trust-repository-code] [--rule BASELINE_RULES ...] [FILES ...]"
+        },
+        {
+          "commands": [],
+          "name": "fix",
+          "options": [
+            {
+              "choices": [],
+              "kind": "option",
+              "metavar": null,
+              "names": [
+                "-h",
+                "--help"
+              ],
+              "repeatable": false,
+              "required": false,
+              "summary": "Show this message and exit."
+            },
+            {
+              "choices": [],
+              "kind": "option",
+              "metavar": "RULE",
+              "names": [
+                "--rule"
+              ],
+              "repeatable": false,
+              "required": true,
+              "summary": "qualified native rule selector"
+            },
+            {
+              "choices": [],
+              "kind": "positional",
+              "metavar": "FILES",
+              "names": [
+                "files"
+              ],
+              "repeatable": true,
+              "required": true,
+              "summary": "files or directories to fix"
+            }
+          ],
+          "path": [
+            "baseline",
+            "fix"
+          ],
+          "summary": "apply one native safe autofix and prune the resolved baseline findings",
+          "usage": "code-standards baseline fix [-h] --rule RULE FILES ..."
         }
       ],
       "name": "baseline",
@@ -1019,7 +1065,7 @@
         "baseline"
       ],
       "summary": "grandfather today's findings so only new ones fail",
-      "usage": "code-standards baseline [-h] {init,update}"
+      "usage": "code-standards baseline [-h] {init,update,fix}"
     },
     {
       "commands": [
@@ -3372,6 +3418,6 @@
   },
   "program": "code-standards",
   "schemaVersion": 1,
-  "summary": "Adopt, check, fix, diagnose, and update sarj-ai standards (v9.279.0).",
-  "version": "9.279.0"
+  "summary": "Adopt, check, fix, diagnose, and update sarj-ai standards (v9.280.0).",
+  "version": "9.280.0"
 }

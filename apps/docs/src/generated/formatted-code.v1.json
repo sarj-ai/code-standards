@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "catalogSha256": "4ca76cf5b942cdac55bb8a6a23f22722a3f5a0e9c263d094818d2f9722e44b20",
-  "cliSha256": "a22c013cc3383457954aaffc5bf89c72d5e8824bfef0277ddef64725f5eb5487",
+  "cliSha256": "517d5a6b5ba8a3a8db9b871178b5ceb529b987b8d25592c40ebb339d432ad11f",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -33598,9 +33598,10 @@
       "observe": "code-standards observe [-h] [--rule SELECTED_RULES ...] [--test-value] [--base BASE] [--format OUTPUT_FORMAT] [--output OUTPUT] [--trust-repository-code] [--max-annotations-per-level MAX_ANNOTATIONS_PER_LEVEL] [FILES ...]\n",
       "fix": "code-standards fix [-h] [--staged] [FILES ...]\n",
       "update": "code-standards update [-h] [--check] [--offline] [--to VERSION] [--no-install] [--preserve-baselines]\n",
-      "baseline": "code-standards baseline [-h] {init,update}\n",
+      "baseline": "code-standards baseline [-h] {init,update,fix}\n",
       "baseline/init": "code-standards baseline init [-h] [--jobs JOBS] [--output OUTPUT] [--trust-repository-code] [FILES ...]\n",
       "baseline/update": "code-standards baseline update [-h] [--jobs JOBS] [--output OUTPUT] [--budget BUDGET] [--trust-repository-code] [--rule BASELINE_RULES ...] [FILES ...]\n",
+      "baseline/fix": "code-standards baseline fix [-h] --rule RULE FILES ...\n",
       "ratchet": "code-standards ratchet [-h] {init,check,status,update}\n",
       "ratchet/init": "code-standards ratchet init [-h] [--baseline BASELINE] [--package PACKAGE ...] [--exclude-subtree EXCLUDE_SUBTREE ...]\n",
       "ratchet/check": "code-standards ratchet check [-h] [--baseline BASELINE] [--package PACKAGE ...] [--exclude-subtree EXCLUDE_SUBTREE ...]\n",

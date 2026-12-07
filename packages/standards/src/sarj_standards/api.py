@@ -380,7 +380,9 @@ class Standards:
         try:
             selection_policy = _selection_policy(self.root, adopted, normalized_mode)
             rule_selection = _rule_selection(rules)
-            selected = _analysis_inputs(self.root, paths, adopted=adopted, mode=normalized_mode)
+            selected = _analysis_inputs(
+                self.root, paths, adopted=adopted, mode=normalized_mode, rule_selection=rule_selection
+            )
         except (OSError, TypeError, ValueError) as exc:
             return _failed_analysis(self.root, "invalid-input", str(exc))
         try:
@@ -949,7 +951,12 @@ def _with_coverage(report: AnalysisReport, coverage: Sequence[CoverageNotice]) -
 
 
 def _analysis_inputs(
-    root: Path, paths: Sequence[str] | None, *, adopted: Manifest | None, mode: AnalysisMode
+    root: Path,
+    paths: Sequence[str] | None,
+    *,
+    adopted: Manifest | None,
+    mode: AnalysisMode,
+    rule_selection: RuleSelection | None,
 ) -> list[str]:
     if paths is not None:
         selected = _contained_paths(root, paths)
@@ -958,9 +965,11 @@ def _analysis_inputs(
     else:
         verify_paths = adopted.verify_paths if adopted is not None else (".",)
         selected = [str(root / path) for path in verify_paths]
-    return (
-        selected if mode in {AnalysisMode.RAW, AnalysisMode.OBSERVE} else _with_tracked_terraform_tests(root, selected)
-    )
+    if mode in {AnalysisMode.RAW, AnalysisMode.OBSERVE} or (
+        rule_selection is not None and rule_selection.engines.isdisjoint(_TERRAFORM_ENGINES)
+    ):
+        return selected
+    return _with_tracked_terraform_tests(root, selected)
 
 
 def _with_tracked_terraform_tests(root: Path, selected: list[str]) -> list[str]:
@@ -1253,6 +1262,9 @@ def _rule_selection(values: Sequence[str | RuleSelector] | None) -> RuleSelectio
     return RuleSelection(frozenset(selected))
 
 
+_TERRAFORM_ENGINES = frozenset({RuleEngine.IAC, RuleEngine.CHECKOV, RuleEngine.ZIZMOR})
+
+
 def _routed_for_selection(grouped: object, selected: RuleSelection | None) -> set[str]:
     from sarj_standards.libs.linting.runner import (  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.linting.runner only when this selected operation executes.
         GroupedPaths,
@@ -1267,9 +1279,7 @@ def _routed_for_selection(grouped: object, selected: RuleSelection | None) -> se
         routed.update(grouped.python)
     if RuleEngine.SQL in engines:
         routed.update(grouped.sql)
-    if RuleEngine.IAC in engines:
-        routed.update(grouped.iac)
-    if not engines.isdisjoint({RuleEngine.CHECKOV, RuleEngine.ZIZMOR}):
+    if not engines.isdisjoint(_TERRAFORM_ENGINES):
         routed.update(grouped.iac)
     if RuleEngine.TEXT in engines:
         routed.update(grouped.text)
