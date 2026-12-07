@@ -1430,3 +1430,66 @@ def test_unrelated_constructor_member_mutation_preserves_bulk_pair(mutation: str
         )
         == 1
     )
+
+
+SCOPED_CONTRACT = """
+import asyncio
+
+class ConnectorStore:
+    async def get(self, org_id: OrgId, connector_id: ConnectorId) -> Connector | None:
+        ...
+    async def get_many(self, org_id: OrgId, connector_ids: list[ConnectorId]) -> list[Connector]:
+        ...
+    async def upsert(self, org_id: OrgId, connector: ConnectorInput) -> Connector:
+        ...
+    async def upsert_many(self, org_id: OrgId, connectors: list[ConnectorInput]) -> list[Connector]:
+        ...
+"""
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "return await asyncio.gather(*(store.get(org_id, connector_id) for connector_id in ids))",
+        "for connector in ids:\n        await store.upsert(org_id=org_id, connector=connector)",
+    ],
+    ids=["read-fan-out", "serial-write"],
+)
+def test_flags_bulk_peer_sharing_the_singleton_context_parameter(body: str) -> None:
+    findings = _check(f"async def load(store: ConnectorStore, org_id: OrgId, ids):\n    {body}", SCOPED_CONTRACT)
+    assert len(findings) == 1
+
+
+@pytest.mark.parametrize(
+    ("body", "contract"),
+    [
+        ("(store.get(c.org_id, c.id) for c in ids)", SCOPED_CONTRACT),
+        ("(store.get(current_org(), connector_id) for connector_id in ids)", SCOPED_CONTRACT),
+        (
+            "(store.get(org_id, connector_id) for connector_id in ids)",
+            SCOPED_CONTRACT.replace("self, org_id: OrgId, connector_ids", "self, tenant: OrgId, connector_ids"),
+        ),
+        (
+            "(store.get(org_id, connector_id) for connector_id in ids)",
+            SCOPED_CONTRACT.replace(
+                "self, org_id: OrgId, connector_ids: list[ConnectorId]",
+                "self, connector_ids: list[ConnectorId], org_id: OrgId",
+            ),
+        ),
+        (
+            "(store.get(connector_id) for connector_id in ids)",
+            SCOPED_CONTRACT.replace(
+                "self, org_id: OrgId, connector_id: ConnectorId)", "self, connector_id: ConnectorId)"
+            ),
+        ),
+    ],
+    ids=["per-item-context", "computed-context", "renamed-context", "reordered-context", "context-only-on-bulk"],
+)
+def test_shared_context_must_match_and_stay_loop_invariant(body: str, contract: str) -> None:
+    assert (
+        _check(
+            f"async def load(store: ConnectorStore, org_id: OrgId, ids):\n    return await asyncio.gather(*{body})",
+            contract,
+        )
+        == []
+    )

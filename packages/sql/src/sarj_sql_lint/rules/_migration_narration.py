@@ -118,12 +118,12 @@ def _continues_group(source_lines: list[str], previous: SourceComment, current: 
         not current.block
         and not previous.block
         and current.line == previous.line + 1
-        and _is_standalone_comment(source_lines, previous)
-        and _is_standalone_comment(source_lines, current)
+        and is_standalone_comment(source_lines, previous)
+        and is_standalone_comment(source_lines, current)
     )
 
 
-def _is_standalone_comment(source_lines: list[str], comment: SourceComment) -> bool:
+def is_standalone_comment(source_lines: list[str], comment: SourceComment) -> bool:
     if comment.line < 1 or comment.line > len(source_lines):
         return False
     return not source_lines[comment.line - 1][: comment.column - 1].strip()

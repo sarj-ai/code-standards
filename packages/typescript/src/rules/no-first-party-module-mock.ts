@@ -1,17 +1,15 @@
 /**
  * @fileoverview no-first-party-module-mock — prefer explicit injection over ambient replacement of first-party modules.
  *
- * Port of the 18.x `no-first-party-module-mock` rule. Same algorithm;
- * options are read and the test-file and generated-file gates run in
- * `before()`. Oxlint merges `meta.defaultOptions` into the options.
  */
 
-import { defineRule, type ESTree } from "../types.js";
+import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { getPropertyName, staticString } from "../utils/static-string.js";
+import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
 import { importedTestMockNamespace, isUnshadowedTestMockGlobal } from "../utils/test-mock-provenance.js";
+import { testModuleIsFirstParty } from "./_test-module-is-first-party.js";
 
 const NAME = "no-first-party-module-mock";
 
@@ -19,18 +17,15 @@ type Options = readonly [{ additionalModulePrefixes?: readonly string[] }];
 
 const MOCK_METHODS: ReadonlySet<string> = new Set(["mock", "doMock", "unstable_mockModule"]);
 
-function isFirstParty(source: string, prefixes: readonly string[]): boolean {
-  return source.startsWith("./") || source.startsWith("../") || prefixes.some((prefix) => source.startsWith(prefix));
-}
-
-function mayBeVirtual(options: ESTree.Argument | undefined): boolean {
-  if (options === undefined) return false;
-  if (options.type !== "ObjectExpression") return true;
-  return options.properties.some((property) => {
-    if (property.type !== "Property" || property.computed) return true;
-    const name = property.key.type === "Identifier" ? property.key.name : property.key.type === "Literal" ? property.key.value : null;
-    return name === "virtual" && !(property.value.type === "Literal" && property.value.value === false);
-  });
+function namespaceModule(source: SourceCode, node: Node): string | null {
+  if (node.type !== "Identifier") return null;
+  const binding = findVariable(source.getScope(node), node.name);
+  const definition = binding?.defs[0];
+  const declaration = definition?.parent;
+  return binding?.defs.length === 1 && definition?.type === "ImportBinding" &&
+    definition.node.type === "ImportNamespaceSpecifier" &&
+    declaration?.type === "ImportDeclaration" && declaration.importKind !== "type"
+    ? declaration.source.value : null;
 }
 
 export default defineRule({
@@ -55,19 +50,38 @@ export default defineRule({
         if (callee.type !== "MemberExpression") return;
         const receiver = unwrapExpression(callee.object);
         const method = getPropertyName(callee);
-        if (receiver.type !== "Identifier" || method === null || !MOCK_METHODS.has(method)) return;
-        const framework = importedTestMockNamespace(context.sourceCode, receiver) ??
-          (isUnshadowedTestMockGlobal(context.sourceCode, receiver) ? receiver.name === "jest" ? "jest" : "vitest" : null);
-        if (framework === null ||
-          (method === "unstable_mockModule" && framework !== "jest") ||
-          (framework === "jest" && mayBeVirtual(node.arguments[2]))) return;
+        if (receiver.type !== "Identifier" || method === null || (method !== "spyOn" && !MOCK_METHODS.has(method))) return;
+        const source = context.sourceCode;
+        const framework = importedTestMockNamespace(source, receiver) ??
+          (isUnshadowedTestMockGlobal(source, receiver) ? receiver.name === "jest" ? "jest" : "vitest" : null);
+        if (framework === null) return;
         const [first] = node.arguments;
         if (first === undefined) return;
         const argument = unwrapExpression(first);
-        const moduleName = staticString(argument);
-        if (moduleName === null || !isFirstParty(moduleName, prefixes)) return;
+        const moduleName = method === "spyOn"
+          ? namespaceModule(source, argument)
+          : mockedModule(method, framework, node, argument);
+        if (moduleName === null || !testModuleIsFirstParty(moduleName, prefixes)) return;
         context.report({ node: argument, messageId: "noFirstPartyModuleMock", data: { module: moduleName } });
       },
     };
   },
 });
+
+function mockedModule(method: string, framework: "vitest" | "jest", call: ESTree.CallExpression, argument: Node): string | null {
+  if ((method === "unstable_mockModule" && framework !== "jest") ||
+      (framework === "jest" && mayBeVirtual(call.arguments[2]))) return null;
+  return framework === "vitest" && argument.type === "ImportExpression"
+    ? staticString(argument.source)
+    : staticString(argument);
+}
+
+function mayBeVirtual(options: ESTree.Argument | undefined): boolean {
+  if (options === undefined) return false;
+  if (options.type !== "ObjectExpression") return true;
+  return options.properties.some((property) => {
+    if (property.type !== "Property" || property.computed) return true;
+    const name = property.key.type === "Identifier" ? property.key.name : property.key.type === "Literal" ? property.key.value : null;
+    return name === "virtual" && !(property.value.type === "Literal" && property.value.value === false);
+  });
+}

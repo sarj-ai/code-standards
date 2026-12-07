@@ -154,9 +154,14 @@ function ordinaryHostReference(reference: TsReference): boolean {
     const member: ESTree.MemberExpression = parent;
     const name = getPropertyName(member);
     if (name === null) return false;
-    if (name === "Array") return ordinaryArrayUse(member);
-    if (name === "Reflect") return false;
-    if (name === "Object") return ordinaryObjectUse(member);
+    switch (name) {
+      case "Array":
+        return ordinaryArrayUse(member);
+      case "Reflect":
+        return false;
+      case "Object":
+        return ordinaryObjectUse(member);
+    }
     if (!HOST_GLOBALS.some((host) => host === name)) return true;
     node = member;
   }

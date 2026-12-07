@@ -18,6 +18,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._annotation_semantics import union_members
+from sarj_python_lint.rules._ast_names import is_none as _is_none
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._pydantic_field_contract import direct_models, unique_members
 
@@ -286,11 +287,3 @@ def _nullable_fields(model: ast.ClassDef, context: PythonFileContext, *, omittab
             case _:
                 continue
     return names
-
-
-def _is_none(node: ast.expr | None) -> bool:
-    match node:
-        case ast.Constant(value=None):
-            return True
-        case _:
-            return False

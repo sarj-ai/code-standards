@@ -1,4 +1,3 @@
-import type { Symbol as TsSymbol } from "tsrs/sync";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Context } from "../src/types.js";
@@ -19,7 +18,15 @@ function services(context: Context) {
 }
 
 function requestTsrsRejectsWhileAlive(file: TsrsFile) {
-  return nativeTypes(file).checker.getTypeOfSymbol({ id: 2 ** 30 } as unknown as TsSymbol);
+  const { checker, source } = nativeTypes(file);
+  const symbol = checker.getSymbolOfSourceFile(source.fileName);
+  if (symbol === undefined) throw new Error("TSRS probe fixture is missing its module symbol");
+  const withoutReference = new Proxy(symbol, {
+    get(target, property): unknown {
+      return property === "reference" ? undefined : Reflect.get(target, property);
+    },
+  });
+  return checker.getTypeOfSymbol(withoutReference);
 }
 
 describe("tsrsServices failures", () => {
@@ -49,7 +56,9 @@ describe("tsrsServices failures", () => {
     ]);
     expect(results).toEqual([null, null]);
     expect(stderr).toHaveBeenCalledTimes(1);
-    expect(String(stderr.mock.calls[0]?.[0])).toMatch(/^@sarj: tsrs request failed on \/tmp\/sarj-tsrs-services\/rejected\.ts, .*for this file: /u);
+    const diagnostic = String(stderr.mock.calls[0]?.[0]);
+    expect(diagnostic).toMatch(/^@sarj: tsrs request failed on \/tmp\/sarj-tsrs-services\/rejected\.ts, .*for this file: /u);
+    expect(diagnostic).not.toContain("TSRS probe fixture is missing its module symbol");
     expect(typed("after-rejected", (context) => services(context).run(() => "typed"))).toBe("typed");
   });
 });

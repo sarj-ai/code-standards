@@ -67,18 +67,30 @@ export default defineRule({
     type: "problem",
     fixable: "code",
     docs: {
-      description: "Disallow mock-backed test doubles that bypass collaborator contracts through double assertions.",
+      description: "Disallow object fixtures and mock-backed doubles that bypass type contracts through unsafe assertions.",
       url: docsUrl(NAME),
     },
     schema: [],
-    messages: { noUnsafeTestDoubleCast: "This mock-backed partial object bypasses the collaborator contract through `unknown`. Use a narrow injected port and typed recording fake, or make the fixture satisfy the real contract." },
+    messages: {
+      noUnsafeTestDoubleCast: "This mock-backed partial object bypasses the collaborator contract through `unknown`. Use a narrow injected port and typed recording fake, or make the fixture satisfy the real contract.",
+      unsafeFixtureCast: "This object fixture bypasses the contract through `{{escape}}`. Construct the real value with its validator, or build a typed fixture that satisfies the contract.",
+    },
   },
   createOnce(context) {
     function check(node: ESTree.TSAsExpression | ESTree.TSTypeAssertion): void {
       const sourceCode = context.sourceCode;
-      if ((node.expression.type === "TSAsExpression" || node.expression.type === "TSTypeAssertion") && node.expression.typeAnnotation.type === "TSUnknownKeyword" && containsMockFactory(node.expression.expression, sourceCode)) {
-        const fix = privateMockObjectFix(sourceCode, node, context.filename);
-        context.report({ node, messageId: "noUnsafeTestDoubleCast", ...(fix !== null && { fix }) });
+      const expression = node.expression;
+      if ((expression.type === "TSAsExpression" || expression.type === "TSTypeAssertion") &&
+          expression.typeAnnotation.type === "TSUnknownKeyword") {
+        if (containsMockFactory(expression.expression, sourceCode)) {
+          const fix = privateMockObjectFix(sourceCode, node, context.filename);
+          context.report({ node, messageId: "noUnsafeTestDoubleCast", ...(fix !== null && { fix }) });
+        } else if (node.typeAnnotation.type !== "TSUnknownKeyword" &&
+                   unwrapExpression(expression.expression).type === "ObjectExpression") {
+          context.report({ node, messageId: "unsafeFixtureCast", data: { escape: "unknown" } });
+        }
+      } else if (node.typeAnnotation.type === "TSNeverKeyword" && unwrapExpression(expression).type === "ObjectExpression") {
+        context.report({ node, messageId: "unsafeFixtureCast", data: { escape: "never" } });
       }
     }
     return {

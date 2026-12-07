@@ -41,6 +41,20 @@ function stringUnion(node: ESTree.TSUnionType) {
   return { key: JSON.stringify([[...values].sort(), nullable, undefinable]), size: values.size };
 }
 
+function repeatsRole(first: ESTree.TSUnionType | undefined, second: ESTree.TSUnionType | undefined): boolean {
+  if (first === undefined || second === undefined) return false;
+  const role = boundaryRole(first);
+  return role !== undefined && role === boundaryRole(second);
+}
+
+function boundaryRole(node: ESTree.TSUnionType): string | undefined {
+  const annotation = parentOf(node);
+  const owner = annotation?.type === "TSTypeAnnotation" ? parentOf(annotation) : null;
+  if (owner?.type === "Identifier") return owner.name;
+  return owner?.type === "TSPropertySignature" && !owner.computed && owner.key.type === "Identifier"
+    ? owner.key.name : undefined;
+}
+
 function moduleAlias(node: ESTree.TSTypeAliasDeclaration): boolean {
   const parent = parentOf(node);
   return parent?.type === "Program" ||
@@ -87,7 +101,8 @@ export default defineRule({
       "Program:exit"() {
         for (const { aliases, inline, minimumOccurrences } of groups.values()) {
           const hasAlias = aliases.length > 0;
-          if (!hasAlias && inline.length < minimumOccurrences) continue;
+          if (!hasAlias && inline.length < minimumOccurrences &&
+            (inline.length !== 2 || !repeatsRole(inline[0], inline[1]))) continue;
           const messageId = hasAlias ? "useExistingAlias" : "nameRepeatedUnion";
           const occurrences = hasAlias ? inline : inline.slice(1);
           for (const node of occurrences) {

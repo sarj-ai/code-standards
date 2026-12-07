@@ -141,11 +141,11 @@ async function formatMarkdownFences(
       throw new Error(
         `${context}: unsupported Markdown fence language ${language}`,
       );
-    const formatted = await formatCode(
-      match.at(2) ?? "",
+    const formatted = await formatCode({
+      source: match.at(2) ?? "",
       path,
-      `${context} fenced ${language}`,
-    );
+      context: `${context} fenced ${language}`,
+    });
     output.push(`\`\`\`${language}\n${formatted}\`\`\``);
     offset = match.index + match[0].length;
   }
@@ -157,11 +157,13 @@ function languageForFence(language: string) {
   return FENCE_PATHS[language.toLowerCase()];
 }
 
-async function formatWithPrettier(
-  source: string,
-  path: string,
-  context: string,
-): Promise<string> {
+interface FormatRequest {
+  readonly source: string;
+  readonly path: string;
+  readonly context: string;
+}
+
+async function formatWithPrettier({ source, path, context }: FormatRequest): Promise<string> {
   const lower = path.toLowerCase();
   let parser;
   let plugins: Plugin[] = [];
@@ -195,11 +197,7 @@ async function formatWithPrettier(
   });
 }
 
-async function formatCode(
-  source: string,
-  path: string,
-  context: string,
-): Promise<string> {
+async function formatCode({ source, path, context }: FormatRequest): Promise<string> {
   if (source.length === 0)
     throw new TypeError(`${context}: source must be nonempty`);
   if (source.length > 64 * 1024)
@@ -219,7 +217,11 @@ async function formatCode(
   }
 
   let formatted;
-  if (lower.endsWith("/.git/keep") || lower === ".git/keep") {
+  if (
+    lower.endsWith("/.git/keep") ||
+    lower === ".git/keep" ||
+    basename(lower) === ".gitattributes"
+  ) {
     formatted = normalize(source);
   } else if (lower.endsWith(".py") || lower.endsWith(".pyi")) {
     formatted = runFormatter(
@@ -242,7 +244,7 @@ async function formatCode(
       tabWidth: 2,
     });
   } else {
-    formatted = await formatWithPrettier(source, path, context);
+    formatted = await formatWithPrettier({ source, path, context });
   }
 
   const normalized = normalize(formatted);
@@ -276,16 +278,16 @@ function runFormatter(
 }
 
 async function formatFile(file: ExampleFile, context: string) {
-  const source = await formatCode(
-    file.source,
-    file.path,
-    `${context} (${file.path})`,
-  );
-  const secondPass = await formatCode(
+  const source = await formatCode({
+    source: file.source,
+    path: file.path,
+    context: `${context} (${file.path})`,
+  });
+  const secondPass = await formatCode({
     source,
-    file.path,
-    `${context} idempotence (${file.path})`,
-  );
+    path: file.path,
+    context: `${context} idempotence (${file.path})`,
+  });
   assert.equal(
     secondPass,
     source,
@@ -403,11 +405,11 @@ else {
       optionsSchemaSource:
         rule.optionsSchema === null
           ? null
-          : await formatCode(
-              JSON.stringify(rule.optionsSchema),
-              "options.json",
-              `${rule.key}/optionsSchema`,
-            ),
+          : await formatCode({
+              source: JSON.stringify(rule.optionsSchema),
+              path: "options.json",
+              context: `${rule.key}/optionsSchema`,
+            }),
     };
   }
   assert.equal(
@@ -459,33 +461,33 @@ else {
     },
     rules,
     static: {
-      quickSetup: await formatCode(
-        quickSetupSource,
-        "quick-setup.sh",
-        "home/quickSetup",
-      ),
-      runOnce: await formatCode(
-        `${cli.launcher.runLatest} setup`,
-        "run-once.sh",
-        "cli/runOnce",
-      ),
-      bootstrap: await formatCode(
-        '[ci]\nbootstrap = ["yarn generate", "uv run --project python generate-api"]',
-        "bootstrap.toml",
-        "cli/bootstrap",
-      ),
+      quickSetup: await formatCode({
+        source: quickSetupSource,
+        path: "quick-setup.sh",
+        context: "home/quickSetup",
+      }),
+      runOnce: await formatCode({
+        source: `${cli.launcher.runLatest} setup`,
+        path: "run-once.sh",
+        context: "cli/runOnce",
+      }),
+      bootstrap: await formatCode({
+        source: '[ci]\nbootstrap = ["yarn generate", "uv run --project python generate-api"]',
+        path: "bootstrap.toml",
+        context: "cli/bootstrap",
+      }),
       usage,
     },
   };
 
-  await sync(docsProjectionPath, render(docsProjection));
+  await sync({ path: docsProjectionPath, expected: render(docsProjection) });
 }
 
 function render(value: unknown) {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
-async function sync(path: string, expected: string) {
+async function sync({ path, expected }: { readonly path: string; readonly expected: string }) {
   let current = "";
   try {
     current = await readFile(path, "utf8");

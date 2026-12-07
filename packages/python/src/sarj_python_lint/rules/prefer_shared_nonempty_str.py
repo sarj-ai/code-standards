@@ -6,22 +6,25 @@ import re
 from typing import TYPE_CHECKING, final, override
 from weakref import WeakKeyDictionary
 
+from sarj_python_lint._secret_names import is_secret_name
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     ExampleFile,
     ExampleOutcome,
+    Fix,
     ProjectRule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._alias_structures import project_aliases, structure
+from sarj_python_lint.rules._alias_structures import AliasDefinition, project_aliases, structure
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._declared_contracts import MODEL_BASES, SETTINGS_BASES, DeclaredContracts
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._scalar_aliases import scalar_members
+from sarj_python_lint.rules._scalar_rewrites import ConstraintRewrite, constraint_fix
 
 
 if TYPE_CHECKING:
@@ -64,6 +67,12 @@ _SHARED_STRUCTURES = frozenset(
 )
 _DECLARE = "Declare one shared `NonEmptyStr = Annotated[str, StringConstraints(min_length=1)]` alias and annotate with it instead of repeating min_length=1."
 _BAD = "from pydantic import BaseModel, Field\nclass Message(BaseModel):\n    phrase: str = Field(min_length=1)\n"
+_LOCAL = (
+    "from typing import Annotated\nfrom pydantic import BaseModel, Field, StringConstraints\n"
+    "NonEmptyStr = Annotated[str, StringConstraints(min_length=1)]\nclass Message(BaseModel):\n"
+)
+_LOCAL_BAD = _LOCAL + "    phrase: str = Field(min_length=1, description='Spoken text')\n"
+_LOCAL_FIXED = _LOCAL + "    phrase: NonEmptyStr = Field(description='Spoken text')\n"
 _GOOD = (
     "from typing import Annotated\nfrom pydantic import BaseModel, StringConstraints\n"
     "NonEmptyStr = Annotated[str, StringConstraints(min_length=1)]\n"
@@ -76,17 +85,18 @@ class PreferSharedNonemptyStr(ProjectRule):
     id = "prefer-shared-nonempty-str"
     code = "SARJ645"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Use the shared non-empty string alias instead of a one-off min_length=1 constraint.",
         rationale="A non-empty string spelled as a one-off min_length=1 is the same domain written many ways. Copies drift (some later add a blank check, some do not) and readers cannot tell which fields share the rule.",
         remediation="Annotate with the project's shared NonEmptyStr alias. Where blank text must also be rejected, use a shared NonBlankStr alias that adds pattern=r'\\S' instead of stripping in a validator.",
         category=RuleCategory.MAINTAINABILITY,
-        autofix=AutofixPolicy.NONE,
+        autofix=AutofixPolicy.SAFE,
         limitations=(
             "Checks source-proven Pydantic model and settings fields annotated str (Optional and Annotated included) whose only string constraint is min_length=1, given by Field or StringConstraints in the annotation or the default. Field metadata such as default, alias and description is allowed beside it.",
-            "Fields with another string constraint (max_length, pattern, strip_whitespace, strict), other Annotated metadata such as a BeforeValidator, a named alias annotation, or a field_validator for the same field are left alone, since they need a different alias or already check blank text. Identifier names (an id token) and names that match a project type alias or NewType in snake case (phone_number for PhoneNumber) are left to the nominal-type rules.",
+            "Fields with another string constraint (max_length, pattern, strip_whitespace, strict), other Annotated metadata such as a BeforeValidator, a named alias annotation, or a field_validator for the same field are left alone, since they need a different alias or already check blank text. Identifier names (an id token), credential names that prefer-secret-field-type reports (token, secret, password), and names that match a project type alias or NewType in snake case (phone_number for PhoneNumber) are left to the nominal-type rules.",
             "The shared alias is found by structure, not by name or import path: a public module-level alias equal to Annotated[str, StringConstraints(min_length=1)] or Annotated[str, Field(min_length=1)] anywhere in the project is named in the message.",
             "Function parameters and module-level aliases are not checked; duplicate alias definitions are no-duplicate-type-alias's concern.",
+            "The safe autofix annotates with the named alias and removes only min_length=1, which keeps validation and the JSON schema. It is offered only when the module already binds that alias: imported from its defining module, or defined earlier in the same module. Otherwise the finding has no fix.",
         ),
         examples=(
             RuleExample(
@@ -96,6 +106,27 @@ class PreferSharedNonemptyStr(ProjectRule):
                 files=(ExampleFile.python("app/models.py", _BAD),),
                 focus_path=PurePosixPath("app/models.py"),
                 expected_count=1,
+                public=True,
+            ),
+            RuleExample(
+                example_id="bound-shared-alias",
+                scenario="bound-shared-alias",
+                title="A field repeats min_length=1 although the module binds the shared alias",
+                outcome=ExampleOutcome.MATCH,
+                files=(ExampleFile.python("app/models.py", _LOCAL_BAD),),
+                focus_path=PurePosixPath("app/models.py"),
+                expected_count=1,
+                public=True,
+                fixed_files=(ExampleFile.python("app/models.py", _LOCAL_FIXED),),
+            ),
+            RuleExample(
+                example_id="bound-shared-alias-used",
+                scenario="bound-shared-alias",
+                title="The field uses the bound shared alias",
+                outcome=ExampleOutcome.NO_MATCH,
+                files=(ExampleFile.python("app/models.py", _LOCAL_FIXED),),
+                focus_path=PurePosixPath("app/models.py"),
+                expected_count=0,
                 public=True,
             ),
             RuleExample(
@@ -125,40 +156,47 @@ class PreferSharedNonemptyStr(ProjectRule):
             if resolved is None or not contracts.inherits(resolved, MODEL_BASES | SETTINGS_BASES):
                 continue
             validated = _validated_fields(model, facts)
+            alias = _shared_alias(contracts.project)
             findings.extend(
                 Diagnostic(
                     context.path,
                     field.lineno,
                     field.col_offset + 1,
                     self.code,
-                    _message(contracts.project),
-                    severity=Severity.WARNING,
+                    _message(alias),
+                    severity=Severity.ERROR,
+                    fixes=_alias_fix(alias, rewrite, field, facts),
                 )
                 for name, field in contracts.model_fields(resolved).items()
                 if name not in validated
                 and not _named_elsewhere(name, contracts.project)
-                and _lone_min_length(field, facts, contracts)
+                and (rewrite := _lone_min_length(field, facts, contracts)) is not None
                 and not context.suppressions.is_suppressed(field.lineno, self.code)
             )
         return findings
 
 
-def _lone_min_length(field: ast.AnnAssign, facts: AnnotationOrigins, contracts: DeclaredContracts) -> bool:
+def _lone_min_length(
+    field: ast.AnnAssign, facts: AnnotationOrigins, contracts: DeclaredContracts
+) -> ConstraintRewrite | None:
     members = scalar_members(field.annotation, contracts.unit, contracts.project)
     if len(members) != 1 or (member := members[0]) is None or member.primitive != "str" or member.alias is not None:
-        return False
+        return None
     if any(not _constraint_call(item.expression, facts, field) for item in member.metadata):
-        return False
+        return None
     if not facts.builtin(member.node, "str", field.annotation):
-        return False
-    keywords = [keyword for call in _constraint_calls(field, facts) for keyword in call.keywords]
-    constraints = [keyword for keyword in keywords if keyword.arg not in _FIELD_METADATA]
-    return (
-        len(constraints) == 1
-        and constraints[0].arg == "min_length"
-        and isinstance(constraints[0].value, ast.Constant)
-        and constraints[0].value.value == 1
-    )
+        return None
+    constraints = [
+        (keyword, call)
+        for call in _constraint_calls(field, facts)
+        for keyword in call.keywords
+        if keyword.arg not in _FIELD_METADATA
+    ]
+    match constraints:
+        case [(ast.keyword(arg="min_length", value=ast.Constant(value=1)) as keyword, call)]:
+            return ConstraintRewrite(member.node, keyword, call)
+        case _:
+            return None
 
 
 def _constraint_call(item: ast.expr, facts: AnnotationOrigins, field: ast.AnnAssign) -> bool:
@@ -167,7 +205,7 @@ def _constraint_call(item: ast.expr, facts: AnnotationOrigins, field: ast.AnnAss
 
 def _named_elsewhere(name: str, project: ProjectIndexSet) -> bool:
     tokens = name.lower().split("_")
-    return "id" in tokens or "ids" in tokens or name.lower() in _type_names(project)
+    return "id" in tokens or "ids" in tokens or is_secret_name(name) or name.lower() in _type_names(project)
 
 
 def _type_names(project: ProjectIndexSet) -> frozenset[str]:
@@ -209,13 +247,27 @@ def _validated_fields(model: ast.ClassDef, facts: AnnotationOrigins) -> frozense
     )
 
 
-def _message(project: ProjectIndexSet) -> str:
+def _shared_alias(project: ProjectIndexSet) -> AliasDefinition | None:
     definitions = project_aliases(project)
     shared = sorted(
         (item for key in _SHARED_STRUCTURES for item in definitions.get(key, ()) if not item.name.startswith("_")),
         key=lambda item: (item.module, item.name),
     )
-    if not shared:
+    return shared[0] if shared else None
+
+
+def _message(alias: AliasDefinition | None) -> str:
+    if alias is None:
         return _DECLARE
-    alias = shared[0]
     return f"Annotate with the shared `{alias.name}` from `{alias.module}` instead of repeating min_length=1."
+
+
+def _alias_fix(
+    alias: AliasDefinition | None, rewrite: ConstraintRewrite, field: ast.AnnAssign, facts: AnnotationOrigins
+) -> tuple[Fix, ...]:
+    if alias is None:
+        return ()
+    local = alias.path == facts.context.path and alias.node.lineno < field.lineno
+    if not local and facts.qualified(ast.Name(id=alias.name), field) != f"{alias.module}.{alias.name}":
+        return ()
+    return constraint_fix(rewrite, alias.name, field, facts.context, f"Use {alias.name}")

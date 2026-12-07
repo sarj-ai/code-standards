@@ -12,7 +12,7 @@ from sarj_standards.libs.linting.read_tracking import record_read
 from sarj_standards.libs.linting.text_rule_base import Finding, Rule, RuleMeta
 from sarj_standards.libs.linting.text_rules._slack_payload import payload_markup_uses, references_github_environment
 from sarj_standards.libs.rules import DefaultLevel, ExampleFile, ExpectedOutcome, Language, RuleCategory, RuleExample
-from sarj_standards.libs.yaml_boundary import mapping_items, parse_yaml_documents, sequence_items
+from sarj_standards.libs.yaml_boundary import mapping_items, parse_yaml_documents, scalar_text as _text, sequence_items
 
 
 _EVENT = re.compile(r"\$\{\{\s*github\.(?:event\.pull_request\.(?:title|head\.ref)|head_ref)\s*\}\}")
@@ -52,13 +52,6 @@ def _fields(node: Node | None) -> dict[str, Node]:
     if not isinstance(node, MappingNode):
         return {}
     return {_text(key): value for key, value in mapping_items(node) if isinstance(key, ScalarNode)}
-
-
-def _text(node: Node | None) -> str:
-    if not isinstance(node, ScalarNode):
-        return ""
-    value: object = node.value  # pyright: ignore[reportAny] -- PyYAML scalar parser boundary.
-    return value if isinstance(value, str) else ""
 
 
 def _environment(*nodes: Node | None) -> frozenset[str]:

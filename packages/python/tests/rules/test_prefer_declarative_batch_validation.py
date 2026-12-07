@@ -543,7 +543,8 @@ def test_keeps_per_item_shapes_with_extra_data_or_named_access(source: str) -> N
     assert _check(source, header=_TARGETS) == []
 
 
-def test_resolves_imported_first_party_models(tmp_path: Path) -> None:
+@pytest.mark.parametrize("module", ["app.models", ".models"], ids=["absolute", "relative"])
+def test_resolves_imported_first_party_models(tmp_path: Path, module: str) -> None:
     (tmp_path / "pyproject.toml").write_text('[project]\nname="sample"\nversion="0.1.0"\n')
     package = tmp_path / "app"
     package.mkdir()
@@ -554,7 +555,7 @@ def test_resolves_imported_first_party_models(tmp_path: Path) -> None:
     )
     target = package / "sinks.py"
     source = (
-        "from app.models import Update\n\n"
+        f"from {module} import Update\n\n"
         "def convert(fields):\n    return [Update.model_validate(field.model_dump()) for field in fields]\n\n"
         "def load(rows: list[object]):\n    return [Update.model_validate(row) for row in rows]\n"
     )
@@ -564,3 +565,88 @@ def test_resolves_imported_first_party_models(tmp_path: Path) -> None:
     findings = rule.check(target, source)
     assert [(finding.line, finding.severity) for finding in findings] == [(4, Severity.ERROR), (7, Severity.WARNING)]
     assert "TypeAdapter(list[Update])" in findings[1].message
+
+
+_ROWS = (
+    "from psycopg.rows import dict_row\n\n"
+    "async def load(pool, limit):\n"
+    "    async with pool.connection() as conn, conn.cursor(row_factory=dict_row) as cursor:\n"
+    "        rows = await cursor.fetchall()\n"
+)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        _ROWS + "    return tuple(Item.model_validate(row) for row in rows[:limit])\n",
+        _ROWS + "    return [Item.model_validate(row, strict=False) for row in rows]\n",
+        "def load(rows: list[object]):\n    return list(Item.model_validate(row) for row in rows[1:])\n",
+        (
+            "import pydantic\n\nclass Page(BaseModel):\n    items: tuple[Item, ...]\n    first: Item | None\n"
+            "    raw: pydantic.JsonValue | None\n\n"
+            "def load(rows: list[object]):\n    return [Item.model_validate(row) for row in rows]\n"
+        ),
+        "def load(response):\n    return [Item.model_validate(item) for item in response.json()['data']]\n",
+        "async def load(response):\n    return [Item.model_validate(item) for item in (await response.json())['data']['items']]\n",
+    ],
+    ids=[
+        "sliced-rows-in-tuple",
+        "lax-option",
+        "sliced-sequence-in-list",
+        "model-in-annotations",
+        "decoded-json",
+        "awaited-decoded-json",
+    ],
+)
+def test_reports_materialized_batch_sources(source: str) -> None:
+    [finding] = _check(source)
+    assert finding.severity is Severity.WARNING
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def load(rows):\n    return [Item.model_validate(row) for row in rows[:10]]\n",
+        "def load(response):\n    return [Item.model_validate(item) for item in response.json(parse)['data']]\n",
+        "def load(response, key):\n    return [Item.model_validate(item) for item in response.json()[key]]\n",
+        "def load(rows: list[object]):\n    return sorted(Item.model_validate(row) for row in rows)\n",
+        "def load(rows: list[object], tuple):\n    return tuple(Item.model_validate(row) for row in rows)\n",
+        "def load(rows: list[object]):\n    return tuple((Item.model_validate(row) for row in rows), extra)\n",
+    ],
+    ids=[
+        "slice-of-unknown",
+        "json-with-arguments",
+        "dynamic-json-key",
+        "other-consumer",
+        "shadowed-builtin",
+        "extra-argument",
+    ],
+)
+def test_unproven_batch_sources_are_clean(source: str) -> None:
+    assert _check(source) == []
+
+
+def test_resolves_models_re_exported_by_the_imported_module(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname="sample"\nversion="0.1.0"\n')
+    package = tmp_path / "app"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    definitions = package / "definitions.py"
+    definitions.write_text("from pydantic import BaseModel\n\nclass Update(BaseModel):\n    name: str\n")
+    models = package / "models.py"
+    models.write_text("from app.definitions import Update\n")
+    target = package / "sinks.py"
+    source = "from app.models import Update\n\ndef load(rows: list[object]):\n    return [Update.model_validate(row) for row in rows]\n"
+    target.write_text(source)
+    files = {path: path.read_text() for path in (target, models, definitions)}
+    rule = PreferDeclarativeBatchValidation()
+    rule.prepare(ProjectIndexSet.build(list(files), files))
+    assert [finding.line for finding in rule.check(target, source)] == [4]
+
+
+def test_module_import_read_in_a_union_annotation_keeps_the_model_proven() -> None:
+    header = "import pydantic\n\nclass Item(pydantic.BaseModel):\n    raw: pydantic.JsonValue | None\n\n"
+    [finding] = _check(
+        "def load(rows: list[object]):\n    return [Item.model_validate(row) for row in rows]\n", header=header
+    )
+    assert finding.severity is Severity.WARNING

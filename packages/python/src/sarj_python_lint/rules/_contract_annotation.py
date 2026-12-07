@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import ast
 
+from sarj_python_lint.rules._ast_names import terminal_name as _tail
+
 
 def annotation_reference(annotation: ast.expr) -> ast.Name | ast.Attribute | None:
     match annotation:
@@ -35,11 +37,3 @@ def _nullable_inner(wrapper: ast.expr, inner: ast.expr) -> ast.expr | None:
         return None
     substantive = [item for item in inner.elts if not isinstance(item, ast.Constant) or item.value is not None]
     return substantive[0] if len(substantive) == 1 else None
-
-
-def _tail(node: ast.expr) -> str | None:
-    match node:
-        case ast.Name(id=name) | ast.Attribute(attr=name):
-            return name
-        case _:
-            return None
