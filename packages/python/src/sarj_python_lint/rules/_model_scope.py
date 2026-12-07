@@ -140,8 +140,7 @@ def field_call(value: ast.expr | None) -> ast.Call | None:
 
 
 def field_default(value: ast.expr | None) -> ast.expr | None:
-    call = field_call(value)
-    if call is None:
+    if (call := field_call(value)) is None:
         return value
     for keyword in call.keywords:
         if keyword.arg == "default":
