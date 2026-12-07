@@ -473,7 +473,7 @@
       "ruleId": "require-pydantic-for-mapping-shape",
       "state": "complete",
       "evidence": "Focused paired cases cover isinstance(raw.get('flag'), bool) on dict[str, object], literal discriminators, constrained match patterns, stable aliases and exact locations. Negative controls preserve typed homogeneous maps, dynamic keys, ordinary forwarding and import-proven Pydantic before/wrap validators and callable discriminators. Native Pydantic runtime controls exercise the supported callback boundaries; integration cases cover adjacent ownership, suppression and warning severity. The 100 focused review checkpoints, bounded corpus calibration and incomplete performance qualification are recorded in packages/python/benchmarks/mapping-shape-100-passes.json. Finite calibration does not establish universal precision or a completed combined-run performance budget. After PR1569 merged, 50 further focused reviews and bounded callback/generic-shadow repairs are recorded in packages/python/benchmarks/mapping-shape-50-followups.json. All 177 focused cases and 29 independent final probes pass; the selected 23 real-code findings are retained with conditional and infrastructure exceptions explicitly reviewed.",
-      "outcome": "Stage SARJ521 at warning severity without autofix. Prefer declarative BaseModel or RootModel validation before fixed-field shape and discriminator probes on proven opaque string-keyed maps. Preserve legitimate raw Pydantic callback boundaries and typed homogeneous mappings; broad object declarations and unresolved provenance alone do not trigger this rule. Canonical verification and exact-head CI remain required before administrative merge. Followup callback ownership and PEP695 shadowing fixes retain warning severity; incomplete paired performance and explained generic infrastructure exceptions do not support error promotion."
+      "outcome": "Keep SARJ521 at WARNING in general: at platform ce1415fc a seeded sample of 20 of its 98 findings was 3 true (single-key probes on open schemas, SDK telemetry payloads and legacy readers dominate). A provable tier is promoted to ERROR: a local assigned from json.load, json.loads or verify_oauth2_token and read only through two or more literal .get keys (4 platform findings, 4/4 true)."
     },
     {
       "task": "rule-audit/python/no-invalid-pydantic-validator-return",
@@ -4456,8 +4456,8 @@
       "family": "python",
       "ruleId": "no-optional-nominal-rewrap",
       "state": "pending",
-      "evidence": "The platform Python corpus at ce1415fc yielded 23 findings in 17 files. A seeded sample of 20 was 17 true; the 3 false ones wrap raw SDK or request input, or rely on an empty-string sentinel.",
-      "outcome": "Ship SARJ782 at WARNING. Before promotion, require a first-party annotation on the wrapped source."
+      "evidence": "At platform ce1415fc the warning rule sampled 17/20 true on 23 findings; the 3 false ones wrapped raw SDK or request input, or relied on an empty-string sentinel. The rule now requires a first-party annotation on the wrapped source and a nullable annotation for the truthiness form: 20 findings, all 20 reviewed true, no true finding lost.",
+      "outcome": "Shipped SARJ782 at WARNING in 9.248.0; narrowed and promoted to ERROR (20/20 meets the error bar)."
     },
     {
       "task": "rule-audit/python/no-model-fields-set-merge",
@@ -4465,7 +4465,7 @@
       "ruleId": "no-model-fields-set-merge",
       "state": "pending",
       "evidence": "The platform Python corpus at ce1415fc yielded 15 findings in 10 files, all reviewed as true positives: each chooses between the caller's value and a stored or default value by a named model_fields_set test. Generic patch iteration, assertions and JSON Merge Patch bodies governed by SARJ631 are not reported.",
-      "outcome": "Ship SARJ783 at WARNING, then promote to ERROR after its warning release (15/15 meets the error bar)."
+      "outcome": "Shipped SARJ783 at WARNING in 9.260.1; promoted to ERROR (15/15 meets the error bar)."
     },
     {
       "task": "rule-audit/python/no-enum-value-bridge",

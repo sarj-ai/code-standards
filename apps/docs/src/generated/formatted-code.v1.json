@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "21253df1a5306db3eee6e3ed95e79073ed61278e5165a06974780c9a49d0944c",
-  "cliSha256": "21b3bbeb624a034647b89964fbd5b134dc91e88edddbecc66bd8d53b25475fde",
+  "catalogSha256": "0505153491137fd1572d71e87ffe68c0aed2f8f029b8840f2e5dd7a63221495e",
+  "cliSha256": "75091d2ba94749b631cb5e19301c7cf059b4eb6d714a446b5922939877b16d3e",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -27915,6 +27915,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A match statement parses an opaque field by hand"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/scheduler_oidc.py",
+              "source": "from google.auth.exceptions import GoogleAuthError\nfrom google.auth.transport.requests import Request\nfrom google.oauth2 import id_token\n\n\ndef verified_email(\n    token: str, transport: Request, audience: str | None\n) -> str | GoogleAuthError | None:\n    try:\n        claims: dict[str, object] = id_token.verify_oauth2_token(\n            token, transport, audience\n        )\n    except GoogleAuthError as error:\n        return error\n    except ValueError:\n        return None\n    if not claims.get(\"email_verified\"):\n        return None\n    email = claims.get(\"email\")\n    return email if isinstance(email, str) else None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/scheduler_oidc.py",
+          "id": "oidc-claims-mapping",
+          "outcome": "reject",
+          "scenarioId": "oidc-claims",
+          "title": "A verified token still has an opaque claims mapping"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/scheduler_oidc.py",
+              "source": "from typing import Annotated\nfrom google.auth.exceptions import GoogleAuthError\nfrom google.auth.transport.requests import Request\nfrom google.oauth2 import id_token\nfrom pydantic import BaseModel, BeforeValidator, StrictStr, ValidationError\n\n\nclass VerifiedEmailClaims(BaseModel):\n    email_verified: Annotated[bool, BeforeValidator(bool)] = False\n    email: StrictStr | None = None\n\n\ndef verified_email(\n    token: str, transport: Request, audience: str | None\n) -> str | GoogleAuthError | None:\n    try:\n        claims: dict[str, object] = id_token.verify_oauth2_token(\n            token, transport, audience\n        )\n    except GoogleAuthError as error:\n        return error\n    except ValueError:\n        return None\n    try:\n        parsed = VerifiedEmailClaims.model_validate(claims)\n    except ValidationError:\n        return None\n    return parsed.email if parsed.email_verified else None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/scheduler_oidc.py",
+          "id": "oidc-claims-model",
+          "outcome": "accept",
+          "scenarioId": "oidc-claims",
+          "title": "Parse the verified claims as a named email record"
         },
         {
           "expectedCount": 1,
