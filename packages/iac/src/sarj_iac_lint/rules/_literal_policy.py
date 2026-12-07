@@ -17,7 +17,7 @@ from sarj_iac_lint._hcl import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterator, Mapping
 
 _JOIN_ARGUMENT_COUNT = 2
 _MAX_LOCAL_ALIAS_DEPTH = 16
@@ -41,6 +41,29 @@ def balanced_blocks(source: str) -> tuple[Block, ...]:
         message = "unbalanced HCL delimiters"
         raise ValueError(message)
     return blocks(source)
+
+
+def object_key_indices(parts: tuple[str, ...]) -> Iterator[int]:
+    openers: list[str] = []
+    ternaries: list[int] = []
+    for index, part in enumerate(parts):
+        if part in {"{", "[", "("}:
+            openers.append(part)
+            ternaries.append(0)
+        elif part in {"}", "]", ")"}:
+            if openers:
+                openers.pop()
+                ternaries.pop()
+        elif not openers:
+            continue
+        elif part == "?":
+            ternaries[-1] += 1
+        elif part == ":" and ternaries[-1]:
+            ternaries[-1] -= 1
+        elif openers[-1] == "{" and index + 1 < len(parts):
+            following = parts[index + 1]
+            if following == "=" or (following == ":" and not ternaries[-1]):
+                yield index
 
 
 def local_collections(top: tuple[Block, ...]) -> dict[str, str]:

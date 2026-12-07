@@ -382,6 +382,9 @@
       "no-duplicate-deployment-literal",
       "no-environment-conditional",
       "no-hardcoded-deployment-location",
+      "no-increase-over-log-metric",
+      "no-literal-identity-in-allowlist",
+      "no-literal-secret-version",
       "no-managed-service-account-key",
       "no-mocked-terraform-test-oracle",
       "no-nested-conditional",
@@ -389,6 +392,7 @@
       "no-project-basic-privilege",
       "no-project-secret-access-for-service-account",
       "no-redundant-variable-validation",
+      "no-reserved-serverless-env-name",
       "no-restated-comment",
       "no-terraform-comments",
       "no-terraform-data-condition",
@@ -1014,7 +1018,11 @@
       "SARJ223",
       "SARJ224",
       "SARJ225",
-      "SARJ227"
+      "SARJ227",
+      "SARJ228",
+      "SARJ229",
+      "SARJ230",
+      "SARJ231"
     ],
     "text": [
       "SARJ300",
