@@ -116,8 +116,19 @@ function namespaceStable(source: SourceCode): boolean {
 
 function parsingArgument(input: Node): boolean {
   let value = outerExpression(input);
-  for (let parent = parentOf(value); parent?.type === "LogicalExpression" && parent.left === value &&
-    (parent.operator === "??" || parent.operator === "||"); parent = parentOf(value)) value = outerExpression(parent);
+  let conditional = false;
+  for (let parent = parentOf(value); parent !== null; parent = parentOf(value)) {
+    if (parent.type === "ConditionalExpression" && (parent.consequent === value || parent.alternate === value)) {
+      conditional = true;
+    } else if (parent.type !== "LogicalExpression" || parent.left !== value ||
+      parent.operator !== "??" && parent.operator !== "||") break;
+    value = outerExpression(parent);
+  }
+  const property = parentOf(value);
+  const object = property?.type === "Property" && property.kind === "init" && property.value === value
+    ? parentOf(property) : null;
+  if (object?.type === "ObjectExpression") value = outerExpression(object);
+  else if (conditional) return false;
   const call = parentOf(value);
   if (call?.type !== "CallExpression" || call.optional || call.arguments[0] !== value ||
     call.callee.type !== "MemberExpression" || call.callee.optional) return false;

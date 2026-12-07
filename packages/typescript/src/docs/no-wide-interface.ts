@@ -12,6 +12,7 @@ export const NO_WIDE_INTERFACE_DOCUMENTATION = {
   limitations: [
     "Counts public abstract instance methods and directly declared interface methods or function-typed properties. Inherited methods and concrete helpers are excluded.",
     "Counts overloads once. A corresponding singleton and Many method count as one operation, as do get and getByIds when getMany is absent.",
+    "Exempts interfaces whose declared members are all property signatures typed as string or as functions that explicitly return string.",
   ],
   examples: [
     {

@@ -2,7 +2,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_GROUP_BY_DOCUMENTATION = {
-  defaultLevel: "error",
+  defaultLevel: "warning",
   summary: "Group an iterable with Map.groupBy.",
   rationale: "A fresh Map used only to group items repeats the bucket lookup, initialization and write.",
   remediation: "Use Map.groupBy with a key selector. Preserve the original iteration order and any filter.",

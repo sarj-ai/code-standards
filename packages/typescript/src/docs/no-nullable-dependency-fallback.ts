@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_NULLABLE_DEPENDENCY_FALLBACK_DOCUMENTATION = {
-  defaultLevel: "error",
+  defaultLevel: "warning",
   summary: "Choose a nullable dependency's callable fallback at the composition boundary.",
   rationale: "An optional callable dependency with a local implementation fallback hides which behavior the caller selected and leaves construction timing inside the consumer.",
   remediation: "Supply a concrete callable from the composition boundary and make the dependency required. Keep optional inputs whose absence is a supported state.",

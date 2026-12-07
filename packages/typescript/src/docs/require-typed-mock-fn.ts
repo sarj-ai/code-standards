@@ -7,7 +7,7 @@ export const REQUIRE_TYPED_MOCK_FN_DOCUMENTATION = {
   rationale: "An unconstrained mock accepts stale arguments and can return values its real collaborator would never supply. Capturing the function signature keeps the mock and implementation in sync.",
   remediation: "Pass the real function type as the generic argument to vi.fn, or use an implementation with a checked signature.",
   category: "testing",
-  defaultLevel: "error",
+  defaultLevel: "warning",
   limitations: ["Checks bare Vitest fn() calls without an implementation in untyped variable declarations, direct mock-configuration chains, and module or hoisted factory object properties. Inline callback arguments and implementations that infer a signature are accepted."],
   examples: [
     { id: "untyped-save-result", title: "Configuration can bypass the real return contract", outcome: "match", files: [{ path: "store.test.ts", source: "import { vi } from 'vitest'; const save = vi.fn().mockResolvedValue({ ok: 1 });" }], focusPath: "store.test.ts", expectedCount: 1, public: true },
