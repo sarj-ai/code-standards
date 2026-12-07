@@ -2501,15 +2501,6 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
-        rule_id=RuleId("typed-error-reasons"),
-        module="sarj_python_lint.rules.typed_error_reasons",
-        class_name="TypedErrorReasons",
-        code="SARJ435",
-        description="Review joined exception strings for fixed reason identities versus dynamic context.",
-        aliases=(),
-        enabled_by_default=True,
-    ),
-    RuleDescriptor(
         rule_id=RuleId("redundant-test-constructor-forwarder"),
         module="sarj_python_lint.rules.redundant_test_constructor_forwarder",
         class_name="RedundantTestConstructorForwarder",

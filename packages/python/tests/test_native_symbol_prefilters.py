@@ -512,102 +512,6 @@ _NATIVE_SYMBOL_CASES = (
         id="subprocess-kill-without-reap-unreaped-child-native-NFKC-identifiers",
     ),
     pytest.param(
-        "typed-error-reasons",
-        "app/errors.py",
-        (
-            (
-                "app/errors.py",
-                "class MissingFilesError(Exception):\n    def __init__(self, paths: list[str]) -> None:\n        super(). __init__(', '. join(paths))\n",
-            ),
-        ),
-        1,
-        id="typed-error-reasons-dynamic-context-review-attribute-whitespace",
-    ),
-    pytest.param(
-        "typed-error-reasons",
-        "app/errors.py",
-        (
-            (
-                "app/errors.py",
-                "class MissingFilesError\t(Exception):\n    def __init__\t(self, paths: list[str]) -> None:\n        super\t().__init__\t(', '.join\t(paths))\n",
-            ),
-        ),
-        1,
-        id="typed-error-reasons-dynamic-context-review-call-whitespace",
-    ),
-    pytest.param(
-        "typed-error-reasons",
-        "app/errors.py",
-        (
-            (
-                "app/errors.py",
-                "class MissingFilesError(Exception):\n    def __init__(self, paths: list [ str ] ) -> None:\n        super().__init__(', '.join(paths))\n",
-            ),
-        ),
-        1,
-        id="typed-error-reasons-dynamic-context-review-subscript-whitespace",
-    ),
-    pytest.param(
-        "typed-error-reasons",
-        "app/errors.py",
-        (
-            (
-                "app/errors.py",
-                "class ＭｉｓｓｉｎｇＦｉｌｅｓＥｒｒｏｒ(Ｅｘｃｅｐｔｉｏｎ):\n    def __ｉｎｉｔ__(ｓｅｌｆ, ｐａｔｈｓ: ｌｉｓｔ[ｓｔｒ]) -> None:\n        ｓｕｐｅｒ().__ｉｎｉｔ__(', '.ｊｏｉｎ(ｐａｔｈｓ))\n",
-            ),
-        ),
-        1,
-        id="typed-error-reasons-dynamic-context-review-native-NFKC-identifiers",
-    ),
-    pytest.param(
-        "typed-error-reasons",
-        "app/errors.py",
-        (
-            (
-                "app/errors.py",
-                "class DomainError(Exception): ...\n\nclass IncompleteError(DomainError):\n    def __init__(self, reasons: list[str]) -> None:\n        self. reasons = reasons\n        super(). __init__(f\"Incomplete: {'; '. join(reasons)}\")\n",
-            ),
-        ),
-        1,
-        id="typed-error-reasons-rendered-reason-list-attribute-whitespace",
-    ),
-    pytest.param(
-        "typed-error-reasons",
-        "app/errors.py",
-        (
-            (
-                "app/errors.py",
-                "class DomainError\t(Exception): ...\n\nclass IncompleteError\t(DomainError):\n    def __init__\t(self, reasons: list[str]) -> None:\n        self.reasons = reasons\n        super\t().__init__\t(f\"Incomplete: {'; '.join\t(reasons)}\")\n",
-            ),
-        ),
-        1,
-        id="typed-error-reasons-rendered-reason-list-call-whitespace",
-    ),
-    pytest.param(
-        "typed-error-reasons",
-        "app/errors.py",
-        (
-            (
-                "app/errors.py",
-                "class DomainError(Exception): ...\n\nclass IncompleteError(DomainError):\n    def __init__(self, reasons: list [ str ] ) -> None:\n        self.reasons = reasons\n        super().__init__(f\"Incomplete: {'; '.join(reasons)}\")\n",
-            ),
-        ),
-        1,
-        id="typed-error-reasons-rendered-reason-list-subscript-whitespace",
-    ),
-    pytest.param(
-        "typed-error-reasons",
-        "app/errors.py",
-        (
-            (
-                "app/errors.py",
-                "class ＤｏｍａｉｎＥｒｒｏｒ(Ｅｘｃｅｐｔｉｏｎ): ...\n\nclass ＩｎｃｏｍｐｌｅｔｅＥｒｒｏｒ(ＤｏｍａｉｎＥｒｒｏｒ):\n    def __ｉｎｉｔ__(ｓｅｌｆ, ｒｅａｓｏｎｓ: ｌｉｓｔ[ｓｔｒ]) -> None:\n        ｓｅｌｆ.ｒｅａｓｏｎｓ = ｒｅａｓｏｎｓ\n        ｓｕｐｅｒ().__ｉｎｉｔ__(f\"Incomplete: {'; '.ｊｏｉｎ(ｒｅａｓｏｎｓ)}\")\n",
-            ),
-        ),
-        1,
-        id="typed-error-reasons-rendered-reason-list-native-NFKC-identifiers",
-    ),
-    pytest.param(
         "unused-test-factory-option",
         "tests/test_widget.py",
         (
@@ -980,18 +884,6 @@ _NATIVE_SYMBOL_CASES = (
         ),
         0,
         id="subprocess-kill-without-reap-native-excluded-semantic-control",
-    ),
-    pytest.param(
-        "typed-error-reasons",
-        "app/errors.py",
-        (
-            (
-                "app/errors.py",
-                "class ＭｉｓｓｉｎｇＦｉｌｅｓＥｒｒｏｒ(Ｅｘｃｅｐｔｉｏｎ):\n    def __ｉｎｉｔ__(ｓｅｌｆ, ｐａｔｈｓ: ｌｉｓｔ[ｓｔｒ]) -> None:\n        ｓｅｌｆ.ｐａｔｈｓ = ｐａｔｈｓ\n        ｓｕｐｅｒ().__ｉｎｉｔ__('Files are missing')\n\ndef ｒｅｎｄｅｒ_ｅｒｒｏｒ(ｅｒｒｏｒ: ＭｉｓｓｉｎｇＦｉｌｅｓＥｒｒｏｒ) -> ｓｔｒ:\n    return ', '.ｊｏｉｎ(ｅｒｒｏｒ.ｐａｔｈｓ)\n",
-            ),
-        ),
-        0,
-        id="typed-error-reasons-native-excluded-semantic-control",
     ),
     pytest.param(
         "unused-test-factory-option",
