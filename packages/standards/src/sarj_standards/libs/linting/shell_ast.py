@@ -5,7 +5,8 @@ from pathlib import Path
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- catches bounded runner timeout, never executes here.
 from typing import TYPE_CHECKING
 
-from sarj_standards.libs.json_boundary import parse_json
+from sarj_standards.libs.json_boundary import parse_json_result
+from sarj_standards.libs.result import Failure, Success
 
 
 if TYPE_CHECKING:
@@ -104,12 +105,11 @@ def _shell_json(source: str, *, executable: Path, dialect: str) -> str:
 
 
 def _shell_tree(payload: str) -> Mapping[str, JsonValue]:
-    try:
-        tree = parse_json(payload)
-    except ValueError as error:
-        msg = "shfmt returned invalid JSON"
-        raise ShellParseError(msg) from error
-    if not isinstance(tree, dict) or tree.get("Type") != "File":
-        msg = "shfmt returned no File AST"
-        raise ShellParseError(msg)
-    return dict(tree)
+    match parse_json_result(payload):
+        case Success(value=dict() as tree) if tree.get("Type") == "File":
+            return dict(tree)
+        case Success():
+            msg = "shfmt returned no File AST"
+        case Failure():
+            msg = "shfmt returned invalid JSON"
+    raise ShellParseError(msg)

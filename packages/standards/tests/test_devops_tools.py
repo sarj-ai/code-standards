@@ -461,3 +461,12 @@ def test_managed_knip_keeps_mise_queries_short_before_attesting_aliased_native_v
         ((str(mise), "--no-config", "--no-env", "--no-hooks", "which", "--tool", "npm:knip@6.48.0", "knip"), 5),
         ((str(executable), "--version"), 15),
     ]
+
+
+def test_compose_non_json_version_protocol_names_the_failure(tmp_path: Path) -> None:
+    def runner(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
+        assert (argv[0], cwd) == ("docker", tmp_path)
+        return ProcessOutput(0, "v5.6.1", "")
+
+    with pytest.raises(NativeToolError, match="Compose version protocol must be one JSON object"):
+        checked_tool("docker", root=tmp_path, runner=FakeProcessExecutor(runner))

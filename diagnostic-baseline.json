@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "provenance": {
-    "bundleVersion": "9.281.0",
+    "bundleVersion": "9.282.0",
     "consumerBaseSha": "245c49b80106a00586a4fb690546ad66dd0833b5",
-    "catalogDigest": "9b36f4b1500c9c218fedfc3e1196b8c751bd570307b1533043614fc3bc945447"
+    "catalogDigest": "f8c21c6d3dca6b3dc98ad50b217bc94d659c93d306ff4b90184f543288769ba6"
   },
   "diagnostics": [
     {
@@ -3196,34 +3196,6 @@
       "source": "sarj-python-lint",
       "ruleId": "no-value-error-forwarder",
       "path": "packages/standards/src/sarj_standards/libs/linting/native_byte_process.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "a950d8ccf56a70b966a22a60d9326f130a40d5ea30e4bdd579ec8f910a57b923",
-      "source": "sarj-python-lint",
-      "ruleId": "prefer-exception-propagation",
-      "path": "packages/standards/src/sarj_standards/libs/linting/devops_programs.py",
-      "count": 6
-    },
-    {
-      "fingerprint": "aeb74ca701c67dfa7c9fb1f59d5e883a2d5fa6293e41afc37e5b7b7f9c2b0308",
-      "source": "sarj-python-lint",
-      "ruleId": "prefer-exception-propagation",
-      "path": "packages/standards/src/sarj_standards/libs/linting/devops_tools.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "79d698a57a98f092b2cd70bc969354a991648e2e5221679de6c5b4c745c72bd2",
-      "source": "sarj-python-lint",
-      "ruleId": "prefer-exception-propagation",
-      "path": "packages/standards/src/sarj_standards/libs/linting/shell_ast.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "5466c5dc74d412192cb83336116b188bbcd70b275f3c6dd716c45f326bcf677f",
-      "source": "sarj-python-lint",
-      "ruleId": "prefer-exception-propagation",
-      "path": "packages/standards/src/sarj_standards/libs/linting/toml_literals.py",
       "count": 1
     },
     {

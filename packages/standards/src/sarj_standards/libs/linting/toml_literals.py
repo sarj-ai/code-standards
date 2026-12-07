@@ -7,7 +7,9 @@ import json
 import math
 import re
 import tomllib
+from typing import Literal
 
+from sarj_standards.libs.result import Failure, Result, Success
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
 
 
@@ -28,8 +30,11 @@ class TomlStringLocationError(ValueError):  # sarj-noqa: SARJ542 -- Abort edits 
     pass
 
 
-def parse_toml_string_lines(source: str) -> TomlSource:
-    original: Mapping[str, object] = tomllib.loads(source)
+def parse_toml_string_lines(source: str) -> Result[TomlSource, Literal["invalid", "unverified"]]:
+    try:
+        original: Mapping[str, object] = tomllib.loads(source)
+    except tomllib.TOMLDecodeError:
+        return Failure("invalid")
     contents = _string_contents(original)
     prefix = "__sarj_source_span_"
     while any(prefix in value for value in contents):
@@ -38,15 +43,15 @@ def parse_toml_string_lines(source: str) -> TomlSource:
     for match in TOML_STRING_OR_COMMENT_RE.finditer(source):
         if not match.group().startswith("#"):
             spans[f"{prefix}{len(spans)}__"] = (match.start(), match.end())
+    newline_offsets = [index for index, character in enumerate(source) if character == "\n"]
     try:
         all_marked: Mapping[str, object] = tomllib.loads(_replace_literals(source, spans, set(spans)))
         selected = _value_markers(all_marked, spans)
         marked: Mapping[str, object] = tomllib.loads(_replace_literals(source, spans, selected))
-    except tomllib.TOMLDecodeError as error:
-        msg = "TOML literal candidates do not preserve native syntax"
-        raise TomlStringLocationError(msg) from error
-    newline_offsets = [index for index, character in enumerate(source) if character == "\n"]
-    return TomlSource(original, _verify_values(original, marked, spans, newline_offsets))
+        string_lines = _verify_values(original, marked, spans, newline_offsets)
+    except tomllib.TOMLDecodeError, TomlStringLocationError:
+        return Failure("unverified")
+    return Success(TomlSource(original, string_lines))
 
 
 def _string_contents(

@@ -4,6 +4,8 @@ import re
 
 from pydantic import JsonValue, RootModel
 
+from sarj_standards.libs.result import Failure, Result, Success
+
 
 _JSON_WHITESPACE = re.compile(r"[ \t\r\n]+")
 _JSON_STRING = r'(?P<string>"(?:\\[\s\S]|[^"\\])*")'
@@ -21,6 +23,14 @@ def normalize_json_value(value: object) -> JsonValue:
 
 def parse_json(text: str) -> JsonValue:
     return json.loads(text)  # pyright: ignore[reportAny] -- untyped parser boundary.
+
+
+def parse_json_result(text: str) -> Result[JsonValue, ValueError]:
+    try:
+        value = parse_json(text)
+    except ValueError as error:
+        return Failure(error)
+    return Success(value)
 
 
 def parse_jsonc(text: str) -> JsonValue:

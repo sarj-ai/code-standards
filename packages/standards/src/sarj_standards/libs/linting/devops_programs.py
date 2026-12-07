@@ -9,7 +9,6 @@ from pathlib import Path
 import re
 import string
 import sys
-import tomllib
 from typing import TYPE_CHECKING, assert_never, override
 
 from pydantic import JsonValue
@@ -19,9 +18,10 @@ from yaml.events import AliasEvent, MappingStartEvent, ScalarEvent, SequenceStar
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 
 from sarj_standards.libs.diagnostics import SourceDocument
-from sarj_standards.libs.json_boundary import parse_json
+from sarj_standards.libs.json_boundary import parse_json_result
 from sarj_standards.libs.linting.kubernetes_context import CONTAINER_KINDS, POD_SPEC_PATHS
-from sarj_standards.libs.linting.toml_literals import TomlStringLocationError, parse_toml_string_lines
+from sarj_standards.libs.linting.toml_literals import parse_toml_string_lines
+from sarj_standards.libs.result import Failure, Result, Success
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
 from sarj_standards.libs.yaml_boundary import mapping_items, sequence_items
 
@@ -729,16 +729,16 @@ def execution_blocks(relative: str, source: str, *, platform: str | None = None)
 
 
 def _toml_blocks(source: str) -> list[ExecutionBlock]:
-    try:
-        parsed = parse_toml_string_lines(source)
-        document = parsed.document
-        string_lines = parsed.string_lines
-    except tomllib.TOMLDecodeError as error:
-        msg = "invalid selected mise configuration"
-        raise ProgramProjectionError(msg) from error
-    except TomlStringLocationError as error:
-        msg = "selected mise configuration has unverified native string locations"
-        raise ProgramProjectionError(msg) from error
+    match parse_toml_string_lines(source):
+        case Success(value=parsed):
+            document = parsed.document
+            string_lines = parsed.string_lines
+        case Failure(error="invalid"):
+            msg = "invalid selected mise configuration"
+            raise ProgramProjectionError(msg)
+        case Failure():
+            msg = "selected mise configuration has unverified native string locations"
+            raise ProgramProjectionError(msg)
     _mise_environment(document.get("env"))
     _mise_environment(document.get("vars"))
     tasks = document.get("tasks")
@@ -974,15 +974,14 @@ def _docker_execution(instruction: _DockerInstruction, shell_argv: tuple[str, ..
 def _docker_json_argv(command: str) -> tuple[str, ...] | None:
     if not command.startswith("["):
         return None
-    try:
-        argv = parse_json(command)
-    except ValueError as error:
-        msg = "invalid Docker execution JSON"
-        raise ProgramProjectionError(msg) from error
-    if not is_object_list(argv) or not all(isinstance(argument, str) for argument in argv):
-        msg = "Docker execution JSON must contain string argv"
-        raise ProgramProjectionError(msg)
-    return tuple(argument for argument in argv if isinstance(argument, str))
+    match parse_json_result(command):
+        case Success(value=argv) if is_object_list(argv) and all(isinstance(argument, str) for argument in argv):
+            return tuple(argument for argument in argv if isinstance(argument, str))
+        case Success():
+            msg = "Docker execution JSON must contain string argv"
+        case Failure():
+            msg = "invalid Docker execution JSON"
+    raise ProgramProjectionError(msg)
 
 
 def _make_blocks(relative: str, source: str) -> list[ExecutionBlock]:
@@ -1387,18 +1386,27 @@ def _compose_healthcheck_disabled(node: Node | None) -> bool:
 
 
 def _compose_words(node: Node | None) -> tuple[str, ...] | None:
-    import shlex  # ruff: ignore[import-outside-top-level] -- Compose command is argv with shell quoting, not shell execution.
-
     if node is None:
         return None
     value = _scalar(node)
     if value is None:
         return _argv(node)
+    match _split_compose_command(value):
+        case Success(value=words):
+            return words
+        case Failure():
+            msg = "malformed Compose command quoting"
+            raise ProgramProjectionError(msg)
+
+
+def _split_compose_command(value: str) -> Result[tuple[str, ...], ValueError]:
+    import shlex  # ruff: ignore[import-outside-top-level] -- Compose command is argv with shell quoting, not shell execution.
+
     try:
-        return tuple(shlex.split(value))
+        words = shlex.split(value)
     except ValueError as error:
-        msg = "malformed Compose command quoting"
-        raise ProgramProjectionError(msg) from error
+        return Failure(error)
+    return Success(tuple(words))
 
 
 def _cloudbuild_blocks(top: Mapping[str, Node]) -> list[ExecutionBlock]:
@@ -1728,12 +1736,12 @@ def _shell_statement_embeds_program(
 def _shell_exec_persists(argv: tuple[str, ...]) -> bool:
     if argv[0] not in {"exec", "command"} or "exec" not in argv:
         return False
-    try:
-        selected = unwrap_command(argv, allowed_wrappers=frozenset())
-    except UnprovableCommandError as error:
-        msg = "interpreter option grammar cannot be proven"
-        raise ProgramProjectionError(msg) from error
-    return not selected
+    match _builtin_command(argv):
+        case Success(value=selected):
+            return not selected
+        case Failure():
+            msg = "interpreter option grammar cannot be proven"
+            raise ProgramProjectionError(msg)
 
 
 def _shell_builtin_eval_index(words: tuple[str, ...]) -> int | None:
@@ -1741,14 +1749,22 @@ def _shell_builtin_eval_index(words: tuple[str, ...]) -> int | None:
         return 1
     if words[0] != "command":
         return None
+    match _builtin_command(words):
+        case Success(value=selected):
+            prefix = len(words) - len(selected)
+            if selected[:1] == ("eval",) and all(word == "command" or word.startswith("-") for word in words[:prefix]):
+                return prefix + 1
+            return None
+        case Failure():
+            return None
+
+
+def _builtin_command(words: tuple[str, ...]) -> Result[tuple[str, ...], UnprovableCommandError]:
     try:
         selected = unwrap_command(words, allowed_wrappers=frozenset())
-    except UnprovableCommandError:
-        return None
-    prefix = len(words) - len(selected)
-    if selected[:1] == ("eval",) and all(word == "command" or word.startswith("-") for word in words[:prefix]):
-        return prefix + 1
-    return None
+    except UnprovableCommandError as error:
+        return Failure(error)
+    return Success(selected)
 
 
 def _shell_eval_embeds_program(
@@ -1894,11 +1910,11 @@ def _ansi_literal(value: str) -> str:
         if escaped in escapes:
             return escapes[escaped]
         if escaped.startswith(("x", "u", "U")) and len(escaped) > 1:
-            try:
-                return chr(int(escaped[1:], 16))
-            except ValueError as error:
+            codepoint = int(escaped[1:], 16)
+            if codepoint > sys.maxunicode:
                 msg = "unsupported ANSI-C quoted codepoint"
-                raise ProgramProjectionError(msg) from error
+                raise ProgramProjectionError(msg)
+            return chr(codepoint)
         if escaped[0] in string.octdigits:
             return chr(int(escaped, 8) % _OCTAL_ESCAPE_BYTE_MODULUS)
         if escaped.startswith("c") and len(escaped) > 1:
