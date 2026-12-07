@@ -424,5 +424,18 @@
   "SARJ730": "store-method-repeats-entity",
   "SARJ643": "prefer-url-field-type",
   "SARJ644": "no-duplicate-type-alias",
-  "SARJ645": "prefer-shared-nonempty-str"
+  "SARJ645": "prefer-shared-nonempty-str",
+  "SARJ731": "escape-like-pattern-input",
+  "SARJ770": "no-literal-flag-argument",
+  "SARJ771": "no-model-dump-revalidate",
+  "SARJ772": "no-field-by-field-model-copy",
+  "SARJ773": "no-none-passthrough-parameter",
+  "SARJ780": "prefer-named-sql-parameters",
+  "SARJ781": "prefer-unique-collection-type",
+  "SARJ782": "no-optional-nominal-rewrap",
+  "SARJ700": "prefer-optional-field-group",
+  "SARJ783": "no-model-fields-set-merge",
+  "SARJ784": "no-enum-value-bridge",
+  "SARJ761": "prefer-zoneinfo-type",
+  "SARJ762": "no-model-dump-json-default"
 }

@@ -17,7 +17,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_names import root_name as _root_name
+from sarj_python_lint.rules._ast_names import enclosing_scope, root_name as _root_name
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -310,10 +310,7 @@ def _match_pattern(
 
 
 def _scope(context: PythonFileContext, node: ast.AST) -> ast.AST | None:
-    parent = context.parents.get(node)
-    while parent is not None and not isinstance(parent, _SCOPES):
-        parent = context.parents.get(parent)
-    return parent
+    return enclosing_scope(context.parents, node, _SCOPES)
 
 
 def _whole_value_pattern(pattern: str | bytes) -> bool:

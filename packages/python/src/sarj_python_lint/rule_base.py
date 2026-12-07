@@ -120,9 +120,13 @@ class Diagnostic:
     column_encoding: ColumnEncoding = ColumnEncoding.UTF8_BYTES
     fixes: tuple[Fix, ...] = ()
     subject: DiagnosticSubject | None = field(default=None, kw_only=True)
+    end_line: int | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         diagnostic_severity(self.severity)
+        if self.end_line is not None and self.end_line < self.line:
+            msg = "diagnostic end line precedes its start line"
+            raise ValueError(msg)
         if self.subject is not None and type(self.subject) is not DiagnosticSubject:
             msg = "diagnostic subject must be a DiagnosticSubject or None"
             raise TypeError(msg)

@@ -28,6 +28,7 @@ from sarj_standards.libs.linting.external import DEFAULT_EXECUTOR, ProcessExecut
 from sarj_standards.libs.linting.prepared_kubernetes import (
     ExceptionSet,
     build_config,
+    json_list as _json_list,
     normalize_findings,
     policy_resource,
 )
@@ -228,12 +229,6 @@ def _json_table(value: JsonValue, label: str) -> dict[str, JsonValue]:
         return dict(value)
     msg = f"{label} must be an object"
     raise ValueError(msg)
-
-
-def _json_list(value: JsonValue, message: str) -> list[JsonValue]:
-    if isinstance(value, list):
-        return value
-    raise ValueError(message)
 
 
 def _receipt_text(path: Path) -> str:

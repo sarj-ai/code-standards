@@ -1,5 +1,7 @@
+import importlib.util
 from pathlib import Path
 
+import pydantic
 import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
@@ -60,7 +62,7 @@ def test_settings_domain_contracts(
 @pytest.mark.parametrize(
     ("declaration", "expected"),
     [
-        ("timeout: int = Field(default=10, gt=1)", 1),
+        ("timeout: int = Field(default=10, gt=1)", 0),
         ("percentage: int = Field(default=1, ge=1, le=100)", 1),
         ("url: HttpUrl = 'https://api.example.com'", 0),
         ("port: int = 8000", 1),
@@ -240,7 +242,7 @@ def test_named_constrained_numeric_alias_preserves_its_existing_domain(
         + alias
         + "\nclass Result(BaseModel):\n    chunk_count: StrictPositiveInt\n"
     )
-    assert rule.check(Path("app/models.py"), source) == []
+    assert [item.line for item in rule.check(Path("app/models.py"), source) if item.line == 5] == []
 
 
 @pytest.mark.parametrize(
@@ -496,7 +498,7 @@ def test_bounded_aliases_under_optional_are_resolved(rule: PreferTypedSettingsFi
         "from typing import Annotated, TypeAlias\nimport annotated_types\nfrom pydantic import BaseModel, Field\n"
         f"{alias}\nclass Evidence(BaseModel):\n    observation_count: Count | None = None\n"
     )
-    assert rule.check(Path("app/models.py"), source) == []
+    assert [item for item in rule.check(Path("app/models.py"), source) if item.line == 6] == []
 
 
 def test_imported_bounded_alias_is_resolved(tmp_path: Path) -> None:
@@ -556,7 +558,7 @@ def test_zero_and_one_lower_bounds_autofix_to_standard_types(
     header = f"{imports}\nimport pydantic\nMAX_CALL_LIMIT = 5\nclass Request(pydantic.BaseModel):\n    "
     source = header + declaration + "\n"
     [diagnostic] = rule.check(Path("app/models.py"), source)
-    assert diagnostic.severity is (Severity.WARNING if "Float" in fixed else Severity.ERROR)
+    assert diagnostic.severity is Severity.ERROR
     assert apply_fixes(source, diagnostic.fixes) == header + fixed + "\n"
 
 
@@ -569,3 +571,105 @@ def test_bounds_without_an_importable_type_or_exact_mapping_have_no_fix(
 ) -> None:
     source = f"from pydantic import BaseModel, Field\nclass Request(BaseModel):\n    {declaration}\n"
     assert all(not item.fixes for item in rule.check(Path("app/models.py"), source))
+
+
+@pytest.mark.parametrize(
+    ("alias", "fixed"),
+    [
+        ("type Count = Annotated[int, pydantic.Field(ge=0)]", "type Count = pydantic.NonNegativeInt"),
+        ("GroupId = Annotated[int, pydantic.Field(gt=0)]", "GroupId = pydantic.PositiveInt"),
+        (
+            "Port = Annotated[int, pydantic.Field(ge=0, le=65_535)]",
+            "Port = Annotated[pydantic.NonNegativeInt, pydantic.Field(le=65_535)]",
+        ),
+        ("Count: TypeAlias = Annotated[int, pydantic.Field(ge=0)]", "Count: TypeAlias = pydantic.NonNegativeInt"),
+    ],
+)
+def test_zero_bound_aliases_autofix_to_standard_types(rule: PreferTypedSettingsField, alias: str, fixed: str) -> None:
+    header = "from typing import Annotated, TypeAlias\nimport pydantic\n"
+    [diagnostic] = rule.check(Path("app/types.py"), header + alias + "\n")
+    assert (diagnostic.line, diagnostic.severity) == (3, Severity.ERROR)
+    assert apply_fixes(header + alias + "\n", diagnostic.fixes) == header + fixed + "\n"
+
+
+@pytest.mark.parametrize(
+    "alias",
+    [
+        "MaxRetries = Annotated[int, Field(ge=1, le=10)]",
+        "Ratio = Annotated[float, Field(ge=0)]",
+        "Count = Annotated[int, 'doc']",
+    ],
+)
+def test_aliases_without_an_exact_zero_int_bound_are_not_reported(rule: PreferTypedSettingsField, alias: str) -> None:
+    source = f"from typing import Annotated\nfrom pydantic import Field\n{alias}\n"
+    assert rule.check(Path("app/types.py"), source) == []
+
+
+def test_zero_bound_alias_without_an_importable_type_has_no_fix(rule: PreferTypedSettingsField) -> None:
+    source = "from typing import Annotated\nfrom pydantic import Field\nGroupId = Annotated[int, Field(ge=0)]\n"
+    [diagnostic] = rule.check(Path("app/types.py"), source)
+    assert diagnostic.fixes == ()
+
+
+@pytest.mark.parametrize(
+    ("declaration", "expected"),
+    [
+        ("status_code: int = Field(ge=100, le=599)", []),
+        ("speed: float = Field(ge=0.25, le=4.0)", []),
+        ("host: str = 'https://us.i.posthog.com'", [Severity.ERROR]),
+        ("delay: float = Field(ge=0, le=30)", [Severity.ERROR]),
+    ],
+)
+def test_bound_and_url_default_tiers(
+    rule: PreferTypedSettingsField, declaration: str, expected: list[Severity]
+) -> None:
+    source = f"from pydantic import BaseModel, Field\nclass Settings(BaseModel):\n    {declaration}\n"
+    assert [item.severity for item in rule.check(Path("app/models.py"), source)] == expected
+
+
+def _load_model(directory: Path, name: str, source: str) -> type[pydantic.BaseModel]:
+    path = directory / f"{name}.py"
+    path.write_text(source, encoding="utf-8")
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    namespace: dict[str, object] = vars(module)
+    model = namespace["Request"]
+    assert isinstance(model, type)
+    assert issubclass(model, pydantic.BaseModel)
+    return model
+
+
+def _accepts(model: type[pydantic.BaseModel], payload: dict[str, object]) -> bool:
+    try:
+        model.model_validate(payload)
+    except pydantic.ValidationError:
+        return False
+    return True
+
+
+@pytest.mark.parametrize(
+    "alias",
+    [
+        "Value = Annotated[int, pydantic.Field(ge=0)]",
+        "Value = Annotated[int, pydantic.Field(gt=0)]",
+        "Value = Annotated[int, pydantic.Field(ge=0, le=65_535)]",
+        "Value = Annotated[int, pydantic.Field(gt=0, description='rows')]",
+    ],
+)
+def test_alias_bound_fix_keeps_validation_and_json_schema(
+    tmp_path: Path, rule: PreferTypedSettingsField, alias: str
+) -> None:
+    source = f"from typing import Annotated\nimport pydantic\n{alias}\nclass Request(pydantic.BaseModel):\n    value: Value\n"
+    [diagnostic] = rule.check(Path("app/types.py"), source)
+    repaired = apply_fixes(source, diagnostic.fixes)
+    assert repaired != source
+    before = _load_model(tmp_path, "before", source)
+    after = _load_model(tmp_path, "after", repaired)
+    assert after.model_json_schema() == before.model_json_schema()
+    values = (-1, 0, 1, 70_000)
+    assert [_accepts(after, {"value": value}) for value in values] == [
+        _accepts(before, {"value": value}) for value in values
+    ]

@@ -42,7 +42,7 @@ class PreferUrlFieldType(ProjectRule):
     id = "prefer-url-field-type"
     code = "SARJ643"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Declare URL-named model fields with a Pydantic URL type instead of str.",
         rationale="A str field named url accepts any text, so a malformed or wrong-scheme address is only found when a client uses it. A URL type rejects it where the model is validated and documents the scheme.",
         remediation="Use HttpUrl for http(s), AnyWebsocketUrl for ws(s), and AnyUrl or a named project alias for other absolute schemes such as sip: or gs:. Give a relative path a NewType such as ApiPath rather than a URL type. Callers then construct HttpUrl(...) and pass str(value) to clients.",
@@ -92,7 +92,7 @@ class PreferUrlFieldType(ProjectRule):
                 continue
             findings.extend(
                 Diagnostic(
-                    context.path, field.lineno, field.col_offset + 1, self.code, _MESSAGE, severity=Severity.WARNING
+                    context.path, field.lineno, field.col_offset + 1, self.code, _MESSAGE, severity=Severity.ERROR
                 )
                 for name, field in contracts.model_fields(resolved).items()
                 if _url_name(name)

@@ -54,7 +54,7 @@ interface LocalSchema {
 
 interface ParsedReturnCandidate {
   readonly call: ESTree.CallExpression;
-  readonly method: "parse" | "safeParse";
+  readonly method: ZodParseMethod;
   readonly output: Node;
   readonly schema: ESTree.IdentifierReference;
   readonly typeName: string;
@@ -67,6 +67,8 @@ interface Eligible {
   readonly schema: LocalSchema;
   readonly schemaSymbol: number;
 }
+
+type ZodParseMethod = "parse" | "safeParse";
 
 type FunctionNode = ESTree.ArrowFunctionExpression | ESTree.Function;
 
@@ -89,7 +91,7 @@ function isLocalZodObjectSchema(node: Node, namespaces: ReadonlySet<string>): bo
 
 interface ZodParseCall {
   readonly call: ESTree.CallExpression;
-  readonly method: "parse" | "safeParse";
+  readonly method: ZodParseMethod;
   readonly schema: ESTree.IdentifierReference;
 }
 

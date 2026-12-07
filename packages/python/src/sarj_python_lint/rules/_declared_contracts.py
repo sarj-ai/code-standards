@@ -7,6 +7,10 @@ from weakref import WeakKeyDictionary
 
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics
 from sarj_python_lint.rules._ast_index import nodes
+from sarj_python_lint.rules._ast_names import (
+    expression_root as _subscripted_attribute_root,
+    root_name as _attribute_root,
+)
 from sarj_python_lint.rules._binding_inventory import binding_names, scope_binding_names
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit, SymbolRef
@@ -22,18 +26,6 @@ MODEL_BASES = frozenset({"pydantic.BaseModel", "pydantic.main.BaseModel"})
 SETTINGS_BASES = frozenset({"pydantic_settings.BaseSettings", "pydantic_settings.main.BaseSettings"})
 _MAX_DEPTH = 8
 _TYPING_SOURCES = frozenset({"typing", "typing_extensions"})
-
-
-def _attribute_root(node: ast.expr) -> str | None:
-    while isinstance(node, ast.Attribute):
-        node = node.value
-    return node.id if isinstance(node, ast.Name) else None
-
-
-def _subscripted_attribute_root(node: ast.expr) -> str | None:
-    while isinstance(node, ast.Attribute | ast.Subscript):
-        node = node.value
-    return node.id if isinstance(node, ast.Name) else None
 
 
 _WRITTEN_ATTRIBUTE_ROOTS: WeakKeyDictionary[ast.Module, frozenset[str | None]] = WeakKeyDictionary()

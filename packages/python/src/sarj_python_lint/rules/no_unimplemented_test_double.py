@@ -44,7 +44,7 @@ class NoUnimplementedTestDouble(Rule):
     id = "no-unimplemented-test-double"
     code = "SARJ753"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Replace a test double that stubs contract methods with NotImplementedError by a spec-checked mock.",
         rationale=(
             "A handwritten double that raises NotImplementedError from most of its methods exists because the test "
@@ -107,7 +107,7 @@ class NoUnimplementedTestDouble(Rule):
                 line=node.lineno,
                 col=node.col_offset + 1,
                 code=self.code,
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
                 message=(
                     f"`{node.name}` stubs {stubs} methods with NotImplementedError; use "
                     "create_autospec(Contract, instance=True, spec_set=True) and configure the methods the test uses."

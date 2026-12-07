@@ -15,6 +15,11 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._async_lifecycle import (
+    child_owner_member as _child_owner_member,
+    child_owner_namespaces as _child_owner_namespaces,
+    method_receiver as _method_receiver,
+)
 
 
 if TYPE_CHECKING:
@@ -109,25 +114,6 @@ def _global_child_owner(context: PythonFileContext) -> bool:
     return False
 
 
-def _child_owner_namespaces(context: PythonFileContext) -> dict[str, set[str]]:
-    namespaces: dict[str, set[str]] = {}
-    for node in context.nodes(ast.Import):
-        for alias in node.names:
-            if alias.name in {"os", "signal"}:
-                namespaces.setdefault(alias.asname or alias.name, set()).add(alias.name)
-    return namespaces
-
-
-def _child_owner_member(node: ast.Attribute, namespaces: dict[str, set[str]]) -> bool:
-    root: ast.expr = node.value
-    while isinstance(root, ast.Attribute):
-        root = root.value
-    if not isinstance(root, ast.Name):
-        return False
-    modules = namespaces.get(root.id, set())
-    return ("os" in modules and node.attr in _GLOBAL_REAPERS) or ("signal" in modules and node.attr == "SIGCHLD")
-
-
 def _imports_child_owner(node: ast.ImportFrom) -> bool:
     return (node.module == "os" and any(alias.name in _GLOBAL_REAPERS for alias in node.names)) or (
         node.module == "signal" and any(alias.name == "SIGCHLD" for alias in node.names)
@@ -180,10 +166,3 @@ def _waits_for_process(body: list[ast.stmt], name: str) -> bool:
         ):
             return True
     return False
-
-
-def _method_receiver(call: ast.Call, methods: frozenset[str]) -> ast.Name | None:
-    function = call.func
-    if isinstance(function, ast.Attribute) and function.attr in methods and isinstance(function.value, ast.Name):
-        return function.value
-    return None

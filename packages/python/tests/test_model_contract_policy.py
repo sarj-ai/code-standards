@@ -11,19 +11,20 @@ from sarj_python_lint.rules.prefer_typed_settings_field import PreferTypedSettin
 
 
 @pytest.mark.parametrize(
-    ("field", "expected"),
+    ("field", "expected", "severity"),
     [
-        ("duration_seconds: float", "PositiveFloat"),
-        ("samples: int", "PositiveInt"),
-        ("duration_seconds: float = Field(default=60, ge=1, le=120)", "PositiveFloat"),
-        ("elapsed: float = Field(ge=0)", "NonNegativeFloat"),
-        ("voice: str = 'voice_a'", "StrEnum"),
-        ("mode: str = Field(default='streaming')", "StrEnum"),
-        ("voice: str = Field(default='voice_a', alias='VOICE')", "StrEnum"),
+        ("duration_seconds: float", "PositiveFloat", Severity.WARNING),
+        ("samples: int", "PositiveInt", Severity.WARNING),
+        ("elapsed: float = Field(ge=0)", "NonNegativeFloat", Severity.ERROR),
+        ("voice: str = 'voice_a'", "StrEnum", Severity.WARNING),
+        ("mode: str = Field(default='streaming')", "StrEnum", Severity.WARNING),
+        ("voice: str = Field(default='voice_a', alias='VOICE')", "StrEnum", Severity.WARNING),
     ],
 )
 @pytest.mark.parametrize("base", ["BaseModel", "BaseSettings"])
-def test_model_fields_declare_numeric_and_string_domains(field: str, expected: str, base: str) -> None:
+def test_model_fields_declare_numeric_and_string_domains(
+    field: str, expected: str, severity: Severity, base: str
+) -> None:
     source = (
         "from pydantic import BaseModel, Field\nfrom pydantic_settings import BaseSettings\n"
         f"class Config({base}):\n    {field}\n"
@@ -31,7 +32,7 @@ def test_model_fields_declare_numeric_and_string_domains(field: str, expected: s
     findings = PreferTypedSettingsField().check(Path("app/models.py"), source)
     assert len(findings) == 1
     assert expected in findings[0].message
-    assert findings[0].severity is Severity.WARNING
+    assert findings[0].severity is severity
 
 
 @pytest.mark.parametrize(
@@ -44,6 +45,7 @@ def test_model_fields_declare_numeric_and_string_domains(field: str, expected: s
         "token: str = ''",
         "delta: Annotated[float, Field(ge=-10, le=10)]",
         "temperature: float = Field(ge=-273.15)",
+        "duration_seconds: float = Field(default=60, ge=1, le=120)",
     ],
 )
 def test_explicit_domains_and_open_text_remain_valid(field: str) -> None:
@@ -65,7 +67,7 @@ def test_a_single_pattern_validated_identifier_retains_nominal_identity(pattern:
     )
     findings = PreferNominalIdTypes().check(Path("app/models.py"), source)
     assert len(findings) == 1
-    assert findings[0].severity is Severity.WARNING
+    assert findings[0].severity is Severity.ERROR
     assert "nominal ID" in findings[0].message
 
 

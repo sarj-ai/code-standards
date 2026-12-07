@@ -165,7 +165,7 @@ def test_advises_on_new_identifier_boundaries(source: str, boundary: str, roles:
     findings = _check(source)
 
     assert len(findings) == 1
-    assert findings[0].severity is Severity.WARNING
+    assert findings[0].severity is Severity.ERROR
     assert boundary in findings[0].message
     assert all(f"`{role}`" in findings[0].message for role in roles)
 
@@ -179,7 +179,7 @@ def test_keeps_covered_fields_as_errors_without_repeating_them() -> None:
 
     findings = _check(source)
 
-    assert [item.severity for item in findings] == [Severity.ERROR, Severity.WARNING]
+    assert [item.severity for item in findings] == [Severity.ERROR, Severity.ERROR]
     assert "`approval_id`, `operation_group_id`" in findings[0].message
     assert "wire alias" in findings[1].message
     assert findings[1].line == 5
@@ -664,7 +664,7 @@ def test_typeddict_uses_imported_nominal_carrier_for_swappability(tmp_path: Path
     )
 
     [finding] = findings
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
     assert "TypedDict" in finding.message
 
 
@@ -1233,7 +1233,7 @@ def test_wire_alias_metadata_survives_forward_annotation_strings(*, quote_annota
         "from typing import Annotated\nfrom pydantic import Field\n"
         f"class Payload:\n    file_id: {field}\n    folder_id: {folder}\n"
     )
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
     assert "wire alias" in finding.message
 
 
@@ -1303,7 +1303,7 @@ def test_final_wire_alias_replaces_an_earlier_domain_field() -> None:
         "    file_id: str = Field(alias='fileId')\n    folder_id: str\n"
     )
     [finding] = _check(source)
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
     assert finding.line == 4
 
 
@@ -1536,7 +1536,7 @@ def test_replacing_string_provider_does_not_hide_an_unchanged_bare_integer() -> 
     assert finding.severity is Severity.ERROR
 
 
-def test_one_raw_domain_id_in_an_owned_contract_warns() -> None:
+def test_one_raw_domain_id_in_an_owned_contract_is_an_error() -> None:
     source = (
         "from abc import ABC, abstractmethod\n"
         "class Store(ABC):\n"
@@ -1545,14 +1545,14 @@ def test_one_raw_domain_id_in_an_owned_contract_warns() -> None:
     )
     [finding] = PreferNominalIdTypes().check(Path("app/store.py"), source)
     assert finding.code == "SARJ093"
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
     assert finding.line == 4
 
 
 def test_local_abstract_contract_and_implementation_keep_the_nominal_boundary() -> None:
     source = "from abc import ABC, abstractmethod\nclass Store(ABC):\n    @abstractmethod\n    def stop(self, notice_id: str): ...\nclass DatabaseStore(Store):\n    def stop(self, notice_id: str): return None\n"
     findings = _check(source)
-    assert [(finding.line, finding.severity) for finding in findings] == [(4, Severity.WARNING), (6, Severity.WARNING)]
+    assert [(finding.line, finding.severity) for finding in findings] == [(4, Severity.ERROR), (6, Severity.ERROR)]
 
 
 _DOMAIN_BOUNDARY = (
@@ -1845,3 +1845,14 @@ def test_reports_a_label_once_its_nominal_type_exists(tmp_path: Path) -> None:
     assert _indexed_check(tmp_path, files, "app/chunk_store.py") == []
     files["app/types.py"] = "from typing import NewType\nIndexVersion = NewType('IndexVersion', str)\n"
     assert len(_indexed_check(tmp_path, files, "app/chunk_store.py")) == 1
+
+
+def test_script_records_do_not_borrow_project_nominal_types(tmp_path: Path) -> None:
+    connector = "import pydantic\nclass Connector(pydantic.BaseModel):\n    connector_key: str\n"
+    files = {
+        "app/types.py": "from typing import NewType\nConnectorKey = NewType('ConnectorKey', str)\n",
+        "app/scripts/provision.py": connector,
+        "app/models.py": connector,
+    }
+    assert _indexed_check(tmp_path, files, "app/scripts/provision.py") == []
+    assert len(_indexed_check(tmp_path, files, "app/models.py")) == 1
