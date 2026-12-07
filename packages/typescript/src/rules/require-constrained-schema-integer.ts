@@ -1,8 +1,5 @@
 /**
- * @fileoverview require-constrained-schema-integer — limit and version schema fields need integer lower bounds.
- *
- * Port of the 18.x `require-constrained-schema-integer` rule. The rule
- * is untyped, so the port covers all of it.
+ * @fileoverview require-constrained-schema-integer — declare the domain of numeric Zod fields.
  */
 
 import { defineRule, type ESTree, type Node } from "../types.js";
@@ -17,12 +14,19 @@ type IdentifierNode = Extract<Node, { type: "Identifier" }>;
 
 const NAME = "require-constrained-schema-integer";
 
-const NUMBER_FACTORIES: ReadonlySet<string> = new Set(["number", "int", "int32", "uint32"]);
+const NUMBER_FACTORIES: ReadonlySet<string> = new Set(["number", "coerce.number", "int", "int32", "uint32"]);
 const OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject"]);
 const LOWER_BOUNDS: ReadonlySet<string> = new Set(["min", "gte", "gt"]);
 const PRESERVING: ReadonlySet<string> = new Set(["optional", "nullable", "nullish", "default", "catch", "readonly", "brand", "describe", "meta", "max", "lte", "lt", "finite", "safe", "multipleOf"]);
+const DOMAIN_CHECKS: ReadonlySet<string> = new Set([
+  "int", "min", "gte", "gt", "max", "lte", "lt", "positive", "nonnegative", "negative",
+  "nonpositive", "finite", "safe", "multipleOf", "step",
+]);
+const WRAPPERS: ReadonlySet<string> = new Set([...PRESERVING, "prefault"]);
+const COUNT_OR_PAGINATION_FIELD = /(?:^(?:count|page|pageSize|attempts|retries)$|(?:Count|Attempts|Retries|PageSize)$|_(?:count|attempts|retries|page_size)$|^page_size$)/u;
+const SIGNED_ROLE = /(?:^|[_-]|(?<=[a-z])(?=[A-Z]))(?:[Dd]elta|[Dd]iff|[Cc]hange|[Aa]djustment)(?:$|[_-]|(?=[A-Z]))/u;
 
-type ImportClause = ESTree.ImportSpecifier | ESTree.ImportNamespaceSpecifier;
+type ImportClause = ESTree.ImportSpecifier | ESTree.ImportNamespaceSpecifier | ESTree.ImportDefaultSpecifier;
 interface ChainCall {
   readonly method: string;
   readonly call: ESTree.CallExpression;
@@ -30,7 +34,7 @@ interface ChainCall {
 
 function chainContract(name: string, calls: readonly ChainCall[], minimum: number): boolean | null {
   if (!NUMBER_FACTORIES.has(name)) return null;
-  let integer = name !== "number";
+  let integer = name !== "number" && name !== "coerce.number";
   let bounded = name === "uint32" && minimum === 0;
   for (const { method, call } of calls) {
     if (method === "int") integer = true;
@@ -43,6 +47,13 @@ function chainContract(name: string, calls: readonly ChainCall[], minimum: numbe
     } else if (!PRESERVING.has(method)) return null;
   }
   return integer && bounded;
+}
+
+function explicitDomain(field: string, name: string, calls: readonly ChainCall[]): boolean | null {
+  const count = COUNT_OR_PAGINATION_FIELD.test(field) && !SIGNED_ROLE.test(field);
+  const eligible = name === "coerce.number" || (name === "number" && count);
+  if (!eligible || calls.some(({ method }) => !DOMAIN_CHECKS.has(method) && !WRAPPERS.has(method))) return null;
+  return calls.some(({ method }) => DOMAIN_CHECKS.has(method));
 }
 
 function lowerBound(call: ESTree.CallExpression, minimum: number, exclusive: boolean): boolean | null {
@@ -66,11 +77,14 @@ export default defineRule({
   meta: {
     type: "suggestion",
     docs: {
-      description: "Declare integer and lower-bound validation for numeric limit and version schema fields.",
+      description: "Declare a numeric domain on Zod object fields.",
       url: docsUrl(NAME),
     },
     schema: [],
-    messages: { constrainInteger: "Declare `{{field}}` as an integer with a lower bound of {{minimum}} or greater, or reuse its named domain schema." },
+    messages: {
+      constrainInteger: "Declare `{{field}}` as an integer with a lower bound of {{minimum}} or greater, or reuse its named domain schema.",
+      numericDomain: "Declare the valid numeric domain for `{{field}}` on its Zod schema, or reuse a named domain schema.",
+    },
   },
   createOnce(context) {
 
@@ -81,29 +95,36 @@ export default defineRule({
         return definition?.type === "ImportSpecifier" ? importSpecifierName(definition) : null;
       }
       if (node.type !== "MemberExpression") return null;
+      const method = getPropertyName(node);
       let receiver = unwrapExpression(node.object);
-      if (receiver.type === "MemberExpression" && getPropertyName(receiver) === "coerce") receiver = unwrapExpression(receiver.object);
+      let coerce = false;
+      if (receiver.type === "MemberExpression" && getPropertyName(receiver) === "coerce") {
+        coerce = true;
+        receiver = unwrapExpression(receiver.object);
+      }
       if (receiver.type !== "Identifier") return null;
       const definition = imported(receiver);
-      if (definition === null || (definition.type === "ImportSpecifier" && importSpecifierName(definition) !== "z")) return null;
-      return getPropertyName(node);
+      if (definition === null) return null;
+      const namespace = definition.type === "ImportSpecifier" ? importSpecifierName(definition) : "z";
+      if (coerce ? namespace === "z" : namespace === "coerce") return method === "number" ? "coerce.number" : null;
+      return !coerce && namespace === "z" ? method : null;
     }
 
     function imported(identifier: IdentifierNode): ImportClause | null {
       const variable = findVariable(context.sourceCode.getScope(identifier), identifier.name);
       const definition = variable?.defs[0]?.node;
-      if (variable?.defs.length !== 1 || (definition?.type !== "ImportSpecifier" && definition?.type !== "ImportNamespaceSpecifier")) return null;
+      if (variable?.defs.length !== 1 || (definition?.type !== "ImportSpecifier" && definition?.type !== "ImportNamespaceSpecifier" && definition?.type !== "ImportDefaultSpecifier")) return null;
       const declaration = parentOf(definition);
       if (declaration?.type !== "ImportDeclaration" || declaration.importKind === "type" || !isZodModule(declaration.source.value)) return null;
       return definition.type === "ImportSpecifier" && definition.importKind === "type" ? null : definition;
     }
 
-    function constrained(value: Node, minimum: number): boolean | null {
+    function constrained(field: string, value: Node, minimum: number | undefined): boolean | null {
       const calls: ChainCall[] = [];
       value = unwrapExpression(value);
       while (value.type === "CallExpression") {
         const name = factory(value.callee);
-        if (name !== null) return chainContract(name, calls, minimum);
+        if (name !== null) return minimum === undefined ? explicitDomain(field, name, calls) : chainContract(name, calls, minimum);
         const callee = unwrapExpression(value.callee);
         if (callee.type !== "MemberExpression") return null;
         const method = getPropertyName(callee);
@@ -127,9 +148,11 @@ export default defineRule({
         for (const property of shape.properties) {
           if (property.type !== "Property" || property.computed || property.kind !== "init" || property.method) continue;
           const field = getPropertyName(property);
-          const minimum = field === null ? undefined : SCHEMA_INTEGER_FIELD_MINIMUMS.get(field);
-          if (minimum === undefined || field === null || constrained(property.value, minimum) !== false) continue;
-          context.report({ node: property, messageId: "constrainInteger", data: { field, minimum } });
+          if (field === null) continue;
+          const minimum = SCHEMA_INTEGER_FIELD_MINIMUMS.get(field);
+          if (constrained(field, property.value, minimum) !== false) continue;
+          if (minimum === undefined) context.report({ node: property, messageId: "numericDomain", data: { field } });
+          else context.report({ node: property, messageId: "constrainInteger", data: { field, minimum } });
         }
       },
     };

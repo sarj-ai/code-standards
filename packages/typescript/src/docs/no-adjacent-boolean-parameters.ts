@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_ADJACENT_BOOLEAN_PARAMETERS_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Avoid swap-prone positional boolean parameters.",
   rationale: "Callers can reverse two boolean arguments and still type-check. Named fields make each argument's role visible, including when the boolean parameters are separated by other parameters.",
   remediation: "Group independent flags in an options object. Use a literal union with named modes when the flags represent one choice. Update the signature and its callers together.",

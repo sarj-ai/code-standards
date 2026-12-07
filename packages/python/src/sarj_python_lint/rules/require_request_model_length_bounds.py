@@ -16,6 +16,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_names import terminal_name as _tail
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -258,14 +259,6 @@ def _named_types(annotation: ast.expr) -> Iterator[str]:
                 yield from _named_types(member)
         case _:
             return
-
-
-def _tail(node: ast.expr) -> str | None:
-    match node:
-        case ast.Name(id=name) | ast.Attribute(attr=name):
-            return name
-        case _:
-            return None
 
 
 def _field_message(statement: ast.stmt, string_bounds: frozenset[str]) -> str | None:

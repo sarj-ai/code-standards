@@ -20,12 +20,12 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_index import children
+from sarj_python_lint.rules._ast_names import unqualified_name as flat_name
 from sarj_python_lint.rules._fastapi import (
     NO_BODY_STATUSES,
     SCHEMA_MARKERS,
     FastapiIndex,
     Route,
-    flat_name,
 )
 from sarj_python_lint.rules._fixed_record import builds_fixed_record
 from sarj_python_lint.rules._paths import is_test_path

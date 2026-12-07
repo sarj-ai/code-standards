@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import ast
+from dataclasses import replace
 from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, final, override
@@ -71,6 +73,7 @@ class ExcessiveCommentary(Rule):
             "An error requires each line to exactly repeat its corresponding direct zero-argument call identifier in the same order. Supported owners contain only those flat calls, single-name call assignments and call returns, or the exact accumulation shape.",
             "Guards, loops, branches, additional statements, intervening comments, arguments, qualified calls, quoted text, novel words and meaning-bearing qualifiers cause abstention. Arbitrary prose is not inferred to be redundant from its length.",
             "Outside test sources, every nonempty standalone comment paragraph and inline comment is reported, including concise hidden constraints and tracked TODO notes. Test sources owned by no-test-comments keep only the two-line, 40-word paragraph and 40-word inline budget here. These findings are review-only; safe fixes still require the separate ordered-narration proof.",
+            "A finding inside a function or method spans from the comment to the end of the innermost enclosing function, so a baselined comment is reported again when a diff changes it or any later line of that function. Module-level and class-body comments keep their own line as their span.",
             "Generated files, validated PEP 723 metadata, shebangs, encoding cookies, legal notices and docstrings are excluded. A comment that starts with a noqa, sarj-noqa, type, pragma, pyright, basedpyright, mypy, fmt, isort, ruff, pylint, flake8, codespell, nosec or nosemgrep directive is exempt together with its trailing suppression description. A directive on one line does not exempt adjacent ordinary prose, and blank lines do not split an otherwise uninterrupted paragraph.",
         ),
         examples=(
@@ -179,7 +182,22 @@ class ExcessiveCommentary(Rule):
                     column_encoding=group.column_encoding,
                 )
             )
-        return [*findings, *_budget_findings(context, findings)]
+        functions = [
+            (node.lineno, node.end_lineno)
+            for node in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)
+            if node.end_lineno is not None
+        ]
+        return [
+            replace(finding, end_line=_enclosing_function_end(functions, finding.line))
+            for finding in (*findings, *_budget_findings(context, findings))
+        ]
+
+
+def _enclosing_function_end(functions: list[tuple[int, int]], line: int) -> int | None:
+    owner = min(
+        (span for span in functions if span[0] <= line <= span[1]), key=lambda span: span[1] - span[0], default=None
+    )
+    return None if owner is None else owner[1]
 
 
 def _budget_findings(context: PythonFileContext, existing: list[Diagnostic]) -> list[Diagnostic]:

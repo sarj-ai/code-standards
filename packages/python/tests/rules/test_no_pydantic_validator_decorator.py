@@ -5,6 +5,7 @@ from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint._fixes import apply_fixes
 from sarj_python_lint.rules.no_pydantic_validator_decorator import NoPydanticValidatorDecorator
 
 
@@ -130,7 +131,19 @@ def test_advice_matches_hook_kind(decorator: str, statement: str, advice: str) -
         pytest.param("len(self.a) > 3", "This validator checks a numeric or length bound", id="model-len-bound"),
         ("self.a < limit", "Model validators"),
         pytest.param("self.a != sum(self.b)", "This model validator checks a stored field", id="derived"),
-        pytest.param("self.c is not None and self.a != self.c.a", "Model validators", id="derived-guarded"),
+        pytest.param(
+            "self.c is not None and self.a != self.c.a",
+            "This model validator checks a stored field",
+            id="derived-guarded",
+        ),
+        pytest.param(
+            "isinstance(self.a, Kind) and self.b is None",
+            "This model validator allows an optional field",
+            id="isinstance",
+        ),
+        pytest.param("not (self.a or self.b is not None)", "This model validator only", id="at-least-one"),
+        pytest.param("(self.a is None) != (self.b is None)", "This model validator only", id="all-or-none"),
+        pytest.param("self.a == (self.b is not None)", "This model validator allows an optional field", id="flag"),
         pytest.param("self.a > self.b", "This model validator orders two fields", id="ordering"),
         pytest.param(
             "self.a is not None and self.b is not None and self.a >= self.b",
@@ -146,7 +159,8 @@ def test_advice_matches_hook_kind(decorator: str, statement: str, advice: str) -
 )
 def test_model_advice_matches_check(test: str, advice: str) -> None:
     source = (
-        _FIELD.replace("field_validator('a')", "model_validator(mode='after')")
+        _FIELD.replace("    a: int\n", "    a: bool\n    b: int | None\n    c: int | None\n")
+        .replace("field_validator('a')", "model_validator(mode='after')")
         .replace("field_validator", "model_validator")
         .replace("        return a", f"        if {test}:\n            raise ValueError\n        return self")
     )
@@ -178,3 +192,124 @@ def test_validation_context_hooks_are_exempt(body: str, *, reports: bool) -> Non
         f"def f(cls, a: int, info: ValidationInfo) -> int:\n        {body}",
     )
     assert bool(NoPydanticValidatorDecorator().check(Path("app/models.py"), source)) is reports
+
+
+@pytest.mark.parametrize(
+    ("body", "advice"),
+    [
+        pytest.param(
+            "if not valid_template(a):\n            raise ValueError\n        return a",
+            "This field validator checks or rewrites",
+            id="helper-check",
+        ),
+        pytest.param("return to_utc(a)", "This field validator checks or rewrites", id="rewrite"),
+        pytest.param(
+            "if a not in ALLOWED:\n            raise ValueError\n        return a",
+            "This field validator admits",
+            id="closed-constant",
+        ),
+        pytest.param(
+            "if parse(a) < 0:\n            raise ValueError\n        return a",
+            "Field validators",
+            id="order-stays-generic",
+        ),
+    ],
+)
+def test_field_advice_names_the_refined_type(body: str, advice: str) -> None:
+    source = _FIELD.replace("        return a", f"        {body}")
+    [finding] = NoPydanticValidatorDecorator().check(Path("app/models.py"), source)
+    assert finding.message.startswith(advice)
+
+
+def test_model_rewrite_and_helper_uniqueness() -> None:
+    rewrite = (
+        _FIELD.replace("field_validator('a')", "model_validator(mode='after')")
+        .replace("field_validator", "model_validator")
+        .replace(
+            "def f(cls, a: int) -> int:\n        return a",
+            "def f(self) -> Self:\n        self.a = 0\n        return self",
+        )
+    )
+    helper = (
+        "from collections import Counter\n"
+        + rewrite.replace("self.a = 0", "_reject_duplicates(self.a)")
+        + "def _reject_duplicates(items):\n    if [k for k, n in Counter(items).items() if n > 1]:\n        raise ValueError\n"
+    )
+    [rewritten] = NoPydanticValidatorDecorator().check(Path("app/models.py"), rewrite)
+    [unique] = NoPydanticValidatorDecorator().check(Path("app/models.py"), helper)
+    assert rewritten.message.startswith("This model validator rewrites fields")
+    assert unique.message.startswith("This validator rejects duplicates")
+
+
+def test_clock_bound_hooks_are_exempt() -> None:
+    source = (
+        "from datetime import datetime, timedelta\n"
+        + _FIELD.replace("    a: int", "    a: datetime").replace(
+            "def f(cls, a: int) -> int:\n        return a",
+            "def f(cls, a: datetime) -> datetime:\n        return min(a, latest())",
+        )
+        + "def latest() -> datetime:\n    return datetime.now() + timedelta(days=7)\n"
+    )
+    assert not NoPydanticValidatorDecorator().check(Path("app/models.py"), source)
+
+
+@pytest.mark.parametrize(
+    ("source", "fixed"),
+    [
+        pytest.param(
+            "from pydantic import BaseModel, field_validator\n\n\nclass M(BaseModel):\n    tags: frozenset[str]\n    name: str\n\n"
+            "    @field_validator('tags')\n    @classmethod\n    def _non_empty(cls, v: frozenset[str]) -> frozenset[str]:\n"
+            "        if not v:\n            msg = 'tags are required'\n            raise ValueError(msg)\n        return v\n",
+            "from pydantic import BaseModel, Field\n\n\nclass M(BaseModel):\n    tags: frozenset[str] = Field(min_length=1)\n    name: str\n",
+            id="non-empty-adds-field-import",
+        ),
+        pytest.param(
+            "from datetime import timedelta\n\nfrom pydantic import BaseModel, Field, field_validator\n\nMAX = timedelta(hours=1)\n\n\n"
+            "class M(BaseModel):\n    ttl: timedelta = Field(default=timedelta(minutes=5), alias='TTL')  # seconds\n\n"
+            "    @field_validator('ttl')\n    @classmethod\n    def _bounded(cls, value: timedelta) -> timedelta:\n"
+            "        if not timedelta(0) < value <= MAX:\n            raise ValueError\n        return value\n",
+            "from datetime import timedelta\n\nfrom pydantic import BaseModel, Field\n\nMAX = timedelta(hours=1)\n\n\n"
+            "class M(BaseModel):\n    ttl: timedelta = Field(default=timedelta(minutes=5), alias='TTL', gt=timedelta(0), le=MAX)  # seconds\n",
+            id="chained-bound-joins-existing-field",
+        ),
+        pytest.param(
+            "from pydantic import BaseModel, field_validator\n\n\nclass M(BaseModel):\n    n: int = 3\n\n"
+            "    @field_validator('n')\n    @classmethod\n    def _bounded(cls, n: int) -> int:\n"
+            "        if n < 1 or n > 10:\n            raise ValueError\n        return n\n",
+            "from pydantic import BaseModel, Field\n\n\nclass M(BaseModel):\n    n: int = Field(default=3, ge=1, le=10)\n",
+            id="either-side-bound",
+        ),
+    ],
+)
+def test_bound_hooks_are_rewritten_into_field_constraints(source: str, fixed: str) -> None:
+    [finding] = NoPydanticValidatorDecorator().check(Path("app/models.py"), source)
+    assert apply_fixes(source, finding.fixes) == fixed
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            _FIELD.replace("    a: int", "    a: int | None").replace(
+                "return a", "if a < 0:\n            raise ValueError\n        return a"
+            ),
+            id="nullable",
+        ),
+        pytest.param(
+            _FIELD.replace("return a", "if a < 0:\n            raise ValueError\n        return a + 1"), id="transforms"
+        ),
+        pytest.param(
+            _FIELD.replace("    a: int", "    a: int = Field(ge=5)")
+            .replace("BaseModel,", "BaseModel, Field,")
+            .replace("return a", "if a < 0:\n            raise ValueError\n        return a"),
+            id="existing-bound",
+        ),
+        pytest.param(
+            _FIELD.replace("return a", "if not a.strip():\n            raise ValueError\n        return a"),
+            id="blank-text",
+        ),
+    ],
+)
+def test_bound_fix_abstains(source: str) -> None:
+    [finding] = NoPydanticValidatorDecorator().check(Path("app/models.py"), source)
+    assert not finding.fixes

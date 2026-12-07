@@ -42,7 +42,7 @@ def _project(root: Path, files: dict[str, str]) -> list[tuple[str, int, Severity
 def test_reports_every_copy_after_the_first_module(tmp_path: Path, copy: str) -> None:
     assert _project(
         tmp_path, {"app/a_types.py": _NON_EMPTY, "app/jwt_verifier.py": copy, "app/provision.py": copy}
-    ) == [("app/jwt_verifier.py", 3, Severity.WARNING), ("app/provision.py", 3, Severity.WARNING)]
+    ) == [("app/jwt_verifier.py", 3, Severity.ERROR), ("app/provision.py", 3, Severity.ERROR)]
 
 
 @pytest.mark.parametrize(

@@ -11,6 +11,9 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
 
+_GLOBAL_REAPERS = frozenset({"wait", "waitpid", "waitid", "wait3", "wait4"})
+
+
 _INTROSPECTION = frozenset({"__dict__", "__setattr__", "__delattr__", "__getattribute__"})
 
 
@@ -125,3 +128,22 @@ def method_receiver(call: ast.Call, methods: frozenset[str]) -> ast.Name | None:
     if isinstance(callee, ast.Attribute) and callee.attr in methods and isinstance(callee.value, ast.Name):
         return callee.value
     return None
+
+
+def child_owner_namespaces(context: PythonFileContext) -> dict[str, set[str]]:
+    namespaces: dict[str, set[str]] = {}
+    for node in context.nodes(ast.Import):
+        for alias in node.names:
+            if alias.name in {"os", "signal"}:
+                namespaces.setdefault(alias.asname or alias.name, set()).add(alias.name)
+    return namespaces
+
+
+def child_owner_member(node: ast.Attribute, namespaces: dict[str, set[str]]) -> bool:
+    root: ast.expr = node.value
+    while isinstance(root, ast.Attribute):
+        root = root.value
+    if not isinstance(root, ast.Name):
+        return False
+    modules = namespaces.get(root.id, set())
+    return ("os" in modules and node.attr in _GLOBAL_REAPERS) or ("signal" in modules and node.attr == "SIGCHLD")

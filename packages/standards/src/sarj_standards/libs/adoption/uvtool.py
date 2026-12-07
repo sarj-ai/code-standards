@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Final
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
-from sarj_standards.libs.typed_containers import is_object_mapping
+from sarj_standards.libs.adoption.manifest import as_table as _table
 
 
 if TYPE_CHECKING:
@@ -44,12 +44,6 @@ def required_version(path: Path) -> str | None:
     except InvalidSpecifier:
         return None
     return value
-
-
-def _table(value: object) -> dict[str, object]:
-    if not is_object_mapping(value):
-        return {}
-    return {key: item for key, item in value.items() if isinstance(key, str)}
 
 
 def argv(project: Path, *arguments: str) -> tuple[str, ...]:

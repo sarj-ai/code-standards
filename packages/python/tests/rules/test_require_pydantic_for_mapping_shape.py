@@ -39,6 +39,64 @@ def test_documented_examples() -> None:
     verify_native_rule(RequirePydanticForMappingShape, analyze)
 
 
+def test_public_oidc_example_reports_errors() -> None:
+    spec = RequirePydanticForMappingShape.native_spec()
+    assert spec is not None
+    example = next(example for example in spec.examples if example.example_id == "oidc-claims-mapping")
+    findings = _check(example.focus_file.source)
+    assert example.public
+    assert [(finding.severity, finding.message) for finding in findings] == [
+        (Severity.ERROR, "Parse this decoded record once with a named Pydantic model before reading its fields."),
+        (Severity.ERROR, "Parse this decoded record once with a named Pydantic model before reading its fields."),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("setup", "usage", "severities"),
+    [
+        ("payload = decode(text)", "payload.get('name'), payload.get('attempts')", [Severity.ERROR, Severity.ERROR]),
+        ("payload = decode(text)", "payload.get('name'), payload.get('name')", [Severity.WARNING]),
+        ("payload = decode(text)", "payload.get('name'), payload.get('attempts'), payload", [Severity.WARNING] * 2),
+        (
+            "payload = decode(text)",
+            "payload.get('name'), payload.get('attempts'), payload.get(key)",
+            [Severity.WARNING] * 2,
+        ),
+        (
+            "payload: dict[str, object] = decode(text, object_hook=normalize)",
+            "payload.get('name'), payload.get('attempts')",
+            [Severity.WARNING] * 2,
+        ),
+        ("payload: dict[str, object] = raw", "payload.get('name'), payload.get('attempts')", [Severity.WARNING] * 2),
+    ],
+)
+def test_decoded_record_severity(setup: str, usage: str, severities: list[Severity]) -> None:
+    source = f"""
+        from json import loads as decode
+
+        def fields(text: str, raw: dict[str, object], key: str, normalize):
+            {setup}
+            return {usage}
+    """
+    assert [finding.severity for finding in _check(source)] == severities
+
+
+def test_local_decoder_module_stays_at_warning(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").touch()
+    (tmp_path / "json.py").touch()
+    findings = _check(
+        """
+        from json import loads
+
+        def fields(text: str):
+            payload = loads(text)
+            return payload.get("name"), payload.get("attempts")
+        """,
+        str(tmp_path / "app.py"),
+    )
+    assert [finding.severity for finding in findings] == [Severity.WARNING, Severity.WARNING]
+
+
 def test_per_key_validation_is_grouped_by_mapping_binding() -> None:
     findings = _check("""
         from json import dumps as encode

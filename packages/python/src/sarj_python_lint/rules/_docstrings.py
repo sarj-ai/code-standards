@@ -382,7 +382,7 @@ def _record_docstring_use(node: ast.AST, consumed: set[str], aliases: dict[str, 
         case ast.Attribute() if node.attr == "__doc__":
             if name := _terminal_name(node.value):
                 consumed.add(name)
-        case ast.Call() if _is_docstring_reader(node):
+        case ast.Call() if is_docstring_reader(node):
             if name := _terminal_name(node.args[0]):
                 consumed.add(name)
         case ast.Subscript():
@@ -406,7 +406,7 @@ def _subscripted_docstring_owner(node: ast.Subscript) -> str | None:
     return None
 
 
-def _is_docstring_reader(node: ast.Call) -> bool:
+def is_docstring_reader(node: ast.Call) -> bool:
     if not node.args:
         return False
     function = node.func
@@ -439,3 +439,11 @@ def _record_docstring_alias(node: ast.AST, aliases: dict[str, set[str]]) -> None
                 aliases.setdefault(node.target.id, set()).add(original)
         case _:
             pass
+
+
+def without_docstring(body: list[ast.stmt]) -> list[ast.stmt]:
+    match body:
+        case [ast.Expr(value=ast.Constant(value=str())), *rest]:
+            return rest
+        case _:
+            return body

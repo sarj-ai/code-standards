@@ -173,3 +173,12 @@ def _header_docstring_lines(source: str) -> list[str]:
     if isinstance(expression, ast.Constant) and isinstance(expression.value, str):
         return [line for raw_line in expression.value.splitlines() if (line := raw_line.strip())]
     return []
+
+
+def checkout_root(path: Path, *, max_ancestors: int) -> Path | None:
+    for depth, ancestor in enumerate(path.parents):
+        if depth >= max_ancestors:
+            break
+        if (ancestor / ".git").exists():
+            return ancestor.resolve()
+    return None

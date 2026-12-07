@@ -3,7 +3,7 @@
 import type { InterfaceDeclaration } from "tsrs/ast";
 import type { Symbol } from "tsrs/sync";
 
-import { defineRule, type ESTree, type Identifier, type Node } from "../types.js";
+import { defineRule, type ESTree, type Identifier, type Node, type TsVariable } from "../types.js";
 import { parentOf, unwrapExpression } from "../utils/ast.js";
 import {
   declarationNode,
@@ -16,6 +16,8 @@ import { isPresent } from "../utils/is-present.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { getPropertyName, staticString } from "../utils/static-string.js";
 import { type TsrsFile, tsrsServices, type TsrsType } from "../utils/tsrs-services.js";
+
+import { closedStringGuards, closedStringMembership, closedStringSwitch } from "./_type-shapes-closed-string.js";
 
 const NAME = "no-open-status-comparison";
 const SUMMARY =
@@ -269,10 +271,20 @@ export default defineRule({
     type: "problem",
     docs: { description: SUMMARY, url: docsUrl(NAME) },
     schema: [],
-    messages: { noOpenStatusComparison: SUMMARY },
+    messages: {
+      noOpenStatusComparison: SUMMARY,
+      closedStringDispatch: "Use a named literal union for the closed string domain of {{binding}}.",
+    },
   },
   createOnce(context) {
     let candidates: Candidate[] = [];
+    const reportedBindings = new Set<TsVariable>();
+
+    function reportBinding(binding: TsVariable | null, node: Node): void {
+      if (binding === null || reportedBindings.has(binding)) return;
+      reportedBindings.add(binding);
+      context.report({ node, messageId: "closedStringDispatch", data: { binding: binding.name } });
+    }
 
     function collect(expression: Node, comparison: Node): void {
       const operand = comparisonOperand(expression);
@@ -284,6 +296,7 @@ export default defineRule({
     return {
       before() {
         candidates = [];
+        reportedBindings.clear();
         const file = { filename: context.filename, cwd: context.cwd };
         return !isTestFile(file) && !isGeneratedFile(file, context.sourceCode.text);
       },
@@ -291,6 +304,15 @@ export default defineRule({
         if (node.operator !== "===" && node.operator !== "!==") return;
         if (staticString(node.left) !== null) collect(node.right, node);
         else if (staticString(node.right) !== null) collect(node.left, node);
+      },
+      BlockStatement(node) {
+        for (const [binding, fallback] of closedStringGuards(node, context.sourceCode)) reportBinding(binding, fallback);
+      },
+      IfStatement(node) {
+        reportBinding(closedStringMembership(node, context.sourceCode), node);
+      },
+      SwitchStatement(node) {
+        reportBinding(closedStringSwitch(node, context.sourceCode), node.discriminant);
       },
       SwitchCase(node) {
         const statement = parentOf(node);

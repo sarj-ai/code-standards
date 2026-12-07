@@ -23,6 +23,7 @@ from sarj_standards.libs.release.ci_artifacts import (
     TestedArtifact,
     WorkflowRunAttempt,
     WorkflowRunId,
+    github_api as _api,
 )
 from sarj_standards.libs.release.process import (
     ProcessFailureError,
@@ -482,12 +483,6 @@ def _verified_checks(
             )
         verified.append(kind)
     return tuple(verified)
-
-
-def _api(root: Path, endpoint: str, runner: ProcessRunner) -> str:
-    document = runner(("gh", "api", "--method", "GET", endpoint), cwd=root, capture_output=True).stdout
-    parse_unique_json(document)
-    return document
 
 
 def main(argv: Sequence[str] | None = None) -> int:
