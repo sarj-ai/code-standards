@@ -8,6 +8,9 @@ import { ruleTester } from "./_tester.js";
 
 ruleTester().run("prefer-monotonic-for-elapsed-time", rule, {
   valid: [
+  "import { it, vi as timers } from 'vitest'; it('measures virtual time', () => { timers.useFakeTimers({ toFake: ['Date'] }); const start = Date.now(); timers.setSystemTime(Date.now() + 100); consume(Date.now() - start); });",
+  "import { test, vi as timers } from 'vitest'; timers.useFakeTimers(); test('measures virtual time', () => { const start = Date.now(); consume(Date.now() - start); });",
+  "import { beforeEach, it, vi as timers } from 'vitest'; beforeEach(() => { timers.useFakeTimers({ now: 0 }); }); it('measures virtual time', () => { const start = Date.now(); consume(Date.now() - start); });",
   "const start = performance.now(); consume(performance.now() - start);",
   "const start = Date.now(); publish(start); consume(Date.now() - start);",
   "export const start = Date.now(); consume(Date.now() - start);",
@@ -20,6 +23,21 @@ ruleTester().run("prefer-monotonic-for-elapsed-time", rule, {
   "const start = Date.now(); const elapsed = start - Date.now();"
 ],
   invalid: [
+  {
+    code: "import { it, vi as timers } from 'vitest'; it('measures elapsed time', () => { timers.useFakeTimers({ toFake: ['setTimeout'] }); const start = Date.now(); consume(Date.now() - start); });",
+    filename: "elapsed.test.ts",
+    errors: [{ messageId: "preferMonotonicForElapsedTime" }],
+  },
+  {
+    code: "import { it, vi as timers } from 'vitest'; it('measures elapsed time', () => { const timers = localTimers; timers.useFakeTimers(); const start = Date.now(); consume(Date.now() - start); });",
+    filename: "elapsed.test.ts",
+    errors: [{ messageId: "preferMonotonicForElapsedTime" }],
+  },
+  {
+    code: "import { vi as timers } from 'vitest'; timers.useFakeTimers(); const start = Date.now(); consume(Date.now() - start);",
+    filename: "elapsed.test.ts",
+    errors: [{ messageId: "preferMonotonicForElapsedTime" }],
+  },
   {
     "code": "const start = Date.now(); consume(Date.now() - start);",
     "errors": [

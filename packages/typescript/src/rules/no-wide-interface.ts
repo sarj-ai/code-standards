@@ -7,6 +7,15 @@ import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 const NAME = "no-wide-interface";
 const MAX_OPERATIONS = 12;
 
+function isCopyCatalog(body: ESTree.TSInterfaceBody): boolean {
+  return body.body.every(member => {
+    if (member.type !== "TSPropertySignature") return false;
+    const annotation = member.typeAnnotation?.typeAnnotation;
+    return annotation?.type === "TSStringKeyword" ||
+      annotation?.type === "TSFunctionType" && annotation.returnType?.typeAnnotation.type === "TSStringKeyword";
+  });
+}
+
 function interfaceMethods(body: ESTree.TSInterfaceBody): ReadonlySet<string> {
   const names = new Set<string>();
   for (const member of body.body) {
@@ -56,7 +65,9 @@ export default defineRule({
         const file = { filename: context.filename, cwd: context.cwd };
         return !isTestFile(file) && !isGeneratedFile(file, context.sourceCode.text) && !/\.d\.[cm]?ts$/u.test(file.filename);
       },
-      TSInterfaceDeclaration(node) { check(node.id, interfaceMethods(node.body)); },
+      TSInterfaceDeclaration(node) {
+        if (!isCopyCatalog(node.body)) check(node.id, interfaceMethods(node.body));
+      },
       ClassDeclaration(node) {
         if (node.abstract && node.id !== null) check(node.id, abstractMethods(node.body));
       },

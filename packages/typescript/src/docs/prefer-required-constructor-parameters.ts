@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_REQUIRED_CONSTRUCTOR_PARAMETERS_DOCUMENTATION = {
-  defaultLevel: "error",
+  defaultLevel: "warning",
   summary: "Make constructor configuration and dependencies explicit at the call site.",
   rationale: "Constructor defaults let callers omit composition choices. A required parameter makes the caller choose what to pass, including when absence is part of the domain.",
   remediation: "Pass configuration and dependencies explicitly from the composition boundary. Preserve a nullable type when an absent value is a meaningful choice.",

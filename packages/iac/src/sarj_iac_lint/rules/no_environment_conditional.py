@@ -18,7 +18,7 @@ from sarj_iac_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
-from sarj_iac_lint.terraform import is_terraform, terraform_document
+from sarj_iac_lint.terraform import TerraformSession, is_terraform, terraform_document
 
 
 if TYPE_CHECKING:
@@ -26,6 +26,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sarj_iac_lint._hcl import Attribute, Block
+type _ProjectInputs = frozenset[tuple[str, ...]]
+
+_EMPTY_SESSION = TerraformSession({})
 
 ENVIRONMENT_SEGMENTS = frozenset({"environment", "env"})
 
@@ -97,6 +100,7 @@ _CLOSE = frozenset({")", "]", "}"})
 _EXPRESSION_KEYWORDS = frozenset({"if", "for", "in"})
 _OPERAND_BOUNDARIES = _COMPARISONS | _EXPRESSION_KEYWORDS | frozenset({"&&", "||", "?", ":", ",", "="})
 _REFERENCE_PART_RE = re.compile(r"[A-Za-z_][\w-]*")
+_GOOGLE_PROJECT_ID = re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]")
 
 _TEST_SUFFIXES = (".tftest.hcl", ".tftest.json")
 
@@ -166,9 +170,14 @@ class NoEnvironmentConditional(Rule):
                 "results remain opaque."
             ),
             (
-                "Ambiguous identity names (`project`, `account`, `tenant`, `branch`, `stack`, and `slug`) require an "
+                "Unbound identity names (`project`, `account`, `tenant`, `branch`, `stack`, and `slug`) require an "
                 "environment-labelled comparison literal or literal-list member such as `platform-prod`; comparisons "
                 "to ordinary business values and map indexing by those names are intentionally ignored."
+            ),
+            (
+                "An input wired to a Google provider, resource, or data source's project field also matches when "
+                "compared to a literal Google Cloud project ID without an environment suffix. CLI analysis uses "
+                "same-module bindings, skips this inference for override files, and does not resolve module calls."
             ),
             "Only .tf, .tf.json and terragrunt.hcl are read; Packer, Nomad, and other HCL dialects are outside this rule.",
             "Environment-keyed map indexing and lookup are data selection rather than branching and are allowed.",
@@ -282,13 +291,14 @@ class NoEnvironmentConditional(Rule):
             ),
             RuleExample(
                 example_id="project-id-with-environment-evidence",
-                title="Cloud project identity names a deployment environment",
+                title="A Google Cloud project ID selects deployment behavior",
                 outcome=ExampleOutcome.MATCH,
                 scenario="ambiguous-identity",
                 files=(
                     ExampleFile.iac(
                         "main.tf",
-                        'locals {\n  tier = var.gcp_project_id == "platform-prod" ? "HA" : "BASIC"\n}\n',
+                        'provider "google" { project = var.project }\n'
+                        'locals {\n  minimum_replicas = var.project == "example-billing" ? 2 : 1\n}\n',
                     ),
                 ),
                 focus_path=PurePosixPath("main.tf"),
@@ -380,6 +390,14 @@ class NoEnvironmentConditional(Rule):
     )
     description = documentation.summary
 
+    def __init__(
+        self,
+        *,
+        session: TerraformSession = _EMPTY_SESSION,  # sarj-noqa: SARJ468 -- The rule registry requires no-argument construction.
+    ) -> None:
+        self.session = session
+        self._module_project_inputs: dict[Path, _ProjectInputs] = {}
+
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
         name = str(path)
@@ -391,6 +409,8 @@ class NoEnvironmentConditional(Rule):
             or _generated_header(source)
         ):
             return []
+        root = terraform_document(path, source) if is_terraform(path) else document(source)
+        project_inputs = self._project_inputs(path, root)
         diags = [
             Diagnostic(
                 path=path,
@@ -400,13 +420,39 @@ class NoEnvironmentConditional(Rule):
                 message=_message(owner, attr, use),
                 severity=use.severity,
             )
-            for owner, attr in _attributes(
-                (terraform_document(path, source) if is_terraform(path) else document(source),)
-            )
+            for owner, attr in _attributes((root,))
             if _CONTAINS in attr.value or any(operator in attr.value for operator in _COMPARISONS)
-            if (use := _environment_use(attr.value)) is not None
+            if (use := _environment_use(attr.value, project_inputs=project_inputs)) is not None
         ]
         return sorted(diags, key=lambda d: (d.line, d.col))
+
+    def _project_inputs(self, path: Path, root: Block) -> _ProjectInputs:
+        if self.session is _EMPTY_SESSION or not is_terraform(path):
+            return _google_project_inputs(root.blocks)
+        if self.session.has_overrides(path):
+            return frozenset()
+        if path.parent not in self._module_project_inputs:
+            self._module_project_inputs[path.parent] = _google_project_inputs(self.session.blocks(path))
+        return self._module_project_inputs[path.parent]
+
+
+def _google_project_inputs(blocks: tuple[Block, ...]) -> _ProjectInputs:
+    return frozenset(
+        reference
+        for block in blocks
+        if _owns_google_project_field(block)
+        for attribute in block.attributes
+        if attribute.name in {"project", "project_id"}
+        if (reference := _static_traversal(tokens(attribute.value))) is not None
+    )
+
+
+def _owns_google_project_field(block: Block) -> bool:
+    if not block.labels:
+        return False
+    if block.type == "provider":
+        return block.labels[0] in {"google", "google-beta"}
+    return block.type in {"resource", "data"} and block.labels[0].startswith("google_")
 
 
 def _attributes(
@@ -437,14 +483,16 @@ def _is_assertion_block(block: Block, parents: tuple[Block, ...]) -> bool:
     )
 
 
-def _environment_use(value: str) -> _Use | None:
+def _environment_use(value: str, *, project_inputs: _ProjectInputs = frozenset()) -> _Use | None:
     toks = tokens(value)
     advisory: _Use | None = None
     for index, tok in enumerate(toks):
         if tok in _COMPARISONS:
             use = _comparison(toks, index)
+            if use is None and project_inputs:
+                use = _project_comparison(toks, index, project_inputs)
         elif tok == _CONTAINS and index + 1 < len(toks) and toks[index + 1] == "(":
-            use = _call(toks, index)
+            use = _call(toks, index, project_inputs)
         else:
             continue
         if use is not None:
@@ -546,6 +594,24 @@ def _comparison(toks: tuple[str, ...], index: int) -> _Use | None:
     return None
 
 
+def _project_comparison(toks: tuple[str, ...], index: int, project_inputs: _ProjectInputs) -> _Use | None:
+    left = _operand(toks, index, direction=-1)
+    right = _operand(toks, index, direction=1)
+    for operand, other in ((left, right), (right, left)):
+        literal = _single_token(other)
+        if literal is None or not _is_project_id_literal(literal):
+            continue
+        reference = _static_traversal(operand)
+        if reference is not None and reference in project_inputs:
+            return _Use(".".join(reference), f"{' '.join(left)} {toks[index]} {' '.join(right)}")
+    return None
+
+
+def _is_project_id_literal(token: str) -> bool:
+    value = literal_string(token)
+    return value is not None and _GOOGLE_PROJECT_ID.fullmatch(value.lower()) is not None
+
+
 def _left_operand(toks: tuple[str, ...], index: int) -> str | None:
     if toks[index - 1] != ")":
         return toks[index - 1]
@@ -571,26 +637,34 @@ def _right_operand(toks: tuple[str, ...], index: int) -> str | None:
     return _single_token(toks[index + 2 : close_index])
 
 
-def _call(toks: tuple[str, ...], index: int) -> _Use | None:
+def _call(toks: tuple[str, ...], index: int, project_inputs: _ProjectInputs) -> _Use | None:
     args = _call_arguments(toks, index + 1)
     if len(args) != _CONTAINS_ARGS:
         return None
     items = list(_peel(args[0]))
-    literal = (
-        next((item for item in items if _literal_names_environment(item)), None)
-        if _is_literal_list(items) and not any("%{" in item.replace("%%{", "") for item in items)
-        else None
-    )
+    literal_list = _is_literal_list(items) and not any("%{" in item.replace("%%{", "") for item in items)
+    literal = next((item for item in items if _literal_names_environment(item)), None) if literal_list else None
     needle = _single_identity(args[1], literal=literal)
+    if needle is None and literal_list:
+        needle = _project_needle(args[1], items, project_inputs)
     haystack = _single_token(args[0])
-    if needle is None or (haystack is not None and haystack.startswith("var.")):
-        return None
-    if needle.startswith('"') and (
-        not _is_literal_list(list(_peel(args[0]))) or any("%{" in item.replace("%%{", "") for item in args[0])
+    if (
+        needle is None
+        or (haystack is not None and haystack.startswith("var."))
+        or (needle.startswith('"') and not literal_list)
     ):
         return None
     listing = "[...]" if _is_literal_list(args[0]) else "..."
     return _Use(needle, f"contains({listing}, {needle})")
+
+
+def _project_needle(operand: Sequence[str], items: list[str], project_inputs: _ProjectInputs) -> str | None:
+    if not project_inputs:
+        return None
+    reference = _static_traversal(operand)
+    if reference is None or reference not in project_inputs:
+        return None
+    return ".".join(reference) if any(_is_project_id_literal(item) for item in items) else None
 
 
 def _call_arguments(toks: tuple[str, ...], open_index: int) -> list[list[str]]:

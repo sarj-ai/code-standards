@@ -893,7 +893,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "locals {\n  tier = var.gcp_project_id == \"platform-prod\" ? \"HA\" : \"BASIC\"\n}\n"
+              "source": "provider \"google\" { project = var.project }\nlocals {\n  minimum_replicas = var.project == \"example-billing\" ? 2 : 1\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -901,7 +901,7 @@
           "id": "project-id-with-environment-evidence",
           "outcome": "reject",
           "scenarioId": "ambiguous-identity",
-          "title": "Cloud project identity names a deployment environment"
+          "title": "A Google Cloud project ID selects deployment behavior"
         }
       ],
       "optionsSchemaSource": null

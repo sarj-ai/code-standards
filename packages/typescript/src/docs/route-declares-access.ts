@@ -10,7 +10,7 @@ export const ROUTE_DECLARES_ACCESS_DOCUMENTATION = {
   category: "security",
   limitations: [
     "Checks concrete literal paths passed to get, head, post, put, patch or delete on locally proven Hono routers. Recognizes the named hono basic-auth, bearer-auth and jwt imports and imported markers configured with the markers option. The defaults are publicRoute, requireAccessUser and requireAdmin.",
-    "An earlier literal-path use call on the same local router and in the same statement block can supply the declaration. Wildcard registrations, mounted parents, OpenAPI, other frameworks and access checks implemented inside an anonymous handler require separate review.",
+    "An earlier use call covering the path on the same local router and in the same statement block can supply the declaration. This includes inline middleware with a visible branch that returns a response before using next. Wildcard route registrations, mounted parents, OpenAPI, other frameworks and access checks inside a route handler require separate review.",
   ],
   examples: [
     { id: "implicit-policy", title: "Make an endpoint's access decision explicit", outcome: "match", files: [{ path: "src/routes.ts", source: "import { Hono } from 'hono'; const api = new Hono(); api.post('/items', createItem);" }], focusPath: "src/routes.ts", expectedCount: 1, public: true },

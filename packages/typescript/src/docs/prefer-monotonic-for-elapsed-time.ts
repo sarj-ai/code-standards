@@ -10,7 +10,8 @@ export const PREFER_MONOTONIC_FOR_ELAPSED_TIME_DOCUMENTATION = {
   "category": "performance",
   "limitations": [
     "Checks private stable const Date.now captures whose every value read is the right operand of a Date.now subtraction. One advisory is emitted per clock capture, with bounded reference inspection.",
-    "Absolute timestamps, escaped or exported captures, mutable bindings, dynamic clocks, shadowed Date and visible runtime mutation abstain. Clock units and the surrounding failure behavior require review; no automatic fix."
+    "Absolute timestamps, escaped or exported captures, mutable bindings, dynamic clocks, shadowed Date and visible runtime mutation abstain. Clock units and the surrounding failure behavior require review; no automatic fix.",
+    "Skips captures directly inside Vitest it or test callbacks when the file calls useFakeTimers on the Vitest import with Date in the inline toFake array or with the default list of timers."
   ],
   "examples": [
     {
