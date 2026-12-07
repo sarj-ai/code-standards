@@ -1036,3 +1036,53 @@ def test_ctas_raw_copy_payload_is_masked_before_tokenization(monkeypatch: pytest
 
     masked_prefix = "".join(char if char in {"\r", "\n"} else " " for char in prefix)
     assert normalized == masked_prefix + query.replace("ON COMMIT DROP", " " * len("ON COMMIT DROP"))
+
+
+@pytest.mark.parametrize(
+    ("fragment", "operator"),
+    [
+        ("d.title ILIKE %s", "ILIKE"),
+        ("name NOT ILIKE %s", "ILIKE"),
+        ("phone_number LIKE ANY(%s::text[])", "LIKE"),
+        ("s.name SIMILAR TO %s", "SIMILAR TO"),
+        ("s.name ~ %s", "regex match (~)"),
+        ("s.name !~* %s", "regex match (~*)"),
+        ("name ~~* %s", "ILIKE"),
+    ],
+)
+def test_reports_pattern_matching_fragments(fragment: str, operator: str) -> None:
+    source = f'from psycopg import sql\n\ndef condition() -> sql.SQL:\n    return sql.SQL("{fragment}")\n'
+    findings = _check(source)
+    assert [(item.line, item.col, item.severity) for item in findings] == [(4, 20, Severity.ERROR)]
+    assert findings[0].message.startswith(f"{operator} pattern matching is a search")
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'import psycopg\n\nQUERY = "SELECT id FROM agent WHERE name ILIKE %s LIMIT 20"\n',
+        'from psycopg.sql import SQL as Q\n\nQUERY = Q("SELECT id FROM agent WHERE " + "name LIKE %s")\n',
+    ],
+)
+def test_reports_pattern_matching_queries(source: str) -> None:
+    assert len(_check(source)) == 1
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'from psycopg import sql\n\nCONDITION = sql.SQL("d.title = %s")\n',
+        'from psycopg import sql\n\nCONDITION = sql.SQL("flags & ~%s = 0")\n',
+        'from psycopg import sql\n\nCONDITION = sql.SQL("(~flags) = 0")\n',
+        'import psycopg\n\nMESSAGE = "a title like this one"\n',
+        'from other import SQL\n\nCONDITION = SQL("d.title ILIKE %s")\n',
+        'import clickhouse_connect\n\nQUERY = "SELECT id FROM agent WHERE name ILIKE %s"\n',
+    ],
+)
+def test_accepts_non_pattern_sql(source: str) -> None:
+    assert _check(source) == []
+
+
+def test_reports_one_finding_when_aggregate_and_pattern_share_a_query() -> None:
+    source = 'import psycopg\n\nQUERY = "SELECT COUNT(*) FROM agent WHERE name ILIKE %s"\n'
+    assert [item.message.split(" ", 1)[0] for item in _check(source)] == ["COUNT"]

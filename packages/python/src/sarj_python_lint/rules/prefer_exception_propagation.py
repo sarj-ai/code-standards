@@ -9,13 +9,14 @@ from sarj_python_lint.rule_base import (
     Diagnostic,
     ExampleFile,
     ExampleOutcome,
-    Rule,
+    ProjectRule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
     Severity,
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
+from sarj_python_lint.rules._exception_classes import exception_class_facts, plain_body
 
 
 if TYPE_CHECKING:
@@ -26,7 +27,7 @@ _MESSAGE_AND_RAISE = 2
 
 
 @final
-class PreferExceptionPropagation(Rule):
+class PreferExceptionPropagation(ProjectRule):
     id = "prefer-exception-propagation"
     code = "SARJ585"
     documentation = RuleDocumentation(
@@ -37,7 +38,8 @@ class PreferExceptionPropagation(Rule):
             "and adds a handler without recovery or additional context. Callers then cannot classify the original failure."
         ),
         remediation=(
-            "Remove the message-only handler and let the original exception propagate. Preserve "
+            "Remove the message-only handler and let the original exception propagate. When the replacement is a "
+            "first-party class that a caller catches to recover, return that outcome as a typed result variant instead. Preserve "
             "intentional public exception contracts, privacy, retries and cleanup. Keep an explained exact-code "
             "exception when the generic exception type is an intentional boundary contract."
         ),
@@ -52,7 +54,14 @@ class PreferExceptionPropagation(Rule):
                 "Bare rethrows belong to Ruff TRY201/TRY203."
             ),
             (
-                "Additional context or formatting, custom exception types, keyword metadata, logging, retries and "
+                "Also checks the same message-only raise of a first-party exception class whose body holds only a docstring or "
+                "pass and whose ancestry is first-party or builtin. A class registered (directly or through a base) as an "
+                "application exception handler is the HTTP protocol and abstains. With the project index the message says whether any "
+                "non-test handler, isinstance check or mapping names the class or a first-party base (return a result) or "
+                "none does (propagate); without it, both remedies are named."
+            ),
+            (
+                "Additional context or formatting, classes with fields or methods, keyword metadata, logging, retries and "
                 "other handler statements remain allowed. Finally blocks must remain when removing a redundant handler. "
                 "A required generic public/privacy boundary needs an exact-code justified exception. Shadowed builtins, "
                 "dynamic bindings, generated and malformed files abstain."
@@ -108,6 +117,39 @@ class PreferExceptionPropagation(Rule):
                 public=True,
             ),
             RuleExample(
+                example_id="first-party-relabel",
+                scenario="first-party-relabel",
+                title="A field-less first-party class only relabels the caught error",
+                outcome=ExampleOutcome.MATCH,
+                files=(
+                    ExampleFile.python(
+                        "app/embedding.py",
+                        "import numpy as np\nclass EmbedderError(Exception):\n    pass\n"
+                        "def vectors(raw: list[list[float]]) -> np.ndarray:\n    try:\n        return np.asarray(raw, dtype=np.float32)\n"
+                        "    except ValueError as error:\n        raise EmbedderError(str(error)) from error\n",
+                    ),
+                ),
+                focus_path=PurePosixPath("app/embedding.py"),
+                expected_count=1,
+                public=True,
+            ),
+            RuleExample(
+                example_id="first-party-relabel-removed",
+                scenario="first-party-relabel",
+                title="The conversion error reaches the caller unchanged",
+                outcome=ExampleOutcome.NO_MATCH,
+                files=(
+                    ExampleFile.python(
+                        "app/embedding.py",
+                        "import numpy as np\ndef vectors(raw: list[list[float]]) -> np.ndarray:\n"
+                        "    return np.asarray(raw, dtype=np.float32)\n",
+                    ),
+                ),
+                focus_path=PurePosixPath("app/embedding.py"),
+                expected_count=0,
+                public=True,
+            ),
+            RuleExample(
                 example_id="privacy-boundary",
                 title="A privacy boundary deliberately sanitizes the failure",
                 outcome=ExampleOutcome.NO_MATCH,
@@ -132,20 +174,31 @@ class PreferExceptionPropagation(Rule):
         facts = AnnotationOrigins(context)
         if facts.provenance.wildcard or facts.provenance.dynamic_namespace:
             return []
-        return [
-            Diagnostic(
-                context.path,
-                handler.lineno,
-                handler.col_offset + 1,
-                self.code,
-                "This handler only replaces the failure with a generic message; let the original exception propagate. "
-                "Preserve cleanup and use an exact-code exception for a required public/privacy boundary.",
-                severity=Severity.ERROR,
-            )
-            for node in context.nodes(ast.Try, ast.TryStar)
-            for handler in node.handlers
-            if _message_only_wrapper(handler, facts) and not _suppressed_header(handler, context)
-        ]
+        findings: list[Diagnostic] = []
+        for node in context.nodes(ast.Try, ast.TryStar):
+            for handler in node.handlers:
+                if _suppressed_header(handler, context):
+                    continue
+                if _message_only_wrapper(handler, facts):
+                    message = (
+                        "This handler only replaces the failure with a generic message; let the original exception propagate. "
+                        "Preserve cleanup and use an exact-code exception for a required public/privacy boundary."
+                    )
+                elif (relabel := _first_party_relabel(handler, context, facts)) is not None:
+                    message = relabel
+                else:
+                    continue
+                findings.append(
+                    Diagnostic(
+                        context.path,
+                        handler.lineno,
+                        handler.col_offset + 1,
+                        self.code,
+                        message,
+                        severity=Severity.ERROR,
+                    )
+                )
+        return findings
 
 
 def _suppressed_header(handler: ast.ExceptHandler, context: PythonFileContext) -> bool:
@@ -154,32 +207,65 @@ def _suppressed_header(handler: ast.ExceptHandler, context: PythonFileContext) -
 
 
 def _message_only_wrapper(handler: ast.ExceptHandler, facts: AnnotationOrigins) -> bool:
+    error = _message_only_raise(handler, facts)
+    return error is not None and any(
+        facts.builtin(error.func, name, error) or facts.qualified(error.func, error) == f"builtins.{name}"
+        for name in _GENERIC_ERRORS
+    )
+
+
+def _first_party_relabel(
+    handler: ast.ExceptHandler, context: PythonFileContext, facts: AnnotationOrigins
+) -> str | None:
+    error = _message_only_raise(handler, facts)
+    if error is None or not isinstance(error.func, ast.Name):
+        return None
+    name = error.func.id
+    classes = exception_class_facts(context)
+    known = classes.exception_class(name)
+    if known is None or not plain_body(known.node) or classes.framework_protocol(name):
+        return None
+    if classes.handled(name):
+        return (
+            f"This handler only relabels the caught failure as `{name}`, which carries nothing but the message. A caller "
+            f"catches `{name}` (or its base) to recover, so return that outcome from this function as a typed result "
+            "variant instead of raising."
+        )
+    if context.session.project is None:
+        return (
+            f"This handler only relabels the caught failure as `{name}`, which carries nothing but the message. Let the "
+            "original exception propagate, or return a typed result variant if a caller must recover from it."
+        )
+    return (
+        f"This handler only relabels the caught failure as `{name}`, which carries nothing but the message, and no "
+        f"handler names `{name}` or its bases. Remove the handler so the original exception propagates."
+    )
+
+
+def _message_only_raise(handler: ast.ExceptHandler, facts: AnnotationOrigins) -> ast.Call | None:
     if handler.type is None:
-        return False
+        return None
     body = handler.body
     if not 1 <= len(body) <= _MESSAGE_AND_RAISE:
-        return False
+        return None
     last = body[-1]
     if not isinstance(last, ast.Raise):
-        return False
+        return None
     if last.cause is not None and not (
         (isinstance(last.cause, ast.Constant) and last.cause.value is None)
         or (isinstance(last.cause, ast.Name) and last.cause.id == handler.name)
     ):
-        return False
+        return None
     error = last.exc
     if not isinstance(error, ast.Call) or len(error.args) != 1 or error.keywords:
-        return False
-    if not any(
-        facts.builtin(error.func, name, error) or facts.qualified(error.func, error) == f"builtins.{name}"
-        for name in _GENERIC_ERRORS
-    ):
-        return False
+        return None
     argument = _message_argument(body, error.args[0], handler.name)
-    return argument is not None and (
+    if argument is not None and (
         (isinstance(argument, ast.Constant) and isinstance(argument.value, str))
         or (handler.name is not None and _caught_message(argument, handler.name, facts))
-    )
+    ):
+        return error
+    return None
 
 
 def _message_argument(body: list[ast.stmt], argument: ast.expr, caught: str | None) -> ast.expr | None:

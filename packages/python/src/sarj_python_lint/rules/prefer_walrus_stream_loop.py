@@ -163,8 +163,7 @@ class PreferWalrusStreamLoop(Rule):
             or context.generated
         ):
             return []
-        tree = context.tree
-        if tree is None:
+        if context.tree is None:
             return []
 
         source_lines = context.source_lines

@@ -67,26 +67,84 @@ def test_labeled_cases(case: EvaluationCase) -> None:
 
 
 @pytest.mark.parametrize(
-    ("decorator", "advice"),
+    ("decorator", "statement", "advice"),
     [
-        ("field_validator('a')", "Field validators"),
-        ("field_validator('a', mode='before')", "Before and plain validators"),
-        ("model_validator(mode='after')", "Model validators"),
-        ("model_validator(mode='before')", "Before and plain validators"),
+        ("field_validator('a')", "return a", "Field validators"),
+        ("field_validator('a', mode='before')", "return a", "Before and plain validators"),
+        ("model_validator(mode='after')", "return a", "Model validators"),
+        ("model_validator(mode='before')", "return a", "Before and plain validators"),
+        pytest.param(
+            "field_validator('a', mode='after')",
+            "if len(a) != len(set(a)): raise ValueError",
+            "This validator rejects duplicates",
+            id="unique",
+        ),
+        pytest.param(
+            "field_validator('a', mode='before')",
+            "return Kind(a) if isinstance(a, str) else a",
+            "This before validator rebuilds",
+            id="strict",
+        ),
+        pytest.param(
+            "field_validator('a', mode='before')",
+            "return parse(a)",
+            "Before and plain validators",
+            id="strict-near-miss",
+        ),
+        pytest.param(
+            "field_validator('a')",
+            "if not a.strip(): raise ValueError",
+            "This field validator rejects blank",
+            id="blank",
+        ),
+        pytest.param(
+            "field_validator('a')",
+            "if a not in {'x', 'y'}: raise ValueError",
+            "This field validator admits",
+            id="closed",
+        ),
+        pytest.param("field_validator('a')", "if a < 1: raise ValueError", "This validator checks", id="bound"),
+        pytest.param(
+            "field_validator('a')", "if len(a) > MAX_ITEMS: raise ValueError", "This validator checks", id="len-bound"
+        ),
+        pytest.param(
+            "field_validator('a')", "if a < other: raise ValueError", "Field validators", id="bound-near-miss"
+        ),
     ],
 )
-def test_advice_matches_hook_kind(decorator: str, advice: str) -> None:
-    source = _FIELD.replace("field_validator('a')", decorator).replace(
-        "import BaseModel, field_validator", "import BaseModel, field_validator, model_validator"
+def test_advice_matches_hook_kind(decorator: str, statement: str, advice: str) -> None:
+    source = (
+        _FIELD.replace("field_validator('a')", decorator)
+        .replace("import BaseModel, field_validator", "import BaseModel, field_validator, model_validator")
+        .replace("return a", statement)
     )
     [finding] = NoPydanticValidatorDecorator().check(Path("app/models.py"), source)
     assert finding.message.startswith(advice)
 
 
 @pytest.mark.parametrize(
-    ("test", "advice"), [("self.a is None", "This model validator only"), ("self.a < 0", "Model validators")]
+    ("test", "advice"),
+    [
+        ("self.a is None", "This model validator only"),
+        ("self.a < 0", "This validator checks a numeric or length bound"),
+        pytest.param("len(self.a) > 3", "This validator checks a numeric or length bound", id="model-len-bound"),
+        ("self.a < limit", "Model validators"),
+        pytest.param("self.a != sum(self.b)", "This model validator checks a stored field", id="derived"),
+        pytest.param("self.c is not None and self.a != self.c.a", "Model validators", id="derived-guarded"),
+        pytest.param("self.a > self.b", "This model validator orders two fields", id="ordering"),
+        pytest.param(
+            "self.a is not None and self.b is not None and self.a >= self.b",
+            "This model validator orders two fields",
+            id="ordering-guarded",
+        ),
+        pytest.param(
+            "self.a is not None and self.b is not Kind.X",
+            "This model validator allows an optional field",
+            id="selection",
+        ),
+    ],
 )
-def test_presence_checks_get_their_own_advice(test: str, advice: str) -> None:
+def test_model_advice_matches_check(test: str, advice: str) -> None:
     source = (
         _FIELD.replace("field_validator('a')", "model_validator(mode='after')")
         .replace("field_validator", "model_validator")
@@ -103,3 +161,20 @@ def test_inline_field_reports_once() -> None:
 
 def test_documented_examples() -> None:
     verify_native_rule(NoPydanticValidatorDecorator, analyze)
+
+
+@pytest.mark.parametrize(
+    ("body", "reports"),
+    [
+        ("return a if info.context else a", False),
+        ("check(info, a)\n        return a", False),
+        ("return a if info.field_name else a", True),
+    ],
+    ids=("reads-context", "passes-info", "reads-field-name"),
+)
+def test_validation_context_hooks_are_exempt(body: str, *, reports: bool) -> None:
+    source = _FIELD.replace("from pydantic import", "from pydantic import ValidationInfo,").replace(
+        "def f(cls, a: int) -> int:\n        return a",
+        f"def f(cls, a: int, info: ValidationInfo) -> int:\n        {body}",
+    )
+    assert bool(NoPydanticValidatorDecorator().check(Path("app/models.py"), source)) is reports

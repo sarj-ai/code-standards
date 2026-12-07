@@ -312,8 +312,7 @@ def _action_ranges(text: str, start: int) -> list[tuple[int, int]]:
         if end := identifiers.get(cursor):
             cursor = end
             continue
-        char = text[cursor]
-        match char:
+        match text[cursor]:
             case "(":
                 depth += 1
             case ")":

@@ -659,8 +659,7 @@ def _insert_staged_job(
     child_indent = " " * (block_indent + 2)
     command = canonical_staged_command(path.parent) if run is None else run
     rendered = f"{child_indent}- name: {name}\n{child_indent}  run: {command}\n"
-    tail = jobs_match.group("tail")
-    if tail.strip():
+    if jobs_match.group("tail").strip():
         msg = f"cannot safely wire {path.name}: expected block-style pre-commit jobs"
         raise ValueError(msg)
     insertion = jobs_match.end() + (1 if text[jobs_match.end() :].startswith("\n") else 0)
@@ -866,8 +865,7 @@ def _jobs_run_staged_check(value: object, seen: set[int] | None = None, *, depth
         return False
     visited.add(identity)
     holder: dict[str, object] = {"jobs": value}
-    jobs = manifest.list_field(holder, "jobs")
-    for raw_job in jobs:
+    for raw_job in manifest.list_field(holder, "jobs"):
         job = manifest.as_table(raw_job)
         if _runs_staged_check(job.get("run")):
             return True

@@ -1059,8 +1059,7 @@ def _mobsfscan_argv(rules: Path, *, config: Path | None, managed: bool = False) 
         raise ValueError(msg)
     for severity in severities:
         argv = (*argv, "--severity", severity)
-    ignored_rules = _mobsfscan_string_list(settings.get("ignore-rules", []), "ignore-rules")
-    if ignored_rules:
+    if _mobsfscan_string_list(settings.get("ignore-rules", []), "ignore-rules"):
         msg = "mobsfscan ignore-rules must remain empty; use reviewed manifest exclusions"
         raise ValueError(msg)
     ignored_paths = (
@@ -1073,8 +1072,7 @@ def _mobsfscan_argv(rules: Path, *, config: Path | None, managed: bool = False) 
             msg = f"mobsfscan exclusion must be repository-relative: {path!r}"
             raise ValueError(msg)
         argv = (*argv, "--exclude", path)
-    overrides = _table(settings.get("severity-overrides", {}), "severity-overrides")
-    if overrides:
+    if _table(settings.get("severity-overrides", {}), "severity-overrides"):
         msg = "mobsfscan severity-overrides are not supported by the managed Semgrep adapter"
         raise ValueError(msg)
     return argv
@@ -2424,8 +2422,7 @@ def _wait_for_process(
         deadline = min(deadline, request.deadline)
     while not exceeded.is_set():
         raise_if_cancelled(request.cancellation)
-        exited = _leader_exited(process)
-        if exited is not False and all(not thread.is_alive() for thread in threads):
+        if _leader_exited(process) is not False and all(not thread.is_alive() for thread in threads):
             if exceeded.is_set():
                 break
             try:

@@ -137,8 +137,7 @@ def _slack_outputs(steps: list[dict[str, Node]], events: frozenset[str]) -> dict
         if producer >= index:
             continue
         consumer_events = _guarded_events(step.get("if"), events)
-        flow_events = _guarded_events(steps[producer].get("if"), consumer_events)
-        if flow_events & _PR_EVENTS:
+        if _guarded_events(steps[producer].get("if"), consumer_events) & _PR_EVENTS:
             outputs.setdefault(match[1], set()).add(match[2])
     return outputs
 

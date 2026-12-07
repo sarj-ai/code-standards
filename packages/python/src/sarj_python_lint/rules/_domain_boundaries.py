@@ -119,8 +119,7 @@ class DomainBoundaries:
     def _assignment_value(self, binding: ast.AST | None) -> ast.expr | None:
         if not isinstance(binding, ast.Name):
             return None
-        parent = self.context.parents.get(binding)
-        match parent:
+        match self.context.parents.get(binding):
             case ast.Assign(targets=[target], value=value) if target is binding:
                 return value
             case ast.AnnAssign(value=value) | ast.TypeAlias(value=value, type_params=[]):

@@ -11,7 +11,7 @@ from zipfile import ZipFile
 import pytest
 
 import sarj_standards
-from sarj_standards.libs.release.ci_artifacts import WorkflowRunAttempt, WorkflowRunId
+from sarj_standards.libs.release.ci_artifacts import SourceCommit, WorkflowRunAttempt, WorkflowRunId
 from sarj_standards.libs.release.process import ProcessFailureError, ProcessResult, run_process
 from sarj_standards.libs.release.reviewed_analysis import (
     AnalysisProof,
@@ -156,7 +156,7 @@ def _archive(
     proof = AnalysisProof(
         schema_version=1,
         repository="owner/repo",
-        source_commit=SOURCE,
+        source_commit=SourceCommit(SOURCE),
         comparison_base=base,
         tree=tree,
         run_id=WorkflowRunId(5),

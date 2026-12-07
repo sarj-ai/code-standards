@@ -86,12 +86,15 @@ def guard_adapter(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _GuardFixt
             return _REVISION + "\n"
         if arguments[0] in {"ls-tree", "ls-files"}:
             return "100644 blob fixture\tmain.tf\0"
+        if arguments[0] in {"diff", "diff-tree"}:
+            return ""
         assert arguments[0] == "show"
         return show(arguments[1])
 
     def show(name: str) -> str:
         values = {
             f"{_REVISION}:main.tf": state.original,
+            "HEAD:main.tf": state.original,
             ":main.tf": state.index_source,
             f"{_INTRODUCTION}:{CONTRACT_PATH}": state.historic,
             f":{CONTRACT_PATH}": state.index_manifest,
@@ -709,3 +712,234 @@ def test_promotion_cannot_grandfather_new_or_cross_module_guards(
 
     with pytest.raises(ValueError, match=r"guard|contract|immutable"):
         CoreIAC(tmp_path).prepare()
+
+
+_RESOURCE = _ORIGINAL[_ORIGINAL.index("resource ") :]
+_INPUT = 'variable "approved" {\n  type = bool\n}\n'
+_MOVED = "moved {\n  from = terraform_data.protected\n  to   = module.app.terraform_data.protected\n}\n"
+
+
+def _adopted(root: Path, source: str = _ORIGINAL) -> None:
+    _git(root, "init", "--quiet", "--template=", "--initial-branch=main")
+    (root / "main.tf").write_text(source)
+    _commit(root, "Original guards")
+    manifest = CoreIAC(root).initialize(["main.tf"], original_revision=_git(root, "rev-parse", "HEAD"))
+    (root / CONTRACT_PATH).write_text(manifest, newline="\n")
+    (root / ".sarj-standards.toml").write_text(
+        Manifest(
+            version="9.4.6", configs=(), python_dest=".", typescript_dest=".", terraform_guard_contracts=CONTRACT_PATH
+        ).render()
+    )
+    _commit(root, "Adopt guard contracts")
+
+
+def _move_into_module(
+    root: Path,
+    *,
+    binding: str = "var.approved",
+    resource: str = _RESOURCE,
+    moved: str = _MOVED,
+    declaration: str = _INPUT,
+) -> None:
+    (root / "app").mkdir(exist_ok=True)
+    (root / "app" / "main.tf").write_text(declaration + resource)
+    call = f'module "app" {{\n  source   = "./app"\n  approved = {binding}\n}}\n'
+    (root / "main.tf").write_text(_ORIGINAL[: _ORIGINAL.index("resource ")] + call + moved)
+
+
+def _findings(root: Path, path: str, *, staged: bool = False) -> list[str]:
+    policy = CoreIAC(root, staged=staged).prepare()
+    assert policy is not None
+    file = root / path
+    return [item.code for item in NoTerraformGuardBlocks(policy).check(file, file.read_text())]
+
+
+@pytest.mark.parametrize("state", ["worktree", "staged", "committed"])
+def test_moved_block_carries_guard_into_module(tmp_path: Path, state: str) -> None:
+    _adopted(tmp_path)
+    _move_into_module(tmp_path)
+    if state == "staged":
+        _git(tmp_path, "add", "--all")
+    elif state == "committed":
+        _commit(tmp_path, "Move protected into a module")
+
+    assert _findings(tmp_path, "app/main.tf", staged=state == "staged") == []
+
+
+@pytest.mark.parametrize("method", ["merge", "squash", "rebase"])
+def test_relocated_guard_survives_moved_block_cleanup(tmp_path: Path, method: str) -> None:
+    _adopted(tmp_path)
+    _git(tmp_path, "switch", "--quiet", "--create", "adoption")
+    _move_into_module(tmp_path)
+    _commit(tmp_path, "Move protected into a module")
+    _git(tmp_path, "switch", "--quiet", "main")
+    _integrate(tmp_path, method)
+    _move_into_module(tmp_path, moved="")
+    _commit(tmp_path, "Delete applied moved blocks")
+
+    assert _findings(tmp_path, "app/main.tf") == []
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "no-moved-block",
+        "changed-guard",
+        "constant-binding",
+        "transformed-binding",
+        "local-reference",
+        "wrong-target",
+        "duplicated-target",
+        "other-resource-type",
+        "non-nullable-input",
+        "converted-input",
+    ],
+)
+def test_relocation_rejects_unproven_moves(tmp_path: Path, change: str) -> None:
+    _adopted(tmp_path)
+    renamed = _RESOURCE.replace('"protected"', '"other"')
+    match change:
+        case "no-moved-block":
+            _move_into_module(tmp_path, moved="")
+        case "changed-guard":
+            _move_into_module(tmp_path, resource=_RESOURCE.replace('required."', 'required!"'))
+        case "constant-binding":
+            _move_into_module(tmp_path, binding="true")
+        case "transformed-binding":
+            _move_into_module(tmp_path, binding="!var.approved")
+        case "local-reference":
+            local = "locals {\n  approved = var.approved\n}\n"
+            _move_into_module(tmp_path, resource=local + _RESOURCE.replace("var.approved", "local.approved"))
+        case "wrong-target":
+            _move_into_module(tmp_path, resource=_RESOURCE + renamed, moved=_MOVED.replace("protected\n}", "other\n}"))
+        case "other-resource-type":
+            _move_into_module(
+                tmp_path,
+                resource=_RESOURCE.replace("terraform_data", "null_resource"),
+                moved=_MOVED.replace("app.terraform_data", "app.null_resource"),
+            )
+        case "non-nullable-input":
+            _move_into_module(tmp_path, declaration=_INPUT.replace("}", "  default  = true\n  nullable = false\n}"))
+        case "converted-input":
+            _move_into_module(tmp_path, declaration=_INPUT.replace("bool", "string"))
+        case _:
+            _move_into_module(tmp_path, resource=_RESOURCE + renamed)
+            (tmp_path / "main.tf").write_text(
+                (tmp_path / "main.tf").read_text()
+                + _MOVED.replace("app.terraform_data.protected", "app.terraform_data.other")
+            )
+    _commit(tmp_path, "Move protected without proof")
+
+    assert "SARJ222" in _findings(tmp_path, "app/main.tf")
+
+
+def test_relocation_rejects_guards_reading_their_own_resource(tmp_path: Path) -> None:
+    source = _ORIGINAL.replace("condition = var.approved", 'condition = self.input == "unchanged"')
+    _adopted(tmp_path, source)
+    _move_into_module(tmp_path, resource=source[source.index("resource ") :].replace('"unchanged"', "var.approved", 1))
+    _commit(tmp_path, "Move protected and change what self reads")
+
+    assert "SARJ222" in _findings(tmp_path, "app/main.tf")
+
+
+def test_relocation_accepts_a_nullable_input_with_a_default(tmp_path: Path) -> None:
+    _adopted(tmp_path)
+    _move_into_module(tmp_path, declaration=_INPUT.replace("}", "  default = false\n}"))
+    _commit(tmp_path, "Move protected with a defaulted input")
+
+    assert _findings(tmp_path, "app/main.tf") == []
+
+
+@pytest.mark.parametrize("separately", [True, False])
+def test_promotion_needs_the_move_before_its_cleanup(tmp_path: Path, *, separately: bool) -> None:
+    _adopted(tmp_path)
+    _git(tmp_path, "switch", "--quiet", "--create", "dev")
+    _move_into_module(tmp_path)
+    _commit(tmp_path, "Move protected into a module")
+    if separately:
+        _git(tmp_path, "switch", "--quiet", "main")
+        _git(tmp_path, "merge", "--no-ff", "-m", "Promote move", "dev")
+        _git(tmp_path, "switch", "--quiet", "dev")
+    _move_into_module(tmp_path, moved="")
+    _commit(tmp_path, "Delete applied moved blocks")
+    _git(tmp_path, "switch", "--quiet", "main")
+    _git(tmp_path, "merge", "--no-ff", "-m", "Promote cleanup", "dev")
+
+    assert ("SARJ222" in _findings(tmp_path, "app/main.tf")) is not separately
+
+
+def test_relocation_allows_deleting_the_recorded_file(tmp_path: Path) -> None:
+    _adopted(tmp_path)
+    _move_into_module(tmp_path)
+    (tmp_path / "root.tf").write_text((tmp_path / "main.tf").read_text())
+    (tmp_path / "main.tf").unlink()
+    _commit(tmp_path, "Move protected into a module")
+
+    assert _findings(tmp_path, "app/main.tf") == []
+
+
+def test_unproven_deletion_of_the_recorded_file_still_fails_closed(tmp_path: Path) -> None:
+    _adopted(tmp_path)
+    _move_into_module(tmp_path, moved="")
+    (tmp_path / "root.tf").write_text((tmp_path / "main.tf").read_text())
+    (tmp_path / "main.tf").unlink()
+    _commit(tmp_path, "Delete the guarded file")
+
+    with pytest.raises(ValueError, match="missing"):
+        CoreIAC(tmp_path).prepare()
+
+
+def test_relocation_follows_chained_moves_in_and_out_of_modules(tmp_path: Path) -> None:
+    _adopted(tmp_path)
+    _move_into_module(tmp_path)
+    _commit(tmp_path, "Move protected into a module")
+    (tmp_path / "app" / "inner").mkdir()
+    (tmp_path / "app" / "inner" / "main.tf").write_text(_INPUT + _RESOURCE)
+    inner = 'module "inner" {\n  source   = "./inner"\n  approved = var.approved\n}\n'
+    hop = "moved {\n  from = terraform_data.protected\n  to   = module.inner.terraform_data.protected\n}\n"
+    (tmp_path / "app" / "main.tf").write_text(_INPUT + inner + hop)
+    _commit(tmp_path, "Move protected deeper")
+    assert _findings(tmp_path, "app/inner/main.tf") == []
+
+    (tmp_path / "app" / "main.tf").write_text(_INPUT)
+    shutil.rmtree(tmp_path / "app" / "inner")
+    out = "moved {\n  from = module.app.module.inner.terraform_data.protected\n  to   = terraform_data.restored\n}\n"
+    (tmp_path / "main.tf").write_text(
+        _ORIGINAL[: _ORIGINAL.index("resource ")]
+        + 'module "app" {\n  source   = "./app"\n  approved = var.approved\n}\n'
+        + _RESOURCE.replace('"protected"', '"restored"')
+        + out
+    )
+    _commit(tmp_path, "Move protected back out")
+    assert _findings(tmp_path, "main.tf") == []
+
+
+def test_relocated_guard_keeps_terraform_behavior_and_state(tmp_path: Path) -> None:
+    executable = shutil.which("terraform")
+    assert executable is not None, "Terraform is required for the mandatory guard relocation proof"
+
+    def terraform(*arguments: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [executable, *arguments], cwd=tmp_path, capture_output=True, text=True, check=False, timeout=60
+        )
+
+    (tmp_path / "main.tf").write_text(_ORIGINAL)
+    assert terraform("init", "-backend=false", "-input=false", "-no-color").returncode == 0
+    assert terraform("apply", "-auto-approve", "-input=false", "-no-color", "-var=approved=true").returncode == 0
+    _move_into_module(tmp_path)
+    assert terraform("init", "-backend=false", "-input=false", "-no-color").returncode == 0
+
+    denied = terraform("plan", "-input=false", "-no-color", "-var=approved=false")
+    assert denied.returncode == 1
+    assert "Ownership approval is required." in denied.stderr
+    assert terraform("plan", "-input=false", "-no-color", "-var=approved=true", "-out=moved.plan").returncode == 0
+    shown = terraform("show", "-json", "moved.plan")
+    assert shown.returncode == 0
+    changes = as_table(parse_json(shown.stdout))["resource_changes"]
+    assert is_object_list(changes)
+    assert [(change["address"], change["previous_address"]) for change in changes if is_object_mapping(change)] == [
+        ("module.app.terraform_data.protected", "terraform_data.protected")
+    ]
+    assert all(
+        is_object_mapping(c) and is_object_mapping(c["change"]) and c["change"]["actions"] == ["no-op"] for c in changes
+    )

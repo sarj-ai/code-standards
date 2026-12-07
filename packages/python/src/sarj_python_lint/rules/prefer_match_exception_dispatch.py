@@ -361,8 +361,7 @@ def _exception_type_reference(expression: ast.expr, imports: ImportIndex) -> str
     qualified = imports.resolved_qualified_name(expression)
     if qualified is None:
         return None
-    terminal = qualified.rpartition(".")[2]
-    return qualified if terminal.endswith(_EXCEPTION_SUFFIXES) else None
+    return qualified if qualified.rpartition(".")[2].endswith(_EXCEPTION_SUFFIXES) else None
 
 
 def _is_refinement_body(body: list[ast.stmt], subject: str) -> bool:

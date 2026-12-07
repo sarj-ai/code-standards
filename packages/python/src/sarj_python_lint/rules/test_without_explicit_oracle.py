@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from itertools import pairwise
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, ClassVar, final, override
 
@@ -29,6 +30,8 @@ if TYPE_CHECKING:
 
 type _Function = ast.FunctionDef | ast.AsyncFunctionDef
 
+_COMPLETION_QUALIFIERS = frozenset({"before", "immediately", "normally", "without"})
+
 
 @final
 class NoExplicitTestOracle(Rule):
@@ -37,43 +40,89 @@ class NoExplicitTestOracle(Rule):
     enabled_by_default = False
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
         default_level=Severity.WARNING,
-        summary="A collected test has no visible assertion or exception oracle.",
+        summary="A collected test leaves a claimed outcome unobserved.",
         rationale=(
-            "A test can execute a side effect without observing whether the intended effect occurred. "
-            "The absence of an explicit oracle is a review candidate, not proof that a smoke or no-throw contract is weak."
+            "An operation can complete successfully while returning the wrong value or dropping data. "
+            "A callback that checks the request can still leave the operation's outcome unobserved."
         ),
         remediation=(
-            "Identify the intended contract. Reuse adequate existing coverage, observe the returned value, state, "
-            "or emitted effect, or retain the test when successful execution is itself the contract. Do not add "
-            "a tautological assertion or delete a test solely to silence this advisory."
+            "Observe the claimed return value or retained data. If successful execution is the contract, "
+            "name the acceptance behavior the test exercises."
         ),
         category=RuleCategory.TESTING,
         autofix=AutofixPolicy.NONE,
         limitations=(
             "This opt-in advisory is excluded from default Python checks; select it explicitly or use code-standards observe.",
             "Only default-collected test_* functions and methods of undecorated or pytest-marked, constructor-free, base-free Test* classes are inspected.",
-            "Assertions, explicit raises, verification-named calls, import aliases, and local helpers containing or forwarding an oracle are accepted conservatively.",
-            "Unknown decorators, test opt-outs, benchmark/LLM/skipped tests, and callable fixture parameters are left unreported; external helper behavior is not inferred.",
-            "An intentional no-throw test may match. Findings describe syntax and require contract review; they never authorize automatic deletion or error-level promotion.",
+            "The test name must claim a returned or retained value and the last statement must ignore the outcome of a directly imported call.",
+            "Assertions, explicit raises, verification-named calls, local verification helpers, and called fixture parameters are accepted conservatively.",
+            "The rule does not infer outcome contracts from arbitrary prose or external helper implementations.",
         ),
         examples=(
             RuleExample(
                 example_id="unobserved-effect",
-                title="Observe whether the requested side effect occurred",
+                title="Observe the returned value",
                 outcome=ExampleOutcome.MATCH,
-                files=(ExampleFile.python("tests/test_delivery.py", "def test_delivery():\n    deliver('hello')\n"),),
+                files=(
+                    ExampleFile.python(
+                        "tests/test_delivery.py",
+                        "from delivery import receipt\n\ndef test_delivery_returns_receipt():\n    receipt('hello')\n",
+                    ),
+                ),
                 focus_path=PurePosixPath("tests/test_delivery.py"),
                 expected_count=1,
                 public=True,
             ),
             RuleExample(
-                example_id="observed-effect",
-                title="The assertion distinguishes a missing delivery",
+                example_id="validation-acceptance",
+                title="Successful validation is the contract",
                 outcome=ExampleOutcome.NO_MATCH,
                 files=(
                     ExampleFile.python(
                         "tests/test_delivery.py",
-                        "def test_delivery(sender):\n    deliver('hello', sender)\n    assert sender.messages == ['hello']\n",
+                        "from delivery import receipt\n\ndef test_receipt_accepts_unicode():\n    receipt('こんにちは')\n",
+                    ),
+                ),
+                focus_path=PurePosixPath("tests/test_delivery.py"),
+                expected_count=0,
+            ),
+            RuleExample(
+                example_id="helper-oracle",
+                title="A local helper checks the returned value",
+                outcome=ExampleOutcome.NO_MATCH,
+                files=(
+                    ExampleFile.python(
+                        "tests/test_delivery.py",
+                        "from delivery import receipt\n\ndef inspect(value):\n    assert value.sent\n\n"
+                        "def test_delivery_returns_receipt():\n    inspect(receipt('hello'))\n",
+                    ),
+                ),
+                focus_path=PurePosixPath("tests/test_delivery.py"),
+                expected_count=0,
+            ),
+            RuleExample(
+                example_id="fixture-oracle",
+                title="A callable fixture checks the returned value",
+                outcome=ExampleOutcome.NO_MATCH,
+                files=(
+                    ExampleFile.python(
+                        "tests/test_delivery.py",
+                        "from delivery import receipt\n\ndef test_delivery_returns_receipt(check):\n"
+                        "    check(receipt('hello'))\n",
+                    ),
+                ),
+                focus_path=PurePosixPath("tests/test_delivery.py"),
+                expected_count=0,
+            ),
+            RuleExample(
+                example_id="observed-effect",
+                title="The assertion checks the receipt",
+                outcome=ExampleOutcome.NO_MATCH,
+                files=(
+                    ExampleFile.python(
+                        "tests/test_delivery.py",
+                        "from delivery import receipt\n\ndef test_delivery_returns_receipt():\n"
+                        "    result = receipt('hello')\n    assert result.sent\n",
                     ),
                 ),
                 focus_path=PurePosixPath("tests/test_delivery.py"),
@@ -89,7 +138,14 @@ class NoExplicitTestOracle(Rule):
         if not is_test_path(context.path) or context.path.name == "conftest.py" or context.generated:
             return []
         tree = context.tree
-        if tree is None or not (tests := tuple(collected_unit_tests(tree, context.imports))):
+        if tree is None:
+            return []
+        tests = [
+            function
+            for function in collected_unit_tests(tree, context.imports)
+            if _ignores_claimed_outcome(function, context.imports) and not uses_benchmark_fixture(function)
+        ]
+        if not tests:
             return []
         helpers = _oracle_helpers(tree, context.imports)
         return [
@@ -99,16 +155,31 @@ class NoExplicitTestOracle(Rule):
                 col=function.col_offset + 1,
                 code=self.code,
                 severity=Severity.WARNING,
-                message=(
-                    f"`{function.name}` has no visible assertion or exception oracle. Review the contract: "
-                    "observe the outcome, reuse existing coverage, or retain an intentional smoke/no-throw test."
-                ),
+                message=f"`{function.name}` leaves the claimed outcome unobserved.",
             )
             for function in tests
-            if not uses_benchmark_fixture(function)
-            and not _has_oracle(function, helpers, context.imports)
-            and not _calls_fixture(function)
+            if not _has_oracle(function, helpers, context.imports) and not _calls_fixture(function)
         ]
+
+
+def _ignores_claimed_outcome(function: _Function, imports: ImportIndex) -> bool:
+    words = function.name.split("_")
+    if "retains" not in words and not any(
+        word == "returns" and following not in _COMPLETION_QUALIFIERS for word, following in pairwise(words)
+    ):
+        return False
+    match function.body[-1]:
+        case ast.Expr(value=value) | ast.Assign(targets=[ast.Name()], value=value):
+            pass
+        case ast.AnnAssign(target=ast.Name(), value=ast.expr() as value):
+            pass
+        case _:
+            return False
+    match value:
+        case ast.Call(func=ast.Name() as callee) | ast.Await(value=ast.Call(func=ast.Name() as callee)):
+            return imports.resolved_qualified_name(callee) is not None
+        case _:
+            return False
 
 
 def _scope_nodes(function: _Function) -> Iterator[ast.AST]:

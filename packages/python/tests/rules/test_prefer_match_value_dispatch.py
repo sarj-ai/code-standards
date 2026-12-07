@@ -2019,6 +2019,90 @@ def test_two_terminal_siblings_remain_below_expansion_threshold() -> None:
     )
 
 
+_FROZEN_MODEL = "from pydantic import BaseModel\nclass Model(BaseModel, frozen=True):\n"
+_SELF_DISPATCH = (
+    "    code: str\n"
+    "    def label(self) -> int:\n"
+    "        if self.code == 'a':\n            return 1\n"
+    "        if self.code == 'b':\n            return 2\n"
+    "        return 3\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("declaration", "dispatch"),
+    [
+        pytest.param(_FROZEN_MODEL, _SELF_DISPATCH, id="class-keyword"),
+        pytest.param(
+            "from dependency import VendorModel\n"
+            "from pydantic import BaseModel, ConfigDict\n"
+            "class FrozenModel(BaseModel):\n    model_config = ConfigDict(frozen=True)\n"
+            "class Model(VendorModel, FrozenModel):\n",
+            _SELF_DISPATCH,
+            id="inherited-config",
+        ),
+        pytest.param(
+            "from dataclasses import dataclass as record\n@record(frozen=True)\nclass Model:\n",
+            _SELF_DISPATCH,
+            id="dataclass",
+        ),
+        pytest.param(
+            _FROZEN_MODEL,
+            _SELF_DISPATCH.replace("== 'b'", "in {'b', 'c'}").replace(
+                "        return 3", "        if self.operation is None:\n            return 3\n        return 4"
+            ),
+            id="membership-prefix",
+        ),
+    ],
+)
+def test_frozen_self_dispatch(tmp_path: Path, declaration: str, dispatch: str) -> None:
+    (tmp_path / "pyproject.toml").write_text("[project]\nrequires-python='>=3.10'\n")
+    diagnostics = _check(declaration + dispatch, str(tmp_path / "model.py"))
+    assert [(item.line, item.severity.value, item.fixes) for item in diagnostics] == [
+        (declaration.count("\n") + 3, "error", ())
+    ]
+    assert diagnostics[0].message.startswith(
+        "Repeated value dispatch on 'self.code' with a fallback — consider match/case;"
+    )
+
+
+@pytest.mark.parametrize(
+    ("declaration", "dispatch"),
+    [
+        pytest.param(_FROZEN_MODEL.replace(", frozen=True", ""), _SELF_DISPATCH, id="unfrozen"),
+        pytest.param(
+            _FROZEN_MODEL,
+            _SELF_DISPATCH.replace("        if self.code == 'b':\n            return 2\n", ""),
+            id="single-branch",
+        ),
+        pytest.param(
+            _FROZEN_MODEL, _SELF_DISPATCH.replace("self.code == 'b'", "self.other == 'b'"), id="mixed-subjects"
+        ),
+        pytest.param(_FROZEN_MODEL, _SELF_DISPATCH.replace("return 1", "record()"), id="nonterminal"),
+        pytest.param(
+            "from dependency import FrozenModel\nclass Model(FrozenModel):\n",
+            _SELF_DISPATCH,
+            id="unresolved-base",
+        ),
+        pytest.param(
+            _FROZEN_MODEL,
+            _SELF_DISPATCH.replace(
+                "        if self.code == 'a':", "        self = other\n        if self.code == 'a':"
+            ),
+            id="rebound-self",
+        ),
+    ],
+)
+def test_frozen_self_dispatch_near_misses(declaration: str, dispatch: str) -> None:
+    assert _check(declaration + dispatch) == []
+
+
+def test_frozen_self_dispatch_with_deep_identical_bodies() -> None:
+    operands = " + ".join(["item"] * 2000)
+    dispatch = _SELF_DISPATCH.replace("return 1", f"return {operands}").replace("return 2", f"return {operands}")
+    assert _check(_FROZEN_MODEL + dispatch) == []
+
+
 def test_warning_rule_fixes_only_proven_parameter_dispatch() -> None:
     assert PreferMatchValueDispatch.documentation is not None
     assert PreferMatchValueDispatch.documentation.autofix.value == "safe"

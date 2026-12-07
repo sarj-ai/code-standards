@@ -117,8 +117,7 @@ class RequireNoDecodeForSplittingSettingsField(Rule):
             or "split" not in signals
         ):
             return []
-        tree = context.tree
-        if tree is None:
+        if context.tree is None:
             return []
         imports = context.imports
         source_lines = context.source_lines
