@@ -13,7 +13,7 @@ def test_documented_examples() -> None:
 
 
 _CONTRACT = "from abc import ABC, abstractmethod\nclass Notifier(ABC):\n    @abstractmethod\n    async def send(self, text: str) -> bool: ...\n    @abstractmethod\n    async def close(self) -> None: ...\n"
-_HEAD = "from app.notifier import Notifier\nclass Recorder(Notifier):\n    def __init__(self, result=True):\n        self.sent = []\n        self.result = result\n"
+_HEAD = "from app.notifier import Notifier\nclass Recorder(Notifier):\n    def __init__(self, result=True):\n        self.sent = []\n        self.result = result\n        self.closes = 0\n        self.last = None\n"
 
 
 def _check(tmp_path: Path, body: str) -> list[Severity]:
@@ -46,6 +46,18 @@ def _check(tmp_path: Path, body: str) -> list[Severity]:
         ("    async def send(self, text):\n        self.sent.append(text)\n        return len(self.sent) > 1\n", 0),
         ("    async def send(self, text):\n        return True\n", 0),
         ("    async def _deliver(self, text):\n        self.sent.append(text)\n        return True\n", 0),
+        ("    async def close(self):\n        self.closes += 1\n", 1),
+        ("    async def close(self):\n        self.closes += 2\n", 0),
+        ("    async def send(self, text):\n        self.sent.append(self.result)\n        return True\n", 0),
+        ("    async def send(self, text):\n        self.last = text.strip()\n        return True\n", 1),
+        ("    async def send(self, text):\n        self.last = self.result\n        return True\n", 0),
+        (
+            (
+                "    async def send(self, text):\n        self.last = text\n        return True\n"
+                "    async def close(self):\n        return self.last\n"
+            ),
+            0,
+        ),
     ],
 )
 def test_call_recorders(tmp_path: Path, body: str, count: int) -> None:

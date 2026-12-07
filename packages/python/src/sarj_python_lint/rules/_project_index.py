@@ -985,6 +985,17 @@ class ProjectIndexSet:
                 pending.append(base)
         return False
 
+    def ancestors(self, symbol: SymbolRef) -> Iterator[SymbolRef]:
+        pending = [symbol]
+        seen = {symbol}
+        while pending:
+            summary = self._classes.get(pending.pop())
+            for base in summary.bases if summary is not None else ():
+                if base not in seen:
+                    seen.add(base)
+                    pending.append(base)
+                    yield base
+
     def symbol_inherits_builtin(self, symbol: SymbolRef, builtin_names: AbstractSet[str]) -> bool:
         pending = [symbol]
         seen: set[SymbolRef] = set()
