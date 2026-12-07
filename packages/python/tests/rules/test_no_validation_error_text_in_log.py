@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from sarj_rule_contracts.examples import verify_native_rule
@@ -10,8 +11,13 @@ from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_validation_error_text_in_log import NoValidationErrorTextInLog
 
 
+if TYPE_CHECKING:
+    from sarj_python_lint.rule_base import DiagnosticSeverity
+
+
 _PATH = Path("app/handlers.py")
 _IMPORTS = "import logging\nfrom pydantic import BaseModel, ValidationError\nlogger = logging.getLogger(__name__)\n"
+_LOGURU_IMPORTS = "from loguru import logger\nfrom pydantic import ValidationError\n"
 
 
 def _handler(body: str, *, attempt: str = "Event.model_validate(payload)", caught: str = "ValidationError") -> str:
@@ -78,6 +84,70 @@ def test_logged_validation_errors(source: str, lines: list[int]) -> None:
 
     assert [issue.line for issue in diagnostics] == lines
     assert all(issue.severity is Severity.WARNING and not issue.fixes for issue in diagnostics)
+
+
+@pytest.mark.parametrize(
+    ("source", "severity"),
+    [
+        pytest.param(
+            _handler("        logger.warning('bad', error=str(exc))\n", attempt="Settings()"),
+            Severity.ERROR,
+            id="unredacted-text",
+        ),
+        pytest.param(
+            _handler("        logger.exception('bad', errors=exc.errors())\n"),
+            Severity.ERROR,
+            id="unredacted-error-list",
+        ),
+        pytest.param(
+            _handler("        logger.warning('bad', errors=exc.errors(include_input=True, include_url=False))\n"),
+            Severity.ERROR,
+            id="explicit-input",
+        ),
+        pytest.param(
+            _handler("        logger.warning('bad', errors=exc.errors(include_input=False, include_context=False))\n"),
+            Severity.WARNING,
+            id="input-omitted",
+        ),
+        pytest.param(
+            _handler("        logger.warning('bad', errors=exc.errors(include_input=verbose))\n"),
+            Severity.WARNING,
+            id="unknown-input-option",
+        ),
+        pytest.param(
+            _handler("        logger.warning('bad', error=str(exc))\n", caught="(ValidationError, ValueError)"),
+            Severity.WARNING,
+            id="mixed-exception-types",
+        ),
+        pytest.param(
+            _handler("        logger.warning('bad', error=str(exc))\n").replace("except ", "except* "),
+            Severity.WARNING,
+            id="exception-group",
+        ),
+        pytest.param(
+            _handler("        exc = 'redacted'\n        logger.warning('bad', error=str(exc))\n"),
+            Severity.WARNING,
+            id="rebound-exception",
+        ),
+        pytest.param(
+            _handler("        logger.warning('bad', error=str(exc))\n").replace(
+                "parse(payload)", "parse(payload, logger)"
+            ),
+            Severity.WARNING,
+            id="shadowed-loguru",
+        ),
+        pytest.param(
+            _handler("        logger.warn('bad', error=str(exc))\n"),
+            Severity.WARNING,
+            id="unrecognized-loguru-method",
+        ),
+    ],
+)
+def test_structured_loguru_validation_severity(source: str, severity: DiagnosticSeverity) -> None:
+    [diagnostic] = NoValidationErrorTextInLog().check(_PATH, _LOGURU_IMPORTS + source)
+
+    assert diagnostic.severity is severity
+    assert diagnostic.fixes == ()
 
 
 @pytest.mark.parametrize(

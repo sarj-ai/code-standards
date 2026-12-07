@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "provenance": {
-    "bundleVersion": "9.295.0",
+    "bundleVersion": "9.296.0",
     "consumerBaseSha": "245c49b80106a00586a4fb690546ad66dd0833b5",
-    "catalogDigest": "923374ee8eb1cf1d0bba479ee974779802194c297013808784c46aba2e6ca685"
+    "catalogDigest": "8918b3f1f1611991c24a65aa7e3349496a5db46510e4c8d5b8f70cb47a5b921a"
   },
   "diagnostics": [
     {
@@ -4046,6 +4046,608 @@
       "count": 2
     },
     {
+      "fingerprint": "32c531492a176054cfdc90586b248184be3041880e155545bfb11415a9e8f679",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/iac/src/sarj_iac_lint/rules/_literal_policy.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "8c4615dd2cdfa887b84867124e7fe84aabfdccfe048d8e0057597fd2393ada47",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/iac/src/sarj_iac_lint/rules/no_boolean_enable_variable.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "bd4f245a6a39381d5e9f5dc7a2dd0dfbbe6794ec7296e5aba7bc93ceac0c2df9",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/iac/src/sarj_iac_lint/rules/no_environment_conditional.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "0674bf199525f4dfaa3784f2d84452de2f74e8ecffeea8d941e12933c4248eda",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/iac/src/sarj_iac_lint/rules/require_deletion_protection.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "230296b28fee19d892088c79635f3d9941c7424b2597a9645721d9a0598d1a12",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/iac/src/sarj_iac_lint/rules/require_deletion_protection.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "3204c0429ceed39bedc7a667bd747d4d5bf077cc1f8d92810593a69b8cb5c227",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/_autofix_tests.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "f262b8cca95f3c0e7ce3dd39735107cd2a64f087db62a52d7d65c966de9c03e7",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/interpreter_argv.py",
+      "count": 3
+    },
+    {
+      "fingerprint": "f6f36d9438e6122ad34778a543a7f41b4edf8151556394cc7e336fb1d7321edb",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/interpreter_argv.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "4450ad2282ec58eb0812dc960f143125d5b610b4a54afe6c684624b8b5d21325",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/_copy_on_write.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "c83e629a4491516700fae009b1f59eb7f28560556ab169c325e8ed0182013b1c",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/_copy_on_write.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "f20214e0d070959f11057bbdf7704d9766b23b324629865189f1b226c584e90f",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/_copy_on_write.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "56d7b7621a8dbbdfe7b957e73e9f1aab4262eb80889a6e87f3e5bd5af1e61e8b",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/_declared_contracts.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "64b75888c60ff541327961dc9c2fe8df6d2b43258fa6b9033fc7c1fcc32d7f1f",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/_fastapi.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "80528df33948d472d6590a06d35374baa85cf4f416187d7e48588762a72cf47c",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/_fastapi.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "e2281543097d4c28c740bf667835d35b6b4034fdf8d1f2dc801eecbfcf906d58",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/_fastapi_access.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "23b7ae8323534e8e4b16ef36817bff91367e67e9e8a0c5ecc29612940ef22560",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/_fixed_record.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "c870e5a960ed3e9928b78c4e81672d840ce5ee3d126c599e3b1968ddb0578a76",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/_fixed_record.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "9b3a724e9697218a4c7823d401a7665c69dfeddf49e4d882cb28ecfb98d8e7b6",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/_pytest_contract_parameters.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "33ec9f1f80e0d5100226f845fc40df8996833e94f0a02904e9140ddfd35e9a21",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/_resolved_operation_signature.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "759078b92057b2277f64ebfe5de16531f971c8097a9dd1c744e0059dbdae90a2",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/_runtime_registry.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "990a0dd3b7b30c86d14513952e8d7b0bd154f87c2d3faba85189e7f198799995",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/_runtime_registry.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "1c8b6e9d1ff47819fe03603921009211092b65bfc72e1c7eb293c734718af5ea",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/_service_http_callbacks.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "878f45b22efe2c3df81cfa9b6f67764afc3d7da0dfef58ac38a63e855e755a23",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/_store_writes.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "2438f2ed53eb2ce3ef44ff652446069490a72fe2284f53b3f40ae64051238ee0",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/_test_provenance.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "25cd1a2c68607b141bdcbe4e8ffac5d3a846d67fb7fa927669cfb92db8ad4962",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/_test_provenance.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "cf7271ce3aed000ee549b34624a93709d3e6b0006302c5bc9ce49240327dbc64",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/_test_provenance.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "277a7ac79f2e9cf4a70836f1f7ea0b1e7ec6376abf3465e227849bea74170bd8",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/_transactional_sql.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "7e049a80661a619a86531c9b86e9e5b0fb1c14397801eca94971470842cb6617",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/_transactional_sql.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "e061d76f3e58117b455afd2b927e28798f3e577b50545ccc69c699839fa82005",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/duplicate_closed_pure_helper.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "e360494cf4e6bd9754654a26bcf1cee93e2c18e2c2ea84443fda6b6640a1a42f",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/fastapi_explicit_openapi_contract.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "128148c5fd30df6c72f9623b378c6fb2490d382423a9f746783a45414d9d0b63",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/no_discarded_tagged_outcome.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "6efefd5312b7a36e5c4cf0aa71bbf9ea7deddeb63bee2ae2a2d545a837de72c1",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/no_discarded_tagged_outcome.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "9b5a40281d1f850f7befd1632974ecaa1f4d17c23ec1805e352ab6c2096da6b5",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/no_discarded_tagged_outcome.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "cc655d013f2e5370c9c11aaa39b000ff5130a7db9b20b10be11fd90257c9c38e",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/no_discarded_tagged_outcome.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "38dbc9f9e5f1bd39d12f1dc48c26c4d9348f29d4c7615bb18479b035da87ac86",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/no_discarded_validation_result.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "aa4014f484ea2b82539335fdc1096b65a6aac78e527581e3fcf37db0f29b7467",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/no_discarded_validation_result.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "c906f6116183ec1763c47f0586a6a3b26d28953e0f7dd9533630f060145cda13",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/no_first_party_private_import.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "7ebf5ea9d2582488b85a945c60200c5d804d257acdc871126cfdace6eab15860",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/no_hidden_constructor_fallback.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "8aef348bea1816c0bab7f96da38f92e8217c3f03dc006cd3c78bf068fabcc2e7",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/no_hidden_constructor_fallback.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "b28f0deeb692ebe459c75cead3f8e077b780e4ea46234095812dbe58cc4680d5",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/no_hidden_constructor_fallback.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "d795d9bc4f42281c7d477f81cc5fae9c3b4334af60c333b9621a1a90962f43f4",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/no_hidden_constructor_fallback.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "11fd3941d89d29166e8525039cb6cf6bf848b6b3c21c11a85c0fb603feda3d5d",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/no_injected_module_loader.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "784bc331fcd3d69f2e3e22d52594a54b6744230cb3f3d71789bb76bd855b7e44",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/no_mutating_input_with_result.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "b151b2ad4aa76a157704a9c4ad9d41633f02b2b90b5d8622cac6e235dcbfc310",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/no_positional_psycopg_row_escape.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "00dd60ad70ada9fdef92f85d8910111c9e9381ce4ad29ddcade98277794e6bbf",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/no_psycopg_execution_outside_injected_owner.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "66725421f836d8a101d8d972394410b27330b20ea00462b7395c1b971b3ef17b",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/no_recording_store.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "6cbdd84bfbd0d5d36e8d9c36dbb2d39f9bb3e23239868e04c4be6520fbdfd584",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/no_tautological_expect.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "14e90fc57e874a01277da23bcefa2b0c002f15671d81b63fbd560122c996dab1",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/no_unnecessary_docstring.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "1d91343d5db075bffeef95b24c34a338ae0293167117f7e1d5e16d323b689e2e",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/no_unnecessary_docstring.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "d474e8c228c6a532b171b543dfe304ed01f3e4c4e894354cc7ca3e8156890671",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/no_whole_request_response_payload_in_log.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "e618ff00f6132df835327652d934808568b05a776f5f35d9f45acff3ecc12747",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/over_mocked_test.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "10cd28429142b98197f98458afb9a133d594b2928b357589f24602208a7a6e7b",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/prefer_class_row.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "ea97b5f250858f4b6d2087b18abb599723d3e065499b69031e77803e4303c6c7",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/prefer_configured_cloud_scope.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "05d92d654fdcc5c3f7890e66fb3279766a9eed248c4a4889fe002956f6730c2a",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/prefer_declarative_batch_validation.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "8107b5ad395c9031d3efa5554c697a4b986cdbad8bbd6a57b6958ec490a1bb0d",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/prefer_declarative_batch_validation.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "ff7b77b08a075a9c1765ee27ce9de09e650a71df50869aa0d7b7c8c9910921bc",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/prefer_declarative_batch_validation.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "e3473580fa7ad3173ae9cf9ad0114c8680897065dee5e47a40306084a8854b2c",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/prefer_monkeypatch_for_process_state_in_test.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "fcd73381b1f32f20471285f814c82c5c6c30b40327dfbf1eae9b99d5b00f37d7",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/prefer_pydantic_json_value.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "4aa5d87d40fd848babd09004d9437847bc2b1cb2f686e1abdbe88d27448f7b6d",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/production_derived_test_cases.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "24eee98101d143f06b1d437d30a140f9e549dad2f9f4db8282cd93fa3230ed38",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/pytest_fixture_returns_bare_tuple.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "2d547536bef9f929cf1c6abd33d04dd3816cd10acb091591dde471e162c1c10e",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/require_pydantic_for_external_json.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "325f5be53df1669bd82ea235cf1ee7c335c9e58317a5b4e7969f661c38a76133",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/require_pydantic_for_external_json.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "51136993675e102d899373ce40a3441f916676e008130a8c99e8a69d137a0b01",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/require_pydantic_for_external_json.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "ff38abb13f70545330c260f7df38ef65e2e3ad73798c6d1680640f79cf2846de",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/require_pydantic_ordinal_lower_bound.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "2a46b922c11b9f9de2cd69e7ca6d8dc1097d0a69386b01d30408f16f2c30ee70",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/store_insert_requires_on_conflict.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "8f7e070fa4add5f5ecbbdb7d7a1f19b5ed2d21bd32319f89c3f8ac9a482eb68c",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/rules/timestamp_order_requires_tiebreaker.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "01878ba1a18bca5ce125c4377d7eaa9a5beb2c2930e58217d3d5bf80b291c29a",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/src/sarj_python_lint/sql_literals.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "65b3d3cdefb57f5228ed5c7de3feec74416eb52a1a941404d9bfd08e478aa492",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/python/tests/conftest.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "0065ed6fc9ca872e6bfec1ec5a13393b8831d46ba3a47ff405e507d8996eaaf5",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/sql/src/sarj_sql_lint/_explain.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "2e959804526acc40e988e7d305442fd7f64cd2c7a40fcd72708331e07778bb1d",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/sql/src/sarj_sql_lint/rule_base.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "9d7d0478583e72b030c172514686040fb0842f7feda682daf91d75a4675cb66a",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/sql/src/sarj_sql_lint/rule_base.py",
+      "count": 5
+    },
+    {
+      "fingerprint": "4f8f4e66176e2998b35c69a364e1773cbafacc68929643be03f36c843565821f",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/sql/src/sarj_sql_lint/rules/add_constraint_requires_not_valid.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "854f709b37b780e933b82deca97b5e88ee14faf139e5eb768e736372d7d554da",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/sql/src/sarj_sql_lint/rules/add_constraint_requires_not_valid.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "c05cf49bd5d56413f526689d3ac9d9a1c2663df9032f067cdc49036a5fc6154d",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/sql/src/sarj_sql_lint/rules/add_constraint_requires_not_valid.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "527956a5f6e75fd51a6215b908e1ec9c1fc09867dac844809ea27de21ccff643",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/standards/src/sarj_standards/cli/main.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "64844368e5c720e2ea999a2a2c2dd779a4349713089842440f8fee4be7f308b6",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/standards/src/sarj_standards/cli/main.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "6add4cf7bf82127f700d96d2ef72f947687d4f2865a7e8ed92408d51bbfdf3a9",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/standards/src/sarj_standards/cli/main.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "968ec35d9a9818b09ac0c89eb1bf272f3422cfcc3958dd6f14431509595c4cdd",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/standards/src/sarj_standards/cli/main.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "9e691e9f01e24ebaf20c4a3936fefec13c940c3f14ffd6cbb64312e7bb2d513e",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/standards/src/sarj_standards/cli/main.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "3dbd765ae2de00c71c69c5fd8dda540e8956925de98afb46ea094cb43c55aaa3",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/standards/src/sarj_standards/libs/adoption/packagemanager.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "b5dcda7b38b520cf5029335a64d9276186c2d146cb54040c9ff5874d325d75c3",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/standards/src/sarj_standards/libs/adoption/packagemanager.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "2a70643ca5b2c6962d4bfb6779cf76346a23fc475ecf95ae4719fb4db18a8229",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/standards/src/sarj_standards/libs/adoption/typescript_migration.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "9b2f0895cff2dd3b55194aa1b0d2bbe577ab55dfdcb2d36dc1f6d4e42bcc26c1",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/standards/src/sarj_standards/libs/linting/devops_programs.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "d98cf7936c6b1931dfffcb868a819d5711c555249a39fa10444385979c7936d7",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/standards/src/sarj_standards/libs/linting/format_only.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "7fe0ad2eeb7c4bddd06aee2ea6a94aef44fb0440263f54960585602e1b089cc0",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/standards/src/sarj_standards/libs/release/typescript.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "f70f52d3de7b532e001f5b982389183f9414be2dbaf40ca21f915079459c4529",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-match-none-check",
+      "path": "packages/standards/src/sarj_standards/libs/repository/rule_level_source.py",
+      "count": 1
+    },
+    {
       "fingerprint": "3c75b9ce7cc1c8da6340d8941d06e36fc2a72ae26b26001b43fd14f547041aab",
       "source": "sarj-python-lint",
       "ruleId": "prefer-match-type-dispatch",
@@ -4359,6 +4961,202 @@
       "ruleId": "prefer-nominal-id-types",
       "path": "packages/standards/src/sarj_standards/libs/linting/autofix.py",
       "count": 1
+    },
+    {
+      "fingerprint": "995040f0da5991f2b35010e7d32c53e3ae9cc774b66ba8674e94d283e4fe1af2",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-pytest-dependency-fixtures",
+      "path": "packages/iac/tests/rules/test_conditional_resource_presence.py",
+      "count": 9
+    },
+    {
+      "fingerprint": "732ce3b83bc6209029b812cba22961d1390489a62da48fdd1852ccfde768bddd",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-pytest-dependency-fixtures",
+      "path": "packages/iac/tests/rules/test_expression_complexity.py",
+      "count": 10
+    },
+    {
+      "fingerprint": "df6e24e631052a17d2a4ab486b23521b53c6304a19a61c628ae7ad16101d7370",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-pytest-dependency-fixtures",
+      "path": "packages/iac/tests/rules/test_no_boolean_enable_variable.py",
+      "count": 4
+    },
+    {
+      "fingerprint": "a53f816316895e34c22ac66fbd803fa5317c2abba79e4941b344d8bc57dcc5ab",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-pytest-dependency-fixtures",
+      "path": "packages/iac/tests/rules/test_no_dead_environment_input.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "f3e6a52ed8c0b18bddeb3082de63763d89e8b378970980fc883222fa521662d1",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-pytest-dependency-fixtures",
+      "path": "packages/iac/tests/rules/test_no_duplicate_deployment_literal.py",
+      "count": 4
+    },
+    {
+      "fingerprint": "340c117572615dc042bf17404b9d7908c2a70a642e4e087f7476188544e63020",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-pytest-dependency-fixtures",
+      "path": "packages/iac/tests/rules/test_no_hardcoded_deployment_location.py",
+      "count": 17
+    },
+    {
+      "fingerprint": "f3a7337d178859bbfa7930a68e1a76f90eb18751a5c7010d80120dc326502793",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-pytest-dependency-fixtures",
+      "path": "packages/iac/tests/rules/test_no_managed_service_account_key.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "9238952248f47876c91718866ca1c558063729660ad01585cce396e0d25d779d",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-pytest-dependency-fixtures",
+      "path": "packages/iac/tests/rules/test_no_nested_conditional.py",
+      "count": 8
+    },
+    {
+      "fingerprint": "cb4994878f76de631be4e4148601642d3d448de69b342dc86990c402fb0b3f3d",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-pytest-dependency-fixtures",
+      "path": "packages/iac/tests/rules/test_no_project_basic_privilege.py",
+      "count": 10
+    },
+    {
+      "fingerprint": "ca8f9a5aff57552049caaf0d60a17bb1fa3276a88c215fc20248513e78c461d5",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-pytest-dependency-fixtures",
+      "path": "packages/iac/tests/rules/test_no_project_secret_access_for_service_account.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "88327355594676dd506937d5acfe3ba1685c2987efc8a802820fc6cad88c28d5",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-pytest-dependency-fixtures",
+      "path": "packages/iac/tests/rules/test_no_terraform_comments.py",
+      "count": 6
+    },
+    {
+      "fingerprint": "30f035b0d3d131f1f362bf506f9c9edd318247e5b8f40ee8cf683f97aca7f77e",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-pytest-dependency-fixtures",
+      "path": "packages/iac/tests/test_autofix_policy_profiles.py",
+      "count": 5
+    },
+    {
+      "fingerprint": "9d5e6d415651b3ae554aedce90a5ba1f1fd5a8edab391fb3d0be60d1cfd0d8c4",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-pytest-dependency-fixtures",
+      "path": "packages/iac/tests/test_terraform.py",
+      "count": 14
+    },
+    {
+      "fingerprint": "d26840135f381549676f5b65be96899f3205d4532b864906c830f1fc80da3a8a",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-pytest-dependency-fixtures",
+      "path": "packages/python/tests/test_docstring_consumption.py",
+      "count": 3
+    },
+    {
+      "fingerprint": "627759a7a34f87cd0739810c4d66ea4782e84dfe18740b3c0e3543d6879198e4",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-pytest-dependency-fixtures",
+      "path": "packages/python/tests/test_python_target.py",
+      "count": 14
+    },
+    {
+      "fingerprint": "54efe7af606f712365053d6d0c986b62af78a8715c73b730922cf3f4f0314bf3",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-pytest-dependency-fixtures",
+      "path": "packages/python/tests/test_source_decoding.py",
+      "count": 4
+    },
+    {
+      "fingerprint": "1f8f54b13fd67a93b309abb4c5b0a3889507d258e0a994561d2e3b3d235a82fe",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-pytest-dependency-fixtures",
+      "path": "packages/sql/tests/rules/test_idempotent_ddl.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "ca158746d1abbea8cf097576a6b56f6c3e070c62ee4ad0d84383a4063a62305b",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-pytest-dependency-fixtures",
+      "path": "packages/sql/tests/rules/test_invalid_postgres_ddl.py",
+      "count": 24
+    },
+    {
+      "fingerprint": "8e2752233e7399c1b19ed9f6af3c31661266e13c1a522d69ba384c6635f39bc2",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-pytest-dependency-fixtures",
+      "path": "packages/sql/tests/rules/test_no_database_functions.py",
+      "count": 12
+    },
+    {
+      "fingerprint": "6454bd7f61bcd633816b660a27756dc07697cafe1a3d0c93b879f40442384eaf",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-pytest-dependency-fixtures",
+      "path": "packages/sql/tests/rules/test_no_migration_comments.py",
+      "count": 17
+    },
+    {
+      "fingerprint": "dcdf63fa8a06cd5756728a53c9696543c5e6a1b62470722552d583d277f33810",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-pytest-dependency-fixtures",
+      "path": "packages/sql/tests/rules/test_no_noop_migration_down.py",
+      "count": 8
+    },
+    {
+      "fingerprint": "34d3a9e9827aedeb6c9cdb3e10f60d4ef72caaa7ce6939564dda46cdcabf9f1c",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-pytest-dependency-fixtures",
+      "path": "packages/sql/tests/rules/test_no_null_comparison.py",
+      "count": 13
+    },
+    {
+      "fingerprint": "66faf8d98629680a7f4e2610b64d442073369dcd522aa2f7cc16b1f31db44b1c",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-pytest-dependency-fixtures",
+      "path": "packages/sql/tests/rules/test_no_pg_enum.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "6a66f263f7d9384182e41dfdf5e54e3efda58b50e21bb5aa767f8b047c97fc52",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-pytest-dependency-fixtures",
+      "path": "packages/sql/tests/rules/test_prefer_jsonb.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "5cbd0792372f8fbd537350b0b0b2cc9a73d7e7722f8ba380e0456a19e96a8359",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-pytest-dependency-fixtures",
+      "path": "packages/sql/tests/rules/test_prefer_text_over_varchar.py",
+      "count": 3
+    },
+    {
+      "fingerprint": "9fe26c22d89e9ab5d9d68471a0aaf0a27f62bccff115ecf2d104c84a65f40349",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-pytest-dependency-fixtures",
+      "path": "packages/sql/tests/rules/test_prefer_uuidv7_default.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "87513463f35200ec9107e84699697c52c80b235a51c7973c8bf074e87659c1a1",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-pytest-dependency-fixtures",
+      "path": "packages/sql/tests/rules/test_require_fk_index.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "a46f99ef5611f75661120726409ac13d728aaaaccfc665e2203f834d83479be6",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-pytest-dependency-fixtures",
+      "path": "packages/sql/tests/test_generated_source_scope.py",
+      "count": 3
     },
     {
       "fingerprint": "e1dac81c5b4c8180cc063a70010532a81e14873f9ed8c5502a3850aa3e9d3460",

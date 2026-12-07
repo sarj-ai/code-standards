@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rule_base import DiagnosticSeverity
     from sarj_python_lint.rules._imports import ImportIndex
 
 
@@ -38,11 +39,29 @@ _VALIDATION_METHODS: Final = frozenset(
     }
 )
 _NON_MESSAGE_KEYWORDS: Final = frozenset({"exc_info", "stack_info", "stacklevel"})
+_ERROR_LIST_OPTIONS: Final = frozenset({"include_url", "include_context", "include_input"})
 _SCOPES: Final = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 _MESSAGE = (
     "This log call renders the Pydantic validation error `{name}`, whose text or error list repeats the rejected "
     "input values. Log `{name}.error_count()` or selected fields such as each error's `loc` and `type` instead."
 )
+_WEBHOOK_PATH = PurePosixPath("app/cart_webhook.py")
+_WEBHOOK_EXAMPLE = """\
+from loguru import logger
+from pydantic import BaseModel, ValidationError
+
+
+class CartEvent(BaseModel):
+    cart_id: int
+
+
+def parse_cart(payload: dict[str, object], merchant_id: int) -> CartEvent | None:
+    try:
+        return CartEvent.model_validate(payload)
+    except ValidationError as exc:
+        logger.warning("Invalid cart event", merchant_id=merchant_id, {detail})
+        return None
+"""
 
 
 @final
@@ -50,7 +69,7 @@ class NoValidationErrorTextInLog(Rule):
     id = "no-validation-error-text-in-log"
     code = "SARJ617"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Do not log the text of a Pydantic validation error, which repeats the rejected input.",
         rationale=(
             "A Pydantic v2 ValidationError renders every failing value as `input_value=...`, and `errors()` returns "
@@ -79,6 +98,11 @@ class NoValidationErrorTextInLog(Rule):
                 "that selects fields from `errors()` is accepted."
             ),
             (
+                "Errors require an ordinary handler for Pydantic ValidationError alone, with an unrebound exception "
+                "binding. A direct call on the imported Loguru logger must pass a literal message and a named field "
+                "containing direct str/repr or an errors() list with input enabled. Other detected forms warn."
+            ),
+            (
                 "A log call that also passes the whole input of a native validation method is accepted as deliberate "
                 "input logging. In files that mention `hide_input_in_errors`, only `errors()` is reported, because "
                 "that setting hides the input from the error text alone. `exc_info` tracebacks, raised exceptions, "
@@ -87,6 +111,26 @@ class NoValidationErrorTextInLog(Rule):
             ),
         ),
         examples=(
+            RuleExample(
+                example_id="logs-cart-validation-text",
+                title="A rejected cart payload reaches the structured log",
+                outcome=ExampleOutcome.MATCH,
+                files=(ExampleFile(_WEBHOOK_PATH, _WEBHOOK_EXAMPLE.format(detail="error=str(exc)")),),
+                focus_path=_WEBHOOK_PATH,
+                expected_count=1,
+                public=True,
+                scenario="cart-validation",
+            ),
+            RuleExample(
+                example_id="logs-cart-validation-count",
+                title="The cart log keeps the validation count",
+                outcome=ExampleOutcome.NO_MATCH,
+                files=(ExampleFile(_WEBHOOK_PATH, _WEBHOOK_EXAMPLE.format(detail="error_count=exc.error_count()")),),
+                focus_path=_WEBHOOK_PATH,
+                expected_count=0,
+                public=True,
+                scenario="cart-validation",
+            ),
             RuleExample(
                 example_id="logs-error-text",
                 title="A rejected payload reaches the log through the error text",
@@ -161,12 +205,50 @@ class NoValidationErrorTextInLog(Rule):
                     call.col_offset + 1,
                     self.code,
                     _MESSAGE.format(name=name),
-                    severity=Severity.WARNING,
+                    severity=_log_call_severity(context, handler, call, name, hides_text=hides_text),
                 )
                 for call in _leaking_log_calls(handler, name, inputs, imports, hides_text=hides_text)
                 if not context.suppressions.is_suppressed(call.lineno, self.code)
             )
         return sorted(findings, key=lambda item: (item.line, item.col))
+
+
+def _log_call_severity(
+    context: PythonFileContext, handler: ast.ExceptHandler, call: ast.Call, name: str, *, hides_text: bool
+) -> DiagnosticSeverity:
+    if not isinstance(context.parents.get(handler), ast.Try) or isinstance(handler.type, ast.Tuple):
+        return Severity.WARNING
+    match call:
+        case ast.Call(func=ast.Attribute(value=receiver, attr=method), args=[ast.Constant(value=str())]) if (
+            method not in {"fatal", "log", "warn"}
+            and context.imports.resolved_qualified_name(receiver) == "loguru.logger"
+        ):
+            if any(
+                field.arg is not None
+                and field.arg not in _NON_MESSAGE_KEYWORDS
+                and _renders_unredacted_error(field.value, name, context.imports, hides_text=hides_text)
+                for field in call.keywords
+            ) and context.runtime_bindings.lookup(context.binding_inventory.scope(call), name) == (handler,):
+                return Severity.ERROR
+        case _:
+            pass
+    return Severity.WARNING
+
+
+def _renders_unredacted_error(node: ast.expr, name: str, imports: ImportIndex, *, hides_text: bool) -> bool:
+    match node:
+        case ast.Call(func=ast.Name(id="str" | "repr" as builtin), args=[ast.Name(id=local)], keywords=[]):
+            return local == name and not hides_text and imports.builtin_is_unshadowed(builtin)
+        case ast.Call(func=ast.Attribute(value=ast.Name(id=local), attr="errors"), args=[], keywords=options):
+            return local == name and all(
+                option.arg in _ERROR_LIST_OPTIONS
+                and isinstance(option.value, ast.Constant)
+                and type(option.value.value) is bool
+                and (option.arg != "include_input" or option.value.value is True)
+                for option in options
+            )
+        case _:
+            return False
 
 
 def _catches_validation_error(node: ast.expr | None, imports: ImportIndex) -> bool:

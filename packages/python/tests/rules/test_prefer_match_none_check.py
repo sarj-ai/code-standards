@@ -6,12 +6,12 @@ from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze, check_source
 from sarj_python_lint._autofix import fix_source
-from sarj_python_lint.rule_base import Severity
+from sarj_python_lint.rule_base import Diagnostic, Severity
 from sarj_python_lint.rules.prefer_match_none_check import PreferMatchNoneCheck
 from sarj_python_lint.rules.prefer_walrus_awaited_none_guard import PreferWalrusAwaitedNoneGuard
 
 
-def _check(source: str):
+def _check(source: str) -> list[Diagnostic]:
     return PreferMatchNoneCheck().check(Path("service.py"), textwrap.dedent(source))
 
 
@@ -219,19 +219,35 @@ def test_awaited_split_guard_is_left_to_sarj432() -> None:
     assert "`if (entry := await store.get(key)) is None:`" in owned.message
 
 
-def test_flags_split_lookup_consumed_under_is_not_none() -> None:
-    diagnostics = _check(
-        """
-        def load(cache, key):
-            entry = cache.get(key)
-            if entry is not None:
-                return entry.value
-            return fallback()
-        """
+@pytest.mark.parametrize(
+    ("lookup", "terminal", "severity"),
+    [
+        ("find()", "return entry", Severity.ERROR),
+        ("cache.get(key)", "return entry", Severity.ERROR),
+        ("find(cache, key)", "return entry", Severity.ERROR),
+        ("find(cache, key, options)", "return entry", Severity.WARNING),
+        ("cache.get(transform(key))", "return entry", Severity.WARNING),
+        ("next((item for item in cache if item.key == key), None)", "return entry", Severity.WARNING),
+        ("cache.get(key)", "return entry.value", Severity.WARNING),
+        ("cache.get(key)", "raise LookupError(entry)", Severity.WARNING),
+    ],
+)
+def test_classifies_lookup_guard_and_preserves_fix(lookup: str, terminal: str, severity: Severity) -> None:
+    binding = f"if (entry := {lookup}) is not None:"
+    source = (
+        "def load(cache, key):\n"
+        f"    entry = {lookup}\n"
+        "    if entry is not None:\n"
+        f"        {terminal}\n"
+        "    return fallback()\n"
     )
+    fixed = f"def load(cache, key):\n    {binding}\n        {terminal}\n    return fallback()\n"
 
-    assert [diagnostic.line for diagnostic in diagnostics] == [3]
-    assert "if (entry := cache.get(key)) is not None:" in diagnostics[0].message
+    [finding] = _check(source)
+
+    assert (finding.line, finding.col, finding.severity) == (2, 5, severity)
+    assert finding.message == f"Bind a lookup in its terminal None guard as `{binding}`"
+    assert fix_source(Path("app/service.py"), source, rule_ids=["prefer-match-none-check"]) == fixed
 
 
 def test_skips_is_not_none_lookup_with_later_use_and_regex_lookups() -> None:

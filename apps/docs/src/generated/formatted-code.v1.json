@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "afcf2a34feae584a9fe9636dce2e9169623805e5278cafd4a1ead2dc7c989b46",
-  "cliSha256": "7d4f6cfdc1dd4c651971cca6bf7c217fef3976ce7df7eab9628b4ff74dce7444",
+  "catalogSha256": "de443de9c3d2c4ef5125d0d33ab2fe537cec994bf5cb4a3049a150bcae34a603",
+  "cliSha256": "202d1babee835203cac351ee3d74208585a53cd6fd48567a6ed463832efcfb35",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -22102,12 +22102,12 @@
           "expectedCount": 0,
           "files": [
             {
-              "path": "sync/contacts.py",
-              "source": "import logging\n\nimport httpx\n\nlogger = logging.getLogger(__name__)\n\n\nasync def push(client: httpx.AsyncClient, payload: dict[str, str]) -> None:\n    try:\n        await client.post(\"https://api.example.test/contacts\", json=payload)\n    except httpx.HTTPError as exc:\n        logger.warning(\"contact sync failed: %s\", type(exc).__name__)\n"
+              "path": "speech/hamsa.py",
+              "source": "import aiohttp\nfrom loguru import logger\n\n\nasync def recognize(client: aiohttp.ClientSession, payload: dict[str, str]) -> None:\n    try:\n        async with client.post(\n            \"https://api.example.test/transcribe\", json=payload\n        ) as response:\n            response.raise_for_status()\n    except aiohttp.ClientError as exc:\n        logger.error(\"Hamsa API client error\", error_type=type(exc).__name__)\n"
             }
           ],
           "fixedFiles": [],
-          "focusPath": "sync/contacts.py",
+          "focusPath": "speech/hamsa.py",
           "id": "logs-error-type",
           "outcome": "accept",
           "scenarioId": "primary",
@@ -22117,16 +22117,46 @@
           "expectedCount": 1,
           "files": [
             {
-              "path": "sync/contacts.py",
-              "source": "import logging\n\nimport httpx\n\nlogger = logging.getLogger(__name__)\n\n\nasync def push(client: httpx.AsyncClient, payload: dict[str, str]) -> None:\n    try:\n        await client.post(\"https://api.example.test/contacts\", json=payload)\n    except httpx.HTTPError as exc:\n        logger.warning(\"contact sync failed: %s\", str(exc))\n"
+              "path": "speech/hamsa.py",
+              "source": "import aiohttp\nfrom loguru import logger\n\n\nasync def recognize(client: aiohttp.ClientSession, payload: dict[str, str]) -> None:\n    try:\n        async with client.post(\n            \"https://api.example.test/transcribe\", json=payload\n        ) as response:\n            response.raise_for_status()\n    except aiohttp.ClientError as exc:\n        logger.exception(\"Hamsa API client error\", error=str(exc))\n"
             }
           ],
           "fixedFiles": [],
-          "focusPath": "sync/contacts.py",
+          "focusPath": "speech/hamsa.py",
           "id": "logs-transport-error-text",
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "The log line renders the HTTP client exception"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "speech/stream.py",
+              "source": "import aiohttp\n\n\nasync def receive(ws: aiohttp.ClientWebSocketResponse) -> str:\n    try:\n        return await ws.receive_str()\n    except aiohttp.WSMessageTypeError as exc:\n        message = f\"Realtime STT stream ended with close code {ws.close_code}\"\n        raise ConnectionError(message) from exc\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "speech/stream.py",
+          "id": "raises-with-websocket-close-code",
+          "outcome": "accept",
+          "scenarioId": "websocket-close",
+          "title": "A raised connection error carries the WebSocket close code"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "speech/stream.py",
+              "source": "import aiohttp\n\n\nasync def receive(ws: aiohttp.ClientWebSocketResponse) -> str:\n    try:\n        return await ws.receive_str()\n    except aiohttp.WSMessageTypeError as exc:\n        message = f\"Realtime STT stream ended with close code {ws.close_code}: {exc}\"\n        raise ConnectionError(message) from exc\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "speech/stream.py",
+          "id": "wraps-websocket-error-text",
+          "outcome": "reject",
+          "scenarioId": "websocket-close",
+          "title": "A raised connection error includes the WebSocket exception text"
         }
       ],
       "optionsSchemaSource": null
@@ -22768,6 +22798,36 @@
     },
     "python:no-validation-error-text-in-log": {
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/cart_webhook.py",
+              "source": "from loguru import logger\nfrom pydantic import BaseModel, ValidationError\n\n\nclass CartEvent(BaseModel):\n    cart_id: int\n\n\ndef parse_cart(payload: dict[str, object], merchant_id: int) -> CartEvent | None:\n    try:\n        return CartEvent.model_validate(payload)\n    except ValidationError as exc:\n        logger.warning(\n            \"Invalid cart event\", merchant_id=merchant_id, error_count=exc.error_count()\n        )\n        return None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/cart_webhook.py",
+          "id": "logs-cart-validation-count",
+          "outcome": "accept",
+          "scenarioId": "cart-validation",
+          "title": "The cart log keeps the validation count"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/cart_webhook.py",
+              "source": "from loguru import logger\nfrom pydantic import BaseModel, ValidationError\n\n\nclass CartEvent(BaseModel):\n    cart_id: int\n\n\ndef parse_cart(payload: dict[str, object], merchant_id: int) -> CartEvent | None:\n    try:\n        return CartEvent.model_validate(payload)\n    except ValidationError as exc:\n        logger.warning(\"Invalid cart event\", merchant_id=merchant_id, error=str(exc))\n        return None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/cart_webhook.py",
+          "id": "logs-cart-validation-text",
+          "outcome": "reject",
+          "scenarioId": "cart-validation",
+          "title": "A rejected cart payload reaches the structured log"
+        },
         {
           "expectedCount": 0,
           "files": [
@@ -24674,6 +24734,41 @@
           "title": "A lookup returned under `is not None` is bound in its guard"
         },
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "service.py",
+              "source": "def validate_columns(_missing_columns_error):\n    missing_columns_error = _missing_columns_error()\n    if missing_columns_error is not None:\n        return missing_columns_error\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "service.py",
+              "source": "def validate_columns(_missing_columns_error):\n    if (missing_columns_error := _missing_columns_error()) is not None:\n        return missing_columns_error\n"
+            }
+          ],
+          "focusPath": "service.py",
+          "id": "direct-lookup-return",
+          "outcome": "reject",
+          "scenarioId": "direct-lookup-return",
+          "title": "A missing-columns lookup is returned directly from its guard"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "service.py",
+              "source": "def validate_columns(_missing_columns_error):\n    if (missing_columns_error := _missing_columns_error()) is not None:\n        return missing_columns_error\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "service.py",
+          "id": "inline-direct-lookup-return",
+          "outcome": "accept",
+          "scenarioId": "direct-lookup-return",
+          "title": "The presence guard binds and directly returns the lookup result"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -26134,6 +26229,21 @@
           "title": "A fixture owns the service lifetime without a global singleton"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_store.py",
+              "source": "import pytest\nfrom typing import Protocol\n\n\nclass Port(Protocol):\n    def read(self): ...\n\n\nclass Store:\n    def read(self):\n        return 1\n\n\nclass Service:\n    def __init__(self, store: Port):\n        self.store = store\n\n    def read(self):\n        return self.store.read()\n\n\n@pytest.fixture\ndef store() -> Store:\n    return Store()\n\n\ndef test_first(store: Store):\n    assert Service(store).read() == 1\n\n\ndef test_second(store: Store):\n    assert Service(store).read() > 0\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_store.py",
+          "id": "isolated-module-collaborator",
+          "outcome": "accept",
+          "scenarioId": "shared-module-collaborator",
+          "title": "Each test requests a fresh store"
+        },
+        {
           "expectedCount": 2,
           "files": [
             {
@@ -26212,6 +26322,21 @@
           "outcome": "accept",
           "scenarioId": "supplied-store",
           "title": "Use the supplied store fixture"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "tests/test_store.py",
+              "source": "from typing import Protocol\n\n\nclass Port(Protocol):\n    def read(self): ...\n\n\nclass Store:\n    def read(self):\n        return 1\n\n\nclass Service:\n    def __init__(self, store: Port):\n        self.store = store\n\n    def read(self):\n        return self.store.read()\n\n\n_STORE = Store()\n\n\ndef test_first():\n    assert Service(_STORE).read() == 1\n\n\ndef test_second():\n    assert Service(_STORE).read() > 0\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_store.py",
+          "id": "shared-module-collaborator",
+          "outcome": "reject",
+          "scenarioId": "shared-module-collaborator",
+          "title": "Two tests pass the same module-level store into a service"
         },
         {
           "expectedCount": 1,
