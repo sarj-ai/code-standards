@@ -169,8 +169,7 @@ class TypedErrorReasons(Rule):
             return []
         if not all(symbol in signals for symbol in ("list", "str", "join", "super")):
             return []
-        tree = context.tree
-        if tree is None:
+        if context.tree is None:
             return []
 
         diagnostics: list[Diagnostic] = []

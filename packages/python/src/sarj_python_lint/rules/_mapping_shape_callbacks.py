@@ -21,6 +21,7 @@ _VALIDATORS = frozenset(
     }
 )
 _DISCRIMINATORS = frozenset({"pydantic.Discriminator", "pydantic.types.Discriminator"})
+_SCHEMA_CONFIGS = frozenset({"pydantic.ConfigDict", "pydantic.config.ConfigDict"})
 _RAW_METADATA = frozenset(
     {
         "pydantic.BeforeValidator",
@@ -51,7 +52,7 @@ class RawMappingCallbacks:
         self.callbacks = {
             binding
             for call in context.nodes(ast.Call)
-            if (origin := qualified(call.func, call)) in _DISCRIMINATORS | _RAW_METADATA
+            if (origin := qualified(call.func, call)) in _DISCRIMINATORS | _RAW_METADATA | _SCHEMA_CONFIGS
             if (argument := _callback_argument(call, origin)) is not None
             if (binding := self.callback(argument)) is not None
         }
@@ -141,10 +142,10 @@ class RawMappingCallbacks:
         return self._owner(value, seen | {binding}) if value is not None else None
 
     def owns(self, node: ast.AST) -> bool:
-        function = self._function(node)
+        function = self.enclosing_function(node)
         return function is not None and self._owned(function, frozenset())
 
-    def _function(self, node: ast.AST) -> _Function | None:
+    def enclosing_function(self, node: ast.AST) -> _Function | None:
         current = self.context.parents.get(node)
         while current is not None:
             match current:
@@ -164,7 +165,7 @@ class RawMappingCallbacks:
             return False
         result = self._raw_validator(function)
         if not result:
-            owner = self._function(function)
+            owner = self.enclosing_function(function)
             result = owner is not None and self._owned(owner, seen | {function}) and self._local_helper(function, owner)
         self.ownership[function] = result
         return result
@@ -184,7 +185,7 @@ class RawMappingCallbacks:
         return bool(reads) and all(
             isinstance(parent := self.context.parents.get(read), ast.Call)
             and parent.func is read
-            and self._function(read) in {owner, function}
+            and self.enclosing_function(read) in {owner, function}
             for read in reads
         )
 
@@ -230,6 +231,8 @@ class RawMappingCallbacks:
 
 
 def _callback_argument(call: ast.Call, qualified: str | None) -> ast.expr | None:
+    if qualified in _SCHEMA_CONFIGS:
+        return next((keyword.value for keyword in call.keywords if keyword.arg == "json_schema_extra"), None)
     if call.args:
         return call.args[0]
     parameter = "discriminator" if qualified in _DISCRIMINATORS else "func"

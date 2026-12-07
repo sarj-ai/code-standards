@@ -1921,8 +1921,8 @@ def _machine_adoption_gate(root: Path) -> AnalysisReport | None:
 
 @dataclass(frozen=True, slots=True)
 class _SyncFindings:
-    diagnostics: tuple["Diagnostic", ...]
-    issues: tuple["ExecutionIssue", ...]
+    diagnostics: tuple[Diagnostic, ...]
+    issues: tuple[ExecutionIssue, ...]
 
 
 def _merge_sync_findings(
@@ -4961,8 +4961,7 @@ def _run_repo_rules_changes(args: _Args) -> int:
     except (OSError, TypeError, ValueError, ProcessFailureError) as exc:
         print(f"error: cannot compare rule revisions: {exc}", file=sys.stderr)
         return 2
-    raw_required_level = args.required_added_level
-    required_added_level: rule_changes.RuleLevel | None = "warning" if raw_required_level == "warning" else None
+    required_added_level: rule_changes.RuleLevel | None = "warning" if args.required_added_level == "warning" else None
     if required_added_level is not None:
         invalid = rule_changes.added_rules_at_other_levels(
             comparison,

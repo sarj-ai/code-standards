@@ -456,8 +456,7 @@ class _TaskObservation:
         return isinstance(statement, ast.AnnAssign) and statement.value is None
 
     def _stored_value(self, target: ast.AST) -> ast.expr | None:
-        statement = self._parents.get(target)
-        match statement:
+        match self._parents.get(target):
             case ast.Assign(targets=[only], value=value) if only is target:
                 return value
             case ast.AnnAssign(target=annotated, value=value) if annotated is target:
@@ -488,8 +487,7 @@ class _TaskObservation:
         scope = self._inventory.scope(node)
         enclosing = False
         while scope is not None:
-            visible = not (enclosing and isinstance(scope, ast.ClassDef))
-            if visible and name in self._inventory.bindings.get(scope, {}):
+            if not (enclosing and isinstance(scope, ast.ClassDef)) and name in self._inventory.bindings.get(scope, {}):
                 return scope
             enclosing = True
             scope = self._inventory.scope(scope)

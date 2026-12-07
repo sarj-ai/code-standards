@@ -23,7 +23,7 @@ from tests.process_fakes import FakeProcessExecutor
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from sarj_standards.libs.linting.external import ProcessRunner
 
@@ -174,7 +174,9 @@ def test_native_process_deadline_is_optional_and_bounded(*, tmp_path: Path) -> N
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Native shell marker control requires a POSIX executable fixture")
-def test_actual_tflint_core_version_never_starts_project_plugins(*, tmp_path: Path) -> None:
+def test_actual_tflint_core_version_never_starts_project_plugins(
+    *, tmp_path: Path, forget_local_attestations: Callable[[], None]
+) -> None:
     try:
         tool = checked_tool("tflint", root=tmp_path)
     except NativeToolMissingError:
@@ -186,6 +188,7 @@ def test_actual_tflint_core_version_never_starts_project_plugins(*, tmp_path: Pa
         plugin.parent.mkdir(parents=True, exist_ok=True)
         plugin.write_text(f"#!/bin/sh\nprintf invoked > {name}-invoked\nexit 1\n", encoding="utf-8")
         plugin.chmod(0o700)
+    forget_local_attestations()
     assert checked_tool("tflint", root=tmp_path).executable == tool.executable
     assert not any((tmp_path / f"{name}-invoked").exists() for name in ("probe", "terraform"))
 

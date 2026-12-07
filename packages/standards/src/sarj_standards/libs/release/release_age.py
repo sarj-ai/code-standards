@@ -159,8 +159,7 @@ def _package_name(lock_path: str) -> str | None:
     marker = "node_modules/"
     if marker not in lock_path:
         return None
-    tail = lock_path.rpartition(marker)[2]
-    parts = tail.split("/")
+    parts = lock_path.rpartition(marker)[2].split("/")
     if not parts[0]:
         return None
     if parts[0].startswith("@"):

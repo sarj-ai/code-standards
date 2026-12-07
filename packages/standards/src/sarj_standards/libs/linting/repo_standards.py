@@ -63,6 +63,7 @@ _COMPARISON_RULES = frozenset(
         _MAKEFILE_GROWTH_RULE,
         "repository/artifacts/migration-consolidation",
         "repository/documentation/generated-sources",
+        "repository/documentation/local-links",
         "repository/documentation/markdown-word-growth",
     }
 )

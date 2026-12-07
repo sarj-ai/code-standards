@@ -31,6 +31,7 @@ class StoreQuery:
     method: Function | None
     sql: str
     statement: exp.Expr
+    execution: ast.Call
 
 
 @dataclass(frozen=True)
@@ -193,7 +194,7 @@ def _parse_query_text(text: str, origin: ast.expr, call: ast.Call, context: Pyth
     scope = query_owner(call, context)
     for statement in statements:
         if statement is not None:
-            yield StoreQuery(origin, scope.owner, scope.method, text, statement)
+            yield StoreQuery(origin, scope.owner, scope.method, text, statement, call)
 
 
 def _literal_append_variants(expression: ast.Name, context: PythonFileContext) -> _QueryVariants | None:
@@ -322,8 +323,7 @@ def _query_text(expression: ast.expr, context: PythonFileContext, *, seen: froze
     if id(expression) in seen or len(seen) >= _MAX_RECOVERY_DEPTH:
         return None
     seen |= {id(expression)}
-    literal = sql_string_value(expression, interpolation_placeholder=_HOLE)
-    if literal is not None:
+    if (literal := sql_string_value(expression, interpolation_placeholder=_HOLE)) is not None:
         return literal
     match expression:
         case ast.Name():

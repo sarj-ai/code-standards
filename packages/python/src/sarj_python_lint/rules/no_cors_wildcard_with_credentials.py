@@ -77,8 +77,7 @@ class NoCorsWildcardWithCredentials(Rule):
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         path = context.path
-        tree = context.tree
-        if tree is None:
+        if context.tree is None:
             return []
         imports = context.imports
         diags: list[Diagnostic] = []

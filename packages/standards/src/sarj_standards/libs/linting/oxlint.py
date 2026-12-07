@@ -587,8 +587,7 @@ def _coverage_exclusions(
         return _CoverageExclusions((issue,))
     with selected_config(command, request, discover_ignored=True) as unignored:
         proof = discover(unignored, "--no-ignore")
-    eligible = _discovery_files(proof, root=root, cwd=command.cwd)
-    if eligible != selected:
+    if _discovery_files(proof, root=root, cwd=command.cwd) != selected:
         return _CoverageExclusions((coverage_issue(proof, root=root, cwd=command.cwd, selected=selected),))
     return _CoverageExclusions((), selected - discovered)
 
