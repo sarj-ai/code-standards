@@ -428,5 +428,8 @@
   "SARJ771": "no-model-dump-revalidate",
   "SARJ772": "no-field-by-field-model-copy",
   "SARJ773": "no-none-passthrough-parameter",
+  "SARJ780": "prefer-named-sql-parameters",
+  "SARJ781": "prefer-unique-collection-type",
+  "SARJ782": "no-optional-nominal-rewrap",
   "SARJ700": "prefer-optional-field-group"
 }

@@ -2037,6 +2037,14 @@
       "outcome": "Preserve original error severity at user request; exclude deferred functions and immediate unconditional exits. Explain conditional copy costs, not universal quadratic behavior."
     },
     {
+      "task": "rule-audit/typescript/no-swap-prone-positional-parameters",
+      "family": "typescript",
+      "ruleId": "no-swap-prone-positional-parameters",
+      "state": "pending",
+      "evidence": "Pinned Oxlint scenarios and a reviewed sample from two fixed consumer snapshots cover the enabled boundary.",
+      "outcome": "Stage at warning and retain the focused controls. Broader recall and field performance remain open."
+    },
+    {
       "task": "rule-audit/typescript/no-tautological-expect",
       "family": "typescript",
       "ruleId": "no-tautological-expect",
@@ -2203,6 +2211,14 @@
       "state": "complete",
       "evidence": "Type-aware fleet calibration scanned 12,913 tracked JavaScript and TypeScript files across 58 local projects, then exhaustively evaluated all 368 filter(Boolean) candidate files. All 13 findings preserved runtime filtering and improved narrowing: 13 true positives and zero false positives.",
       "outcome": "Staged at warning with an explicit editor suggestion using value !== null && value !== undefined. Broad primitives, falsy literals, custom filters, shadowed Boolean, any, unknown, generics, and untyped runs remain excluded; promotion requires a clean adoption window."
+    },
+    {
+      "task": "rule-audit/typescript/prefer-required-prerequisite",
+      "family": "typescript",
+      "ruleId": "prefer-required-prerequisite",
+      "state": "pending",
+      "evidence": "Pinned Oxlint scenarios and a reviewed sample from two fixed consumer snapshots cover the enabled boundary.",
+      "outcome": "Stage at warning and retain the focused controls. Broader recall and field performance remain open."
     },
     {
       "task": "rule-audit/typescript/prefer-schema-for-api-payload",
@@ -3289,7 +3305,7 @@
       "family": "python",
       "ruleId": "no-recording-store",
       "state": "pending",
-      "evidence": "2026-10-28 bounded SQL/model review. Focused examples and regressions cover source-visible get/upsert contracts, recording implementations, value construction, delegated spies, unknown effects, and exact suppressions. The shared immutable 35-file comparison against published 8.147.0 reports 71 reviewed additions, zero removals or duplicates, and six repaired false-positive controls clear across the affected owners. These aggregate observations are not per-rule precision or recall estimates. Broader field calibration remains pending. Fresh-context ten-pass follow-up 2026-10-29: paired probes cover recording collection/receiver ownership and source-visible constructor effects while preserving delegated or unknown persistence behavior. Existing severity/autofix and calibration state are retained; bounded synthetic and fixture evidence does not establish field precision, recall or fleet performance. 2026-12-06 widening on platform dev 132ee927: the previous predicate (a contract declaring get and upsert, straight-line recording) reported 0 while tests declare 110 Recording* and 28 InMemory* classes; 15 store doubles read by hand await, branch on injected errors or keep dicts. The widened predicate requires a Psql* or Postgres* direct subclass of the contract (or of a test-local base's first base) and a collection built in __init__ and mutated by another method, exempting real-store subclasses and delegating spies. It reports 40; a random sample of 20 was 20 true.",
+      "evidence": "2026-10-28 bounded SQL/model review. Focused examples and regressions cover source-visible get/upsert contracts, recording implementations, value construction, delegated spies, unknown effects, and exact suppressions. The shared immutable 35-file comparison against published 8.147.0 reports 71 reviewed additions, zero removals or duplicates, and six repaired false-positive controls clear across the affected owners. These aggregate observations are not per-rule precision or recall estimates. Broader field calibration remains pending. Fresh-context ten-pass follow-up 2026-10-29: paired probes cover recording collection/receiver ownership and source-visible constructor effects while preserving delegated or unknown persistence behavior. Existing severity/autofix and calibration state are retained; bounded synthetic and fixture evidence does not establish field precision, recall or fleet performance. 2026-12-06 widening on platform dev 132ee927: the previous predicate (a contract declaring get and upsert, straight-line recording) reported 0 while tests declare 110 Recording* and 28 InMemory* classes; 15 store doubles read by hand await, branch on injected errors or keep dicts. The widened predicate requires a Psql* or Postgres* direct subclass of the contract (or of a test-local base's first base) and a collection built in __init__ and mutated by another method, exempting real-store subclasses and delegating spies. It reports 40; a random sample of 20 was 20 true. 2026-12-07 on platform dev 037758f3: collections seeded through a collection-annotated __init__ parameter are rows, not injected objects; a method that assigns its arguments to an attribute another method returns keeps one row; and only forwarding the same operation to an injected object, or super(), marks a spy. Recall of the 23 hand-classified PostgreSQL stand-ins rose from 16 to 21; the 2 left only read seeded data. 50 findings; a random sample of 20 was 20 true.",
       "outcome": "Promote SARJ544 to ERROR without autofix. Report test doubles of PostgreSQL-backed contracts that record calls or keep rows in memory; recommend the real store, or an injected Mock(spec_set=PsqlStore, wraps=store) spy when the interaction matters."
     },
     {
@@ -3569,8 +3585,8 @@
       "family": "python",
       "ruleId": "prefer-single-psycopg-cursor",
       "state": "pending",
-      "evidence": "Executable examples and focused controls cover proven injected and typed cursor owners, lexical function boundaries, direct mutually exclusive branches, rebinding, exact suppression and malformed/generated sources. Shared redacted isolated-corpus and comparative performance evidence is recorded in packages/python/benchmarks/announcement-rule-gaps.json. Every introduced location in that bounded bundle was reviewed; the report discloses corpus selection, repeated measurements and workspace limitations. Broader independent application calibration remains pending.",
-      "outcome": "Introduce SARJ561 at WARNING without autofix. Review repeated cursor creation once per lexical function; consume results before considering reuse. Distinct row factories, connections and independent pipeline results can require multiple cursors. Preserve separate functions and directly mutually exclusive branches; broader path feasibility and helper-created cursors are not inferred."
+      "evidence": "At platform ce1415fc a seeded sample of 20 of the 46 findings was 0 true: the cursors had different row factories or overlapping scopes. Narrowed to adjacent scopes on one connection with the same row factory whose first result is fetched before the second begins: 1 finding, reviewed true.",
+      "outcome": "Keep SARJ561 at WARNING; one platform finding is not enough evidence to promote."
     },
     {
       "task": "rule-audit/python/prefer-validated-uuid-comparison",
@@ -4110,7 +4126,7 @@
       "ruleId": "no-fixed-message-property-on-model",
       "state": "pending",
       "evidence": "The platform Python corpus at 0fca162d yielded 54 findings. All 54 were reviewed as true positives, with 0 false positives.",
-      "outcome": "Ship SARJ632 at WARNING."
+      "outcome": "Shipped SARJ632 at WARNING in 9.230.9; promoted to ERROR (a seeded sample of 20 of the 54 platform findings at ce1415fc was 20 true)."
     },
     {
       "task": "rule-audit/python/no-collaborator-factory-parameter",
@@ -4118,7 +4134,7 @@
       "ruleId": "no-collaborator-factory-parameter",
       "state": "pending",
       "evidence": "Platform dev 132ee927 has 67 production constructor parameters typed Callable[[], X] or type[X] or named *_factory, *_cls or *_class. Read by hand: 24 clocks, sleeps and value producers, 22 callbacks, predicates and getters, 10 factories whose product varies, 4 lazy or cycle-breaking factories, 5 called per operation and 2 called once. The rule reports 5, all true positives: four clients or STS sessions entered per operation (including model_catalog/model_probe.py client_factory) and one LiveKit room built once in __init__. The two missed findings take arguments or are not entered by with.",
-      "outcome": "Shipped SARJ750 at WARNING in 9.236.0; promoted to ERROR. Platform dev 037758f3 resample: 5 findings, 5 true."
+      "outcome": "Shipped SARJ750 at WARNING in 9.236.0; promoted to ERROR. Platform dev 037758f3 resample: 5 findings, 5 true. Widened to factories called once in __init__ only on constants and that __init__'s own parameters (post_turn_bridge audio_factory(session, room)): 6 findings, all true. A per-call factory called without with (backchannel_word_selector) stays unreported: its product has aclose and is per-call state."
     },
     {
       "task": "rule-audit/python/no-raising-protocol-method",
@@ -4133,8 +4149,8 @@
       "family": "python",
       "ruleId": "no-nullable-collaborator",
       "state": "pending",
-      "evidence": "Platform dev 132ee927 has 45 production parameters typed Service, Store, Client or Runner | None; read by hand, 33 stand for a disabled feature a null-object implementation would absorb (43 of 54 None branches), 4 are lazy fallbacks, 4 are meaningful absences and 4 are other. In integration create_app the None and sentinel forms need 8 and 5 identity checks across 3 files, and no absent case changes route registration. The rule reports 92; a random sample of 20 was 18 true. Both false positives are a data model behind a first-party base and a one-shot handle.",
-      "outcome": "Ship SARJ751 at WARNING without autofix and recommend a disabled implementation of the contract. Next narrowing: follow first-party bases transitively for data types. Promote after a warning release."
+      "evidence": "Platform dev 132ee927 has 45 production parameters typed Service, Store, Client or Runner | None; read by hand, 33 stand for a disabled feature a null-object implementation would absorb (43 of 54 None branches), 4 are lazy fallbacks, 4 are meaningful absences and 4 are other. In integration create_app the None and sentinel forms need 8 and 5 identity checks across 3 files, and no absent case changes route registration. The rule reports 92; a random sample of 20 was 18 true. Both false positives are a data model behind a first-party base and a one-shot handle. 2026-12-07 on platform dev 037758f3: data bases are followed transitively, attrs classes count as values, a class whose own static or class method returns Cls | None is a result handle, a constructor parameter that another method fills in later is a lazy fallback, and X | Literal[Enum.MEMBER] sentinels count like None (12 canary parameters). 98 findings; a random sample of 20 was 20 true.",
+      "outcome": "Shipped SARJ751 at WARNING in 9.236.0; promoted to ERROR without autofix after the transitive data-type, result-handle and lazy-fallback narrowing and the sentinel widening (20/20)."
     },
     {
       "task": "rule-audit/python/no-unimplemented-test-double",
@@ -4150,7 +4166,7 @@
       "ruleId": "no-call-recording-double",
       "state": "pending",
       "evidence": "Of 110 Recording* and 28 InMemory* platform test classes, 103 only record calls and 7 return canned data; 96 recorders double non-PostgreSQL contracts no rule reported. The rule reports 33; the first sample of 20 had 2 false positives, both partial overrides of a concrete implementation, now skipped; a fresh sample of 20 was 20 true.",
-      "outcome": "Shipped SARJ754 at WARNING in 9.236.0; promoted to ERROR. Platform dev 037758f3 resample: 33 findings, a random 20 all true."
+      "outcome": "Shipped SARJ754 at WARNING in 9.236.0; promoted to ERROR. Platform dev 037758f3 resample: 33 findings, a random 20 all true. Of 73 unreported call recorders, 13 count calls with += 1 or keep the last arguments in an attribute no method reads; widening to those gives 46 findings, a random 20 had 19 true (the false positive extends a working audio-input fake). The rest branch, await, compute results or keep class-level state."
     },
     {
       "task": "rule-audit/python/duplicate-module-helper",
@@ -4207,6 +4223,30 @@
       "state": "pending",
       "evidence": "Platform dev 037758f3 has 123 production guards that return early when an optional parameter is None. A first sample of 20 had 11 true: guards that return a default, an empty collection or a named state are decisions, not pass-throughs. Keeping bare return and return None, and skipping Pydantic validator hooks, leaves 48 findings; a random sample of 20 had 14 true positives. The 6 false positives are boundary parsers of optional CLI, header or metadata input (4), a pagination cursor and a timezone function used as an Annotated validator.",
       "outcome": "Ship SARJ773 at WARNING without autofix. Next narrowing before promotion: skip functions referenced as Annotated validators (AfterValidator, BeforeValidator) and parsers whose optional parameter is a str read from a request, header or argv boundary."
+    },
+    {
+      "task": "rule-audit/python/prefer-named-sql-parameters",
+      "family": "python",
+      "ruleId": "prefer-named-sql-parameters",
+      "state": "pending",
+      "evidence": "The platform Python corpus at ce1415fc yielded 83 findings in 32 files. A seeded sample of 20 was 19 true; the false one binds one Python value under two PostgreSQL types on purpose.",
+      "outcome": "Ship SARJ780 at WARNING. Before promotion, require compatible bind contexts for the repeat-only form."
+    },
+    {
+      "task": "rule-audit/python/prefer-unique-collection-type",
+      "family": "python",
+      "ruleId": "prefer-unique-collection-type",
+      "state": "pending",
+      "evidence": "The platform Python corpus at ce1415fc yielded 6 findings outside Pydantic validator hooks, all reviewed as true positives. Checks whose function returns the checked sequence in order are not reported.",
+      "outcome": "Ship SARJ781 at WARNING, then promote to ERROR after its warning release (6/6 meets the error bar)."
+    },
+    {
+      "task": "rule-audit/python/no-optional-nominal-rewrap",
+      "family": "python",
+      "ruleId": "no-optional-nominal-rewrap",
+      "state": "pending",
+      "evidence": "The platform Python corpus at ce1415fc yielded 23 findings in 17 files. A seeded sample of 20 was 17 true; the 3 false ones wrap raw SDK or request input, or rely on an empty-string sentinel.",
+      "outcome": "Ship SARJ782 at WARNING. Before promotion, require a first-party annotation on the wrapped source."
     }
   ]
 }

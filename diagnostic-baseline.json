@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "provenance": {
-    "bundleVersion": "9.255.0",
-    "consumerBaseSha": "9ffc7e092b983ee4e33a481dcf93a5ee5bd788fc",
-    "catalogDigest": "09db2f1130a9710db2c38e1978f386c536d146be4d1749a9df6ce6ff088d91aa"
+    "bundleVersion": "9.256.0",
+    "consumerBaseSha": "6bb9dc6cbfc5db29bf90aed34fef7b5ec92e7b48",
+    "catalogDigest": "8786306edea2afd3ad3c3ce9136fb34abd66e1362dd7151f1a6c091ca7bed419"
   },
   "diagnostics": [
     {
@@ -1950,6 +1950,216 @@
       "source": "sarj-python-lint",
       "ruleId": "no-duplicate-type-alias",
       "path": "packages/python/src/sarj_python_lint/rules/prefer_optional_composite.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "db403b581aac2229ccf714ee4d1414b4dc5c015f7eb140f27a85edf2df6a6093",
+      "source": "sarj-python-lint",
+      "ruleId": "no-nullable-collaborator",
+      "path": "packages/iac/src/sarj_iac_lint/rules/conditional_resource_presence.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "de4d32349a0f538eda4b0b0953e72bd91ccc19b7e44faff99c8008685aec2124",
+      "source": "sarj-python-lint",
+      "ruleId": "no-nullable-collaborator",
+      "path": "packages/iac/src/sarj_iac_lint/rules/no_hardcoded_deployment_location.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "faf27db4c16dc0586180f70d44ff5024fbe3e548e413e335d240bdba9219ca99",
+      "source": "sarj-python-lint",
+      "ruleId": "no-nullable-collaborator",
+      "path": "packages/iac/src/sarj_iac_lint/rules/no_plaintext_secret_env.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "6c9260b91075c869ec4e3c7728b57760d262af07482320a105626af3c5b3b05a",
+      "source": "sarj-python-lint",
+      "ruleId": "no-nullable-collaborator",
+      "path": "packages/iac/src/sarj_iac_lint/rules/unstable_sorted_instance_identity.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "b3c6910d422bc78cd80790d324e4a3ba3b8e372faf34c7d9c4b86edfbce65dc9",
+      "source": "sarj-python-lint",
+      "ruleId": "no-nullable-collaborator",
+      "path": "packages/python/src/sarj_python_lint/__main__.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "d8496398747a2485f60bb02cdd5f40356d9d47c3ef6e80512eca841d0f1ce3c8",
+      "source": "sarj-python-lint",
+      "ruleId": "no-nullable-collaborator",
+      "path": "packages/python/src/sarj_python_lint/__main__.py",
+      "count": 4
+    },
+    {
+      "fingerprint": "002f5eb7d1d70e89e37ef07752ae091888943d25997177cd35d69423729f0892",
+      "source": "sarj-python-lint",
+      "ruleId": "no-nullable-collaborator",
+      "path": "packages/python/src/sarj_python_lint/_analysis_session.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "4ea924ce0adbd333eef6939b0fd9dd582a27b030f9e327119e01ea5c88d0846b",
+      "source": "sarj-python-lint",
+      "ruleId": "no-nullable-collaborator",
+      "path": "packages/python/src/sarj_python_lint/_parallel.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "b656d9c2e8be7b8a4d8d6d2663fbe412dcb0207a4f99b55f3521da01ed1f68e3",
+      "source": "sarj-python-lint",
+      "ruleId": "no-nullable-collaborator",
+      "path": "packages/python/src/sarj_python_lint/_parallel.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "3917bce9efebd62002b24488ff7461d51bff673ea90029f27d8cce3d723a1ba7",
+      "source": "sarj-python-lint",
+      "ruleId": "no-nullable-collaborator",
+      "path": "packages/python/src/sarj_python_lint/rules/_data_union_discriminator.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "48a5f0f0f8cb1fc5128e31a9132222d8c63b74b2d394deb0220ba419185dd147",
+      "source": "sarj-python-lint",
+      "ruleId": "no-nullable-collaborator",
+      "path": "packages/python/src/sarj_python_lint/rules/_fastapi_access.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "c4e3b328609074cbe2b557ddd334db70a76e4a08db3bb845679b0214358efb0b",
+      "source": "sarj-python-lint",
+      "ruleId": "no-nullable-collaborator",
+      "path": "packages/python/src/sarj_python_lint/rules/_first_party.py",
+      "count": 7
+    },
+    {
+      "fingerprint": "b8a809fd3cbde9ee0672f27cc76ed5684c04c2696826f81e26ff6b5c2480904b",
+      "source": "sarj-python-lint",
+      "ruleId": "no-nullable-collaborator",
+      "path": "packages/python/src/sarj_python_lint/rules/_local_source.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "64f2a5d1212eb89aa53bf651bce3f64d3843af40f297df6414b1150886f0c8d8",
+      "source": "sarj-python-lint",
+      "ruleId": "no-nullable-collaborator",
+      "path": "packages/python/src/sarj_python_lint/rules/_nominal_project.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "bf2ae8ad81d89ae96c146ad417588ae7cc08e4a60f3a3ef45884d0d0af6ab5c9",
+      "source": "sarj-python-lint",
+      "ruleId": "no-nullable-collaborator",
+      "path": "packages/python/src/sarj_python_lint/rules/_nominal_project.py",
+      "count": 10
+    },
+    {
+      "fingerprint": "8472cffa144cb0d2973e50aa3a6157455c385d840c76519105152751e731fc33",
+      "source": "sarj-python-lint",
+      "ruleId": "no-nullable-collaborator",
+      "path": "packages/python/src/sarj_python_lint/rules/_paths.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "2aa78a0b42086e24db22445f114b86223ad72ce0f14000f8b57d877b28a1a33d",
+      "source": "sarj-python-lint",
+      "ruleId": "no-nullable-collaborator",
+      "path": "packages/python/src/sarj_python_lint/rules/_project_index.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "61f218f2e86eab9e35df2a5173821e2986ddae6e21b34f203f3177dd1a847438",
+      "source": "sarj-python-lint",
+      "ruleId": "no-nullable-collaborator",
+      "path": "packages/python/src/sarj_python_lint/rules/_project_index.py",
+      "count": 4
+    },
+    {
+      "fingerprint": "ae20aaeeffc386f7ec68651f0e859a59f90c8670f546123c925695a40e74073e",
+      "source": "sarj-python-lint",
+      "ruleId": "no-nullable-collaborator",
+      "path": "packages/python/src/sarj_python_lint/rules/_service_http_callbacks.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "9b7bbeaa324f6176c1b6715375a437ca62916e3dc0a1062d8375ed23fe47e65f",
+      "source": "sarj-python-lint",
+      "ruleId": "no-nullable-collaborator",
+      "path": "packages/python/src/sarj_python_lint/rules/no_magic_arithmetic.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "bdfd8b153721652f763885ca7b167ac9bc4e363de1bcf486b91738f0c03ea283",
+      "source": "sarj-python-lint",
+      "ruleId": "no-nullable-collaborator",
+      "path": "packages/python/src/sarj_python_lint/rules/no_raw_source_text_test_oracle.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "4c90cce4c65867a7728ace93eded5c47c6d7b1ca658ec1972d1ff0d2ea66afd9",
+      "source": "sarj-python-lint",
+      "ruleId": "no-nullable-collaborator",
+      "path": "packages/python/src/sarj_python_lint/rules/no_unnecessary_docstring.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "9318f93fb436771e81b76afce7117034f9f3e1b615ab658d2392c97dca2b2f7f",
+      "source": "sarj-python-lint",
+      "ruleId": "no-nullable-collaborator",
+      "path": "packages/python/src/sarj_python_lint/rules/prefer_match_value_dispatch.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "74d83efc4a6898bf98f6b16f6d9c2f7a8c251762110b6fbedea7e92d1cf5ffb0",
+      "source": "sarj-python-lint",
+      "ruleId": "no-nullable-collaborator",
+      "path": "packages/python/src/sarj_python_lint/rules/require_explicit_service_contract.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "9a6457fd46b519988137657cef31b84fa93aee4648dc0c430cc2139ac9d62a44",
+      "source": "sarj-python-lint",
+      "ruleId": "no-nullable-collaborator",
+      "path": "packages/python/src/sarj_python_lint/rules/require_explicit_service_contract.py",
+      "count": 5
+    },
+    {
+      "fingerprint": "e0fcae2fc00b1b9ffa5c76fe72c6674b54ed437dc5a719fca26ef1dd521d0d56",
+      "source": "sarj-python-lint",
+      "ruleId": "no-nullable-collaborator",
+      "path": "packages/python/src/sarj_python_lint/rules/require_port_for_service.py",
+      "count": 6
+    },
+    {
+      "fingerprint": "5d305455ecc293ba898f05d1204c2d162ef578124cd9386719cf33dfe26f5273",
+      "source": "sarj-python-lint",
+      "ruleId": "no-nullable-collaborator",
+      "path": "packages/python/src/sarj_python_lint/rules/stable_retry_idempotency_key.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "980551554a870312cab15b3d7c2a63fdfbdb8122097a58b02044d047bcd4bf41",
+      "source": "sarj-python-lint",
+      "ruleId": "no-nullable-collaborator",
+      "path": "packages/standards/src/sarj_standards/libs/linting/external.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "a32de858882f615fa74570c814a4edab2ef30b7a94440070fd852ae6cbbc8fc5",
+      "source": "sarj-python-lint",
+      "ruleId": "no-nullable-collaborator",
+      "path": "packages/standards/src/sarj_standards/libs/linting/oxfmt.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "c29fb2426d8d634db669ee1f31f7409c2e12245c91016c8232de49826b8cf042",
+      "source": "sarj-python-lint",
+      "ruleId": "no-nullable-collaborator",
+      "path": "packages/standards/src/sarj_standards/libs/release/rollout.py",
       "count": 1
     },
     {
@@ -4288,6 +4498,62 @@
       "source": "sarj-python-lint",
       "ruleId": "prefer-typed-settings-field",
       "path": "packages/standards/tests/test_source_schema_reuse.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "8204339b5afcbf5176c4e56f70a730a96979d06094865b2422baeab496a0578f",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-unique-collection-type",
+      "path": "packages/contracts/src/sarj_rule_contracts/contracts.py",
+      "count": 3
+    },
+    {
+      "fingerprint": "150108ce429a46cf5c23e2b03e9201cfd817aa6749f6ffb116232afef18b47a2",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-unique-collection-type",
+      "path": "packages/iac/src/sarj_iac_lint/guard_contracts.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "57a7bf50042af021e7e1b2740260bf65757bf35dae0b3786332f95fbd3756011",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-unique-collection-type",
+      "path": "packages/standards/src/sarj_standards/libs/catalogs/slack_automations.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "e37d27e698542d92ecf40cfd9bc84e74e4acf4b5942728b3462d2a8f1498beb4",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-unique-collection-type",
+      "path": "packages/standards/src/sarj_standards/libs/corpus/manifest.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "63bada05cd19577c95c7af8bb9ba4343e27f0ca32993d135fc22ebb0d187e428",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-unique-collection-type",
+      "path": "packages/standards/src/sarj_standards/libs/diagnostics/models.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "642110ed011612932e46ffa622ebfd090d5759a6f6ba709218b32e39662e43be",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-unique-collection-type",
+      "path": "packages/standards/src/sarj_standards/libs/linting/iac_guard_contracts.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "686a50767d8ce2d7a69eb5d71a1874045b63f1ca4bb2fd2a9b44dcb26162433d",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-unique-collection-type",
+      "path": "packages/standards/src/sarj_standards/libs/linting/prepared_devops.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "87e3592ae479e845efe279171bce99896a4a6f8487a958ce0b542a3d675ed59b",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-unique-collection-type",
+      "path": "packages/standards/src/sarj_standards/libs/rules/capabilities.py",
       "count": 1
     },
     {

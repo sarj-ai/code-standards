@@ -274,6 +274,7 @@ from sarj_python_lint.rules.no_nominal_rebrand import NoNominalRebrand
 from sarj_python_lint.rules.no_none_passthrough_parameter import NoNonePassthroughParameter
 from sarj_python_lint.rules.no_nonlocal_statement import NoNonlocalStatement
 from sarj_python_lint.rules.no_nullable_collaborator import NoNullableCollaborator
+from sarj_python_lint.rules.no_optional_nominal_rewrap import NoOptionalNominalRewrap
 from sarj_python_lint.rules.no_partial_type_is import NoPartialTypeIs
 from sarj_python_lint.rules.no_per_call_client import NoPerCallClient
 from sarj_python_lint.rules.no_per_call_http_client import NoPerCallHttpClient
@@ -315,6 +316,7 @@ from sarj_python_lint.rules.prefer_grouped_settings import PreferGroupedSettings
 from sarj_python_lint.rules.prefer_itertools_batched import PreferItertoolsBatched
 from sarj_python_lint.rules.prefer_match_none_check import PreferMatchNoneCheck
 from sarj_python_lint.rules.prefer_named_literal_alias import PreferNamedLiteralAlias
+from sarj_python_lint.rules.prefer_named_sql_parameters import PreferNamedSqlParameters
 from sarj_python_lint.rules.prefer_next_over_search_loop import PreferNextOverSearchLoop
 from sarj_python_lint.rules.prefer_nominal_mapping_keys import PreferNominalMappingKeys
 from sarj_python_lint.rules.prefer_optional_composite import PreferOptionalComposite
@@ -333,6 +335,7 @@ from sarj_python_lint.rules.prefer_single_parametrize_contract import PreferSing
 from sarj_python_lint.rules.prefer_single_psycopg_cursor import PreferSinglePsycopgCursor
 from sarj_python_lint.rules.prefer_typed_cli import PreferTypedCli
 from sarj_python_lint.rules.prefer_typed_settings_field import PreferTypedSettingsField
+from sarj_python_lint.rules.prefer_unique_collection_type import PreferUniqueCollectionType
 from sarj_python_lint.rules.prefer_url_field_type import PreferUrlFieldType
 from sarj_python_lint.rules.prefer_validated_uuid_comparison import PreferValidatedUuidComparison
 from sarj_python_lint.rules.preserve_json_merge_patch_nulls import PreserveJsonMergePatchNulls
@@ -355,7 +358,9 @@ from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOr
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
-        PreferOptionalFieldGroup.id: PreferOptionalFieldGroup,
+        NoOptionalNominalRewrap.id: NoOptionalNominalRewrap,
+        PreferUniqueCollectionType.id: PreferUniqueCollectionType,
+        PreferNamedSqlParameters.id: PreferNamedSqlParameters,
         NoNonePassthroughParameter.id: NoNonePassthroughParameter,
         NoFieldByFieldModelCopy.id: NoFieldByFieldModelCopy,
         NoLiteralFlagArgument.id: NoLiteralFlagArgument,
@@ -441,6 +446,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoRedundantSqlAlias.id: NoRedundantSqlAlias,
         NoCustomControlFlowException.id: NoCustomControlFlowException,
         PreferOptionalComposite.id: PreferOptionalComposite,
+        PreferOptionalFieldGroup.id: PreferOptionalFieldGroup,
         AsyncSubprocessCancellationCleanup.id: AsyncSubprocessCancellationCleanup,
         CancelOwnedTaskWithoutJoin.id: CancelOwnedTaskWithoutJoin,
         AsyncExecutorShutdown.id: AsyncExecutorShutdown,
