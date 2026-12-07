@@ -80,7 +80,9 @@ def _reject_json_constant(value: str) -> None:
     raise ValueError(msg)
 
 
-def _unique_pairs[T](pairs: list[tuple[str, T]]) -> dict[str, T]:
+def _unique_pairs[T](  # sarj-noqa: SARJ760 -- keep the JSON boundary free of a private sarj-python-lint import.
+    pairs: list[tuple[str, T]],
+) -> dict[str, T]:
     result: dict[str, T] = {}
     for key, value in pairs:
         if key in result:

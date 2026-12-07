@@ -122,3 +122,10 @@ def mapping_items(node: MappingNode) -> list[tuple[Node, Node]]:
 
 def sequence_items(node: SequenceNode) -> list[Node]:
     return node.value  # pyright: ignore[reportAny] -- PyYAML's node value lacks a typed stub.
+
+
+def scalar_text(node: Node | None) -> str:
+    if not isinstance(node, ScalarNode):
+        return ""
+    value: object = node.value  # pyright: ignore[reportAny] -- PyYAML leaves node/token values and span attributes untyped; this parser checks their runtime classes.
+    return value if isinstance(value, str) else ""

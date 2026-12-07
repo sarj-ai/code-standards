@@ -128,3 +128,9 @@ def _test_class(node: ast.ClassDef, imports: ImportIndex) -> bool:
     ):
         return False
     return _safe_marks(node.decorator_list, imports) and _scope_marks(node.body, imports)
+
+
+def dunder_test_owner(node: ast.expr) -> str | None:
+    if isinstance(node, ast.Attribute) and node.attr == "__test__" and isinstance(node.value, ast.Name):
+        return node.value.id
+    return None

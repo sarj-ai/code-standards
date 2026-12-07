@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from weakref import WeakKeyDictionary
 
+from sarj_python_lint.rules._ast_names import terminal_name as reference_name
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
 
 
@@ -96,14 +97,6 @@ def plain_body(node: ast.ClassDef) -> bool:
         isinstance(member, ast.Pass) or (isinstance(member, ast.Expr) and isinstance(member.value, ast.Constant))
         for member in node.body
     )
-
-
-def reference_name(expression: ast.expr) -> str | None:
-    match expression:
-        case ast.Name(id=name) | ast.Attribute(attr=name):
-            return name
-        case _:
-            return None
 
 
 def _facts(units: Iterable[tuple[Path, ast.Module | None, str]]) -> ExceptionClassFacts:

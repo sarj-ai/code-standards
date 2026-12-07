@@ -4158,7 +4158,7 @@
       "ruleId": "duplicate-module-helper",
       "state": "pending",
       "evidence": "The platform Python corpus at 132ee927 yielded 10 findings (5 copied pairs). All 10 were reviewed as true positives, with 0 false positives. Across 7,132 production functions, renaming-equivalent copies in different modules are rare (15 groups); the module-level and static-method scope with at least three statements keeps the ones a shared import can replace.",
-      "outcome": "Ship SARJ760 at WARNING."
+      "outcome": "Shipped SARJ760 at WARNING in 9.236.1; promoted to ERROR after code-standards' own 76 findings were merged into shared helpers (4 cross-package copies suppressed with reasons). Platform dev 037758f3 still reports the same 10 findings (5 pairs), 10/10 true, so 0 known false positives."
     },
     {
       "task": "rule-audit/python/store-method-repeats-entity",

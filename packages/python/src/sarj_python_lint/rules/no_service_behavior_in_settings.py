@@ -16,6 +16,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_names import self_field_root as _self_field
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
@@ -255,15 +256,6 @@ def _calls_collaborator(method: ast.FunctionDef | ast.AsyncFunctionDef, fields: 
         for call in nodes
         if isinstance(call, ast.Call)
     )
-
-
-def _self_field(node: ast.expr) -> str | None:
-    current = node
-    while isinstance(current, ast.Attribute):
-        if isinstance(current.value, ast.Name) and current.value.id == "self":
-            return current.attr
-        current = current.value
-    return None
 
 
 def _dotted_tail(node: ast.expr) -> str | None:

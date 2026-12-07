@@ -17,6 +17,8 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_names import root_name as _root_name
+from sarj_python_lint.rules._numeric_proof import function_body as _executable_body
 from sarj_python_lint.rules._paths import is_generated, is_test_support_path
 
 
@@ -417,24 +419,6 @@ def _assignment_name(statement: ast.stmt) -> str | None:
     if isinstance(statement, ast.AnnAssign) and isinstance(statement.target, ast.Name):
         return statement.target.id
     return None
-
-
-def _root_name(expression: ast.expr) -> str | None:
-    while isinstance(expression, ast.Attribute):
-        expression = expression.value
-    return expression.id if isinstance(expression, ast.Name) else None
-
-
-def _executable_body(function: Function) -> list[ast.stmt]:
-    body = function.body
-    if (
-        body
-        and isinstance(body[0], ast.Expr)
-        and isinstance(body[0].value, ast.Constant)
-        and isinstance(body[0].value.value, str)
-    ):
-        return body[1:]
-    return body
 
 
 def _scope_bindings(scope: ast.Module | Function) -> Counter[str]:

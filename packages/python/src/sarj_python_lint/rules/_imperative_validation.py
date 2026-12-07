@@ -5,7 +5,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from sarj_python_lint.rule_base import Diagnostic, Severity
-from sarj_python_lint.rules._exception_classes import exception_class_facts, plain_body, reference_name
+from sarj_python_lint.rules._ast_names import terminal_name as reference_name
+from sarj_python_lint.rules._exception_classes import exception_class_facts, plain_body
 
 
 if TYPE_CHECKING:
