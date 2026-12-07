@@ -146,13 +146,13 @@ function callersByCallee(calls: CallGraph): Map<string, Set<string>> {
   const callers = new Map<string, Set<string>>();
   for (const [caller, callees] of calls) {
     for (const callee of callees) {
-      if (caller !== callee) addEdge(callers, callee, caller);
+      if (caller !== callee) addEdge(callers, { from: callee, to: caller });
     }
   }
   return callers;
 }
 
-function addEdge(graph: Map<string, Set<string>>, from: string, to: string): void {
+function addEdge(graph: Map<string, Set<string>>, { from, to }: { readonly from: string; readonly to: string }): void {
   const targets = graph.get(from);
   if (targets === undefined) graph.set(from, new Set([to]));
   else targets.add(to);
@@ -227,7 +227,7 @@ function cycleComponents(graph: CallGraph): ReadonlyMap<string, number> {
     nodes.add(caller);
     for (const callee of callees) {
       nodes.add(callee);
-      addEdge(reverse, callee, caller);
+      addEdge(reverse, { from: callee, to: caller });
     }
   }
   const components = new Map<string, number>();
@@ -387,7 +387,7 @@ function moduleCallGraph(
       if (count === null) {
         pinned.add(definition.key);
       } else if (count > 0) {
-        addEdge(calls, callerDefinition.key, definition.key);
+        addEdge(calls, { from: callerDefinition.key, to: definition.key });
       }
     }
   }
@@ -696,7 +696,7 @@ function classScope(
       if (count === null) {
         pinned.add(target);
       } else if (count > 0) {
-        addEdge(calls, caller, target);
+        addEdge(calls, { from: caller, to: target });
       }
     };
     for (const decorator of method.decorators) walk(decorator, visitorKeys, visitCall, true);

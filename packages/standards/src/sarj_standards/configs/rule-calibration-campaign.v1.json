@@ -2037,6 +2037,14 @@
       "outcome": "Preserve original error severity at user request; exclude deferred functions and immediate unconditional exits. Explain conditional copy costs, not universal quadratic behavior."
     },
     {
+      "task": "rule-audit/typescript/no-swap-prone-positional-parameters",
+      "family": "typescript",
+      "ruleId": "no-swap-prone-positional-parameters",
+      "state": "pending",
+      "evidence": "Pinned Oxlint scenarios and a reviewed sample from two fixed consumer snapshots cover the enabled boundary.",
+      "outcome": "Stage at warning and retain the focused controls. Broader recall and field performance remain open."
+    },
+    {
       "task": "rule-audit/typescript/no-tautological-expect",
       "family": "typescript",
       "ruleId": "no-tautological-expect",
@@ -2203,6 +2211,14 @@
       "state": "complete",
       "evidence": "Type-aware fleet calibration scanned 12,913 tracked JavaScript and TypeScript files across 58 local projects, then exhaustively evaluated all 368 filter(Boolean) candidate files. All 13 findings preserved runtime filtering and improved narrowing: 13 true positives and zero false positives.",
       "outcome": "Staged at warning with an explicit editor suggestion using value !== null && value !== undefined. Broad primitives, falsy literals, custom filters, shadowed Boolean, any, unknown, generics, and untyped runs remain excluded; promotion requires a clean adoption window."
+    },
+    {
+      "task": "rule-audit/typescript/prefer-required-prerequisite",
+      "family": "typescript",
+      "ruleId": "prefer-required-prerequisite",
+      "state": "pending",
+      "evidence": "Pinned Oxlint scenarios and a reviewed sample from two fixed consumer snapshots cover the enabled boundary.",
+      "outcome": "Stage at warning and retain the focused controls. Broader recall and field performance remain open."
     },
     {
       "task": "rule-audit/typescript/prefer-schema-for-api-payload",
