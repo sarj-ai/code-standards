@@ -8,7 +8,9 @@ from pathlib import Path, PurePosixPath
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- fixed local build commands generate the committed catalog.
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final, Protocol, TypeGuard
+from typing import TYPE_CHECKING, Annotated, Final, Protocol, TypeGuard
+
+from pydantic import ConfigDict, RootModel, StringConstraints
 
 from sarj_standards.libs.json_boundary import parse_unique_json
 from sarj_standards.libs.repository import rule_inventory_artifact
@@ -75,6 +77,10 @@ _TYPESCRIPT_CAPABILITY_FIELDS: Final = frozenset({"requiresTypeInformation", "ru
 _TYPESCRIPT_EXAMPLE_OPTIONAL_FIELDS: Final = frozenset({"ruleOptions", "installedDependencies"})
 _TYPESCRIPT_FILE_FIELDS: Final = frozenset({"path", "source"})
 _PROCESS_TIMEOUT: Final = timedelta(seconds=120)
+
+
+class _RuntimeImports(RootModel[list[Annotated[str, StringConstraints(pattern=r"\S")]]]):
+    model_config = ConfigDict(strict=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -377,7 +383,7 @@ def _typescript_spec(value: object) -> RuleSpec:
         references=tuple(_string_list(value, "references")),
         since=since,
         requires_type_information=requires_info,
-        runtime_imports=tuple(_string_list(value, "runtimeImports")) if "runtimeImports" in value else (),
+        runtime_imports=frozenset(_RuntimeImports.model_validate(value.get("runtimeImports", [])).root),
         examples=tuple(_typescript_example(item) for item in examples),
     )
 
@@ -522,7 +528,7 @@ def build(
         missing = ", ".join(f"{family}:{rule_id}" for family, rule_id in sorted(locations))
         msg = f"live rules missing source-owned documentation: {missing}"
         raise ValueError(msg)
-    return RuleCatalogDocument(tuple(documented))
+    return RuleCatalogDocument.from_rules(documented)
 
 
 def _python_specs() -> tuple[RuleSpec, ...]:

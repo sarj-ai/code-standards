@@ -132,8 +132,8 @@ def test_public_manifest_resolves_local_paths_without_network_access(tmp_path: P
 
     loaded = load_manifest(manifest)
 
-    assert loaded.sources[0].root == corpus
-    assert loaded.sources[0].visibility is CorpusVisibility.PUBLIC
+    assert loaded.sources["sample"].root == corpus
+    assert loaded.sources["sample"].visibility is CorpusVisibility.PUBLIC
 
 
 def test_git_manifest_requires_and_preserves_a_full_revision_pin(tmp_path: Path) -> None:
@@ -155,12 +155,12 @@ def test_git_manifest_requires_and_preserves_a_full_revision_pin(tmp_path: Path)
 
     loaded = load_manifest(manifest)
 
-    assert loaded.sources[0].kind is CorpusKind.GIT
-    assert loaded.sources[0].revision == revision
+    assert loaded.sources["pinned-project"].kind is CorpusKind.GIT
+    assert loaded.sources["pinned-project"].revision == revision
 
 
 def test_git_corpus_rejects_a_floating_revision(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="full lowercase 40-character"):
+    with pytest.raises(ValueError, match="should match pattern"):
         CorpusSource(
             "floating",
             tmp_path,
@@ -201,19 +201,20 @@ def test_private_overlay_requires_owner_only_file_and_redacts_identity(tmp_path:
 
     overlay.chmod(0o600)
     loaded = load_private_overlay(overlay)
+    source = loaded.sources["customer-bank"]
 
-    assert loaded.sources[0].report_name == "<private-corpus>"
+    assert source.report_name == "<private-corpus>"
     assert "customer-bank" not in repr(loaded)
-    private_snapshot = snapshot(loaded.sources[0])
+    private_snapshot = snapshot(source)
     assert str(corpus) not in repr(private_snapshot)
     assert private_snapshot.digest not in repr(private_snapshot)
     assert str(corpus) not in repr(loaded)
-    assert loaded.sources[0].digest not in repr(loaded)
+    assert source.digest not in repr(loaded)
 
     with pytest.raises(ValueError, match="digest drifted") as error:
-        verify(loaded.sources[0])
+        verify(source)
     assert str(corpus) not in str(error.value)
-    assert loaded.sources[0].digest not in str(error.value)
+    assert source.digest not in str(error.value)
     assert private_snapshot.digest not in str(error.value)
 
 
@@ -245,7 +246,7 @@ def test_private_overlay_invalid_kind_does_not_echo_private_input(tmp_path: Path
     )
     overlay.chmod(0o600)
 
-    with pytest.raises(ValueError, match="kind must be local or git") as error:
+    with pytest.raises(ValueError, match="Input should be 'local' or 'git'") as error:
         load_private_overlay(overlay)
 
     assert "confidential-customer" not in str(error.value)
@@ -443,14 +444,35 @@ def test_public_manifest_resolves_symlink_roots_within_its_directory(tmp_path: P
         with pytest.raises(ValueError, match="below the manifest"):
             load_manifest(manifest)
     else:
-        assert load_manifest(manifest).sources[0].root == corpus
+        assert load_manifest(manifest).sources["sample"].root == corpus
 
 
 def test_corpus_manifest_rejects_boolean_schema(tmp_path: Path) -> None:
     manifest = tmp_path / "corpora.toml"
     manifest.write_text("schema = true\n", encoding="utf-8")
 
-    with pytest.raises(TypeError, match="invalid types"):
+    with pytest.raises(ValueError, match="schema must be an integer"):
+        load_manifest(manifest)
+
+
+_ENTRY = f'[[corpus]]\nname = "sample"\nroot = "."\nkind = "local"\ndigest = "{_EMPTY_DIGEST}"\ninclude = ["*"]\n'
+
+
+@pytest.mark.parametrize(
+    ("document", "error"),
+    [
+        ("schema = 2\n", "Input should be 1"),
+        ("private = 1\n", "valid boolean"),
+        (_ENTRY + _ENTRY, "names must be unique"),
+        (_ENTRY.replace("sha256:", "md5:"), "should match pattern"),
+        (_ENTRY.replace('["*"]', "[]"), "at least 1 item"),
+    ],
+)
+def test_corpus_manifest_rejects_malformed_documents_at_parse(tmp_path: Path, document: str, error: str) -> None:
+    manifest = tmp_path / "corpora.toml"
+    manifest.write_text(document, encoding="utf-8")
+
+    with pytest.raises(ValueError, match=error):
         load_manifest(manifest)
 
 
@@ -461,7 +483,7 @@ def test_snapshot_rejects_a_corpus_that_selects_no_files(tmp_path: Path) -> None
 
 def test_private_overlay_cannot_duplicate_a_public_corpus_name(tmp_path: Path) -> None:
     source = _source(tmp_path)
-    public = CorpusManifest(tmp_path / "public.toml", (source,))
+    public = CorpusManifest(tmp_path / "public.toml", {source.name: source})
     private_source = CorpusSource(
         source.name,
         source.root,
@@ -470,7 +492,7 @@ def test_private_overlay_cannot_duplicate_a_public_corpus_name(tmp_path: Path) -
         source.include,
         visibility=CorpusVisibility.PRIVATE,
     )
-    private = CorpusManifest(tmp_path / "private.toml", (private_source,), private=True)
+    private = CorpusManifest(tmp_path / "private.toml", {source.name: private_source}, private=True)
 
     with pytest.raises(ValueError, match="unique"):
         merge_manifests(public, private)

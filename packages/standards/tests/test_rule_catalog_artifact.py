@@ -31,11 +31,6 @@ def test_shipped_catalog_requires_an_integer_schema_version(tmp_path: Path, sche
         rule_catalog_artifact.load(path)
 
 
-def test_catalog_document_rejects_boolean_schema_versions() -> None:
-    with pytest.raises(ValueError, match="unsupported rule catalog schema version"):
-        RuleCatalogDocument((), schema_version=True)
-
-
 def test_shipped_catalog_load_rejects_duplicate_keys(tmp_path: Path) -> None:
     path = tmp_path / "catalog.json"
     path.write_text('{"schemaVersion":1,"rules":[],"rules":[]}', encoding="utf-8")
@@ -151,6 +146,15 @@ def test_typescript_projection_rejects_forged_engine_identity() -> None:
     payload["engine"] = "python"
 
     with pytest.raises(ValueError, match="invalid engine or code"):
+        rule_catalog_artifact.parse_typescript_projection([payload])
+
+
+@pytest.mark.parametrize("imports", [[" "], "zod", [1]], ids=("blank", "string", "integer"))
+def test_typescript_projection_rejects_malformed_runtime_imports(imports: JsonValue) -> None:
+    payload = _typescript_rule()
+    payload["runtimeImports"] = imports
+
+    with pytest.raises(ValueError, match="validation error"):
         rule_catalog_artifact.parse_typescript_projection([payload])
 
 
@@ -279,7 +283,9 @@ def test_typescript_example_setup_round_trips_through_public_catalog() -> None:
     first["ruleOptions"] = [{"libraries": []}]
     first["installedDependencies"] = [{"module": "zod", "version": "4.6.5"}]
     (spec,) = rule_catalog_artifact.parse_typescript_projection([payload])
-    document = RuleCatalogDocument((DocumentedRule(spec, PurePosixPath("rule.ts"), PurePosixPath("rule.test.ts")),))
+    document = RuleCatalogDocument.from_rules(
+        (DocumentedRule(spec, PurePosixPath("rule.ts"), PurePosixPath("rule.test.ts")),)
+    )
     public = document.as_public_dict()
     assert validate_local_schema(public, RULE_CATALOG_SCHEMA, (RULE_CATALOG_SCHEMA,)) == ()
     rule = _object_table(_object_list(public["rules"])[0])

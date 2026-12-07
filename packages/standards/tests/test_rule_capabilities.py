@@ -26,15 +26,17 @@ def _spec() -> TypeScriptRuleSpec:
 def test_legacy_rule_capabilities_remain_unspecified() -> None:
     spec = _spec()
     assert spec.requires_type_information is None
-    assert spec.runtime_imports == ()
+    assert spec.runtime_imports == frozenset()
 
 
 @pytest.mark.parametrize("required", [True, False, None])
 def test_explicit_type_information_requirements(required: bool | None) -> None:
-    spec = replace(_spec(), requires_type_information=required, runtime_imports=("zod",))
+    spec = replace(_spec(), requires_type_information=required, runtime_imports=frozenset({"zod"}))
     assert spec.requires_type_information is required
-    assert spec.runtime_imports == ("zod",)
-    document = RuleCatalogDocument((DocumentedRule(spec, PurePosixPath("rule.ts"), PurePosixPath("rule.test.ts")),))
+    assert spec.runtime_imports == {"zod"}
+    document = RuleCatalogDocument.from_rules(
+        (DocumentedRule(spec, PurePosixPath("rule.ts"), PurePosixPath("rule.test.ts")),)
+    )
     rules = document.as_public_dict()["rules"]
     assert isinstance(rules, list)
     public = rules[0]
@@ -46,12 +48,6 @@ def test_explicit_type_information_requirements(required: bool | None) -> None:
 def test_capabilities_reject_integer_boolean_coercion() -> None:
     with pytest.raises(TypeError, match="bool or None"):
         replace(_spec(), requires_type_information=1)
-
-
-@pytest.mark.parametrize("imports", [("zod", "zod"), ("",), (" ",)])
-def test_runtime_imports_are_unique_and_nonempty(imports: tuple[str, ...]) -> None:
-    with pytest.raises(ValueError, match="unique and non-empty"):
-        replace(_spec(), runtime_imports=imports)
 
 
 def test_capability_adapters_require_their_native_engine() -> None:

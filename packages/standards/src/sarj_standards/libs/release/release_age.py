@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, ClassVar, Literal, Protocol, Self, assert_neve
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
+from pydantic import AwareDatetime, BaseModel, ConfigDict
+
 from sarj_standards.libs.json_boundary import parse_json
 from sarj_standards.libs.release._values import is_object_dict, string_object_dict
 
@@ -27,15 +29,10 @@ class _MissingPublication(StrEnum):
     INVALID = "invalid"
 
 
-@dataclass(frozen=True, slots=True)
-class _KnownPublication:
+class _KnownPublication(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True)
     kind: ClassVar[Literal["known"]] = "known"
-    published: datetime
-
-    def __post_init__(self) -> None:
-        if self.published.utcoffset() is None:
-            message = "publication time must be timezone-aware"
-            raise ValueError(message)
+    published: AwareDatetime
 
 
 type _PublicationTime = _MissingPublication | _KnownPublication
@@ -223,7 +220,7 @@ def _check_identity(
             return ReleaseAgeFailure(identity, "publication time unavailable")
         case _MissingPublication.INVALID:
             return ReleaseAgeFailure(identity, "unknown days old")
-        case _KnownPublication(published):
+        case _KnownPublication(published=published):
             pass
         case _ as unexpected:
             assert_never(unexpected)
@@ -241,9 +238,6 @@ def _publication_time(packument: Mapping[str, JsonValue], version: str) -> _Publ
     if not isinstance(published, str):
         return _MissingPublication.UNAVAILABLE
     try:
-        parsed = datetime.fromisoformat(published)
+        return _KnownPublication(published=datetime.fromisoformat(published))
     except ValueError:
         return _MissingPublication.INVALID
-    if parsed.utcoffset() is None:
-        return _MissingPublication.INVALID
-    return _KnownPublication(parsed.astimezone(UTC))

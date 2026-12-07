@@ -156,7 +156,7 @@ def test_documented_catalog_is_deterministic_and_excludes_private_examples() -> 
         PurePosixPath("packages/python/tests/rules/test_no_placeholder_pass.py"),
     )
 
-    exported = RuleCatalogDocument((rule,)).as_public_dict()
+    exported = RuleCatalogDocument.from_rules((rule,)).as_public_dict()
     rendered = json.dumps(exported)
 
     assert exported["schemaVersion"] == 1
@@ -252,7 +252,7 @@ def test_catalog_alias_cannot_shadow_a_live_rule() -> None:
     )
 
     with pytest.raises(ValueError, match="must not shadow"):
-        RuleCatalogDocument((first, second))
+        RuleCatalogDocument.from_rules((first, second))
 
 
 def test_shipped_catalog_schema_covers_every_serialized_rule_field() -> None:
@@ -267,7 +267,7 @@ def test_shipped_catalog_schema_covers_every_serialized_rule_field() -> None:
         PurePosixPath("source.py"),
         PurePosixPath("test_source.py"),
     )
-    exported = RuleCatalogDocument((documented,)).as_public_dict()
+    exported = RuleCatalogDocument.from_rules((documented,)).as_public_dict()
     first_rule = _object_table(_object_list(exported["rules"])[0])
 
     assert set(required) == set(first_rule)

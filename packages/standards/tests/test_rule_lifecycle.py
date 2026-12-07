@@ -69,7 +69,7 @@ def _mock_builders(monkeypatch: pytest.MonkeyPatch, *, fail_catalog_sync: bool =
         }
 
     def build_catalog(_root: Path) -> RuleCatalogDocument:
-        return RuleCatalogDocument(())
+        return RuleCatalogDocument.from_rules(())
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- lifecycle orchestration interception is the behavior under test.
         rule_inventory_artifact,

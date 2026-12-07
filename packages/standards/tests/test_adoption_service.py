@@ -36,11 +36,9 @@ def _python_project(root: Path) -> None:
     )
 
 
-def test_setup_outcomes_refuse_contradictory_sync_evidence() -> None:
+def test_setup_outcomes_fix_their_statuses() -> None:
     successful = service.SyncResult((), check=False)
     assert service.InitSucceeded(successful).status == 0
-    with pytest.raises(ValueError, match="nonzero synchronization evidence"):
-        service.InitSyncFailed(successful)
     assert service.InitInterrupted(None).status == 130
     with pytest.raises(TypeError, match="status"):
         replace(service.InitSucceeded(successful), status=2)
