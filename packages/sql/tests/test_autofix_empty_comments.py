@@ -19,10 +19,12 @@ _RULE = RuleId("no-migration-comments")
 @pytest.mark.parametrize(
     ("source", "expected"),
     [
-        ("--\nSELECT 1;\n", "  \nSELECT 1;\n"),
-        ("  -- \t\nSELECT 1;\n", "      \nSELECT 1;\n"),
+        ("--\nSELECT 1;\n", "\nSELECT 1;\n"),
+        ("  -- \t\nSELECT 1;\n", "\nSELECT 1;\n"),
+        ("SELECT 1; --\n", "SELECT 1;   \n"),
         ("SELECT 1; --", "SELECT 1;   "),
         ("SELECT '--'; --\n", "SELECT '--';   \n"),
+        ("SELECT\n\u00a0--\n+ 1;\n", "SELECT\n\u00a0  \n+ 1;\n"),
         ("SELECT 1/**/AS value;\n", "SELECT 1    AS value;\n"),
         ("SELECT 1/* \t */AS value;\n", "SELECT 1       AS value;\n"),
         ("SELECT 1/*\n \t\n*/AS value;\n", "SELECT 1  \n  \n  AS value;\n"),
@@ -39,7 +41,7 @@ _RULE = RuleId("no-migration-comments")
         ("SELECT \"'  '\" AS label, 1/**/AS value;\n", "SELECT \"'  '\" AS label, 1    AS value;\n"),
         ("SELECT 'value'; /**/ SELECT 1;\n", "SELECT 'value';      SELECT 1;\n"),
         ("/**/", "    "),
-        ("--", "  "),
+        ("--", ""),
     ],
 )
 def test_empty_comments_preserve_sql_tokens_and_converge(source: str, expected: str, ending: str) -> None:
@@ -77,6 +79,7 @@ def test_empty_comments_preserve_sql_tokens_and_converge(source: str, expected: 
         "SELECT '  '/**/\n'  ';",
         "SELECT 'a'-- unchanged prose\n/**/'b';",
         "SELECT 'a'/*\n*//**/'b';\n",
+        "SELECT 1;\r \t--\nSELECT 2;\n",
         'SELECT "/**/", "--";\n',
         "/*+ */ SELECT 1;\n",
         "/*! */ SELECT 1;\n",
@@ -114,8 +117,8 @@ def test_empty_comment_fix_keeps_unproved_and_owned_sources(source: str) -> None
     [
         ("-- DROP TABLE legacy;\n--\n", "\n\n"),
         ("--\n-- DROP TABLE legacy;\n", "\n\n"),
-        ("-- ========\n--\n", "\n  \n"),
-        ("--\n-- ========\n", "  \n\n"),
+        ("-- ========\n--\n", "\n\n"),
+        ("--\n-- ========\n", "\n\n"),
         ("/**/\n-- DROP TABLE legacy;\n", "    \n\n"),
     ],
 )
