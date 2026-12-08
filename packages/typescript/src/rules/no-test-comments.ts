@@ -2,18 +2,18 @@
  * @fileoverview no-test-comments — Express test behavior through names, fixtures and assertions instead of prose comments.
  *
  * Port of the 18.x `no-test-comments` rule. File gates move to
- * `before()`; the comment scan and fixes are unchanged.
+ * `before()`.
  *
  * Examples: https://github.com/sarj-ai/code-standards/blob/main/packages/typescript/tests/rules/no-test-comments.test.ts
  */
 
-import type { Comment, Fix, Fixer } from "@oxlint/plugins";
+import type { Comment } from "@oxlint/plugins";
 
 import { defineRule, type SourceCode } from "../types.js";
-import { commentLineEndings, ownLineCommentRemovalRange, trailingCommentRemovalRange } from "../utils/comment-edits.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isFrontendSource } from "../utils/is-frontend-source.js";
 import { isGeneratedFile, isTestFile, scopedFilename } from "../utils/paths.js";
+import { emptyCommentFix } from "./_empty-comment-fix.js";
 
 interface Options { readonly allFiles?: boolean }
 
@@ -114,35 +114,6 @@ function stripPythonTrailingWhitespace(value: string): string {
   return value.slice(0, end);
 }
 
-function commentRemoval(fixer: Fixer, sourceCode: SourceCode, comment: Comment): Fix | null {
-  const text = sourceCode.text;
-  const own = ownLineCommentRemovalRange(text, comment);
-  if (own !== null) {
-    const ownEndings = commentLineEndings(text, own);
-    return ownEndings === null ? null : preserveLineTerminators(text, fixer.replaceTextRange([...own.range], ownEndings));
-  }
-  const trailing = trailingCommentRemovalRange(text, comment);
-  if (trailing !== null) return preserveLineTerminators(text, fixer.replaceTextRange([...trailing.range], ""));
-  const endings = sourceCode.getText(comment).replace(/[^\r\n\u2028\u2029]/gu, "");
-  if (endings.length > 0) {
-    let start = comment.range[0];
-    while (start > 0 && /[\t ]/u.test(text[start - 1] ?? "")) start--;
-    return preserveLineTerminators(text, fixer.replaceTextRange([start, comment.range[1]], endings));
-  }
-  const before = text[comment.range[0] - 1] ?? "";
-  const after = text[comment.range[1]] ?? "";
-  const separator = before.length > 0 && after.length > 0 && !/\s/u.test(before + after) ? " " : "";
-  return preserveLineTerminators(text, fixer.replaceText(comment, separator));
-}
-
-function preserveLineTerminators(text: string, edit: Fix): Fix | null {
-  const neighbor = Math.max(0, edit.range[0] - 1);
-  const original = text.slice(neighbor, edit.range[1] + 1).match(/\r\n|[\r\n\u2028\u2029]/gu) ?? [];
-  const rendered = (text.slice(neighbor, edit.range[0]) + edit.text + text.slice(edit.range[1], edit.range[1] + 1))
-    .match(/\r\n|[\r\n\u2028\u2029]/gu) ?? [];
-  return original.length === rendered.length && original.every((ending, position) => ending === rendered[position]) ? edit : null;
-}
-
 export default defineRule({
   meta: {
     defaultOptions: [{}],
@@ -170,12 +141,14 @@ export default defineRule({
       Program(): void {
         const comments = sourceCode.getAllComments();
         const legal = frontend ? null : legalNoticeComments(comments);
-        for (const comment of comments) {
+        for (const [index, comment] of comments.entries()) {
           if (legal !== null && (isDirectiveOrLegalComment(comment, sourceCode.text, legal) || TYPE_CONTRACT.test(comment.value))) continue;
           context.report({
             node: comment,
             messageId: "testComment",
-            fix: fixer => frontend ? null : commentRemoval(fixer, sourceCode, comment),
+            fix: () => frontend
+              ? null
+              : emptyCommentFix(sourceCode.text, comment, comments[index - 1], comments[index + 1]),
           });
         }
       },

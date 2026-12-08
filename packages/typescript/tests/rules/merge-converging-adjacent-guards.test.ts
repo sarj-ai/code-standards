@@ -29,6 +29,10 @@ ruleTester().run("merge-converging-adjacent-guards", rule, {
       name: "comment",
       code: "function f(a: boolean, b: boolean) { if (a) return 1;\n  // separate rollout guard\n  if (b) return 1; return 2; }",
     },
+    {
+      name: "the merged filter converges",
+      code: "items.filter((item) => { if ((query && !item.name.includes(query)) || (kind && item.kind !== kind) || (hidden && item.hidden)) return false; return true; });",
+    },
   ],
   invalid: [
     {
@@ -38,9 +42,9 @@ ruleTester().run("merge-converging-adjacent-guards", rule, {
       errors,
     },
     {
-      name: "block and bare bodies",
+      name: "block and bare bodies have different parsed structure",
       code: "function f(a: boolean, b: boolean) { if (a) { return 1; } if (b) return 1; return 2; }",
-      output: "function f(a: boolean, b: boolean) { if (a || b) { return 1; } return 2; }",
+      output: null,
       errors,
     },
     {
@@ -56,10 +60,82 @@ ruleTester().run("merge-converging-adjacent-guards", rule, {
       errors,
     },
     {
-      name: "three guards report once",
-      code: "function f(a: boolean, b: boolean, c: boolean) { if (a) return; if (b) return; if (c) return; g(); }",
+      name: "three adjacent filter guards merge in the original short-circuit order",
+      code: "items.filter((item) => { if (query && !item.name.includes(query)) return false; if (kind && item.kind !== kind) return false; if (hidden && item.hidden) return false; return true; });",
       output:
-        "function f(a: boolean, b: boolean, c: boolean) { if (a || b) return; if (c) return; g(); }",
+        "items.filter((item) => { if ((query && !item.name.includes(query)) || (kind && item.kind !== kind) || (hidden && item.hidden)) return false; return true; });",
+      errors,
+    },
+    {
+      name: "two touching runs both fix in the first pass",
+      code: "function f() { if (a) return 1;if (b) return 1;if (c) return 2;if (d) return 2; }",
+      output: "function f() { if (a || b) return 1;if (c || d) return 2; }",
+      errors: [...errors, ...errors],
+    },
+    {
+      name: "equal block bodies with a closed return value merge",
+      code: "function f() { if (a) { return [1n, { ok: true }]; } if (b) { return [1n, { ok: true }]; } }",
+      output: "function f() { if (a || b) { return [1n, { ok: true }]; } }",
+      errors,
+    },
+    {
+      name: "matching tokens on different sides of ASI stay reported",
+      code: "function f() { if (a) { return\nvalue(); return; } if (b) { return value(); return; } }",
+      output: null,
+      errors,
+    },
+    {
+      name: "matching breaks with different targets stay reported",
+      code: "function f() { if (a) { while (p()) { break; } return false; } if (b) { while (p()) { break; } return false; } }",
+      output: null,
+      errors,
+    },
+    {
+      name: "labeled continues with the same target merge",
+      code: "outer: for (const x of xs) { if (x.a) continue outer; if (x.b) continue outer; use(x); }",
+      output: "outer: for (const x of xs) { if (x.a || x.b) continue outer; use(x); }",
+      errors,
+    },
+    {
+      name: "a comment beside a third filter guard blocks the whole run",
+      code: "items.filter(item => { if (item.a) return false; if (item.b) return false;\n// Keep this check during rollout.\nif (item.c) return false; return true; });",
+      output: null,
+      errors,
+    },
+    {
+      name: "a directive on the first guard stays attached",
+      code: "function f() {\n// @ts-expect-error -- invalid fixture\nif (a) return false;\nif (b) return false;\nreturn true; }",
+      output: null,
+      errors,
+    },
+    {
+      name: "tagged templates must keep distinct call sites",
+      code: "function f() { if (a) return tag`x`; if (b) return tag`x`; }",
+      output: null,
+      errors,
+    },
+    {
+      name: "body call may rely on separate overloads under each test",
+      code: "declare function read(value: string): boolean; declare function read(value: number): boolean; function f(value: string | number) { if (typeof value === 'string') return read(value); if (typeof value === 'number') return read(value); return false; }",
+      output: null,
+      errors,
+    },
+    {
+      name: "nested edit cannot create a new outer guard pair",
+      code: "function f() { if (a) { if (x) return 1; if (y) return 1; return 2; } if (b) { if (x || y) return 1; return 2; } }",
+      output: null,
+      errors,
+    },
+    {
+      name: "a nested pair in a test fixes independently of its outer pair",
+      code: "function f() { if (g(() => { if (x) return 1; if (y) return 1; return 2; })) return 3; if (b) return 3; }",
+      output: "function f() { if (g(() => { if (x || y) return 1; return 2; })) return 3; if (b) return 3; }",
+      errors: [...errors, ...errors],
+    },
+    {
+      name: "the outer pair remains manual after the nested test converges",
+      code: "function f() { if (g(() => { if (x || y) return 1; return 2; })) return 3; if (b) return 3; }",
+      output: null,
       errors,
     },
     {
@@ -67,6 +143,12 @@ ruleTester().run("merge-converging-adjacent-guards", rule, {
       code: "function f(a?: boolean, b?: boolean, c?: boolean) { if (a ?? b) return; if (c ? a : b) return; g(); }",
       output:
         "function f(a?: boolean, b?: boolean, c?: boolean) { if ((a ?? b) || (c ? a : b)) return; g(); }",
+      errors,
+    },
+    {
+      name: "TypeScript operands keep formatter-stable grouping",
+      code: "function f() { if (x as boolean) return; if (y satisfies boolean) return; }",
+      output: "function f() { if ((x as boolean) || (y satisfies boolean)) return; }",
       errors,
     },
   ],

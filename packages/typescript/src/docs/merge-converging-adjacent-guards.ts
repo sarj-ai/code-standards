@@ -12,7 +12,9 @@ export const MERGE_CONVERGING_ADJACENT_GUARDS_DOCUMENTATION = {
   autofix: "safe",
   limitations: [
     "Only sibling if statements without else branches whose bodies have identical tokens and end in return, throw, continue or break are compared.",
-    "Guards with comments anywhere in the run and generated files are excluded. A run of three or more guards reports once; each fix pass joins one more guard.",
+    "Generated files are excluded. The detector checks the first pair in a token-equal run and suppresses that report if a comment falls within the pair.",
+    "The fix joins the entire reported run in one edit when the parsed bodies match and each break, continue or return resolves to the same target. Eligible bodies contain one exit. Returns may be bare or use a closed literal expression, and throws may also use a direct name. Calls and other expressions that may need a different narrowed type in each branch remain manual.",
+    "Comments in the run or attached to its boundary keep the report manual. Guards inside an operand and edits within the exit bodies of neighboring guards can affect which pairs are detected on the next pass, so the fix abstains when those edits would interact.",
   ],
   examples: [
     {
@@ -23,14 +25,14 @@ export const MERGE_CONVERGING_ADJACENT_GUARDS_DOCUMENTATION = {
         {
           path: "src/select.ts",
           source:
-            "export function select(closed: boolean, items: string[]) {\n  if (closed) return null;\n  if (items.length === 0) return null;\n  return items[0];\n}\n",
+            "export function select(closed: boolean, items: string[], paused: boolean) {\n  if (closed) return null;\n  if (items.length === 0) return null;\n  if (paused) return null;\n  return items[0];\n}\n",
         },
       ],
       fixedFiles: [
         {
           path: "src/select.ts",
           source:
-            "export function select(closed: boolean, items: string[]) {\n  if (closed || items.length === 0) return null;\n  return items[0];\n}\n",
+            "export function select(closed: boolean, items: string[], paused: boolean) {\n  if (closed || items.length === 0 || paused) return null;\n  return items[0];\n}\n",
         },
       ],
       focusPath: "src/select.ts",
@@ -45,7 +47,7 @@ export const MERGE_CONVERGING_ADJACENT_GUARDS_DOCUMENTATION = {
         {
           path: "src/select.ts",
           source:
-            "export function select(closed: boolean, items: string[]) {\n  if (closed || items.length === 0) return null;\n  return items[0];\n}\n",
+            "export function select(closed: boolean, items: string[], paused: boolean) {\n  if (closed || items.length === 0 || paused) return null;\n  return items[0];\n}\n",
         },
       ],
       focusPath: "src/select.ts",
