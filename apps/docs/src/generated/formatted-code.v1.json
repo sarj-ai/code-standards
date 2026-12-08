@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "d9126a7fee6cb822d52f5eff9b31cb089b0ea1ca39f3eb4776f313c895243afb",
-  "cliSha256": "f47b3dd9263e9b340aee541455065a5c295310a2a60ac681a12595e1bcd17c00",
+  "catalogSha256": "df93d9a327ad5c9ea26b4a125e651b5d6062aeaa266f55d135fd99d1e1564be6",
+  "cliSha256": "787997f9b2a3035aa121c4f1638d05ba0d8295f55dbab501165ae8242c03fab6",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -2688,7 +2688,7 @@
           "files": [
             {
               "path": "src/select.ts",
-              "source": "export function select(closed: boolean, items: string[]) {\n  if (closed || items.length === 0) return null;\n  return items[0];\n}\n"
+              "source": "export function select(closed: boolean, items: string[], paused: boolean) {\n  if (closed || items.length === 0 || paused) return null;\n  return items[0];\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -2703,13 +2703,13 @@
           "files": [
             {
               "path": "src/select.ts",
-              "source": "export function select(closed: boolean, items: string[]) {\n  if (closed) return null;\n  if (items.length === 0) return null;\n  return items[0];\n}\n"
+              "source": "export function select(closed: boolean, items: string[], paused: boolean) {\n  if (closed) return null;\n  if (items.length === 0) return null;\n  if (paused) return null;\n  return items[0];\n}\n"
             }
           ],
           "fixedFiles": [
             {
               "path": "src/select.ts",
-              "source": "export function select(closed: boolean, items: string[]) {\n  if (closed || items.length === 0) return null;\n  return items[0];\n}\n"
+              "source": "export function select(closed: boolean, items: string[], paused: boolean) {\n  if (closed || items.length === 0 || paused) return null;\n  return items[0];\n}\n"
             }
           ],
           "focusPath": "src/select.ts",
@@ -8791,12 +8791,7 @@
               "source": "expect(result.status).toBe(409); // Confirm the rejected request\n"
             }
           ],
-          "fixedFiles": [
-            {
-              "path": "src/request.test.ts",
-              "source": "expect(result.status).toBe(409);\n"
-            }
-          ],
+          "fixedFiles": [],
           "focusPath": "src/request.test.ts",
           "id": "narrated-assertion",
           "outcome": "reject",

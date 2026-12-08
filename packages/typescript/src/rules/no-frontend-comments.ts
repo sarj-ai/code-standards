@@ -7,12 +7,11 @@
  * Examples: https://github.com/sarj-ai/code-standards/blob/main/packages/typescript/tests/rules/no-frontend-comments.test.ts
  */
 
-import type { Comment } from "@oxlint/plugins";
-
 import { defineRule, type ESTree, type SourceCode } from "../types.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isFrontendSource } from "../utils/is-frontend-source.js";
 import { isGeneratedFile } from "../utils/paths.js";
+import { emptyCommentFix } from "./_empty-comment-fix.js";
 import { isDirectiveOrLegalComment, legalNoticeComments, ownsTestComments } from "./no-test-comments.js";
 
 interface Options { readonly allFiles?: boolean }
@@ -21,7 +20,6 @@ type SourceRange = readonly [number, number];
 
 const ADDITIONAL_DIRECTIVE = /^(?:[#@]\s*source(?:Mapping)?URL\s*=|@(?:format|prettier)\b|oxfmt-ignore\b|(?:globals?|exported)\s)/u;
 const DEPRECATED_TAG = /^\s*\*?\s*@deprecated\b/mu;
-const LINE_TERMINATOR = /[\r\n\u2028\u2029]/u;
 
 export default defineRule({
   meta: {
@@ -60,40 +58,26 @@ export default defineRule({
         const frontend = isFrontendSource(context);
         if (!frontend && options?.allFiles !== true) return;
         const legal = frontend ? null : legalNoticeComments(comments);
-        const ranges = emptyCommentRanges(comments, jsxRanges);
-        for (const comment of comments) {
+        let jsxIndex = 0;
+        for (const [index, comment] of comments.entries()) {
           if (legal !== null && (
             comment.type === "Shebang" || ADDITIONAL_DIRECTIVE.test(comment.value.trim().replace(/^\*\s*/u, "")) ||
             (comment.type === "Block" && comment.value.startsWith("*") && DEPRECATED_TAG.test(comment.value)) ||
             isDirectiveOrLegalComment(comment, sourceCode.text, legal)
           )) continue;
+          const [start, end] = comment.range;
+          let jsx = jsxRanges[jsxIndex];
+          while (jsx !== undefined && jsx[1] <= start) { jsxIndex += 1; jsx = jsxRanges[jsxIndex]; }
+          const fix = jsx !== undefined && start < jsx[1] && end > jsx[0]
+            ? null
+            : emptyCommentFix(sourceCode.text, comment, comments[index - 1], comments[index + 1]);
           context.report({
             node: comment,
             messageId: "noFrontendComments",
-            fix(fixer) {
-              return ranges.has(comment) ? fixer.replaceTextRange(comment.range, " ") : null;
-            },
+            fix: () => fix,
           });
         }
       },
     };
   },
 });
-
-/** Blank single-line comments outside JSX, whose removal leaves the code unchanged. */
-function emptyCommentRanges(comments: readonly Comment[], jsxRanges: readonly SourceRange[]): ReadonlySet<Comment> {
-  const empty = new Set<Comment>();
-  let jsxIndex = 0;
-  for (const comment of comments) {
-    const [start, end] = comment.range;
-    let jsx = jsxRanges[jsxIndex];
-    while (jsx !== undefined && jsx[1] <= start) { jsxIndex += 1; jsx = jsxRanges[jsxIndex]; }
-    if (jsx !== undefined && start < jsx[1] && end > jsx[0]) continue;
-    if (isEmptyComment(comment)) empty.add(comment);
-  }
-  return empty;
-}
-
-function isEmptyComment(comment: Comment): boolean {
-  return comment.type !== "Shebang" && comment.value.trim() === "" && !LINE_TERMINATOR.test(comment.value);
-}
