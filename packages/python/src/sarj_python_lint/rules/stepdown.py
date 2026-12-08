@@ -67,6 +67,7 @@ class Stepdown(Rule):
         autofix=AutofixPolicy.SAFE,
         limitations=(
             "Safe fixes require immutable literal defaults, no decorators/type parameters/comments, and annotations that are absent, literal strings/None, or deferred by an explicit future import or Python 3.14 t-string syntax. Signed numeric constants and deeply immutable tuples are accepted within a small expression budget. Mutable/computed defaults, class members and other header evaluation remain review-only.",
+            "The fix normalizes both sides of the move to two blank lines between top-level definitions.",
             "Generated files, tests, `__main__.py`, mutual recursion, and helpers with multiple callers are excluded.",
             "Decorated definitions and dynamic references that cannot prove a sole caller are not reported.",
             "Only lexically resolved builtin classmethod/staticmethod decorators are transparent; other decorators and executable statements are movement barriers.",
@@ -100,7 +101,7 @@ class Stepdown(Rule):
                     "app/service.py": "def _parse(value):\n    return value\n\ndef render(value):\n    return _parse(value)\n"
                 },
                 fixed_files={
-                    "app/service.py": "\ndef render(value):\n    return _parse(value)\n\ndef _parse(value):\n    return value\n\n"
+                    "app/service.py": "def render(value):\n    return _parse(value)\n\n\ndef _parse(value):\n    return value\n"
                 },
                 focus_path="app/service.py",
                 expected_count=1,
@@ -112,7 +113,7 @@ class Stepdown(Rule):
                     "app/service.py": "from __future__ import annotations\n\ndef _parse(value: str) -> bool:\n    return bool(value)\n\ndef render(value: str) -> bool:\n    return _parse(value)\n"
                 },
                 fixed_files={
-                    "app/service.py": "from __future__ import annotations\n\n\ndef render(value: str) -> bool:\n    return _parse(value)\n\ndef _parse(value: str) -> bool:\n    return bool(value)\n\n"
+                    "app/service.py": "from __future__ import annotations\n\n\ndef render(value: str) -> bool:\n    return _parse(value)\n\n\ndef _parse(value: str) -> bool:\n    return bool(value)\n"
                 },
                 focus_path="app/service.py",
                 expected_count=1,
@@ -134,10 +135,10 @@ class Stepdown(Rule):
                 title="Literal headers preserve annotations and defaults",
                 outcome=ExampleOutcome.MATCH,
                 files={
-                    "app/service.py": "def _parse(value: 'str' = 'sample') -> 'str':\n    return value.strip()\n\ndef render(value: 'str' = 'sample') -> 'str':\n    return _parse(value)\n"
+                    "app/service.py": 'def _parse(value: "str" = "sample") -> "str":\n    return value.strip()\n\ndef render(value: "str" = "sample") -> "str":\n    return _parse(value)\n'
                 },
                 fixed_files={
-                    "app/service.py": "\ndef render(value: 'str' = 'sample') -> 'str':\n    return _parse(value)\n\ndef _parse(value: 'str' = 'sample') -> 'str':\n    return value.strip()\n\n"
+                    "app/service.py": 'def render(value: "str" = "sample") -> "str":\n    return _parse(value)\n\n\ndef _parse(value: "str" = "sample") -> "str":\n    return value.strip()\n'
                 },
                 focus_path="app/service.py",
                 expected_count=1,
@@ -159,10 +160,10 @@ class Stepdown(Rule):
                 title="Signed numeric and deeply immutable tuple defaults",
                 outcome=ExampleOutcome.MATCH,
                 files={
-                    "app/service.py": "def _pack(value: 'tuple' = (-1, (None, -0.0, +1j))) -> 'tuple':\n    return value\n\ndef render() -> 'tuple':\n    return _pack()\n"
+                    "app/service.py": 'def _pack(value: "tuple" = (-1, (None, -0.0, +1j))) -> "tuple":\n    return value\n\ndef render() -> "tuple":\n    return _pack()\n'
                 },
                 fixed_files={
-                    "app/service.py": "\ndef render() -> 'tuple':\n    return _pack()\n\ndef _pack(value: 'tuple' = (-1, (None, -0.0, +1j))) -> 'tuple':\n    return value\n\n"
+                    "app/service.py": 'def render() -> "tuple":\n    return _pack()\n\n\ndef _pack(value: "tuple" = (-1, (None, -0.0, +1j))) -> "tuple":\n    return value\n'
                 },
                 focus_path="app/service.py",
                 expected_count=1,
@@ -184,10 +185,10 @@ class Stepdown(Rule):
                 title="Template syntax proves deferred module annotations",
                 outcome=ExampleOutcome.MATCH,
                 files={
-                    "app/service.py": "from string.templatelib import Template\n\ndef _parse(value: str) -> str:\n    return value.strip()\n\ndef render(value: str = 'sample') -> Template:\n    return t\"value: {_parse(value)}\"\n"
+                    "app/service.py": 'from string.templatelib import Template\n\ndef _parse(value: str) -> str:\n    return value.strip()\n\ndef render(value: str = "sample") -> Template:\n    return t"value: {_parse(value)}"\n'
                 },
                 fixed_files={
-                    "app/service.py": "from string.templatelib import Template\n\n\ndef render(value: str = 'sample') -> Template:\n    return t\"value: {_parse(value)}\"\n\ndef _parse(value: str) -> str:\n    return value.strip()\n\n"
+                    "app/service.py": 'from string.templatelib import Template\n\n\ndef render(value: str = "sample") -> Template:\n    return t"value: {_parse(value)}"\n\n\ndef _parse(value: str) -> str:\n    return value.strip()\n'
                 },
                 focus_path="app/service.py",
                 expected_count=1,

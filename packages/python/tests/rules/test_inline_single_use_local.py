@@ -223,6 +223,34 @@ def test_fixes_single_reads_and_converges() -> None:
     assert fix_source(path, fixed, rule_ids=["inline-single-use-local"]) == fixed
 
 
+def test_keeps_assignment_when_outer_if_would_have_only_a_nested_if() -> None:
+    source = (
+        "def load(active, parse, record):\n"
+        "    if active:\n"
+        "        result = parse()\n"
+        "        if result is None:\n"
+        "            record()\n"
+    )
+    [finding] = _check(source)
+    assert (finding.line, finding.fixes) == (3, ())
+    assert fix_source(Path("service.py"), source, rule_ids=["inline-single-use-local"]) == source
+
+
+@pytest.mark.parametrize("argument", ['"missing"', 'f"missing {name}"', 'reason="missing"'])
+def test_keeps_exception_factory_with_string_argument(argument: str) -> None:
+    source = f"def fail(make_error, name):\n    error = make_error({argument})\n    raise error\n"
+    [finding] = _check(source)
+    assert (finding.line, finding.fixes) == (2, ())
+    assert fix_source(Path("service.py"), source, rule_ids=["inline-single-use-local"]) == source
+
+
+def test_keeps_directive_on_raise_line() -> None:
+    source = "def fail(make_error):\n    error = make_error()\n    raise error  # pragma: no cover\n"
+    [finding] = _check(source)
+    assert (finding.line, finding.fixes) == (2, ())
+    assert fix_source(Path("service.py"), source, rule_ids=["inline-single-use-local"]) == source
+
+
 @pytest.mark.parametrize(
     "consumer",
     [

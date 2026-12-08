@@ -266,20 +266,6 @@ def test_walrus_review_keeps_the_lookup_inside_its_cursor_scope() -> None:
             id="sync-dispatch-table-call",
         ),
         pytest.param(
-            "async def upsert(cur):\n"
-            "    row = await cur.fetchone()\n"
-            "    if row is None:  # pragma: no cover -- RETURNING always yields a row\n"
-            "        msg = 'Upsert with RETURNING should return a row'\n"
-            "        raise AssertionError(msg)\n"
-            "    return row\n",
-            "async def upsert(cur):\n"
-            "    if (row := await cur.fetchone()) is None:  # pragma: no cover -- RETURNING always yields a row\n"
-            "        msg = 'Upsert with RETURNING should return a row'\n"
-            "        raise AssertionError(msg)\n"
-            "    return row\n",
-            id="awaited-guard-with-trailing-pragma",
-        ),
-        pytest.param(
             "async def f(store):\n"
             "    value = await store.get()\n"
             "    if value is not None:\n"
@@ -313,6 +299,50 @@ def test_fixes_lookup_none_guards_and_keeps_guard_comments(source: str, fixed: s
     assert finding.severity is Severity.ERROR
     assert fix_source(path, source, rule_ids=["prefer-walrus-awaited-none-guard"]) == fixed
     assert PreferWalrusAwaitedNoneGuard().check(path, fixed) == []
+    assert fix_source(path, fixed, rule_ids=["prefer-walrus-awaited-none-guard"]) == fixed
+
+
+@pytest.mark.parametrize("comment", ["# pragma: no cover", "# An empty cursor is handled here"])
+def test_keeps_lookup_separate_from_commented_guard(comment: str) -> None:
+    source = (
+        "async def load(cursor):\n"
+        "    row = await cursor.fetchone()\n"
+        f"    if row is None:  {comment}\n"
+        "        return None\n"
+        "    return row\n"
+    )
+    path = Path("app/service.py")
+    [finding] = PreferWalrusAwaitedNoneGuard().check(path, source)
+    assert (finding.line, finding.severity) == (2, Severity.ERROR)
+    assert fix_source(path, source, rule_ids=["prefer-walrus-awaited-none-guard"]) == source
+
+
+def test_preserves_assignment_with_coverage_pragma() -> None:
+    source = (
+        "async def load(cursor):\n"
+        "    row = await cursor.fetchone()  # pragma: no cover\n"
+        "    if row is None:\n"
+        "        return None\n"
+        "    return row\n"
+    )
+    path = Path("app/service.py")
+    assert PreferWalrusAwaitedNoneGuard().check(path, source) == []
+    assert fix_source(path, source, rule_ids=["prefer-walrus-awaited-none-guard"]) == source
+
+
+def test_keeps_lookup_when_outer_if_would_have_only_a_nested_if() -> None:
+    source = (
+        "async def load(cursor, enabled):\n"
+        "    if enabled:\n"
+        "        row = await cursor.fetchone()\n"
+        "        if row is not None:\n"
+        "            return row\n"
+        "    return None\n"
+    )
+    path = Path("app/service.py")
+    [finding] = PreferWalrusAwaitedNoneGuard().check(path, source)
+    assert finding.line == 3
+    assert fix_source(path, source, rule_ids=["prefer-walrus-awaited-none-guard"]) == source
 
 
 def test_counts_a_trailing_guard_comment_toward_the_line_limit() -> None:

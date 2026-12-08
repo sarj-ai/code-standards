@@ -247,7 +247,49 @@ def test_classifies_lookup_guard_and_preserves_fix(lookup: str, terminal: str, s
 
     assert (finding.line, finding.col, finding.severity) == (2, 5, severity)
     assert finding.message == f"Bind a lookup in its terminal None guard as `{binding}`"
-    assert fix_source(Path("app/service.py"), source, rule_ids=["prefer-match-none-check"]) == fixed
+    path = Path("app/service.py")
+    assert fix_source(path, source, rule_ids=["prefer-match-none-check"]) == fixed
+    assert _check(fixed) == []
+    assert fix_source(path, fixed, rule_ids=["prefer-match-none-check"]) == fixed
+
+
+def test_lookup_fix_keeps_assignment_when_outer_if_would_have_only_a_nested_if() -> None:
+    source = (
+        "def load(cache, key, recover):\n"
+        "    if recover:\n"
+        "        entry = cache.get(key)\n"
+        "        if entry is not None:\n"
+        "            return entry\n"
+        "    return None\n"
+    )
+    [finding] = _check(source)
+    assert (finding.line, finding.severity) == (3, Severity.ERROR)
+    assert fix_source(Path("app/service.py"), source, rule_ids=["prefer-match-none-check"]) == source
+
+
+def test_respects_suppression_on_lookup_guard() -> None:
+    source = (
+        "def load(cache, key):\n"
+        "    entry = cache.get(key)\n"
+        "    if entry is not None:  # sarj-noqa: SARJ589 -- keep the lookup on its own line for tracing\n"
+        "        return entry\n"
+        "    return None\n"
+    )
+    assert _check(source) == []
+    assert fix_source(Path("app/service.py"), source, rule_ids=["prefer-match-none-check"]) == source
+
+
+def test_lookup_fix_keeps_guard_with_coverage_pragma() -> None:
+    source = (
+        "def load(cache, key):\n"
+        "    entry = cache.get(key)\n"
+        "    if entry is not None:  # pragma: no cover\n"
+        "        return entry\n"
+        "    return None\n"
+    )
+    [finding] = _check(source)
+    assert finding.line == 2
+    assert fix_source(Path("app/service.py"), source, rule_ids=["prefer-match-none-check"]) == source
 
 
 def test_skips_is_not_none_lookup_with_later_use_and_regex_lookups() -> None:

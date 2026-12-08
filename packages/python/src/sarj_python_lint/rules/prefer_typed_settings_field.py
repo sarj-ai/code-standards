@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import ast
-from dataclasses import dataclass
+from collections import defaultdict
+from dataclasses import dataclass, replace
 import re
 from typing import TYPE_CHECKING, final, override
 from urllib.parse import urlsplit
@@ -19,6 +20,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._annotation_semantics import module_rebindings
+from sarj_python_lint.rules._comments import comment_line_numbers
 from sarj_python_lint.rules._declared_contracts import MODEL_BASES, SETTINGS_BASES, DeclaredContracts
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._scalar_aliases import ScalarMember, declares_bound, module_alias, scalar_members
@@ -26,11 +28,12 @@ from sarj_python_lint.rules._scalar_rewrites import ConstraintRewrite, constrain
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
     from sarj_rule_contracts import DiagnosticSeverity
 
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rule_base import TextEdit
     from sarj_python_lint.rules._declared_contracts import DeclaredClass
 
 
@@ -94,7 +97,7 @@ _CONSTRUCTION_OVERRIDES = frozenset(
     {"__init__", "__new__", "model_post_init", "__get_pydantic_core_schema__", "__get_validators__"}
 )
 _TOKEN_DEFAULT = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}")
-_ALIAS_IMPORTS = "from typing import Annotated\nimport pydantic\n"
+_ALIAS_IMPORTS = "from typing import Annotated\nimport pydantic\ntype Label = Annotated[str, 'display label']\n"
 _EXAMPLE = "from enum import StrEnum\nfrom pydantic import Field\nfrom pydantic_settings import BaseSettings\nclass Mode(StrEnum):\n    CLOUD = 'cloud'\nclass Settings(BaseSettings):\n"
 
 
@@ -125,6 +128,12 @@ class _FieldValidator:
     decorator: ast.Call
 
 
+@dataclass(frozen=True, slots=True)
+class _FindingEdit:
+    finding_position: int
+    edit: TextEdit
+
+
 @final
 class PreferTypedSettingsField(ProjectRule):
     id = "prefer-typed-settings-field"
@@ -138,7 +147,7 @@ class PreferTypedSettingsField(ProjectRule):
         autofix=AutofixPolicy.SAFE,
         limitations=(
             "Errors: a model field whose only lower bound is Field(ge=0), Field(gt=0) or, for int, Field(ge=1) (use NonNegativeInt, PositiveInt, NonNegativeFloat or PositiveFloat and keep every other constraint in Field; on a field prefer-decimal-money reports, its Decimal advice takes precedence), a module-level alias spelled Annotated[int, Field(ge=0)] or Annotated[int, Field(gt=0)] (use NonNegativeInt or PositiveInt), a str field whose default is an http, https, ws or wss URL, and a plain int field whose name has a count, size, bytes, index, attempt, retries, page, length, limit, total, tokens or num token, in a model, dataclass, NamedTuple or TypedDict. Names with a signed token (offset, delta, lag, negative, diff, change, trend, balance, adjustment), a temporal token or unit suffix, or an id token, and negative defaults, stay out of the error tier. Every other numeric and token-default finding is a warning.",
-            "The bound rewrite is a safe autofix when the standard type is already imported from pydantic or the module imports pydantic itself; it edits the primitive and removes only the replaced bound keyword, which keeps validation and the JSON schema. Otherwise the finding has no fix. An alias with Field(ge=1) is not rewritten, because PositiveInt publishes exclusiveMinimum 0 instead of minimum 1.",
+            "Safe rewrites require a reachable standard Pydantic type and a matching gt=0 or ge=0 bound. Integer Field(ge=1) stays reported for manual review because PositiveInt changes its JSON Schema keyword and validation error type. The fix preserves comments and a use of each affected import. Additional Annotated metadata or Field calls require manual review because their order can affect validation.",
             "Outside Pydantic a NonNegativeInt annotation is not enforced at run time: on a dataclass, NamedTuple or TypedDict it documents the domain and lets a later Pydantic boundary reuse it. Converting those records to Pydantic dataclasses is not suggested.",
             "Function parameters are not checked: platform had 299 count-like int parameters in 98 files at dev 132ee92, where an annotation has no run-time effect.",
             "Source-proven BaseSettings and BaseModel fields are checked, including source-visible local inheritance and standard import aliases. Existing constrained types, explicit signed bounds, named aliases whose Annotated metadata declares a bound (Field gt/ge/lt/le or annotated_types bounds, resolved through local, imported, type-statement and plain-assignment aliases under Optional and unions), private attributes, model_config and ClassVar/Final metadata remain valid. Integer fields named as identifiers (an id token) receive no numeric-domain advice.",
@@ -192,7 +201,7 @@ class PreferTypedSettingsField(ProjectRule):
                 outcome=ExampleOutcome.MATCH,
                 files={
                     "app/models.py": "from typing import Annotated\nimport pydantic\nMAX_CALL_LIMIT = 10\nclass CallRequest(pydantic.BaseModel):\n"
-                    "    call_limit: Annotated[int, pydantic.Field(ge=1, le=MAX_CALL_LIMIT)] | None = None\n"
+                    "    call_limit: Annotated[int, pydantic.Field(gt=0, le=MAX_CALL_LIMIT)] | None = None\n"
                 },
                 focus_path="app/models.py",
                 expected_count=1,
@@ -323,8 +332,10 @@ class PreferTypedSettingsField(ProjectRule):
                 facts = AnnotationOrigins(context)
             findings.extend(_settings_fields(resolved, context, contracts, facts, self.code))
         if "Annotated" in context.source:
-            findings.extend(_alias_bounds(context.tree, contracts, facts or AnnotationOrigins(context), self.code))
-        return findings
+            if facts is None:
+                facts = AnnotationOrigins(context)
+            findings.extend(_alias_bounds(context.tree, contracts, facts, self.code))
+        return findings if facts is None else _preserve_import_uses(findings, facts)
 
 
 def _alias_bounds(
@@ -531,10 +542,77 @@ def _lower_bound_type(keyword: ast.keyword, suffix: str) -> str | None:
 
 
 def _bound_fix(owner: ast.stmt, bound: _ManualBound, facts: AnnotationOrigins) -> tuple[Fix, ...]:
+    context = facts.context
+    if _numeric_literal(bound.keyword.value) != 0 or any(
+        item.expression is not bound.call for item in bound.scalar.metadata
+    ):
+        return ()
+    if isinstance(owner, ast.AnnAssign) and any(call is not bound.call for call in _field_calls(owner, facts, context)):
+        return ()
+    if (
+        isinstance(owner, ast.AnnAssign)
+        and owner.value is bound.call
+        and len(bound.call.keywords) == 1
+        and not bound.call.args
+        and not _plain_field_default(owner.annotation, bound.call, context.source_lines)
+    ):
+        return ()
     if (name := _importable_type(bound.preferred, owner, facts)) is None:
         return ()
     rewrite = ConstraintRewrite(bound.scalar.node, bound.keyword, bound.call)
-    return constraint_fix(rewrite, name, owner, facts.context, f"Use {bound.preferred}")
+    fixes = constraint_fix(rewrite, name, owner, context, f"Use {bound.preferred}")
+    comments: frozenset[int] = comment_line_numbers(context.source) if fixes else frozenset()
+    if any(comments.intersection(range(edit.start_line, edit.end_line + 1)) for fix in fixes for edit in fix.edits):
+        return ()
+    return fixes
+
+
+def _plain_field_default(annotation: ast.expr, call: ast.Call, lines: list[str]) -> bool:
+    if annotation.end_lineno != call.lineno or annotation.end_col_offset is None:
+        return False
+    return lines[call.lineno - 1].encode("utf-8")[annotation.end_col_offset : call.col_offset].strip() == b"="
+
+
+def _preserve_import_uses(findings: list[Diagnostic], facts: AnnotationOrigins) -> list[Diagnostic]:
+    edits_by_line = _fix_edits_by_line(findings)
+    if not edits_by_line:
+        return findings
+
+    retained_imports: set[ast.alias] = set()
+    first_removed_use: dict[ast.alias, set[int]] = {}
+    for node in facts.context.nodes(ast.Name):
+        if not isinstance(node.ctx, ast.Load) or not isinstance(binding := facts.binding(node.id, node), ast.alias):
+            continue
+        removals = _fixes_removing_load(node, edits_by_line.get(node.lineno, ()))
+        if removals:
+            first_removed_use.setdefault(binding, removals)
+        else:
+            retained_imports.add(binding)
+    blocked = {
+        index for binding, indices in first_removed_use.items() if binding not in retained_imports for index in indices
+    }
+    return [replace(finding, fixes=()) if index in blocked else finding for index, finding in enumerate(findings)]
+
+
+def _fix_edits_by_line(findings: list[Diagnostic]) -> dict[int, list[_FindingEdit]]:
+    edits_by_line: dict[int, list[_FindingEdit]] = defaultdict(list)
+    for index, finding in enumerate(findings):
+        for fix in finding.fixes:
+            for edit in fix.edits:
+                entry = _FindingEdit(index, edit)
+                for line in range(edit.start_line, edit.end_line + 1):
+                    edits_by_line[line].append(entry)
+    return edits_by_line
+
+
+def _fixes_removing_load(node: ast.Name, edits: Sequence[_FindingEdit]) -> set[int]:
+    position = (node.lineno, node.col_offset + 1)
+    return {
+        entry.finding_position
+        for entry in edits
+        if (entry.edit.start_line, entry.edit.start_col) <= position < (entry.edit.end_line, entry.edit.end_col)
+        and entry.edit.replacement.partition(".")[0] != node.id
+    }
 
 
 def _importable_type(preferred: str, owner: ast.stmt, facts: AnnotationOrigins) -> str | None:

@@ -73,7 +73,8 @@ class PreferWalrusAwaitedNoneGuard(Rule):
         category=RuleCategory.STYLE,
         autofix=AutofixPolicy.SAFE,
         limitations=(
-            "Safe fixes reuse the proven assignment/guard candidate and preserve the original condition, lookup expression, body, sentinel and any trailing comment on the guard line.",
+            "Safe fixes preserve the original condition, lookup expression, body and sentinel. The assignment and guard header must both be free of comments so a coverage pragma or other directive cannot change which code it applies to.",
+            "The fix keeps the assignment when its removal would leave a single nested if and neither if has an alternate branch, which Ruff flags as SIM102.",
             "One-line awaited calls followed immediately by an exact `is None` or `is not None` guard ending in return or raise are checked. Synchronous calls, including calls through a subscripted dispatch table, are checked for the `is None` form; SARJ589 owns their `is not None` form and SARJ081 owns regex matches. Falsy guards such as `if not value:` are excluded because they conflate empty with missing.",
             "Statements before the terminal operation must be simple assignments or expression statements such as a log call; compound control flow is excluded.",
             "An `is None` guard requires a later use on the surviving path and must not use or rebind the name inside the guard; an `is not None` guard must consume the binding inside the terminal branch and leave no later use before rebinding.",

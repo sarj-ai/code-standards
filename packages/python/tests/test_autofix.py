@@ -138,7 +138,7 @@ _CASES = (
         "stepdown",
         "app/service.py",
         "def _parse(value):\n    return value\n\ndef render(value):\n    return _parse(value)\n",
-        "\ndef render(value):\n    return _parse(value)\n\ndef _parse(value):\n    return value\n\n",
+        "def render(value):\n    return _parse(value)\n\n\ndef _parse(value):\n    return value\n",
     ),
     _Case("no-unused-value-marker", "app/service.py", "def empty():\n    _ = 1\n", "def empty():\n    pass\n"),
     _Case(

@@ -3,18 +3,15 @@ from __future__ import annotations
 import ast
 from typing import TYPE_CHECKING, final, override
 
-from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     ExampleOutcome,
-    Fix,
     Rule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
     Severity,
-    TextEdit,
 )
 from sarj_python_lint.rules._imports import TYPING_SOURCES
 
@@ -30,20 +27,10 @@ _BAD = (
     "    async def open(self) -> None:\n        raise NotImplementedError\n\n"
     "    def stats(self) -> dict[str, int]: ...\n"
 )
-_FIXED = (
-    "from typing import Protocol\n\n\nclass ConnectionPool(Protocol):\n"
-    "    async def open(self) -> None:\n        ...\n\n"
-    "    def stats(self) -> dict[str, int]: ...\n"
-)
 _ALL_RAISING = (
     "from typing import Protocol\n\n\nclass ConnectionPool(Protocol):\n"
     "    async def open(self) -> None:\n        raise NotImplementedError\n\n"
     "    async def close(self) -> None:\n        raise NotImplementedError\n"
-)
-_ALL_RAISING_FIXED = (
-    "from typing import Protocol\n\n\nclass ConnectionPool(Protocol):\n"
-    "    async def open(self) -> None:\n        ...\n\n"
-    "    async def close(self) -> None:\n        ...\n"
 )
 _ABC = (
     "from abc import ABC, abstractmethod\n\n\nclass ConnectionPool(ABC):\n"
@@ -60,17 +47,16 @@ class NoRaisingProtocolMethod(Rule):
         default_level=Severity.ERROR,
         summary="Give Protocol methods an ellipsis body instead of raising NotImplementedError.",
         rationale=(
-            "A Protocol is a structural type: implementations satisfy it by shape and never inherit its bodies. "
-            "A raising body makes the type look like an inheritable base class, and a subclass that forgets a method "
-            "fails at call time instead of at instantiation."
+            "Implementations can satisfy a Protocol by shape. Explicit subclasses can inherit its method bodies, "
+            "so a raising body can defer an incomplete implementation's failure until call time."
         ),
         remediation=(
-            "Use `...` as the body when the type is structural. When implementations are meant to inherit, "
+            "Check explicit subclasses before replacing a raising body with `...`. When implementations are meant to inherit, "
             "make it an ABC whose methods are decorated with abc.abstractmethod, which is the preferred form when "
             "every method is unimplemented."
         ),
         category=RuleCategory.ARCHITECTURE,
-        autofix=AutofixPolicy.SAFE,
+        autofix=AutofixPolicy.NONE,
         limitations=(
             (
                 "Checks methods defined directly in a class with typing.Protocol among its bases whose body, after an "
@@ -78,9 +64,8 @@ class NoRaisingProtocolMethod(Rule):
                 "arguments."
             ),
             (
-                "The fix replaces the raise with `...` and keeps the docstring. A subclass that inherits the Protocol "
-                "explicitly and calls the method without overriding it would then receive None; type checkers report "
-                "such a subclass as abstract on instantiation."
+                "Review each finding manually. Explicit subclasses, including those defined in other files, can "
+                "inherit the raising body. Replacing it with `...` makes inherited calls return None."
             ),
             (
                 "The rule does not convert a Protocol into an ABC: whether implementations should inherit is a design "
@@ -94,7 +79,6 @@ class NoRaisingProtocolMethod(Rule):
                 files={_PATH: _BAD},
                 focus_path=_PATH,
                 expected_count=1,
-                fixed_files={_PATH: _FIXED},
                 public=True,
             ),
             "all-methods-raise": RuleExample(
@@ -103,7 +87,6 @@ class NoRaisingProtocolMethod(Rule):
                 files={_PATH: _ALL_RAISING},
                 focus_path=_PATH,
                 expected_count=2,
-                fixed_files={_PATH: _ALL_RAISING_FIXED},
                 public=False,
             ),
             "abstract-base-class": RuleExample(
@@ -125,7 +108,6 @@ class NoRaisingProtocolMethod(Rule):
         imports = context.imports
         if not imports.builtin_is_unshadowed("NotImplementedError"):
             return []
-        digest = python_source_hash(context.source)
         return [
             Diagnostic(
                 path=context.path,
@@ -134,7 +116,6 @@ class NoRaisingProtocolMethod(Rule):
                 code=self.code,
                 severity=Severity.ERROR,
                 message=f"Protocol method `{node.name}.{method.name}` raises NotImplementedError; {advice}.",
-                fixes=_fixes(statement, digest),
             )
             for node in context.nodes(ast.ClassDef)
             if any(_is_protocol(base, imports) for base in node.bases)
@@ -176,12 +157,3 @@ def _raising_statement(method: ast.FunctionDef | ast.AsyncFunctionDef) -> ast.Ra
             return statement
         case _:
             return None
-
-
-def _fixes(statement: ast.Raise, digest: str) -> tuple[Fix, ...]:
-    if statement.end_lineno is None or statement.end_col_offset is None:
-        return ()
-    edit = TextEdit(
-        statement.lineno, statement.col_offset + 1, statement.end_lineno, statement.end_col_offset + 1, "..."
-    )
-    return (Fix("Replace the raise with `...`", AutofixPolicy.SAFE, digest, (edit,)),)

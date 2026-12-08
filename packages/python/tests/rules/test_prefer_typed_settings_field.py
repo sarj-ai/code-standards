@@ -7,6 +7,7 @@ from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._fixes import apply_fixes
+from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.prefer_typed_settings_field import PreferTypedSettingsField
 
@@ -527,23 +528,28 @@ def test_imported_bounded_alias_is_resolved(tmp_path: Path) -> None:
     [
         (
             "from typing import Annotated\nimport pydantic",
-            "call_limit: Annotated[int, pydantic.Field(ge=1, le=MAX_CALL_LIMIT)] | None = None",
+            "call_limit: Annotated[int, pydantic.Field(gt=0, le=MAX_CALL_LIMIT)] | None = None",
             "call_limit: Annotated[pydantic.PositiveInt, pydantic.Field(le=MAX_CALL_LIMIT)] | None = None",
         ),
         (
             "from pydantic import BaseModel, Field, PositiveInt",
-            "page: int = Field(default=1, ge=1)",
+            "page: int = Field(default=1, gt=0)",
             "page: PositiveInt = Field(default=1)",
         ),
         (
             "from pydantic import BaseModel, Field, NonNegativeInt",
-            "size: int = Field(ge=0)",
-            "size: NonNegativeInt",
+            "size: int = Field(ge=0)\n    label: str = Field(description='label')",
+            "size: NonNegativeInt\n    label: str = Field(description='label')",
         ),
         (
             "from typing import Annotated\nfrom pydantic import BaseModel, Field, PositiveFloat",
-            "weight: Annotated[float, Field(gt=0)]",
-            "weight: PositiveFloat",
+            "weight: Annotated[float, Field(gt=0)]\n    label: Annotated[str, Field(description='label')]",
+            "weight: PositiveFloat\n    label: Annotated[str, Field(description='label')]",
+        ),
+        (
+            "from pydantic import Field, NonNegativeFloat",
+            "weight: float = Field(ge=0, description='weight')",
+            "weight: NonNegativeFloat = Field(description='weight')",
         ),
         (
             "from pydantic import BaseModel, Field, PositiveInt",
@@ -552,14 +558,73 @@ def test_imported_bounded_alias_is_resolved(tmp_path: Path) -> None:
         ),
     ],
 )
-def test_zero_and_one_lower_bounds_autofix_to_standard_types(
+def test_exact_zero_lower_bounds_autofix_to_standard_types(
     rule: PreferTypedSettingsField, imports: str, declaration: str, fixed: str
 ) -> None:
     header = f"{imports}\nimport pydantic\nMAX_CALL_LIMIT = 5\nclass Request(pydantic.BaseModel):\n    "
     source = header + declaration + "\n"
-    [diagnostic] = rule.check(Path("app/models.py"), source)
+    path = Path("app/models.py")
+    [diagnostic] = rule.check(path, source)
     assert diagnostic.severity is Severity.ERROR
-    assert apply_fixes(source, diagnostic.fixes) == header + fixed + "\n"
+    repaired = apply_fixes(source, diagnostic.fixes)
+    assert repaired == header + fixed + "\n"
+    assert rule.check(path, repaired) == []
+    assert fix_source(path, repaired, rule_ids=["prefer-typed-settings-field"]) == repaired
+
+
+@pytest.mark.parametrize(
+    "declaration",
+    [
+        "page: int = pydantic.Field(default=1, ge=1)",
+        "page: Annotated[int, pydantic.Field(ge=1, le=10)] | None = None",
+        "page: Annotated[int, pydantic.Field(gt=0)]",
+        "page: int = Field(ge=0)",
+        "page: int = pydantic.Field(ge=0)  # pragma: no cover",
+        "page: Annotated[int, pydantic.AfterValidator(abs), pydantic.Field(gt=0)]",
+        "page: Annotated[int, pydantic.Field(gt=0, le=10)] = pydantic.Field(gt=3)",
+        "page: int = (pydantic.Field(ge=0))",
+    ],
+    ids=[
+        "inclusive-bound",
+        "optional-inclusive-bound",
+        "last-annotated-use",
+        "last-field-use",
+        "directive",
+        "validator-order",
+        "multiple-field-calls",
+        "parenthesized-default",
+    ],
+)
+def test_reported_bound_has_no_rewrite(rule: PreferTypedSettingsField, declaration: str) -> None:
+    source = (
+        "from typing import Annotated\n"
+        "import pydantic\n"
+        "from pydantic import Field\n"
+        "class Request(pydantic.BaseModel):\n"
+        f"    {declaration}\n"
+    )
+    path = Path("app/models.py")
+    [diagnostic] = rule.check(path, source)
+    assert (diagnostic.severity, diagnostic.fixes) == (Severity.ERROR, ())
+    assert fix_source(path, source, rule_ids=["prefer-typed-settings-field"]) == source
+
+
+def test_batch_bound_rewrites_keep_one_annotated_use(rule: PreferTypedSettingsField) -> None:
+    source = (
+        "from typing import Annotated as Metadata\n"
+        "import pydantic\n"
+        "class Request(pydantic.BaseModel):\n"
+        "    page: Metadata[int, pydantic.Field(gt=0)]\n"
+        "    size: Metadata[int, pydantic.Field(ge=0)]\n"
+    )
+    path = Path("app/models.py")
+    first, second = rule.check(path, source)
+    assert first.fixes == ()
+    assert second.fixes
+    repaired = fix_source(path, source, rule_ids=["prefer-typed-settings-field"])
+    assert "page: Metadata[int, pydantic.Field(gt=0)]" in repaired
+    assert "size: pydantic.NonNegativeInt" in repaired
+    assert fix_source(path, repaired, rule_ids=["prefer-typed-settings-field"]) == repaired
 
 
 @pytest.mark.parametrize(
@@ -587,9 +652,10 @@ def test_bounds_without_an_importable_type_or_exact_mapping_have_no_fix(
 )
 def test_zero_bound_aliases_autofix_to_standard_types(rule: PreferTypedSettingsField, alias: str, fixed: str) -> None:
     header = "from typing import Annotated, TypeAlias\nimport pydantic\n"
-    [diagnostic] = rule.check(Path("app/types.py"), header + alias + "\n")
+    suffix = "\nLabel = Annotated[str, 'label']\n"
+    [diagnostic] = rule.check(Path("app/types.py"), header + alias + suffix)
     assert (diagnostic.line, diagnostic.severity) == (3, Severity.ERROR)
-    assert apply_fixes(header + alias + "\n", diagnostic.fixes) == header + fixed + "\n"
+    assert apply_fixes(header + alias + suffix, diagnostic.fixes) == header + fixed + suffix
 
 
 @pytest.mark.parametrize(
@@ -662,7 +728,11 @@ def _accepts(model: type[pydantic.BaseModel], payload: dict[str, object]) -> boo
 def test_alias_bound_fix_keeps_validation_and_json_schema(
     tmp_path: Path, rule: PreferTypedSettingsField, alias: str
 ) -> None:
-    source = f"from typing import Annotated\nimport pydantic\n{alias}\nclass Request(pydantic.BaseModel):\n    value: Value\n"
+    source = (
+        f"from typing import Annotated\nimport pydantic\n{alias}\n"
+        "class Request(pydantic.BaseModel):\n    value: Value\n"
+        "    label: Annotated[str, 'label'] = 'display name'\n"
+    )
     [diagnostic] = rule.check(Path("app/types.py"), source)
     repaired = apply_fixes(source, diagnostic.fixes)
     assert repaired != source
@@ -673,3 +743,8 @@ def test_alias_bound_fix_keeps_validation_and_json_schema(
     assert [_accepts(after, {"value": value}) for value in values] == [
         _accepts(before, {"value": value}) for value in values
     ]
+    with pytest.raises(pydantic.ValidationError) as before_error:
+        before.model_validate({"value": -1})
+    with pytest.raises(pydantic.ValidationError) as after_error:
+        after.model_validate({"value": -1})
+    assert after_error.value.errors() == before_error.value.errors()
