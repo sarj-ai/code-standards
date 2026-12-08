@@ -1391,7 +1391,7 @@
       "ruleId": "prefer-self-type-annotation",
       "state": "complete",
       "evidence": "Three independent reviews ran the original 18 focused cases and scanned up to 7,326 local Python files plus a normalized 443-file Pygments, packaging, and pytest corpus. The original matcher produced 42 broad-fleet findings and nine focused-corpus findings, but reproduced invalid Self advice for static methods, generators, __init__, final classes, metaclasses, generic specialization changes, rebound receivers, shadowed or mutated decorators, and deliberate base-class contracts. Post-change validation ran 60 focused cases. The broad fleet produced 38 reviewed warning-level suggestions with zero semantic false positives, one focused repository retained nine valid findings while two peers remained clean, and the popular corpus retained five plausible advisory findings after four final-class findings disappeared. Follow-up 2026-10-12: Thirty substantive promotion passes plus one convergence admission; five independent judge rounds approve the final bounded source scope. 989 expanded Python cases and 35 nominal TypeScript cases pass, with strict types and native lint. The judge independently verified 459 Python cases and four fresh-source typed TypeScript projects. Across the campaign, 128 inspected corpus findings support their policy predicates and manual remedies; API compatibility intent remains unclassified and no semantic TP/FN estimate is claimed. Final corpus, performance, repository and exact-head CI gate state is recorded in packages/python/benchmarks/error-promotion-30-passes.json.",
-      "outcome": "Retained the accurate and compatible prefer-self-type-annotation selector, reclassified SARJ078 as a maintainability warning, and added paired fluent-method and alternate-constructor examples. The matcher now requires an exact enclosing-class annotation and receiver-preserving returns; resolves method decorators and Pydantic constructors by provenance; derives the actual receiver; rejects every owning-scope rebinding family; excludes static methods, generators, __init__, final classes, behavior-changing decorators, deliberate base contracts, generic specializations, metaclasses, and Ruff-owned iterator methods; follows safe metaclass aliases; and abstains after builtin decorator mutation. A structural candidate gate confines the added analysis to relevant files, and the diagnostic presents Self as a reviewed public-contract improvement rather than an automatic correction. Promotion follow-up 2026-10-12: Enable the supported default at ERROR in Python 1.32.0 / TypeScript 16.7.0 / Standards 8.51.0. Only final instance methods on stable undecorated module classes without bases, with a closed canonical final provider and returns equal to the unrebound receiver, block. Other nominal/override promises stay advisory. Broader compatibility cases retain native warnings. No unsafe autofix; preserve intentional contracts with the documented alternative or exact reasoned exception."
+      "outcome": "Promote ten resolved Pydantic after-validators that return their receiver. The tiers cover five direct and five locally inherited validators, with factory warnings retained."
     },
     {
       "task": "rule-audit/python/prefer-set-isdisjoint",
@@ -2399,7 +2399,7 @@
       "ruleId": "prefer-required-constructor-parameters",
       "state": "pending",
       "evidence": "Pinned Oxlint scenarios and a reviewed sample from two fixed consumer snapshots cover the enabled boundary.",
-      "outcome": "Stage at warning and retain the focused controls. Broader recall and field performance remain open."
+      "outcome": "Promote the proven UTC clock default when the class stores and uses it and a resolved production construction omits it. The four-constructor tier scored 4/4."
     },
     {
       "task": "rule-audit/typescript/prefer-required-prerequisite",
@@ -3373,7 +3373,7 @@
       "ruleId": "prefer-pydantic-model-assertion",
       "state": "pending",
       "evidence": "Fifty labeled cases:20 expected advisories and30 valid controls. Consecutive declared model fields, complete model/projection assertions, None guards, plain properties, custom comparison semantics and final-decorated models are covered. The unchanged calibration corpus contains 50 content-pinned files / 639,913 bytes across repository, Pydantic, pytest and private linked-source samples, replayed in fresh processes capped at 250 files. Initial paired measurements against a control with the eight affected rules disabled showed about 17% warm overhead and 2% peak-RSS overhead; prior warm measurements varied 8–26%. These are historical control measurements, not an unchanged shipped-registry comparison. The PR records refreshed complete-base-versus-candidate measurements after cohort integration. Private source, paths and identifying pins remain outside public artifacts. This finite sample does not establish whole-project recall or fleet performance. Field-boundary follow-up adds ClassVar/import-alias,Final,private-attribute,model_config and definition-unit controls. Ordinary public fields remain actionable;typing aliases are traversed with cycle guards. Final annotations are conservatively excluded.",
-      "outcome": "Ship SARJ527 at WARNING without autofix. Prefer a complete expected model or an explicit model_dump(include=...) projection when it preserves the contract. Plain properties omitted by serialization, identity requirements and side effects require separate assertions or review. Advice is restricted to declared data fields;class metadata and private attributes retain their existing contracts."
+      "outcome": "Promote selected Pydantic assertions whose comparison operands have proven string or integer values and ordinary serialization. Four distinct test functions qualify."
     },
     {
       "task": "rule-audit/python/prefer-precise-object-contract",
@@ -4257,7 +4257,7 @@
       "ruleId": "no-enum-literal-comparison",
       "state": "pending",
       "evidence": "Across an 83-file sample from five pinned Python source snapshots, the isolated replay found 11 of 12 labelled positives and left all four labelled near misses unreported. The missed comparison used an inferred local type. Existing enum controls had no overlapping findings. Three paired runs with project indexing in both configurations measured median process times of 13.68 s and 16.52 s before and after adding the rule.",
-      "outcome": "Introduce SARJ612 at WARNING without autofix. Resolve declared enum types and named enum member values before reporting raw comparisons. Leave generated code, custom equality, and opaque SQL-style expressions outside the rule's scope."
+      "outcome": "Promote direct equality and membership comparisons to known StrEnum or IntEnum literals. The four-function tier scored 4/4 and preserves all nine diagnostic identities."
     },
     {
       "task": "rule-audit/python/prefer-secret-field-type",

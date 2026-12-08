@@ -74,6 +74,9 @@ _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("prefer-pytest-dependency-fixtures", "constructed-collaborator"): Severity.WARNING,
     ("prefer-pytest-dependency-fixtures", "unrequested-plugin-collaborator"): Severity.WARNING,
     ("no-validation-error-text-in-log", "logs-error-text"): Severity.WARNING,
+    ("prefer-required-constructor-parameters", "defaulted-choice"): Severity.WARNING,
+    ("prefer-required-constructor-parameters", "nullable-constructed-fallback"): Severity.WARNING,
+    ("prefer-pydantic-model-assertion", "identity-fields"): Severity.WARNING,
 }
 
 _RENAMED_RULES = {

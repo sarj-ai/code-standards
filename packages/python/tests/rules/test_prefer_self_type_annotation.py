@@ -22,9 +22,8 @@ _PUBLIC_EXAMPLES = PreferSelfTypeAnnotation.public_examples()
 
 @pytest.mark.parametrize("example", tuple(_PUBLIC_EXAMPLES.values()), ids=tuple(_PUBLIC_EXAMPLES))
 def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
-    assert (
-        len(PreferSelfTypeAnnotation().check(Path(example.focus_path), example.focus_source)) == example.expected_count
-    )
+    findings = PreferSelfTypeAnnotation().check(Path(example.focus_path), example.focus_source)
+    assert [finding.severity for finding in findings] == [Severity.ERROR] * example.expected_count
 
 
 def test_flags_string_literal_class_return_type() -> None:
@@ -208,14 +207,96 @@ class Model:
 
 def test_flags_pydantic_after_model_validator() -> None:
     source = """
-from pydantic import BaseModel, model_validator
+from typing import ClassVar
+
+from pydantic import BaseModel, ConfigDict, model_validator
 
 class Model(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True)
+
     @model_validator(mode="after")
     def validate_model(self) -> "Model":
         return self
 """
-    assert len(_check(source)) == 1
+    assert [finding.severity for finding in _check(source)] == [Severity.ERROR]
+
+
+@pytest.mark.parametrize(
+    ("base", "signature", "class_member"),
+    [
+        ("Intermediate", "self", ""),
+        ("BaseModel", "self: Model", ""),
+        ("BaseModel", "self, info: ValidationInfo", ""),
+        ("BaseModel", "self", "Self: ClassVar[str] = 'shadowed'"),
+    ],
+)
+def test_keeps_other_after_model_validator_contracts_advisory(base: str, signature: str, class_member: str) -> None:
+    source = f"""
+from typing import ClassVar, Self
+from pydantic import BaseModel, ValidationInfo, model_validator
+
+class Intermediate(BaseModel):
+    pass
+
+class Model({base}):
+    {class_member}
+
+    @model_validator(mode="after")
+    def validate_model({signature}) -> Model:
+        return self
+"""
+    assert [finding.severity for finding in _check(source)] == [Severity.WARNING]
+
+
+_LOCAL_MODEL_BASE = """\
+class _ModelBase(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="forbid", strict=True)
+"""
+
+
+@pytest.mark.parametrize(
+    ("parent", "bases", "member", "following", "level"),
+    [
+        (_LOCAL_MODEL_BASE, "_ModelBase", "", "", Severity.ERROR),
+        ("from external import _ModelBase", "_ModelBase", "", "", Severity.WARNING),
+        ("", "_ModelBase", "", _LOCAL_MODEL_BASE, Severity.WARNING),
+        ("@decorate\n" + _LOCAL_MODEL_BASE, "_ModelBase", "", "", Severity.WARNING),
+        (_LOCAL_MODEL_BASE, "_ModelBase, Mixin", "", "", Severity.WARNING),
+        (_LOCAL_MODEL_BASE + "    def configure(self): return self", "_ModelBase", "", "", Severity.WARNING),
+        (_LOCAL_MODEL_BASE + "_ModelBase = Other", "_ModelBase", "", "", Severity.WARNING),
+        (_LOCAL_MODEL_BASE, "_ModelBase", "", '_ModelBase.model_config["frozen"] = False', Severity.WARNING),
+        (_LOCAL_MODEL_BASE, "_ModelBase", "", "alias = _ModelBase\nalias.configure = replace", Severity.WARNING),
+        (_LOCAL_MODEL_BASE, "_ModelBase", "def model_post_init(self, context): pass", "", Severity.WARNING),
+        (_LOCAL_MODEL_BASE, "_ModelBase", "", "Model.configure = replace", Severity.WARNING),
+        (
+            _LOCAL_MODEL_BASE,
+            "_ModelBase",
+            "",
+            "class Other(Model):\n    def configure(self): return Model()",
+            Severity.WARNING,
+        ),
+    ],
+)
+def test_after_validator_severity_on_one_local_model_base(
+    parent: str, bases: str, member: str, following: str, level: Severity
+) -> None:
+    source = f"""
+from typing import ClassVar
+
+from pydantic import BaseModel, ConfigDict, model_validator
+
+{parent}
+
+class Model({bases}):
+    {member}
+
+    @model_validator(mode="after")
+    def configure(self) -> Model:
+        return self
+
+{following}
+"""
+    assert [finding.severity for finding in _check(source)] == [level]
 
 
 def test_defers_standard_self_returning_dunders_to_ruff() -> None:

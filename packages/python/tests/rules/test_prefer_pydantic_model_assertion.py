@@ -4,6 +4,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.prefer_pydantic_model_assertion import PreferPydanticModelAssertion
 
 
@@ -26,11 +27,11 @@ _ORIGINS = (
     ),
 )
 _ASSERTIONS = (
-    ("equality", "assert result.id == 1\nassert result.name == 'Alice'\n", 1),
-    ("boolean", "assert result.active is True\nassert result.name == 'Alice'\n", 1),
-    ("single", "assert result.id == 1\n", 0),
-    ("message", "assert result.id == 1, 'identifier contract'\nassert result.name == 'Alice'\n", 0),
-    ("effectful-expected", "assert result.id == identifier()\nassert result.name == 'Alice'\n", 0),
+    ("equality", "assert result.id == 1\nassert result.name == 'Alice'\n", (Severity.ERROR,)),
+    ("boolean", "assert result.active is True\nassert result.name == 'Alice'\n", (Severity.WARNING,)),
+    ("single", "assert result.id == 1\n", ()),
+    ("message", "assert result.id == 1, 'identifier contract'\nassert result.name == 'Alice'\n", ()),
+    ("effectful-expected", "assert result.id == identifier()\nassert result.name == 'Alice'\n", ()),
 )
 
 
@@ -54,7 +55,7 @@ def test_model_assertion_contracts(
     setup: str,
     comparison: str,
     body: str,
-    expected: int,
+    expected: tuple[Severity, ...],
 ) -> None:
     source = (
         _MODEL
@@ -63,7 +64,54 @@ def test_model_assertion_contracts(
         + "".join("    " + line + "\n" for line in (setup + body).splitlines())
     )
     findings = rule.check(Path("tests/test_user.py"), source)
-    assert len(findings) == expected
+    assert tuple(finding.severity for finding in findings) == expected
+
+
+@pytest.mark.parametrize(
+    "model_member",
+    [
+        "name: str = pydantic.Field(exclude=True)",
+        "model_config = pydantic.ConfigDict(serialize_by_alias=True)",
+        "@pydantic.field_serializer('name')\ndef serialize_name(self, value):\n    return value.upper()",
+        "@pydantic.field_validator('name', mode='plain')\n@classmethod\ndef validate_name(cls, value):\n    return value",
+    ],
+)
+def test_custom_field_contract_stays_advisory(rule: PreferPydanticModelAssertion, model_member: str) -> None:
+    source = (
+        "import pydantic\n"
+        + _MODEL
+        + "".join(f"    {line}\n" for line in model_member.splitlines())
+        + "def test_user(result: User):\n    assert result.id == 1\n    assert result.name == 'Alice'\n"
+    )
+    findings = rule.check(Path("tests/test_user.py"), source)
+    assert [finding.severity for finding in findings] == [Severity.WARNING]
+
+
+def test_source_proven_newtype_projects_like_its_carrier(rule: PreferPydanticModelAssertion, tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname="newtype-probe"\nversion="0.0.0"\n')
+    types = tmp_path / "identifiers.py"
+    types.write_text("from typing import NewType\nUserId = NewType('UserId', str)\n")
+    model = tmp_path / "models.py"
+    model.write_text(
+        "from identifiers import UserId\n"
+        "from pydantic import BaseModel\n"
+        "class User(BaseModel):\n"
+        "    id: UserId\n"
+        "    name: str | None = None\n"
+    )
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    test = tests / "test_user.py"
+    test.write_text(
+        "from identifiers import UserId\n"
+        "from models import User\n"
+        "EXPECTED_ID = UserId('abc')\n"
+        "def test_user(result: User):\n"
+        "    assert result.id == EXPECTED_ID\n"
+        "    assert result.name == 'Alice'\n"
+    )
+    findings = analyze([rule.id], [types, model, test])
+    assert [(finding.line, finding.col, finding.severity) for finding in findings] == [(5, 5, Severity.ERROR)]
 
 
 @pytest.mark.parametrize(

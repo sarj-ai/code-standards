@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "e0ef2395cd08c2b18f3c173e6caf328f2dda9b3733fc6449003cf4613f0db32c",
-  "cliSha256": "f92ba000d7a2f7eb4b92760a64afb2fd5b27f2e0fd029fe3af3694022923a02b",
+  "catalogSha256": "7099cad84c9881787fe001d1d61e8e3771c49a55debb573ddf30f13b8e2d0928",
+  "cliSha256": "e2bbccb3a3e66ec17d4783df1fd9483a68b5f4be1ab4546394eb44747ebf116b",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -17636,7 +17636,7 @@
           "files": [
             {
               "path": "case.py",
-              "source": "from enum import StrEnum\n\n\nclass Action(StrEnum):\n    BUILD = \"build\"\n\n\ndef is_build(action: Action) -> bool:\n    return action == Action.BUILD\n"
+              "source": "from enum import StrEnum\n\n\nclass CallbackAdjustmentReason(StrEnum):\n    NONE = \"none\"\n    MIN_WAIT = \"min_wait\"\n\n\nclass CallbackCapture:\n    adjustment_reason: CallbackAdjustmentReason\n\n\ndef needs_quarter_hour_check(capture: CallbackCapture) -> bool:\n    return capture.adjustment_reason != CallbackAdjustmentReason.NONE\n"
             }
           ],
           "fixedFiles": [],
@@ -17651,7 +17651,7 @@
           "files": [
             {
               "path": "case.py",
-              "source": "from enum import StrEnum\n\n\nclass Action(StrEnum):\n    BUILD = \"build\"\n\n\ndef is_build(action: Action) -> bool:\n    return action == \"build\"\n"
+              "source": "from enum import StrEnum\n\n\nclass CallbackAdjustmentReason(StrEnum):\n    NONE = \"none\"\n    MIN_WAIT = \"min_wait\"\n\n\nclass CallbackCapture:\n    adjustment_reason: CallbackAdjustmentReason\n\n\ndef needs_quarter_hour_check(capture: CallbackCapture) -> bool:\n    return capture.adjustment_reason != \"none\"\n"
             }
           ],
           "fixedFiles": [],
@@ -26123,6 +26123,21 @@
           "files": [
             {
               "path": "tests/test_user.py",
+              "source": "from pydantic import BaseModel\n\n\nclass User(BaseModel):\n    id: int\n    name: str\n    active: bool\n\n\ndef test_user(result: User):\n    assert result.active is True and result.name == \"Alice\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_user.py",
+          "id": "explicit-identity",
+          "outcome": "accept",
+          "scenarioId": "identity",
+          "title": "One assertion keeps the boolean identity check"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_user.py",
               "source": "from pydantic import BaseModel\n\n\nclass User(BaseModel):\n    id: int\n    name: str\n\n\ndef test_user(result: User):\n    assert result.model_dump(include={\"id\", \"name\"}) == {\"id\": 1, \"name\": \"Alice\"}\n"
             }
           ],
@@ -26132,6 +26147,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "One assertion states the selected field contract"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_user.py",
+              "source": "from pydantic import BaseModel\n\n\nclass User(BaseModel):\n    id: int\n    name: str\n    active: bool\n\n\ndef test_user(result: User):\n    assert result.active is True\n    assert result.name == \"Alice\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_user.py",
+          "id": "identity-fields",
+          "outcome": "reject",
+          "scenarioId": "identity",
+          "title": "An identity comparison keeps the warning severity"
         },
         {
           "expectedCount": 1,
@@ -26620,6 +26650,36 @@
           "title": "Caller explicitly chooses an absent configuration"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/worker.py",
+              "source": "from collections.abc import Callable\nfrom datetime import UTC, datetime\n\n\nclass SimulatedTestWorker:\n    def __init__(self, *, now: Callable[[], datetime]) -> None:\n        self.now = now\n\n    def case_date(self) -> datetime:\n        return self.now()\n\n\nworker = SimulatedTestWorker(now=lambda: datetime.now(UTC))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/worker.py",
+          "id": "explicit-utc-clock",
+          "outcome": "accept",
+          "scenarioId": "utc-clock",
+          "title": "The caller supplies the simulation worker's UTC clock"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/worker.py",
+              "source": "from collections.abc import Callable\nfrom datetime import UTC, datetime\n\n\nclass SimulatedTestWorker:\n    def __init__(\n        self, *, now: Callable[[], datetime] = lambda: datetime.now(UTC)\n    ) -> None:\n        self.now = now\n\n    def case_date(self) -> datetime:\n        return self.now()\n\n\nworker = SimulatedTestWorker()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/worker.py",
+          "id": "implicit-utc-clock",
+          "outcome": "reject",
+          "scenarioId": "utc-clock",
+          "title": "The simulation worker implicitly reads the live UTC clock"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -26889,6 +26949,36 @@
     },
     "python:prefer-self-type-annotation": {
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/results.py",
+              "source": "from pydantic import BaseModel, model_validator\n\n\nclass CheckResult(BaseModel):\n    passed: bool\n    checks: tuple[bool, ...]\n\n    @model_validator(mode=\"after\")\n    def validate_verdict(self) -> CheckResult:\n        if self.passed != all(self.checks):\n            msg = \"The verdict must match its checks\"\n            raise ValueError(msg)\n        return self\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/results.py",
+          "id": "after-validator-class-return",
+          "outcome": "reject",
+          "scenarioId": "after-validator",
+          "title": "An after-validator names the model it validates"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/results.py",
+              "source": "from typing import Self\n\nfrom pydantic import BaseModel, model_validator\n\n\nclass CheckResult(BaseModel):\n    passed: bool\n    checks: tuple[bool, ...]\n\n    @model_validator(mode=\"after\")\n    def validate_verdict(self) -> Self:\n        if self.passed != all(self.checks):\n            msg = \"The verdict must match its checks\"\n            raise ValueError(msg)\n        return self\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/results.py",
+          "id": "after-validator-self-return",
+          "outcome": "accept",
+          "scenarioId": "after-validator",
+          "title": "An after-validator preserves the validated model type"
+        },
         {
           "expectedCount": 1,
           "files": [
