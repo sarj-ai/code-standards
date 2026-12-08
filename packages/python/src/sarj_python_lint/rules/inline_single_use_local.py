@@ -81,6 +81,7 @@ class InlineSingleUseLocal(Rule):
             "Reads inside lambdas, comprehensions, conditional expressions, non-first boolean operands, while tests and compound-statement bodies are excluded because inlining would change how often or whether the value is evaluated.",
             "The matcher excludes calls, awaits, yields, assignment expressions, comprehensions, subscripts and non-callee attribute reads evaluated before the first read. Callable lookup and implicit operations can still affect evaluation order.",
             "Single reads have an inline edit when removing the assignment preserves syntax and comments. Edits that may reorder evaluation, such as moving a call after a method lookup, require manual review.",
+            "The fix keeps the assignment when removing it would create a nested if flagged by Ruff SIM102 or inline a call with a literal string or f-string argument into a raise, which can trigger Ruff EM101 or EM102.",
             "`return name` is owned by Ruff RET504, assertions are excluded because optimized runs remove them, and exception-constructor arguments in `raise` are excluded because Ruff EM101/EM102 require the message variable.",
             "The `:=` form is suggested only when two or three reads sit inside the next statement's top-level call and the first read is a direct argument of that call. Comments between the statements, suppressions, generated files and stubs are respected.",
         ),
@@ -222,6 +223,21 @@ def _fixes(context: PythonFileContext, finding: _Finding, comments: frozenset[in
     if assignment.end_col_offset is None:
         return ()
     if comments.intersection(range(assignment.lineno - 1, read.lineno + 1)) or context.dynamic_namespace:
+        return ()
+    match context.parents.get(assignment):
+        case ast.If(body=[first, ast.If(orelse=[])], orelse=[]) if first is assignment:
+            return ()
+        case _:
+            pass
+    if (
+        isinstance(finding.consumer, ast.Raise)
+        and isinstance(assignment.value, ast.Call)
+        and any(
+            isinstance(argument, ast.JoinedStr)
+            or (isinstance(argument, ast.Constant) and isinstance(argument.value, str))
+            for argument in _call_arguments(assignment.value)
+        )
+    ):
         return ()
     raw = context.source_lines[assignment.lineno - 1].encode()
     if raw[: assignment.col_offset].strip() or raw[assignment.end_col_offset :].strip():

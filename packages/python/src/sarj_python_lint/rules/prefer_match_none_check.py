@@ -61,7 +61,8 @@ class PreferMatchNoneCheck(Rule):
         limitations=(
             "Case order is an error only when the later patterns can be proved disjoint from None. Literal, sequence, mapping, unshadowed builtin, ordinary local class and standard AST node patterns are recognized. Unresolved class or value references, guarded None, overlapping alternatives and observable comparisons are excluded. A final unconditional wildcard or capture keeps its position.",
             "A two-arm match that handles None then accepts the remaining values is a binary presence check. A bare capture or wildcard guarded by a direct identity check against the matched name also proves presence. Preserve any capture that is observed after the match or in its absence branch. Case ordering and capture preservation require manual changes.",
-            "A synchronous lookup under an is-not-None guard is an error when the guard only returns the lookup value, the call uses a bare name or a single attribute on a name with at most two positional name arguments, and the inline guard header fits 100 columns. Other detected lookup guards remain warnings. Both severities retain the safe inline-binding fix.",
+            "A synchronous lookup under an is-not-None guard is an error when the guard only returns the lookup value, the call uses a bare name or a single attribute on a name with at most two positional name arguments, and the inline guard header fits 100 columns. Other detected lookup guards remain warnings. Either severity can have an inline-binding fix.",
+            "The fix keeps separate statements when either line carries a comment or removing the assignment would leave a single nested if and neither if has an alternate branch, which Ruff flags as SIM102.",
             "SARJ432 owns awaited lookups and SARJ081 owns regex lookups. Stubs, generated code and syntax unsupported by the declared Python target are excluded.",
         ),
         examples={

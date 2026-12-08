@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rules.stepdown import (
     Stepdown,
     _walk,  # pyright: ignore[reportPrivateUsage]  # sarj-noqa: SARJ048 — parity test for the rule's inlined AST walker vs ast.walk
@@ -17,6 +18,31 @@ if TYPE_CHECKING:
 
 def _check(source: str, path: str = "svc.py") -> list[Diagnostic]:
     return Stepdown().check(Path(path), source)
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_move_normalizes_all_affected_definition_separators(newline: str) -> None:
+    previous = "def previous():\n    return 0\n"
+    first = "def _first():\n    return 1\n"
+    second = "def _second():\n    return 2\n"
+    caller = "def caller():\n    return _first() + _second()\n"
+    following = "def following():\n    return 3\n"
+    source = f"{previous}\n\n{first}\n\n{second}\n\n{caller}\n\n{following}".replace("\n", newline)
+    expected = f"{previous}\n\n{caller}\n\n{second}\n\n{first}\n\n{following}".replace("\n", newline)
+    path = Path("svc.py")
+
+    assert len(_check(source)) == 2
+    fixed = fix_source(path, source, rule_ids=["stepdown"])
+    assert fixed == expected
+    assert _check(fixed) == []
+    assert fix_source(path, fixed, rule_ids=["stepdown"]) == fixed
+
+
+def test_keeps_stepdown_reported_when_helper_contains_a_coverage_directive() -> None:
+    source = "def _helper():\n    return 1  # pragma: no cover\n\n\ndef caller():\n    return _helper()\n"
+    [finding] = _check(source)
+    assert finding.line == 1
+    assert fix_source(Path("svc.py"), source, rule_ids=["stepdown"]) == source
 
 
 @pytest.mark.parametrize("decorator", ["final", "override", "classmethod", "staticmethod"])

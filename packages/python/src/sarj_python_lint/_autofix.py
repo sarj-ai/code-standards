@@ -78,7 +78,6 @@ def _type_parameter_reference(node: ast.AST, context: PythonFileContext) -> bool
 
 
 _COMMENT_CODES = frozenset({"SARJ016", "SARJ089"})
-_WALRUS_CODES = frozenset({"SARJ081", "SARJ432", "SARJ589"})
 _JWT_POSITIONAL_PREFIX_ARGUMENTS = 3
 _STREAM_MIN_BODY_LENGTH = 3
 _CONSTANT_TRUE_DEPTH_LIMIT = 32
@@ -551,6 +550,20 @@ def _walrus_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
         binding = f"({source.segment(target)} := {source.segment(assignment.value)})"
         return [TextEdit(*statement_span, ""), source.replace(references[0], binding)]
     return []
+
+
+def _none_guard_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
+    if source.comments_between(diagnostic.line, diagnostic.line + 1):
+        return []
+    for assignment in source.context.nodes(ast.Assign):
+        if not _at(assignment, diagnostic):
+            continue
+        match source.context.parents.get(assignment):
+            case ast.If(body=[first, ast.If(orelse=[])], orelse=[]) if first is assignment:
+                return []
+            case _:
+                pass
+    return _walrus_fix(source, diagnostic)
 
 
 def _stream_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
@@ -1368,10 +1381,41 @@ def _stepdown_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
         span = source.full_statement(helper)
         if span is None:
             continue
-        position = source.starts[_last_line(caller)]
-        newline = "\r\n" if "\r\n" in source.text else "\n"
-        return [TextEdit(*span, ""), TextEdit(position, position, newline + source.text[span[0] : span[1]] + newline)]
+        return _stepdown_move(source, helper, caller, span)
     return []
+
+
+def _stepdown_move(
+    source: _Source,
+    helper: ast.FunctionDef | ast.AsyncFunctionDef,
+    caller: ast.FunctionDef | ast.AsyncFunctionDef,
+    span: _Span,
+) -> list[TextEdit]:
+    before_helper = helper.lineno - 1
+    while before_helper and not source.lines[before_helper - 1].strip():
+        before_helper -= 1
+    after_helper = _stepdown_blank_end(source.lines, _last_line(helper))
+    caller_end = _last_line(caller)
+    after_caller = _stepdown_blank_end(source.lines, caller_end)
+    newline = "\r\n" if source.lines[helper.lineno - 1].endswith("\r\n") else "\n"
+    separator = newline * 2
+    caller_ending = "" if source.lines[caller_end - 1].endswith("\n") else newline
+    following_separator = separator if after_caller < len(source.lines) else ""
+    moved = source.text[span.start : span.end]
+    return [
+        TextEdit(source.starts[before_helper], source.starts[after_helper], separator if before_helper else ""),
+        TextEdit(
+            source.starts[caller_end],
+            source.starts[after_caller],
+            caller_ending + separator + moved + following_separator,
+        ),
+    ]
+
+
+def _stepdown_blank_end(lines: list[str], end: int) -> int:
+    while end < len(lines) and not lines[end].strip():
+        end += 1
+    return end
 
 
 def _postponed_module_annotations(tree: ast.Module) -> bool:
@@ -1448,7 +1492,9 @@ _BUILDERS: Final[dict[str, Callable[[_Source, Diagnostic], list[TextEdit]]]] = {
     "SARJ006": _enum_fix,
     "SARJ011": _security_fix,
     **dict.fromkeys(_COMMENT_CODES, _comment_fix),
-    **dict.fromkeys(_WALRUS_CODES, _walrus_fix),
+    "SARJ081": _walrus_fix,
+    "SARJ432": _none_guard_fix,
+    "SARJ589": _none_guard_fix,
     **dict.fromkeys({"SARJ050", "SARJ086", "SARJ087", "SARJ092", "SARJ099", "SARJ420"}, _docstring_fix),
     "SARJ023": _stepdown_fix,
     "SARJ024": _repeated_fix,
@@ -1482,7 +1528,6 @@ _BUILDERS: Final[dict[str, Callable[[_Source, Diagnostic], list[TextEdit]]]] = {
     "SARJ567": _native_fix,
     "SARJ592": _native_fix,
     "SARJ607": _native_fix,
-    "SARJ752": _native_fix,
     "SARJ618": _native_fix,
     "SARJ530": _native_fix,
     "SARJ645": _native_fix,
