@@ -2281,6 +2281,10 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
         assert eslint.read_text(encoding="utf-8") == expected_eslint
         assert (repo / "bootstrap.sh").read_text() == original_native.replace("5.8.0", "5.8.1")
         pull_request_command = next(command for command in runner.commands if command[:3] == ("gh", "pr", "create"))
+        assert (
+            pull_request_command[pull_request_command.index("--title") + 1]
+            == "chore(standards): adopt 5.8.1 [NO-TICKET]"
+        )
         pull_request_body = pull_request_command[pull_request_command.index("--body") + 1]
         _assert_published_scope(repo, base_sha, pull_request_body)
         assert (
