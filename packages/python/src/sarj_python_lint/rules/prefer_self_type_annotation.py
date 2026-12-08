@@ -16,10 +16,12 @@ from sarj_python_lint.rule_base import (
     Severity,
     is_suppressed,
 )
+from sarj_python_lint.rules._annotation_origins import annotation_reference
 from sarj_python_lint.rules._annotation_semantics import scope_bound_names
 from sarj_python_lint.rules._ast_index import walk as walk_ast
-from sarj_python_lint.rules._closed_helpers import plain_class_members, stable_class
+from sarj_python_lint.rules._closed_helpers import dynamic_namespace, plain_class_members, stable_class
 from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit, SymbolRef, imports_outside
+from sarj_python_lint.rules._pydantic_field_contract import MODEL_SOURCES, inert_annotation, model_namespace_hazards
 
 
 if TYPE_CHECKING:
@@ -31,6 +33,11 @@ if TYPE_CHECKING:
 _BUILTINS = frozenset({"builtins"})
 _PYDANTIC_BASE_MODEL_SOURCES = frozenset({"pydantic", "pydantic.main", "pydantic.v1", "pydantic.v1.main"})
 _PYDANTIC_VALIDATOR_SOURCES = frozenset({"pydantic", "pydantic.functional_validators"})
+_PYDANTIC_AFTER_IMPORTS = frozenset(
+    {f"{module}.BaseModel" for module in MODEL_SOURCES}
+    | {f"{module}.model_validator" for module in _PYDANTIC_VALIDATOR_SOURCES}
+)
+_PYDANTIC_CONFIG_SOURCES = frozenset({"pydantic", "pydantic.config"})
 _METACLASS_NEW_CONTRACT_PARAMETER_COUNT = 3
 _TRANSPARENT_DECORATORS = frozenset(
     {
@@ -124,7 +131,8 @@ class PreferSelfTypeAnnotation(Rule):
         autofix=AutofixPolicy.SAFE,
         limitations=(
             "Safe fixes replace only error-level return annotations when Self is already imported unambiguously. Advisory contracts, added imports, shadowed aliases and commented annotations remain review-only.",
-            "Only final instance methods on stable undecorated module classes without bases, with a closed canonical final provider and every return equal to the unrebound receiver, block as errors. Other fluent methods and class constructors remain advisory to preserve valid override and construction contracts.",
+            "Final instance methods on stable undecorated module classes without bases, with a closed canonical final provider and every return equal to the unrebound receiver, block as errors. Other ordinary fluent methods and class constructors remain advisory to preserve valid override and construction contracts.",
+            "Synchronous Pydantic v2 after-validators block on stable direct BaseModel subclasses or through one preceding private base with only a literal frozen ConfigDict. Other bases and validator signatures remain advisory.",
             "Owned class and method mutation, namespace access, and escaped class references retain warning severity.",
             "Class creation must have inert literal members and supported method signatures/decorators; special methods and unknown descriptor values remain advisory.",
             "Standalone files with unknown module identity and non-typing imports retain warnings because self-imported class aliases cannot be resolved safely.",
@@ -161,6 +169,51 @@ class PreferSelfTypeAnnotation(Rule):
                 expected_count=0,
                 public=True,
                 scenario="fluent-method",
+            ),
+            "after-validator-class-return": RuleExample(
+                title="An after-validator names the model it validates",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "app/results.py": (
+                        "from pydantic import BaseModel, model_validator\n\n"
+                        "class CheckResult(BaseModel):\n"
+                        "    passed: bool\n"
+                        "    checks: tuple[bool, ...]\n\n"
+                        '    @model_validator(mode="after")\n'
+                        "    def validate_verdict(self) -> CheckResult:\n"
+                        "        if self.passed != all(self.checks):\n"
+                        '            msg = "The verdict must match its checks"\n'
+                        "            raise ValueError(msg)\n"
+                        "        return self\n"
+                    ),
+                },
+                focus_path="app/results.py",
+                expected_count=1,
+                public=True,
+                scenario="after-validator",
+            ),
+            "after-validator-self-return": RuleExample(
+                title="An after-validator preserves the validated model type",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/results.py": (
+                        "from typing import Self\n\n"
+                        "from pydantic import BaseModel, model_validator\n\n"
+                        "class CheckResult(BaseModel):\n"
+                        "    passed: bool\n"
+                        "    checks: tuple[bool, ...]\n\n"
+                        '    @model_validator(mode="after")\n'
+                        "    def validate_verdict(self) -> Self:\n"
+                        "        if self.passed != all(self.checks):\n"
+                        '            msg = "The verdict must match its checks"\n'
+                        "            raise ValueError(msg)\n"
+                        "        return self\n"
+                    ),
+                },
+                focus_path="app/results.py",
+                expected_count=0,
+                public=True,
+                scenario="after-validator",
             ),
             "concrete-classmethod-return": RuleExample(
                 title="Alternate constructor names its enclosing class",
@@ -287,7 +340,10 @@ class PreferSelfTypeAnnotation(Rule):
                                 "consider `Self` to preserve the receiver's concrete subclass type."
                             ),
                             severity=Severity.ERROR
-                            if _blocking_final_instance(node, method_kind, context, imports, current_class)
+                            if (
+                                _blocking_final_instance(node, method_kind, context, imports, current_class)
+                                or _blocking_after_validator(node, current_class, context)
+                            )
                             else Severity.WARNING,
                         )
                     )
@@ -335,6 +391,128 @@ def _class_is_dynamic(context: PythonFileContext, declaration: ast.ClassDef) -> 
         unit = SourceUnit(context.path, "__self_source__", context.source, context.tree, {})
         project = project.with_unit(unit)
     return project.nominal_membership_is_dynamic(SymbolRef(unit.module or "__self_source__", declaration.name))
+
+
+def _blocking_after_validator(
+    node: ast.FunctionDef | ast.AsyncFunctionDef, declaration: ast.ClassDef, context: PythonFileContext
+) -> bool:
+    if not isinstance(node, ast.FunctionDef) or node.type_params or declaration.type_params:
+        return False
+    match node.args:
+        case ast.arguments(
+            posonlyargs=[],
+            args=[ast.arg(arg="self", annotation=None)],
+            defaults=[],
+            kwonlyargs=[],
+            vararg=None,
+            kwarg=None,
+        ):
+            pass
+        case _:
+            return False
+    match node.decorator_list, declaration.bases:
+        case [ast.Call(args=[], keywords=[ast.keyword(arg="mode", value=ast.Constant(value="after"))]) as decorator], [
+            base
+        ]:
+            pass
+        case _:
+            return False
+
+    imports = context.imports
+    if not _is_after_model_validator(decorator, imports):
+        return False
+    if not imports.resolves(base, sources=MODEL_SOURCES, symbol="BaseModel") and not _stable_local_model_base(
+        base, declaration, context
+    ):
+        return False
+    if not stable_class(context, declaration, context.static_resource_provenance):
+        return False
+    class_names = scope_bound_names(declaration.body)
+    if class_names.intersection({declaration.name, "Self"}):
+        return False
+    if any(
+        name in class_names
+        for name, binding in context.module_imports.bindings.items()
+        if binding.module in {"typing", "typing_extensions"} and binding.symbol == "Self"
+    ):
+        return False
+    return not model_namespace_hazards(
+        context,
+        escape_symbols=_PYDANTIC_AFTER_IMPORTS,
+    )
+
+
+def _stable_local_model_base(base: ast.expr, declaration: ast.ClassDef, context: PythonFileContext) -> bool:
+    if not isinstance(base, ast.Name) or not base.id.startswith("_") or base.id.startswith("__"):
+        return False
+    provenance = context.static_resource_provenance
+    match provenance.runtime_binding(base.id, base):
+        case ast.ClassDef(bases=[native_base], type_params=[]) as parent if parent.lineno < declaration.lineno:
+            pass
+        case _:
+            return False
+    if not stable_class(context, parent, provenance) or not context.imports.resolves(
+        native_base, sources=MODEL_SOURCES, symbol="BaseModel"
+    ):
+        return False
+    if dynamic_namespace(context) or _class_is_dynamic(context, parent):
+        return False
+    for read in provenance.reads.get(parent.name, ()):
+        owner = context.parents.get(read)
+        if not isinstance(owner, ast.ClassDef) or read not in owner.bases:
+            return False
+    return _literal_frozen_model_config(parent, context) and _local_validator_class_is_stable(declaration, context)
+
+
+def _literal_frozen_model_config(parent: ast.ClassDef, context: PythonFileContext) -> bool:
+    match parent.body:
+        case [ast.AnnAssign(target=ast.Name(id="model_config"), annotation=annotation, value=ast.Call() as config)]:
+            if not inert_annotation(annotation, context):
+                return False
+        case [ast.Assign(targets=[ast.Name(id="model_config")], value=ast.Call() as config)]:
+            pass
+        case _:
+            return False
+    if (
+        config.args
+        or not isinstance(config.func, ast.Name)
+        or not context.imports.resolves(config.func, sources=_PYDANTIC_CONFIG_SOURCES, symbol="ConfigDict")
+    ):
+        return False
+    return (
+        any(item.arg == "frozen" for item in config.keywords)
+        and all(_inert_model_option(item) for item in config.keywords)
+        and all(
+            read is config.func or annotation_reference(read, context)
+            for read in context.static_resource_provenance.reads[config.func.id]
+        )
+    )
+
+
+def _inert_model_option(option: ast.keyword) -> bool:
+    match option:
+        case (
+            ast.keyword(arg="frozen", value=ast.Constant(value=True))
+            | ast.keyword(arg="strict", value=ast.Constant(value=bool()))
+            | ast.keyword(arg="extra", value=ast.Constant(value="allow" | "ignore" | "forbid"))
+        ):
+            return True
+        case _:
+            return False
+
+
+def _local_validator_class_is_stable(declaration: ast.ClassDef, context: PythonFileContext) -> bool:
+    provenance = context.static_resource_provenance
+    names = scope_bound_names(declaration.body)
+    if declaration.name in provenance.mutated or any(
+        name.startswith("__") or name in {"model_config", "model_post_init"} for name in names
+    ):
+        return False
+    if (project := context.session.project) is not None:
+        unit = project.unit(context.path)
+        if unit is None or project.may_be_subclassed(unit, declaration.name):
+            return False
+    return all(annotation_reference(read, context) for read in provenance.reads.get(declaration.name, ()))
 
 
 def _method_kind(

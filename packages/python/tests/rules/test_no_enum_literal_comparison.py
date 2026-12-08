@@ -33,26 +33,33 @@ def test_documented_examples() -> None:
 
 
 @pytest.mark.parametrize(
-    ("annotation", "comparison", "enum"),
+    ("annotation", "comparison", "enum", "severity"),
     [
-        ("Action", 'action == "identity"', "Action"),
-        ("Endpoint", 'action != "authorize"', "Endpoint"),
-        ("Action", '"build" == action', "Action"),
-        ("Action", 'action not in {"build", "identity"}', "Action"),
-        ("Action", 'action in ["build"]', "Action"),
-        ("Action", 'action in ("build",)', "Action"),
-        ("ExitCode", "action == -1", "ExitCode"),
-        ('"Action | None"', 'action.value == "build"', "Action"),
-        ("ExitCode", "action.value in (-1, 0)", "ExitCode"),
-        ("str", "action == Action.BUILD.value", "Action"),
-        ("int", "ExitCode.RETRY.value != action", "ExitCode"),
+        ("Action", 'action == "identity"', "Action", Severity.ERROR),
+        ("Endpoint", 'action != "authorize"', "Endpoint", Severity.WARNING),
+        ("Action", '"build" == action', "Action", Severity.ERROR),
+        ("Action", 'action not in {"build", "identity"}', "Action", Severity.ERROR),
+        ("Action", 'action in ["build"]', "Action", Severity.ERROR),
+        ("Action", 'action in ("build",)', "Action", Severity.ERROR),
+        ("ExitCode", "action == -1", "ExitCode", Severity.ERROR),
+        ("Action | None", 'action != "build"', "Action", Severity.ERROR),
+        ('"Action | None"', 'action.value == "build"', "Action", Severity.WARNING),
+        ("Action", 'action.value == "build"', "Action", Severity.ERROR),
+        ("ExitCode", "action.value in (-1, +0)", "ExitCode", Severity.ERROR),
+        ("Action", 'action == "missing"', "Action", Severity.WARNING),
+        ("Action", 'action in ("build", "missing")', "Action", Severity.WARNING),
+        ("Action", 'action in ("build", Endpoint.AUTHORIZE)', "Action", Severity.WARNING),
+        ("Action", "action == 0", "Action", Severity.WARNING),
+        ("Endpoint", "action == Action.BUILD.value", "Action", Severity.WARNING),
+        ("str", "action == Action.BUILD.value", "Action", Severity.WARNING),
+        ("int", "ExitCode.RETRY.value != action", "ExitCode", Severity.WARNING),
     ],
 )
-def test_raw_comparison(annotation: str, comparison: str, enum: str) -> None:
+def test_raw_comparison(annotation: str, comparison: str, enum: str, severity: Severity) -> None:
     source = f"{_ENUMS}\ndef check(action: {annotation}):\n    return {comparison}\n"
     [finding] = NoEnumLiteralComparison().check(_PATH, source)
     assert finding.code == NoEnumLiteralComparison.code
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is severity
     assert f"'{enum}'" in finding.message
 
 
@@ -92,7 +99,37 @@ def test_literals_in_match_arms_and_local_annotation() -> None:
 
 def test_one_finding_per_chained_comparison() -> None:
     source = _ENUMS + '\ndef check(action: Action):\n    return "build" == action == "identity"\n'
-    assert len(NoEnumLiteralComparison().check(_PATH, source)) == 1
+    [finding] = NoEnumLiteralComparison().check(_PATH, source)
+    assert finding.severity is Severity.WARNING
+
+
+def test_computed_member_declaration_stays_advisory() -> None:
+    source = dedent("""\
+        from enum import StrEnum, auto
+
+        class Action(StrEnum):
+            BUILD = "build"
+            TEST = auto()
+
+        def check(action: Action):
+            return action == "build"
+    """)
+    [finding] = NoEnumLiteralComparison().check(_PATH, source)
+    assert finding.severity is Severity.WARNING
+
+
+def test_optional_alias_value_projection_stays_advisory() -> None:
+    source = _ENUMS + dedent("""\
+
+        from typing import Optional
+
+        type MaybeAction = Optional[Action]
+
+        def check(action: MaybeAction):
+            return action.value == "build"
+    """)
+    [finding] = NoEnumLiteralComparison().check(_PATH, source)
+    assert finding.severity is Severity.WARNING
 
 
 def test_project_proves_imported_fields_and_member_values(tmp_path: Path) -> None:
@@ -145,7 +182,7 @@ def test_project_proves_imported_fields_and_member_values(tmp_path: Path) -> Non
     assert [finding.line for finding in findings] == [
         line for line, text in enumerate(source.splitlines(), start=1) if "return " in text
     ]
-    assert all(finding.severity is Severity.WARNING for finding in findings)
+    assert tuple(finding.severity for finding in findings) == (Severity.ERROR, Severity.ERROR, Severity.WARNING)
 
 
 def test_absolute_import_when_the_distribution_is_also_the_package(tmp_path: Path) -> None:

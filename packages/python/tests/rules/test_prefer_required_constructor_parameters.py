@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
 
+from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import AutofixPolicy, Severity, is_suppressed
 from sarj_python_lint.rules.prefer_required_constructor_parameters import PreferRequiredConstructorParameters
 
@@ -735,3 +736,49 @@ def test_repeated_checks_are_stable() -> None:
     source = "class Service:\n    def __init__(self, value=None): ...\n"
     rule = PreferRequiredConstructorParameters()
     assert rule.check(Path("app/service.py"), source) == rule.check(Path("app/service.py"), source)
+
+
+@pytest.mark.parametrize(
+    ("caller", "severity"),
+    [
+        ("Worker()", Severity.ERROR),
+        ("Worker(now=lambda: None)", Severity.WARNING),
+        ("Worker(**options)", Severity.WARNING),
+        ("def make_worker(Worker):\n    return Worker()", Severity.WARNING),
+    ],
+)
+def test_utc_clock_requires_a_resolved_first_party_omission(tmp_path: Path, caller: str, severity: Severity) -> None:
+    (tmp_path / "pyproject.toml").touch()
+    worker = tmp_path / "worker.py"
+    worker.write_text(
+        "from datetime import UTC, datetime\n"
+        "\n"
+        "class SimulatedTestWorker:\n"
+        "    def __init__(self, *, now=lambda: datetime.now(UTC), detail=None):\n"
+        "        self.now = now\n"
+        "\n"
+        "    def case_date(self):\n"
+        "        return self.now()\n",
+        encoding="utf-8",
+    )
+    assembly = tmp_path / "assembly.py"
+    assembly.write_text(f"from worker import SimulatedTestWorker as Worker\n\n{caller}\n", encoding="utf-8")
+
+    findings = analyze(["prefer-required-constructor-parameters"], [worker, assembly], root=tmp_path)
+
+    assert [(finding.path, finding.line, finding.col, finding.severity, finding.message) for finding in findings] == [
+        (
+            worker,
+            4,
+            27,
+            severity,
+            "Constructor parameter `now` has a default; prefer requiring callers to pass their choice explicitly.",
+        ),
+        (
+            worker,
+            4,
+            58,
+            Severity.WARNING,
+            "Constructor parameter `detail` has a default; prefer requiring callers to pass their choice explicitly.",
+        ),
+    ]
