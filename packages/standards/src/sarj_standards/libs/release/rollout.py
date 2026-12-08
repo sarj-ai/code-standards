@@ -3448,6 +3448,7 @@ def _publish_rollout_pull(
         verification_failure=verification_failure,
         required_body_sections=required_body_sections,
     )
+    title = f"{BOT_COMMIT_PREFIX}{version} [NO-TICKET]"
     if pull is None:
         created = runner.run(
             (
@@ -3461,7 +3462,7 @@ def _publish_rollout_pull(
                 "--head",
                 branch,
                 "--title",
-                f"{BOT_COMMIT_PREFIX}{version}",
+                title,
                 "--body",
                 body,
             )
@@ -3478,7 +3479,7 @@ def _publish_rollout_pull(
                 consumer.repository,
                 url,
                 "--title",
-                f"{BOT_COMMIT_PREFIX}{version}",
+                title,
                 "--body",
                 body,
             )

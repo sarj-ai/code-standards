@@ -326,6 +326,7 @@ def test_publisher_can_advance_or_refresh_owned_pr_metadata(previous: str, verif
 
     assert outcome.state is rollout.OutcomeState.PR_OPEN
     edit = next(command for command in runner.commands if command[:3] == ("gh", "pr", "edit"))
+    assert edit[edit.index("--title") + 1] == "chore(standards): adopt 8.2.1 [NO-TICKET]"
     body = edit[edit.index("--body") + 1]
     assert rollout.pr_marker(consumer(), "8.2.1") in body
     assert rollout.desired_marker("8.2.1") in body
