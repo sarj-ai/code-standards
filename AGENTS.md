@@ -28,5 +28,6 @@ whose CI failed, so fix a red main forward.
 For release recovery, never retarget an immutable package tag. If publishable
 files changed after a tagged version, bump the affected package and exact
 sibling pins, then require a separate non-publishable merge with normal
-exact-revision CI before reconciliation publishes. Use the rollout controller
-only after the version is published, and leave consumer approvals intact.
+exact-revision CI before reconciliation publishes. To verify the exact main
+checks, publication, and tags, run `make release-status COMMIT=<reconciliation-squash>`.
+Use the rollout controller after publication and leave consumer approvals intact.
