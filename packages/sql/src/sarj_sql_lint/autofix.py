@@ -12,6 +12,7 @@ from sarj_sql_lint._autofix_index_name import repair_index_name
 from sarj_sql_lint._autofix_literals import literal_edits
 from sarj_sql_lint._postgres import parse_postgres
 from sarj_sql_lint.rule_base import (
+    SQL_WHITESPACE,
     dollar_quoted_spans,
     has_file_comment_match,
     is_generated_migration,
@@ -172,15 +173,24 @@ def _string_gap_covers(edit: TextEdit, gaps: Sequence[re.Match[str]]) -> bool:
 def _empty_comment_edit(
     source: str, masked: str, comment: SourceComment, lines: Sequence[str], offsets: Sequence[int]
 ) -> TextEdit | None:
-    start = offsets[comment.line - 1] + comment.column - 1
+    line_start = offsets[comment.line - 1]
+    start = line_start + comment.column - 1
     if comment.block:
         closing = source.find("*/", start + 2)
         if closing < 0:
             return None
         end = closing + 2
     else:
-        end = offsets[comment.line - 1] + len(lines[comment.line - 1].rstrip("\r\n"))
+        end = line_start + len(lines[comment.line - 1].rstrip("\r\n"))
+        if not source[line_start:start].strip(SQL_WHITESPACE):
+            if _would_fuse_line_endings(source, line_start, end):
+                return None
+            return TextEdit(line_start, end, "")
     return TextEdit(start, end, masked[start:end])
+
+
+def _would_fuse_line_endings(source: str, line_start: int, end: int) -> bool:
+    return source.endswith("\r", 0, line_start) and source.startswith("\n", end)
 
 
 def _parseable(source: str) -> bool:

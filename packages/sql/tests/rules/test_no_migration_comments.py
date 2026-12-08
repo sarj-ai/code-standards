@@ -151,6 +151,19 @@ _FIX_RULE = RuleId("no-migration-comments")
 _COMMENT_FIX_RULES = (RuleId("no-migration-comment-cruft"), _FIX_RULE)
 
 
+def test_empty_comment_fix_preserves_adjacent_directive_and_suppression() -> None:
+    source = "-- migrate:up transaction:false\r\n  --\r\nSELECT 1; -- sarj-noqa: SARJ128\r\n"
+    rule = NoMigrationComments()
+    empty, suppression = rule.check(MIGRATION, source)
+    assert (empty.line, empty.col, empty.code) == (2, 3, "SARJ128")
+
+    fixed = fix_source(MIGRATION, source, rule_ids=[_FIX_RULE])
+
+    assert fixed == "-- migrate:up transaction:false\r\n\r\nSELECT 1; -- sarj-noqa: SARJ128\r\n"
+    assert rule.check(MIGRATION, fixed) == [suppression]
+    assert fix_source(MIGRATION, fixed, rule_ids=[_FIX_RULE]) == fixed
+
+
 @pytest.mark.parametrize("ending", ["\n", "\r\n", "\r"])
 @pytest.mark.parametrize(
     "comments",
