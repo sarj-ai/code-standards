@@ -359,44 +359,6 @@ def _selector_end(parts: tuple[str, ...], *, start: int) -> int:
     return close
 
 
-def _object_members(parts: tuple[str, ...]) -> dict[str, tuple[str, ...]] | None:
-    if parts[:1] != ("{",) or parts[-1:] != ("}",):
-        return None
-    members: dict[str, tuple[str, ...]] = {}
-    index = 1
-    while index < len(parts) - 1:
-        if parts[index] == ",":
-            index += 1
-            continue
-        key = _hcl.literal_string(parts[index]) or parts[index]
-        if index + 1 >= len(parts) - 1 or parts[index + 1] not in {"=", ":"}:
-            return None
-        start = index + 2
-        index = _member_value_end(parts, start=start)
-        if key in members or index == start:
-            return None
-        members[key] = parts[start:index]
-    return members
-
-
-def _member_value_end(parts: tuple[str, ...], *, start: int) -> int:
-    index = start
-    depth = 0
-    conditionals = 0
-    while index < len(parts) - 1:
-        lexeme = parts[index]
-        starts_member = index + 1 < len(parts) - 1 and parts[index + 1] in {"=", ":"}
-        if depth == 0 and not conditionals and (lexeme == "," or starts_member):
-            break
-        if depth == 0 and lexeme == "?":
-            conditionals += 1
-        elif depth == 0 and lexeme == ":" and conditionals:
-            conditionals -= 1
-        depth += (lexeme in {"[", "{", "("}) - (lexeme in {"]", "}", ")"})
-        index += 1
-    return index
-
-
 class _Flow:
     def __init__(
         self, modules: Mapping[str, _Module], external: frozenset[tuple[str, str]], internal: frozenset[str]
@@ -503,7 +465,7 @@ class _Flow:
                 self._expression(" ".join(branch), instance, projection)
             return True
         selected = projection[0] if projection else None
-        members = _object_members(parts) if selected is not None else None
+        members = _hcl.object_members(parts) if selected is not None else None
         if members is not None and selected is not None:
             value = members.get(selected)
             if value is not None:

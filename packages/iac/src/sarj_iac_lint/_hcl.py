@@ -505,6 +505,44 @@ def call_arguments(parts: tuple[str, ...]) -> tuple[tuple[str, ...], ...] | None
     return None
 
 
+def object_members(parts: tuple[str, ...]) -> dict[str, tuple[str, ...]] | None:
+    if parts[:1] != ("{",) or parts[-1:] != ("}",):
+        return None
+    members: dict[str, tuple[str, ...]] = {}
+    index = 1
+    while index < len(parts) - 1:
+        if parts[index] == ",":
+            index += 1
+            continue
+        key = literal_string(parts[index]) or parts[index]
+        if index + 1 >= len(parts) - 1 or parts[index + 1] not in {"=", ":"}:
+            return None
+        start = index + 2
+        index = _member_value_end(parts, start=start)
+        if key in members or index == start:
+            return None
+        members[key] = parts[start:index]
+    return members
+
+
+def _member_value_end(parts: tuple[str, ...], *, start: int) -> int:
+    index = start
+    depth = 0
+    conditionals = 0
+    while index < len(parts) - 1:
+        lexeme = parts[index]
+        starts_member = index + 1 < len(parts) - 1 and parts[index + 1] in {"=", ":"}
+        if depth == 0 and not conditionals and (lexeme == "," or starts_member):
+            break
+        if depth == 0 and lexeme == "?":
+            conditionals += 1
+        elif depth == 0 and lexeme == ":" and conditionals:
+            conditionals -= 1
+        depth += (lexeme in _OPENERS) - (lexeme in _CLOSERS)
+        index += 1
+    return index
+
+
 def literal_token(value: str) -> str | None:
     parts = strip_outer_parentheses(tokens(value.strip().rstrip(",")))
     return parts[0] if len(parts) == 1 else None

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "7099cad84c9881787fe001d1d61e8e3771c49a55debb573ddf30f13b8e2d0928",
-  "cliSha256": "e2bbccb3a3e66ec17d4783df1fd9483a68b5f4be1ab4546394eb44747ebf116b",
+  "catalogSha256": "5e9f94cb13c58cead7e2f1f8e0bd0ef93cafbb82b9bc32e6ec634a1c7f58dbc1",
+  "cliSha256": "add1f0df61a020af20db5a91f6d472351d4d4888a0a18b960e5d3f533094b130",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -874,6 +874,21 @@
           "title": "Code branches on a hard-coded environment label"
         },
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals { durations = { prod = \"3600s\", preview = \"7200s\" } }\nresource \"google_privileged_access_manager_entitlement\" \"operator\" {\n  max_request_duration = lookup(local.durations, var.environment, \"3600s\")\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "literal-deployment-duration-map",
+          "outcome": "reject",
+          "scenarioId": "duration-map",
+          "title": "A fixed environment map chooses an access grant duration"
+        },
+        {
           "expectedCount": 2,
           "files": [
             {
@@ -932,6 +947,21 @@
           "outcome": "reject",
           "scenarioId": "ambiguous-identity",
           "title": "A Google Cloud project ID selects deployment behavior"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"grant_duration\" { type = string }\nresource \"google_privileged_access_manager_entitlement\" \"operator\" {\n  max_request_duration = var.grant_duration\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "typed-grant-duration",
+          "outcome": "accept",
+          "scenarioId": "duration-map",
+          "title": "The stack supplies the grant duration"
         }
       ],
       "optionsSchemaSource": null
