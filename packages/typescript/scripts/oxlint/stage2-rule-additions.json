@@ -6,6 +6,7 @@
     { "name": "effects", "specifier": "@sarj/eslint-plugin/effects", "surveyedVersion": "1.0.2", "note": "the plugin ashStack vendors" }
   ],
   "rules": {
+    "@sarj/prefer-shadcn-composites": { "level": "warn" },
     "@sarj/fakes-in-shared-location": { "level": "error" },
     "@sarj/merge-identical-adjacent-cases": { "level": "error" },
     "@sarj/no-raw-sql-in-tests": { "level": "warn" },

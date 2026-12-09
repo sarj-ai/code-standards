@@ -8,16 +8,14 @@
  * missing parser, fails closed exactly like the original's parse error path.
  */
 
-import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname, isAbsolute, join, parse as parsePath, relative, resolve, sep } from "node:path";
-// esbuild resolves the package `main` (a UMD build with dynamic requires) for Node; bundle the ESM build instead.
-import { parse as parseJsonc, type ParseError } from "jsonc-parser/lib/esm/main.js";
+import { join } from "node:path";
 
 import { defineRule, type ESTree, type Node } from "../types.js";
 import { isErasedExpression, parentOf } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
+
+import { componentModuleCandidates, fileFingerprint, findShadcnProject, isWithin, moduleExports, realpathOrOriginal } from "./_shadcn-project.js";
 
 const NAME = "prefer-shadcn-primitives";
 
@@ -90,34 +88,22 @@ interface CachedProjectPrimitives {
   readonly value: ProjectPrimitives;
 }
 
-const MAX_PROJECT_FILE_BYTES = 1_048_576;
 const PROJECT_PRIMITIVES_CACHE = new Map<string, CachedProjectPrimitives>();
 
 function detectProjectPrimitives(
   filename: string,
   requested: ReadonlySet<PrimitiveCapability>,
 ): ProjectPrimitives {
-  const packageRoot = findPackageRoot(dirname(filename));
-  if (packageRoot === null) return { available: new Set(), uiRoot: null };
-
-  const manifest = readJsonc(join(packageRoot, "components.json"));
-  const alias = stringProperty(manifest, "aliases", "ui");
-  const unresolvedUiRoot = alias === null ? null : resolveAlias(packageRoot, alias);
-  if (unresolvedUiRoot === null) return { available: new Set(), uiRoot: null };
-  const uiRoot = safeContainedDirectory(packageRoot, unresolvedUiRoot);
-  if (uiRoot === null) {
-    return { available: new Set(), uiRoot: null };
-  }
+  const project = findShadcnProject(filename);
+  if (project === null) return { available: new Set(), uiRoot: null };
+  const { packageRoot, uiRoot } = project;
 
   const moduleCandidates = new Map<PrimitiveCapability, readonly string[]>();
   for (const [capability, moduleName] of Object.entries(CAPABILITIES) as Array<
     [PrimitiveCapability, string]
   >) {
     if (!requested.has(capability)) continue;
-    moduleCandidates.set(capability, ["tsx", "ts", "jsx", "js"].flatMap((extension) => [
-      join(uiRoot, `${moduleName}.${extension}`),
-      join(uiRoot, moduleName, `index.${extension}`),
-    ]));
+    moduleCandidates.set(capability, componentModuleCandidates(uiRoot, moduleName));
   }
   const fingerprint = [
     join(packageRoot, "components.json"),
@@ -133,7 +119,7 @@ function detectProjectPrimitives(
   for (const [capability, candidates] of moduleCandidates) {
     if (
       candidates.some(
-        (candidate) => exportsPrimitive(candidate, capability),
+        (candidate) => moduleExports(candidate, capability),
       )
     ) {
       available.add(capability);
@@ -142,158 +128,6 @@ function detectProjectPrimitives(
   const value = { available, uiRoot } as const;
   PROJECT_PRIMITIVES_CACHE.set(cacheKey, { fingerprint, value });
   return value;
-}
-
-function fileFingerprint(path: string): string {
-  try {
-    const stat = lstatSync(path);
-    return stat.isFile() ? `${path}:${stat.size}:${stat.mtimeMs}` : `${path}:excluded`;
-  } catch {
-    return `${path}:missing`;
-  }
-}
-
-function isWithin(root: string, candidate: string): boolean {
-  const path = relative(root, candidate);
-  return path === "" || (!path.startsWith(`..${sep}`) && path !== ".." && !isAbsolute(path));
-}
-
-function safeContainedDirectory(root: string, candidate: string): string | null {
-  try {
-    if (!lstatSync(candidate).isDirectory()) return null;
-    const realRoot = realpathSync(root);
-    const realCandidate = realpathSync(candidate);
-    return isWithin(realRoot, realCandidate) ? realCandidate : null;
-  } catch {
-    return null;
-  }
-}
-
-function findPackageRoot(startDir: string): string | null {
-  let dir = startDir;
-  const filesystemRoot = parsePath(dir).root;
-  for (;;) {
-    if (existsSync(join(dir, "package.json"))) return dir;
-    const parent = dirname(dir);
-    if (dir === filesystemRoot || parent === dir) return null;
-    dir = parent;
-  }
-}
-
-function readJsonc(path: string): unknown {
-  try {
-    const source = readSmallRegularFile(path);
-    if (source === null) return null;
-    const errors: ParseError[] = [];
-    const value: unknown = parseJsonc(source, errors, {
-      allowTrailingComma: true,
-      disallowComments: false,
-    });
-    return errors.length === 0 ? value : null;
-  } catch {
-    return null;
-  }
-}
-
-function readSmallRegularFile(path: string): string | null {
-  try {
-    const stat = lstatSync(path);
-    if (!stat.isFile() || stat.size > MAX_PROJECT_FILE_BYTES) return null;
-    return readFileSync(path, "utf8");
-  } catch {
-    return null;
-  }
-}
-
-function stringProperty(value: unknown, ...keys: string[]): string | null {
-  let current = value;
-  for (const key of keys) {
-    if (typeof current !== "object" || current === null || !(key in current)) return null;
-    current = (current as Record<string, unknown>)[key];
-  }
-  return typeof current === "string" && current.trim() !== "" ? current : null;
-}
-
-function resolveAlias(packageRoot: string, alias: string): string | null {
-  if (isAbsolute(alias)) return null;
-  if (alias.startsWith(".")) return resolve(packageRoot, alias);
-
-  const configPath = ["tsconfig.json", "jsconfig.json"]
-    .map((name) => join(packageRoot, name))
-    .find(existsSync);
-  if (configPath === undefined) return null;
-  const config = readJsonc(configPath);
-  if (typeof config !== "object" || config === null) return null;
-  const compilerOptions = (config as Record<string, unknown>)["compilerOptions"];
-  if (typeof compilerOptions !== "object" || compilerOptions === null) return null;
-  const options = compilerOptions as Record<string, unknown>;
-  const baseUrl = typeof options["baseUrl"] === "string" ? options["baseUrl"] : ".";
-  const paths = options["paths"];
-  if (typeof paths !== "object" || paths === null) return null;
-
-  const matches = matchingAliasTargets(paths as Record<string, unknown>, alias);
-  const [match] = matches;
-  if (matches.length !== 1 || match === undefined) return null;
-  return resolve(packageRoot, baseUrl, match);
-}
-
-interface OxcParseResult {
-  readonly program: ESTree.Program;
-  readonly errors: readonly unknown[];
-}
-type ParseModule = (filename: string, source: string, options: { lang: "tsx"; sourceType: "module" }) => OxcParseResult;
-
-let parseModule: ParseModule | null | undefined;
-
-function exportsPrimitive(path: string, exportName: PrimitiveCapability): boolean {
-  try {
-    const source = readSmallRegularFile(path);
-    if (source === null) return false;
-    const parse = moduleParser();
-    if (parse === null) return false;
-    // typescript-estree's `parse` (jsx: true) throws on any syntax diagnostic.
-    const { program, errors } = parse(path, source, { lang: "tsx", sourceType: "module" });
-    if (errors.length > 0) return false;
-    return program.body.some((statement) => {
-      if (statement.type !== "ExportNamedDeclaration" || statement.exportKind === "type") return false;
-      if (
-        statement.specifiers.some(
-          (specifier) =>
-            specifier.type === "ExportSpecifier" &&
-            specifier.exportKind !== "type" &&
-            specifier.exported.type === "Identifier" &&
-            specifier.exported.name === exportName,
-        )
-      ) {
-        return true;
-      }
-      const declaration = statement.declaration;
-      if (declaration?.type === "VariableDeclaration") {
-        return declaration.declarations.some(
-          (item) => item.id.type === "Identifier" && item.id.name === exportName,
-        );
-      }
-      return (
-        (declaration?.type === "FunctionDeclaration" ||
-          declaration?.type === "ClassDeclaration") &&
-        declaration.id?.name === exportName
-      );
-    });
-  } catch {
-    return false;
-  }
-}
-
-/** `oxc-parser`, loaded once on first use; null when it is not installed. */
-function moduleParser(): ParseModule | null {
-  if (parseModule !== undefined) return parseModule;
-  try {
-    const loaded = createRequire(import.meta.url)("oxc-parser") as { parseSync: ParseModule };
-    parseModule = loaded.parseSync;
-  } catch {
-    parseModule = null;
-  }
-  return parseModule;
 }
 
 function rawElementName(
@@ -539,34 +373,4 @@ function hasHiddenAncestor(node: Node): boolean {
     if (ancestor.type === "JSXElement" && mayHaveBooleanAttribute(ancestor.openingElement, "hidden")) return true;
   }
   return false;
-}
-
-function realpathOrOriginal(path: string): string {
-  try {
-    return realpathSync(path);
-  } catch {
-    return path;
-  }
-}
-
-function matchingAliasTargets(paths: Record<string, unknown>, alias: string): string[] {
-  const matches: string[] = [];
-  for (const [pattern, rawTargets] of Object.entries(paths)) {
-    if (!Array.isArray(rawTargets) || rawTargets.length !== 1) {
-      continue;
-    }
-    const [target] = rawTargets as unknown[];
-    if (typeof target !== "string") continue;
-    const star = pattern.indexOf("*");
-    if (star === -1) {
-      if (pattern === alias) matches.push(target);
-      continue;
-    }
-    const prefix = pattern.slice(0, star);
-    const suffix = pattern.slice(star + 1);
-    if (!alias.startsWith(prefix) || !alias.endsWith(suffix)) continue;
-    const substitution = alias.slice(prefix.length, alias.length - suffix.length);
-    matches.push(target.replaceAll("*", () => substitution));
-  }
-  return matches;
 }

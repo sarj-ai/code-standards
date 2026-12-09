@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "5687b509fa06f9816156a3d0a0a0067b96dbed258534f66208678fede9209ef7",
-  "cliSha256": "6e261dfbd2ca24968214d11747ba22e70b2fe8e156130f9725ac8470781d8ca7",
+  "catalogSha256": "8db7e3ee05c4baa41d43bd512957218f7dcc1513c84663f6c235b11e7372bd0b",
+  "cliSha256": "2c514941e0e71f9d04c791c63ea53fc13985f3ed1653bed10de1b676685b82f7",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -5059,6 +5059,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Use the shared spinner"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/loading-state.tsx",
+              "source": "<Spinner className=\"size-3.5\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/loading-state.tsx",
+          "id": "shared-icon-spinner",
+          "outcome": "accept",
+          "scenarioId": "loading-icon",
+          "title": "Render the shared loading indicator"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/loading-state.tsx",
+              "source": "<Loader2 className=\"size-4 motion-safe:animate-spin\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/loading-state.tsx",
+          "id": "spinning-icon",
+          "outcome": "reject",
+          "scenarioId": "loading-icon",
+          "title": "Use Spinner for a loading icon"
         }
       ],
       "optionsSchemaSource": null
@@ -11825,6 +11855,65 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The client receives prepared language values"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:prefer-shadcn-composites": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "components.json",
+              "source": "{ \"aliases\": { \"ui\": \"./src/components/ui\" } }\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"private\": true }\n"
+            },
+            {
+              "path": "src/components/ui/skeleton.tsx",
+              "source": "export function Skeleton() {\n  return <div className=\"animate-pulse bg-muted\" />;\n}\n"
+            },
+            {
+              "path": "src/loading-state.tsx",
+              "source": "export const Placeholder = () => <div className=\"animate-pulse bg-muted h-8\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/loading-state.tsx",
+          "id": "raw-skeleton",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Use Skeleton for a pulsing placeholder"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "components.json",
+              "source": "{ \"aliases\": { \"ui\": \"./src/components/ui\" } }\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"private\": true }\n"
+            },
+            {
+              "path": "src/components/ui/skeleton.tsx",
+              "source": "export function Skeleton() {\n  return <div className=\"animate-pulse bg-muted\" />;\n}\n"
+            },
+            {
+              "path": "src/loading-state.tsx",
+              "source": "import { Skeleton } from \"./components/ui/skeleton\";\nexport const Placeholder = () => <Skeleton />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/loading-state.tsx",
+          "id": "shared-skeleton",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use the installed Skeleton"
         }
       ],
       "optionsSchemaSource": null

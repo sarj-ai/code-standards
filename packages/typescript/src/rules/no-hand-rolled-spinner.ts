@@ -5,8 +5,9 @@
  * the port covers all of it.
  */
 
-import { defineRule, type ESTree } from "../types.js";
+import { defineRule } from "../types.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { jsxClassName, unconditionalClasses } from "../utils/jsx-class-names.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
 import { tailwindBase, tailwindVariantPrefix } from "../utils/tailwind.js";
 
@@ -64,40 +65,20 @@ function hasSpinnerInVariant(classes: readonly TailwindClass[], variant: string)
     effective.some(isContrastingEdge);
 }
 
-function staticClassName(attribute: ESTree.JSXAttribute): string | null {
-  const value = attribute.value;
-  if (value?.type === "Literal" && typeof value.value === "string") {
-    return value.value;
-  }
-  if (
-    value?.type === "JSXExpressionContainer" &&
-    value.expression.type === "Literal" &&
-    typeof value.expression.value === "string"
-  ) {
-    return value.expression.value;
-  }
-  if (
-    value?.type === "JSXExpressionContainer" &&
-    value.expression.type === "TemplateLiteral" &&
-    value.expression.expressions.length === 0
-  ) {
-    return value.expression.quasis[0]?.value.cooked ?? null;
-  }
-  return null;
-}
-
 export default defineRule({
   meta: {
     type: "suggestion",
     docs: {
       description:
-        "Disallow intrinsic elements styled as Tailwind border-ring spinners outside the design-system implementation.",
+        "Disallow hand-built loading spinners, including border rings and spinning icons, outside the design-system implementation.",
       url: docsUrl(NAME),
     },
     schema: [],
     messages: {
       handRolledSpinner:
         "Use the design-system Spinner component instead of rebuilding a border-ring spinner with utility classes.",
+      spinningElement:
+        "Use the design-system Spinner component instead of spinning an icon or element with `animate-spin`.",
     },
   },
   createOnce(context) {
@@ -113,24 +94,23 @@ export default defineRule({
         return undefined;
       },
       JSXOpeningElement(node) {
-        if (node.name.type !== "JSXIdentifier" || (node.name.name !== "div" && node.name.name !== "span")) return;
-        const classNameAttribute = node.attributes.findLast(
-          (attribute) =>
-            attribute.type === "JSXSpreadAttribute" ||
-            (attribute.type === "JSXAttribute" &&
-            attribute.name.type === "JSXIdentifier" &&
-            attribute.name.name === "className"),
-        );
-        if (classNameAttribute?.type !== "JSXAttribute") return;
-        const className = staticClassName(classNameAttribute);
-        if (className === null) return;
-        const classes = className.split(/\s+/u).filter(Boolean).map((token) => ({
+        const { name } = node;
+        if (name.type === "JSXIdentifier" && name.name === "Spinner" ||
+          name.type === "JSXMemberExpression" && name.property.name === "Spinner") return;
+        const classes = unconditionalClasses(jsxClassName(node)).map((token) => ({
           base: tailwindBase(token),
           variant: tailwindVariantPrefix(token),
         }));
-        const variants = new Set(classes.map((entry) => entry.variant));
-        if ([...variants].some((variant) => hasSpinnerInVariant(classes, variant))) {
-          context.report({ node, messageId: "handRolledSpinner" });
+        if (!classes.some(({ base }) => base === "animate-spin")) return;
+        if (name.type === "JSXIdentifier" && (name.name === "div" || name.name === "span")) {
+          const variants = new Set(classes.map(({ variant }) => variant));
+          if ([...variants].some((variant) => hasSpinnerInVariant(classes, variant))) {
+            context.report({ node, messageId: "handRolledSpinner" });
+            return;
+          }
+        }
+        if (classes.some(({ base, variant }) => base === "animate-spin" && (variant === "" || variant === "motion-safe:"))) {
+          context.report({ node, messageId: "spinningElement" });
         }
       },
     };

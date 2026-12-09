@@ -8,11 +8,8 @@ const COMPONENT = "/repo/src/components/loading-state.tsx";
 
 RULE_TESTER.run("no-hand-rolled-spinner", rule, {
   valid: [
-    {
-      name: "does not combine mutually exclusive Tailwind variant contexts",
-      code: `<div className="size-4 motion-safe:animate-spin motion-safe:rounded-full motion-safe:border-2 motion-reduce:border-t-transparent" />`,
-      filename: COMPONENT,
-    },
+    { name: "Spinner can supply its own animation classes", code: '<UI.Spinner className="animate-spin" />', filename: COMPONENT },
+    { name: "hover animation is not an unconditional spinner", code: '<Cog className="hover:animate-spin" />', filename: COMPONENT },
     { name: "later spread can replace spinner classes", code: '<div className="animate-spin rounded-full border-2 border-t-transparent" {...props} />', filename: COMPONENT },
     { name: "last className wins", code: '<div className="animate-spin rounded-full border-2 border-t-transparent" className="static" />', filename: COMPONENT },
     { name: "accepts the documented shared spinner", code: '<Spinner className="size-4" />', filename: COMPONENT },
@@ -22,33 +19,8 @@ RULE_TESTER.run("no-hand-rolled-spinner", rule, {
       filename: "/repo/src/components/loading-state-2.tsx",
     },
     {
-      name: "accepts a spinning icon",
-      code: `<Loader2 className="size-4 animate-spin" />`,
-      filename: COMPONENT,
-    },
-    {
-      name: "accepts a decorative animated ring",
-      code: `<div className="size-8 animate-spin rounded-full border-2" />`,
-      filename: COMPONENT,
-    },
-    {
       name: "accepts a static bordered circle",
       code: `<span className="size-4 rounded-full border-2 border-t-transparent" />`,
-      filename: COMPONENT,
-    },
-    {
-      name: "accepts directional border width without a contrasting color",
-      code: `<span className="size-4 animate-spin rounded-full border-2 border-t-2" />`,
-      filename: COMPONENT,
-    },
-    {
-      name: "accepts logical and axis border widths",
-      code: `<span className="size-4 animate-spin rounded-full border-[3px] border-s-[2px] border-x-2" />`,
-      filename: COMPONENT,
-    },
-    {
-      name: "accepts an arbitrary length variable as a directional width",
-      code: `<span className="size-4 animate-spin rounded-full border-(length:--ring-width) border-e-(length:--edge-width)" />`,
       filename: COMPONENT,
     },
     {
@@ -78,6 +50,49 @@ RULE_TESTER.run("no-hand-rolled-spinner", rule, {
     },
   ],
   invalid: [
+    {
+      name: "reports spin without combining mutually exclusive border-ring variants",
+      code: `<div className="size-4 motion-safe:animate-spin motion-safe:rounded-full motion-safe:border-2 motion-reduce:border-t-transparent" />`,
+      filename: COMPONENT,
+      errors: [{ messageId: "spinningElement" }],
+    },
+    {
+      name: "reports a spinning icon",
+      code: `<Loader2 className="size-4 animate-spin" />`,
+      filename: COMPONENT,
+      errors: [{ messageId: "spinningElement" }],
+    },
+    {
+      name: "reports a spin without a contrasting edge",
+      code: `<div className="size-8 animate-spin rounded-full border-2" />`,
+      filename: COMPONENT,
+      errors: [{ messageId: "spinningElement" }],
+    },
+    {
+      name: "reports spin despite the lack of a contrasting color",
+      code: `<span className="size-4 animate-spin rounded-full border-2 border-t-2" />`,
+      filename: COMPONENT,
+      errors: [{ messageId: "spinningElement" }],
+    },
+    {
+      name: "reports spin without treating logical and axis widths as colors",
+      code: `<span className="size-4 animate-spin rounded-full border-[3px] border-s-[2px] border-x-2" />`,
+      filename: COMPONENT,
+      errors: [{ messageId: "spinningElement" }],
+    },
+    {
+      name: "reports spin without treating a length variable as a color",
+      code: `<span className="size-4 animate-spin rounded-full border-(length:--ring-width) border-e-(length:--edge-width)" />`,
+      filename: COMPONENT,
+      errors: [{ messageId: "spinningElement" }],
+    },
+
+    {
+      name: "reports unconditional motion-safe spin in a class compositor on a member component",
+      code: '<Icons.Loader className={cn("size-4 motion-safe:animate-spin", className)} />',
+      filename: COMPONENT,
+      errors: [{ messageId: "spinningElement" }],
+    },
     {
       name: "reports a spinner whose animation uses a Tailwind variant",
       code: `<div className="size-4 motion-safe:animate-spin rounded-full border-2 border-t-transparent" />`,
