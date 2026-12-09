@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from typing import Literal
 
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rule_base import DiagnosticSeverity
 
 
 _TYPING = frozenset({"typing", "typing_extensions"})
@@ -286,7 +287,8 @@ class RequirePydanticForMappingShape(Rule):
                 "Reports an error for two or more distinct literal get keys on one stable local mapping assigned "
                 "directly from import-resolved json.load/json.loads with default options or Google OAuth2 ID token "
                 "verification. Every use of the mapping must be a literal get in the same function. "
-                "Other findings are warnings."
+                "In production, fixed literal get fields also report errors when a recursive annotation with only JSON values proves the receiver. "
+                "Schema keyword traversal and other findings remain warnings."
             ),
             "Checks string-key get and subscript reads on open mappings. Plain subscripts require mapping provenance and production code. Probes can also read bare JSON values. A type, value, or truth check or a scalar conversion can identify a field whose key iterates two or more literal names.",
             "Source resolution follows decoded JSON, known Psycopg connection options, stable recursive JSON aliases, unique local assignments, and source-visible helper returns. In production code, receivers can also come from collection elements, mapping values, or single-element unpacking.",
@@ -556,12 +558,33 @@ class RequirePydanticForMappingShape(Rule):
         literal_probes = {
             field for field in sources if (read := MappingRead.of(field)) is not None and _string(read.key)
         }
-        fields = dict.fromkeys(chain(literal_probes, _validated_reads(facts)), _FIELD_MESSAGE)
-        fields.update(_fixed_reads(facts, sources))
-        return _field_diagnostics(fields, facts, self.code)
+        validated = set(_validated_reads(facts))
+        fields = dict.fromkeys(literal_probes | validated, _FIELD_MESSAGE)
+        contracts = _ReturnContracts(facts)
+        fixed = _fixed_reads(facts, sources, contracts)
+        fields.update(fixed)
+        errors = _recursive_receiver_errors(fixed.keys() - validated, contracts, facts)
+        return _field_diagnostics(fields, facts, self.code, errors)
 
 
-def _field_diagnostics(fields: dict[ast.expr, str], facts: MappingShapeFacts, code: str) -> list[Diagnostic]:
+def _recursive_receiver_errors(
+    fields: set[ast.expr], contracts: _ReturnContracts, facts: MappingShapeFacts
+) -> set[ast.expr]:
+    if not contracts.follow_elements or not any(owner.recursive_alias_seen for owner in contracts.owners.values()):
+        return set()
+    recursive = MappingShapeFacts(facts.context, require_recursive_alias=True)
+    recursive_contracts = _ReturnContracts(recursive)
+    return {
+        field
+        for field in fields
+        if (receiver := _get_receiver(field)) is not None
+        and _untyped_receiver(receiver, recursive, recursive_contracts)
+    }
+
+
+def _field_diagnostics(
+    fields: dict[ast.expr, str], facts: MappingShapeFacts, code: str, errors: set[ast.expr]
+) -> list[Diagnostic]:
     context = facts.context
     positions: dict[tuple[int, int], Diagnostic] = {}
     seen_fields: set[tuple[ast.stmt, ast.AST, tuple[str, ...]]] = set()
@@ -582,8 +605,23 @@ def _field_diagnostics(fields: dict[ast.expr, str], facts: MappingShapeFacts, co
                 context.path, *position, code, _DECODED_RECORD_MESSAGE, severity=Severity.ERROR
             )
         else:
-            positions[position] = Diagnostic(context.path, *position, code, message, severity=Severity.WARNING)
+            level = _fixed_field_level(field, message, errors, patterns)
+            previous = positions.get(position)
+            if previous is None or previous.severity is Severity.WARNING:
+                positions[position] = Diagnostic(context.path, *position, code, message, severity=level)
     return list(positions.values())
+
+
+def _fixed_field_level(
+    field: ast.expr, message: str, errors: set[ast.expr], patterns: MappingReadPatterns
+) -> DiagnosticSeverity:
+    if (
+        message == _FIELD_MESSAGE
+        and field in errors
+        and ((read := MappingRead.of(field)) is not None and not patterns.schema_document(read))
+    ):
+        return Severity.ERROR
+    return Severity.WARNING
 
 
 def _excluded_read(field: ast.expr, message: str, facts: MappingShapeFacts, patterns: MappingReadPatterns) -> bool:
@@ -749,9 +787,8 @@ def _field_in_statement(
     return (owner, binding, keys) if isinstance(owner, ast.stmt) else None
 
 
-def _fixed_reads(facts: MappingShapeFacts, probes: set[ast.expr]) -> dict[ast.expr, str]:
+def _fixed_reads(facts: MappingShapeFacts, probes: set[ast.expr], contracts: _ReturnContracts) -> dict[ast.expr, str]:
     context = facts.context
-    contracts = _ReturnContracts(facts)
     explicit = _ReturnContracts(facts, explicit=True)
     findings: dict[ast.expr, str] = {}
     candidates = context.nodes(ast.Call, ast.Subscript) if explicit.follow_elements else context.nodes(ast.Call)
@@ -873,8 +910,10 @@ def _reflective_mapping(node: ast.expr, facts: MappingShapeFacts) -> bool:
 
 
 class MappingShapeFacts(AnnotationOrigins):
-    def __init__(self, context: PythonFileContext) -> None:
+    def __init__(self, context: PythonFileContext, *, require_recursive_alias: bool = False) -> None:
         super().__init__(context)
+        self.require_recursive_alias = require_recursive_alias
+        self.recursive_alias_seen = False
         self.semantics = context.annotation_semantics
         self._annotation_cache: dict[tuple[ast.expr, ast.AST, bool | Literal["explicit"], int], bool] = {}
         self.callbacks = RawMappingCallbacks(context, self.provenance, self.qualified, self.builtin, self.shadowed)
@@ -895,7 +934,8 @@ class MappingShapeFacts(AnnotationOrigins):
             return False
         if isinstance(parsed, ast.Name) and parsed.id in self.semantics.aliases:
             if self.recursive_json_alias(parsed, at):
-                return mapping != "explicit"
+                self.recursive_alias_seen = True
+                return mapping != "explicit" and (not self.require_recursive_alias or self.plain_json_alias(parsed, at))
             return self.alias_annotation(parsed, at, mapping=mapping, depth=depth)
         if isinstance(parsed, ast.BinOp) and isinstance(parsed.op, ast.BitOr):
             return any(
@@ -903,8 +943,12 @@ class MappingShapeFacts(AnnotationOrigins):
             )
         qualified = self.qualified(parsed, at)
         if qualified == "pydantic.JsonValue":
-            return mapping != "explicit"
-        if not mapping and (self.builtin(parsed, "object", at) or qualified in {"typing.Any", "typing_extensions.Any"}):
+            return not self.require_recursive_alias and mapping != "explicit"
+        if (
+            not mapping
+            and not self.require_recursive_alias
+            and (self.builtin(parsed, "object", at) or qualified in {"typing.Any", "typing_extensions.Any"})
+        ):
             return True
         if not isinstance(parsed, ast.Subscript):
             return False
@@ -1320,7 +1364,10 @@ class _ReturnContracts:
                 return None
             from sarj_python_lint._file_context import PythonFileContext  # ruff: ignore[import-outside-top-level] -- source owners are constructed after analysis-session initialization.
 
-            self.owners[path] = MappingShapeFacts(PythonFileContext(path, module.source, facts.context.session))
+            self.owners[path] = MappingShapeFacts(
+                PythonFileContext(path, module.source, facts.context.session),
+                require_recursive_alias=facts.require_recursive_alias,
+            )
         return self.owners[path]
 
 
@@ -1359,9 +1406,13 @@ def _untyped_receiver(
         case ast.Name():
             return _name_receiver(node, facts, contracts, seen)
         case ast.Call(func=func, keywords=keywords) if facts.qualified(func, node) in _JSON_PARSERS:
-            return not any(keyword.arg in {None, "object_hook", "object_pairs_hook", "cls"} for keyword in keywords)
+            return not facts.require_recursive_alias and not any(
+                keyword.arg in {None, "object_hook", "object_pairs_hook", "cls"} for keyword in keywords
+            )
         case ast.Call(func=func) if facts.qualified(func, node) in _OPEN_RECORD_RETURNS:
-            return unshadowed_import_namespace(facts.context.path, "psycopg", facts=facts.context.session.first_party)
+            return not facts.require_recursive_alias and unshadowed_import_namespace(
+                facts.context.path, "psycopg", facts=facts.context.session.first_party
+            )
         case ast.Call(func=ast.Attribute(value=receiver, attr="get")) | ast.Subscript(value=receiver):
             path = seen | {node}
             return _untyped_receiver(receiver, facts, contracts, seen=path) or (
@@ -1525,6 +1576,8 @@ def _collection_type(
 
 
 def _erased_annotation(node: ast.expr, facts: MappingShapeFacts) -> bool:
+    if facts.require_recursive_alias:
+        return False
     resolved = facts.resolve_annotation(node)
     if resolved is None:
         return False

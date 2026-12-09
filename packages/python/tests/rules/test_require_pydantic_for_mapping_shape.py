@@ -737,6 +737,30 @@ def test_open_recursive_json_alias_requires_a_stable_string_keyed_union(
     assert len(_check(source)) == count
 
 
+def test_recursive_alias_promotion_uses_the_receivers_own_contract() -> None:
+    findings = _check("""
+        from pydantic import JsonValue
+
+        type Wire = str | list[Wire] | dict[str, Wire] | None
+
+        def fields(raw: dict[str, Wire], other: dict[str, JsonValue], schema: dict[str, Wire]):
+            return raw.get("name"), other.get("name"), raw["group"], schema.get("properties")
+    """)
+    assert [f.severity for f in findings] == [Severity.ERROR, Severity.WARNING, Severity.WARNING, Severity.WARNING]
+
+
+def test_recursive_union_with_domain_values_stays_advisory() -> None:
+    [finding] = _check("""
+        class RenderedText: ...
+
+        type Value = str | RenderedText | list[Value] | dict[str, Value] | None
+
+        def text(raw: dict[str, Value]):
+            return raw.get("content")
+    """)
+    assert finding.severity is Severity.WARNING
+
+
 def test_nested_decoded_assignment_proves_later_read() -> None:
     findings = _check("""
         import json

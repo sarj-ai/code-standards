@@ -58,6 +58,9 @@ _SCHEMA_KEYS = frozenset(
     }
 )
 _MIN_KEYS = 2
+_SCHEMA_STRUCTURE_KEYS = frozenset(
+    {"$defs", "$ref", "$schema", "additionalProperties", "allOf", "anyOf", "oneOf", "patternProperties", "properties"}
+)
 _COLLECTION_CONSTRUCTORS = ("sorted", "tuple", "list", "set", "frozenset")
 
 
@@ -233,4 +236,4 @@ class MappingReadPatterns:
         if (scope := self._scope(read.receiver)) is None:
             return False
         keys = self.reads.get(scope, set())
-        return len(keys) >= _MIN_KEYS and keys <= _SCHEMA_KEYS
+        return keys <= _SCHEMA_KEYS and (len(keys) >= _MIN_KEYS or not _SCHEMA_STRUCTURE_KEYS.isdisjoint(keys))

@@ -62,7 +62,6 @@ _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("require-pydantic-for-mapping-shape", "imported-parser-contract"): Severity.WARNING,
     ("require-pydantic-for-mapping-shape", "opaque-json-field-shape"): Severity.WARNING,
     ("require-pydantic-for-mapping-shape", "manual-mapping-shape"): Severity.WARNING,
-    ("require-pydantic-for-mapping-shape", "hand-declared-json-alias"): Severity.WARNING,
     ("require-pydantic-for-mapping-shape", "iterated-environment-fields"): Severity.WARNING,
     ("require-pydantic-for-mapping-shape", "iterated-connection-options"): Severity.WARNING,
     ("fastapi-explicit-openapi-contract", "missing-operation-metadata"): Severity.WARNING,
