@@ -1340,3 +1340,65 @@ def test_immediately_called_lambda_establishes_a_sole_caller() -> None:
 
 def test_helper_returning_itself_is_an_escaped_callable() -> None:
     assert _check("def _helper(): return _helper\ndef caller(): return _helper()\n") == []
+
+
+def test_autofix_crosses_only_stationary_suite_comments() -> None:
+    helper = "def _parse(value: str) -> int:\n    return int(value)\n"
+    stationary = (
+        "def status(value: str) -> str:\n"
+        "    if not value:\n"
+        "        # The empty status comes from older producers.\n"
+        '        return "pending"\n'
+        "    return value\n"
+    )
+    caller = (
+        "def render(value: str) -> str:\n"
+        "    # The parser accepts the wire representation.\n"
+        "    return str(_parse(value))\n"
+    )
+    prefix = "from __future__ import annotations\n\n\n"
+    source = f"{prefix}{helper}\n\n{stationary}\n\n{caller}"
+    expected = f"{prefix}{stationary}\n\n{caller}\n\n{helper}"
+
+    assert len(_check(source)) == 1
+    fixed = fix_source(Path("app/x.py"), source, rule_ids=[Stepdown.id])
+    assert fixed == expected
+    assert _check(fixed) == []
+    assert fix_source(Path("app/x.py"), fixed, rule_ids=[Stepdown.id]) == fixed
+
+
+_COMMENTED_STEPDOWN = (
+    "def _parse():\n"
+    '    return "pending"\n'
+    "\n\n"
+    "def render():\n"
+    "    # The empty status comes from older producers.\n"
+    "    return _parse()\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        pytest.param(
+            '    return "pending"', '    # The empty status has a wire value.\n    return "pending"', id="moved-comment"
+        ),
+        pytest.param("def render():", "# Public entry point.\ndef render():", id="module-boundary"),
+        pytest.param("def render():", "def render():  # Public entry point.", id="header-comment"),
+        pytest.param("return _parse()", "return _parse()  # pragma: no cover", id="stationary-directive"),
+        pytest.param("# The empty status comes from older producers.", "# SPDX-License-Identifier: MIT", id="legal"),
+        pytest.param("return _parse()", "return globals(), _parse()", id="namespace-observer"),
+        pytest.param("return _parse()", "return get_frame().f_back, _parse()", id="frame-observer"),
+        pytest.param(
+            '    return "pending"\n\n\n',
+            '    return _fallback()\n\n\ndef _fallback():\n    return "pending"\n\n\n',
+            id="crossed-dependency",
+        ),
+        pytest.param('return "pending"', "return 'pending'", id="token-changing-format"),
+    ],
+)
+def test_stationary_comments_do_not_authorize_unsafe_stepdown(old: str, new: str) -> None:
+    source = _COMMENTED_STEPDOWN.replace(old, new)
+    [finding] = _check(source)
+    assert finding.code == Stepdown.code
+    assert fix_source(Path("app/x.py"), source, rule_ids=[Stepdown.id]) == source

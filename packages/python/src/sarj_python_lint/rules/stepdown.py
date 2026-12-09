@@ -66,7 +66,8 @@ class Stepdown(Rule):
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.SAFE,
         limitations=(
-            "Safe fixes require immutable literal defaults, no decorators/type parameters/comments, and annotations that are absent, literal strings/None, or deferred by an explicit future import or Python 3.14 t-string syntax. Signed numeric constants and deeply immutable tuples are accepted within a small expression budget. Mutable/computed defaults, class members and other header evaluation remain review-only.",
+            "Safe fixes require immutable literal defaults, no decorators or type parameters, and annotations that are absent, literal strings/None, or deferred by an explicit future import or Python 3.14 t-string syntax. Signed numeric constants and deeply immutable tuples are accepted within a small expression budget. Mutable/computed defaults, class members and other header evaluation remain review-only.",
+            "Ordinary indented comments may stay in stationary function suites. Comments in the helper, on definition headers, or at module boundaries block the move, as do directives, legal notices, visible namespace or frame inspection, and dependencies that would cross the moved helper.",
             "The fix normalizes both sides of the move to two blank lines between top-level definitions.",
             "Generated files, tests, `__main__.py`, mutual recursion, and helpers with multiple callers are excluded.",
             "Decorated definitions and dynamic references that cannot prove a sole caller are not reported.",
