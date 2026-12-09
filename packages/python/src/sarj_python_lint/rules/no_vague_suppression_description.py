@@ -80,7 +80,7 @@ class NoVagueSuppressionDescription(Rule):
             "Checks missing descriptions and supported Python suppression descriptions that exactly match a bounded generic phrase. Multiple directives on one line may share its trailing boundary explanation.",
             "Blanket directives, formatter and coverage pragmas, Pylint directives, and whether a suppression is necessary remain outside this rule.",
             "Ordinary scoped directives must be attached to code; recognized Ruff and Flake8 file directives may stand alone.",
-            "A sarj-noqa for SARJ533 whose reason is that the interpreter has no dependencies (bare Python, before dependencies or setup, standard library only) is a warning: an inline script dependency block gives the script Typer. A reason that names the step installing uv after the script runs is accepted.",
+            "A sarj-noqa for SARJ533 whose reason is that the interpreter has no dependencies (bare Python, before dependencies or setup, standard library only) is reported. Declare Typer in an inline script dependency block. A reason that names the step installing uv after the script runs is accepted.",
             "Generated-source markers do not waive this check. Generated/vendor boundaries belong in explicit whole-path exclusions.",
         ),
         examples={
@@ -167,7 +167,7 @@ class NoVagueSuppressionDescription(Rule):
                             col=comment.col,
                             code=self.code,
                             message=_MISSING_RUNTIME_MESSAGE,
-                            severity=Severity.WARNING,
+                            severity=Severity.ERROR,
                             column_encoding=ColumnEncoding.CODEPOINTS,
                         )
                     )

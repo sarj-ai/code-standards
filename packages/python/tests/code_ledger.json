@@ -468,5 +468,8 @@
   "SARJ787": "no-formatted-error-return",
   "SARJ788": "prefer-result-over-caught-builtin-error",
   "SARJ794": "no-keyed-accessor-helper",
-  "SARJ710": "no-singleton-store-call-in-loop"
+  "SARJ710": "no-singleton-store-call-in-loop",
+  "SARJ701": "prefer-email-field-type",
+  "SARJ702": "prefer-digest-field-type",
+  "SARJ703": "no-all-string-record"
 }

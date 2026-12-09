@@ -143,7 +143,7 @@ class PreferResultOverCaughtBuiltinError(ProjectRule):
     id = "prefer-result-over-caught-builtin-error"
     code = "SARJ788"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Return a typed outcome for builtin errors handled by first-party callers.",
         rationale=(
             "When a caller handles a specific builtin error from a first-party function, the function's return "
@@ -217,7 +217,7 @@ class PreferResultOverCaughtBuiltinError(ProjectRule):
                 function.col_offset + 1,
                 self.code,
                 _message(function, matches, messages),
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
             )
             for function, messages in raised.items()
             if function not in evidence.validators

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "179f016f8e1a73ba686434abd1c61c884aaf25fc9c07762df269f980f31e4cc4",
-  "cliSha256": "f514d5621c7d5bd31032a4f4abe45efc8d77ede886037d520a3b7fb9ea36f478",
+  "catalogSha256": "d45f57ab2fa8f757a046200d5847f19b004ae595ce1b68a6eee2854308e79278",
+  "cliSha256": "f4d0d15e0b0620adfa6f5909d74ab173218eae7aca39f3901d07dee112b9e617",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -15717,6 +15717,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-all-string-record": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/matrix.py",
+              "source": "from typing import TypedDict\n\n\nclass DeploymentMatrixEntry(TypedDict):\n    env: str\n    project: str\n    project_number: str\n    workspace: str\n    configuration_ref: str\n    deployment_service_account: str\n    identity_provider: str\n    state_bucket: str\n    state_prefix: str\n    artifacts_bucket: str\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/matrix.py",
+          "id": "bare-matrix-fields",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A deployment matrix erases project and resource domains"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/matrix.py",
+              "source": "from typing import Annotated, Literal, TypedDict\nfrom pydantic import StringConstraints\n\ntype GcpProjectId = Annotated[\n    str, StringConstraints(pattern=r\"^[a-z][a-z0-9-]{4,28}[a-z0-9]$\")\n]\ntype GcpProjectNumber = Annotated[str, StringConstraints(pattern=r\"^[0-9]+$\")]\ntype ServiceAccountEmail = Annotated[\n    str,\n    StringConstraints(\n        pattern=r\"^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\\.iam\\.gserviceaccount\\.com$\"\n    ),\n]\ntype BucketName = Annotated[\n    str, StringConstraints(pattern=r\"^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$\")\n]\n\n\nclass DeploymentMatrixEntry(TypedDict):\n    env: Literal[\"dev\", \"preview\", \"prod\"]\n    project: GcpProjectId\n    project_number: GcpProjectNumber\n    workspace: str\n    configuration_ref: str\n    deployment_service_account: ServiceAccountEmail\n    identity_provider: str\n    state_bucket: BucketName\n    state_prefix: str\n    artifacts_bucket: BucketName\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/matrix.py",
+          "id": "typed-matrix-fields",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The matrix states its known project and resource formats"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-analytical-aggregation-in-postgres-store": {
       "examples": [
         {
@@ -18747,6 +18782,21 @@
     "python:no-generic-json-parser": {
       "examples": [
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "scripts/environment.py",
+              "source": "# /// script\n# dependencies = [\"pydantic>=2\"]\n# ///\nfrom pydantic import BaseModel\n\n\nclass Environment(BaseModel):\n    name: str\n\n\ndef environment_name(source: str) -> str:\n    return Environment.model_validate_json(source).name\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "scripts/environment.py",
+          "id": "declarative-decoder-record",
+          "outcome": "accept",
+          "scenarioId": "decoder-record",
+          "title": "A named model validates the environment's fields"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -18775,6 +18825,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Declare just the field this consumer needs"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "scripts/environment.py",
+              "source": "import json\nfrom collections.abc import Callable\n\n\ntype JsonValue = str | list[JsonValue] | dict[str, JsonValue] | None\ndecode: Callable[[str], JsonValue] = json.loads\n\n\ndef environment_name(source: str) -> str:\n    raw = decode(source)\n    if not isinstance(raw, dict) or not isinstance(name := raw.get(\"name\"), str):\n        raise ValueError(\"Selected environment requires a name\")\n    return name\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "scripts/environment.py",
+          "id": "recursive-decoder-alias",
+          "outcome": "reject",
+          "scenarioId": "decoder-record",
+          "title": "A decoder annotation declares arbitrary JSON without named fields"
         }
       ],
       "optionsSchemaSource": null
@@ -24262,6 +24327,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:prefer-digest-field-type": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/evidence.py",
+              "source": "from typing import TypedDict\n\n\nclass OutcomeEvidence(TypedDict):\n    source_sha: str\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/evidence.py",
+          "id": "bare-source-sha",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Source evidence leaves its Git object ID untyped"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/evidence.py",
+              "source": "from typing import Annotated, TypedDict\nfrom pydantic import StringConstraints\n\ntype SourceCommit = Annotated[str, StringConstraints(pattern=r\"^[0-9a-f]{40}$\")]\n\n\nclass OutcomeEvidence(TypedDict):\n    source_sha: SourceCommit\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/evidence.py",
+          "id": "typed-source-sha",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Source evidence declares its full hexadecimal width"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:prefer-direct-import-module": {
       "examples": [
         {
@@ -24483,6 +24583,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Only the email variant requires an address; pickup preserves its optional address"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-email-field-type": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from pydantic import BaseModel\n\n\nclass OrganizationInvite(BaseModel):\n    email: str\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "bare-email-field",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An invite row leaves the recipient address untyped"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from pydantic import BaseModel, EmailStr\n\n\nclass OrganizationInvite(BaseModel):\n    email: EmailStr\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "typed-email-field",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The model declares its email domain"
         }
       ],
       "optionsSchemaSource": null

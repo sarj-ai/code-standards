@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "provenance": {
-    "bundleVersion": "9.315.0",
+    "bundleVersion": "9.316.0",
     "consumerBaseSha": "245c49b80106a00586a4fb690546ad66dd0833b5",
-    "catalogDigest": "9cb8f0e7ca9d874994e2862130630a35f46161e4cb751d720b387b972585c108"
+    "catalogDigest": "a64e5c065b8299b0942e47d2bef0ffb63d5bd156fd7547da241de5bc2f16e6c3"
   },
   "diagnostics": [
     {
@@ -1778,6 +1778,48 @@
       "count": 1
     },
     {
+      "fingerprint": "c075a3069a2890afc35c67046338602bf54ad145eed02d9c88f5becc76de503d",
+      "source": "sarj-python-lint",
+      "ruleId": "no-all-string-record",
+      "path": "packages/standards/src/sarj_standards/api.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "1bcc39ccca807e14f47421b226d5e03de818c529b6645949d5abdac6e88d7c2b",
+      "source": "sarj-python-lint",
+      "ruleId": "no-all-string-record",
+      "path": "packages/standards/src/sarj_standards/libs/linting/mobile_tools.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "ead5a468b3c78c900b959c741e646a32076e96b9394ba7eb301f6d5236256178",
+      "source": "sarj-python-lint",
+      "ruleId": "no-all-string-record",
+      "path": "packages/standards/src/sarj_standards/libs/linting/prepared_kubernetes.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "0bd016ec0f543bb06ca5330b3148be8ffe01f237957af5d0d70606cb00f6fff9",
+      "source": "sarj-python-lint",
+      "ruleId": "no-all-string-record",
+      "path": "packages/standards/src/sarj_standards/libs/repository/repository.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "851b5fbe91752169e16a7437c4b794313c75a75a7046865a50a6591529c09a62",
+      "source": "sarj-python-lint",
+      "ruleId": "no-all-string-record",
+      "path": "packages/standards/src/sarj_standards/libs/repository/rule_inventory_artifact.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "46786fcabd6a43b2b44b83a68658537223e7156bc6c5c6d6e2ea4e0cd9db2cc8",
+      "source": "sarj-python-lint",
+      "ruleId": "no-all-string-record",
+      "path": "packages/standards/src/sarj_standards/libs/repository/third_party_catalog_artifact.py",
+      "count": 1
+    },
+    {
       "fingerprint": "eff22a84165530b1e5dd597447d9dac0df8aebc5c10307e093c330ef36b7ede3",
       "source": "sarj-python-lint",
       "ruleId": "no-duplicate-type-alias",
@@ -1908,6 +1950,83 @@
       "source": "sarj-python-lint",
       "ruleId": "no-formatted-error-return",
       "path": "packages/standards/src/sarj_standards/libs/diagnostics/serialize.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "36260776bbe8785dfaea244833c962852f3aa456737afcf07c16b6de8b2d0a08",
+      "source": "sarj-python-lint",
+      "ruleId": "no-generic-json-parser",
+      "path": "packages/iac/src/sarj_iac_lint/terraform.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "6abfe4ef3854a1d0e57dc2d1c693be7b9a97880fc6a200981d3089c2b8a0e607",
+      "source": "sarj-python-lint",
+      "ruleId": "no-generic-json-parser",
+      "path": "packages/standards/src/sarj_standards/libs/json_boundary.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "098b80a40b088b91b957aff520577d1b3eb36114985060d01e719d54fe7c02eb",
+      "source": "sarj-python-lint",
+      "ruleId": "no-generic-json-parser",
+      "path": "packages/standards/src/sarj_standards/libs/linting/external.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "9b2da22c2186c6ad3207e3756d34867c7fb8c5c380facb411c0479f39346d932",
+      "source": "sarj-python-lint",
+      "ruleId": "no-generic-json-parser",
+      "path": "packages/standards/src/sarj_standards/libs/linting/native_byte_process.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "8c0544ce084f1407db393536d88694e91e3491d3c5da5d9456c7e0376c4dae88",
+      "source": "sarj-python-lint",
+      "ruleId": "no-generic-json-parser",
+      "path": "packages/standards/src/sarj_standards/libs/linting/text_rules/uncollected_test_file.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "d4f152891d418538946b39b468aabe4c742ae0485abb035312254fe27c3d2f36",
+      "source": "sarj-python-lint",
+      "ruleId": "no-generic-json-parser",
+      "path": "packages/standards/src/sarj_standards/libs/release/test_selection.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "9b07b067ebc90a448e4582ee9a74771f076e5d86beb43d4e8e232ce651ba5e7d",
+      "source": "sarj-python-lint",
+      "ruleId": "no-generic-json-parser",
+      "path": "packages/standards/src/sarj_standards/libs/repository/ruff_freshness.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "3a3564bcf435d72674ed5abdb750b54bdf5294edd54c6c426b49358559d4d3ac",
+      "source": "sarj-python-lint",
+      "ruleId": "no-generic-json-parser",
+      "path": "packages/standards/tests/native_package_fixture.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "d9e2890f9f3feda65272e02b2ae3dc79e8591acc660bf0438adc9cbf61242389",
+      "source": "sarj-python-lint",
+      "ruleId": "no-generic-json-parser",
+      "path": "packages/standards/tests/test_mobile_config_assets.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "9555e50f477a2090b89d448b05e05a089871644d56f6ddd4b4de6ef344b09c40",
+      "source": "sarj-python-lint",
+      "ruleId": "no-generic-json-parser",
+      "path": "packages/standards/tests/test_react_doctor_native.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "8808cb1dd6f4603c149f11a1ba56eb4b54fcf20ac9af0d95bd9aafa451a16bc2",
+      "source": "sarj-python-lint",
+      "ruleId": "no-generic-json-parser",
+      "path": "packages/standards/tests/test_react_doctor_scope.py",
       "count": 1
     },
     {
@@ -4036,6 +4155,62 @@
       "source": "sarj-python-lint",
       "ruleId": "no-value-error-forwarder",
       "path": "packages/standards/src/sarj_standards/libs/linting/native_byte_process.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "163cb2886268f9e41375786d5a622d7f3aafe9c7b757490e537e0388c5a67345",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-digest-field-type",
+      "path": "packages/standards/src/sarj_standards/libs/diagnostics/baseline.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "1b510f0ae2a1530c278fdd8aace3dbdb4bcdd084631ec32137c9e3291fd21b6b",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-digest-field-type",
+      "path": "packages/standards/src/sarj_standards/libs/linting/directive_formatter.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "f0d0bbf09a5fca7790e77686b0f4f00afaa237af48a82f35fa91069dea7af2b5",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-digest-field-type",
+      "path": "packages/standards/src/sarj_standards/libs/linting/mobile_tools.py",
+      "count": 4
+    },
+    {
+      "fingerprint": "47172f4e38e8a0d67c070b9367b0835cac36c4d68a5a2952b4ac505e5f3a4b59",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-digest-field-type",
+      "path": "packages/standards/src/sarj_standards/libs/linting/native_byte_process.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "ed7a6662b6468cd01c9f41961271d56bbe307c5c34b190ffdfe8845c9f772f41",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-digest-field-type",
+      "path": "packages/standards/src/sarj_standards/libs/release/ci_artifacts.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "570a48dacebdeb3ffca63dc9a953a7604e467c92f857769ad33b72754e0a0c32",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-digest-field-type",
+      "path": "packages/standards/src/sarj_standards/libs/release/reviewed_analysis.py",
+      "count": 3
+    },
+    {
+      "fingerprint": "380b4a0361df8361ee28f377e066d443205ea49ea833cc711356aa5097fa4142",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-digest-field-type",
+      "path": "packages/standards/src/sarj_standards/libs/release/rollout.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "260f5ea46613b79fb41c79f8ee24c4cbfb47f5a317485e6c6df1163d9ab2248b",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-digest-field-type",
+      "path": "packages/standards/src/sarj_standards/libs/release/status.py",
       "count": 1
     },
     {

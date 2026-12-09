@@ -1262,7 +1262,7 @@ def test_reports_fixed_implementations_once_at_the_abstract_declaration() -> Non
     [finding] = _check(source)
 
     assert finding.line == 5
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
     assert "`EventWebhooks.record`" in finding.message
     assert "`EventWebhooksImpl.record` returns the fixed record {'event_id'}" in finding.message
 
@@ -1281,7 +1281,7 @@ def test_reports_protocol_declaration_for_same_file_specialization() -> None:
     [finding] = _check(source)
 
     assert finding.line == 3
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
 
 
 @pytest.mark.parametrize(

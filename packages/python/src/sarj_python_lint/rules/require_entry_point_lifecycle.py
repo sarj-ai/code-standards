@@ -51,7 +51,7 @@ class RequireEntryPointLifecycle(Rule):
     id = "require-entry-point-lifecycle"
     code = "SARJ720"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Python entry points declare what runs them, why they stay, or when they retire.",
         rationale="A temporary script can stay in a repository indefinitely when its caller or removal condition is missing.",
         remediation=(
@@ -113,7 +113,7 @@ class RequireEntryPointLifecycle(Rule):
         ):
             return []
         return [
-            Diagnostic(context.path, entry.line, 1, self.code, f"Entry point {issue}. {_REMEDIATION}", Severity.WARNING)
+            Diagnostic(context.path, entry.line, 1, self.code, f"Entry point {issue}. {_REMEDIATION}", Severity.ERROR)
         ]
 
 

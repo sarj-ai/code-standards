@@ -155,9 +155,9 @@ def test_rule_cannot_suppress_its_own_vague_description(tmp_path: Path) -> None:
         "the workflow calls it before install",
     ],
 )
-def test_missing_runtime_reason_for_typed_cli_is_a_warning(reason: str) -> None:
+def test_missing_runtime_reason_for_typed_cli_is_an_error(reason: str) -> None:
     (finding,) = _check(f"arguments = sys.argv[1:]  # sarj-noqa: SARJ533 -- {reason}\n")
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
     assert "uv run --script" in finding.message
     assert finding.fixes == ()
 
@@ -179,7 +179,7 @@ def test_other_reasons_and_other_codes_are_accepted(comment: str) -> None:
 
 def test_missing_runtime_reason_checks_each_listed_code() -> None:
     (finding,) = _check("arguments = sys.argv[1:]  # sarj-noqa: SARJ521, SARJ533 -- Bare CI Python.\n")
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
 
 
 def test_standalone_missing_runtime_comment_is_not_a_suppression() -> None:

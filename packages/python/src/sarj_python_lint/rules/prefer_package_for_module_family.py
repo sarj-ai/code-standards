@@ -48,7 +48,7 @@ class PreferPackageForModuleFamily(ProjectRule):
     id = "prefer-package-for-module-family"
     code = "SARJ722"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Sibling modules that share a name prefix and import each other belong in a package.",
         rationale="Related modules that stay flat in a shared directory have no package boundary for readers and import rules.",
         remediation="Create a package named after the prefix, move the modules into it, drop the prefix and update their imports together.",
@@ -117,7 +117,7 @@ class PreferPackageForModuleFamily(ProjectRule):
             self._indexed_project = project
         if (family := self._families.get(unit.path)) is None:
             return []
-        return [Diagnostic(context.path, 1, 1, self.code, _message(unit.path, family), Severity.WARNING)]
+        return [Diagnostic(context.path, 1, 1, self.code, _message(unit.path, family), Severity.ERROR)]
 
 
 def _index_families(project: ProjectIndexSet, generated: GeneratedPathFacts) -> dict[Path, _Family]:

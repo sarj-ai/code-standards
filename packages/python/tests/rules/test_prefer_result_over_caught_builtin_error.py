@@ -40,7 +40,7 @@ def main(ref: str) -> int:
     )
     (finding,) = analyze([PreferResultOverCaughtBuiltinError.id], [producer, caller])
     assert finding.path == producer
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
     assert "2 distinct rejections" in finding.message
 
 

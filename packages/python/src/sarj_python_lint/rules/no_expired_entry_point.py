@@ -33,7 +33,7 @@ class NoExpiredEntryPoint(Rule):
     id = "no-expired-entry-point"
     code = "SARJ721"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Python entry points are removed when their declared retirement date passes.",
         rationale="A retirement date stops being effective if an expired temporary command can be left in the repository.",
         remediation="Delete the entry point, or review the recorded removal condition and set a new retirement date.",
@@ -85,6 +85,6 @@ class NoExpiredEntryPoint(Rule):
                 1,
                 self.code,
                 f"Entry point expired after {deadline.isoformat()} UTC. Delete it, or review the recorded condition and set a new date.",
-                Severity.WARNING,
+                Severity.ERROR,
             ),
         ]

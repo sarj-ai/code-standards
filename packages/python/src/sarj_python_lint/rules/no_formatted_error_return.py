@@ -94,7 +94,7 @@ class NoFormattedErrorReturn(Rule):
     id = "no-formatted-error-return"
     code = "SARJ787"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Return failure records instead of rendered failure text.",
         rationale=(
             "A formatted failure string discards the values that explain the failure. Callers need those "
@@ -165,7 +165,7 @@ class NoFormattedErrorReturn(Rule):
                 self.code,
                 f"`{function.name}` returns rendered failure text. Return a frozen record with the "
                 "interpolated values and a Literal or enum kind, then format it at the consumer.",
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
             )
             for function, named in candidates.items()
             if _FailureUse.ABSENT not in uses.get(function, ())

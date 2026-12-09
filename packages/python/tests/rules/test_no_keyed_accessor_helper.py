@@ -8,6 +8,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_keyed_accessor_helper import NoKeyedAccessorHelper
 
 
@@ -37,6 +38,7 @@ def test_documented_examples() -> None:
 def test_reports_the_helper_once_and_names_the_fields() -> None:
     [finding] = _check(_ACCESSOR + "\n" + _CALLER)
     assert (finding.code, finding.line) == ("SARJ794", 1)
+    assert finding.severity is Severity.ERROR
     assert "host: NonEmptyStr, user: NonEmptyStr" in finding.message
 
 

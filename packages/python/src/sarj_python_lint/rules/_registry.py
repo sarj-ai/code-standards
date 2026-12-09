@@ -249,6 +249,7 @@ from sarj_python_lint.rules.fastapi_route_declares_security import FastapiRouteD
 from sarj_python_lint.rules.inline_single_use_local import InlineSingleUseLocal
 from sarj_python_lint.rules.merge_converging_adjacent_guards import MergeConvergingAdjacentGuards
 from sarj_python_lint.rules.nan_hidden_by_builtin_min import NanHiddenByBuiltinMin
+from sarj_python_lint.rules.no_all_string_record import NoAllStringRecord
 from sarj_python_lint.rules.no_async_client_in_constructor import NoAsyncClientInConstructor
 from sarj_python_lint.rules.no_call_recording_double import NoCallRecordingDouble
 from sarj_python_lint.rules.no_collaborator_factory_parameter import NoCollaboratorFactoryParameter
@@ -332,9 +333,11 @@ from sarj_python_lint.rules.prefer_bulk_upsert import PreferBulkUpsert
 from sarj_python_lint.rules.prefer_coordinated_state_owner import PreferCoordinatedStateOwner
 from sarj_python_lint.rules.prefer_decimal_money import PreferDecimalMoney
 from sarj_python_lint.rules.prefer_defaultdict import PreferDefaultdict
+from sarj_python_lint.rules.prefer_digest_field_type import PreferDigestFieldType
 from sarj_python_lint.rules.prefer_direct_import_module import PreferDirectImportModule
 from sarj_python_lint.rules.prefer_direct_iteration import PreferDirectIteration
 from sarj_python_lint.rules.prefer_discriminated_model_union import PreferDiscriminatedModelUnion
+from sarj_python_lint.rules.prefer_email_field_type import PreferEmailFieldType
 from sarj_python_lint.rules.prefer_exception_propagation import PreferExceptionPropagation
 from sarj_python_lint.rules.prefer_explicit_class_contract import PreferExplicitClassContract
 from sarj_python_lint.rules.prefer_explicit_value_model_construction import PreferExplicitValueModelConstruction
@@ -400,6 +403,9 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         PreferResultOverCaughtBuiltinError.id: PreferResultOverCaughtBuiltinError,
         NoKeyedAccessorHelper.id: NoKeyedAccessorHelper,
         NoSingletonStoreCallInLoop.id: NoSingletonStoreCallInLoop,
+        NoAllStringRecord.id: NoAllStringRecord,
+        PreferDigestFieldType.id: PreferDigestFieldType,
+        PreferEmailFieldType.id: PreferEmailFieldType,
         NoJsonSchemaExampleValues.id: NoJsonSchemaExampleValues,
         RequireExplicitFrozenSettingsModel.id: RequireExplicitFrozenSettingsModel,
         RequireNoneDefaultInOverrideSettings.id: RequireNoneDefaultInOverrideSettings,

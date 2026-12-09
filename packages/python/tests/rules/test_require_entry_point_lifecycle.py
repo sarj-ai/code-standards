@@ -18,9 +18,9 @@ def test_documented_examples() -> None:
     verify_native_rule(RequireEntryPointLifecycle, analyze)
 
 
-def test_warns_at_module_guard_without_an_autofix() -> None:
+def test_reports_error_at_module_guard_without_an_autofix() -> None:
     [finding] = RequireEntryPointLifecycle().check(Path("seed.py"), "\n\n" + _GUARD)
-    assert (finding.line, finding.code, finding.severity) == (3, "SARJ720", Severity.WARNING)
+    assert (finding.line, finding.code, finding.severity) == (3, "SARJ720", Severity.ERROR)
     assert "has no lifecycle declaration" in finding.message
     documentation = RequireEntryPointLifecycle.documentation
     assert documentation is not None

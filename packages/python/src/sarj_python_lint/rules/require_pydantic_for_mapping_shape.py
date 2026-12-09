@@ -877,7 +877,6 @@ class MappingShapeFacts(AnnotationOrigins):
         super().__init__(context)
         self.semantics = context.annotation_semantics
         self._annotation_cache: dict[tuple[ast.expr, ast.AST, bool | Literal["explicit"], int], bool] = {}
-        self._recursive_json_cache: dict[ast.expr, bool] = {}
         self.callbacks = RawMappingCallbacks(context, self.provenance, self.qualified, self.builtin, self.shadowed)
 
     def annotation(self, node: ast.expr, at: ast.AST, *, mapping: bool | Literal["explicit"], depth: int = 0) -> bool:
@@ -910,46 +909,6 @@ class MappingShapeFacts(AnnotationOrigins):
         if not isinstance(parsed, ast.Subscript):
             return False
         return self.subscription_annotation(parsed, at, mapping=mapping, depth=depth)
-
-    def recursive_json_alias(self, node: ast.Name, at: ast.AST) -> bool:
-        if (value := self.alias_value(node, at)) is None:
-            return False
-        if value not in self._recursive_json_cache:
-            self._recursive_json_cache[value] = self._has_recursive_union(node.id, value)
-        return self._recursive_json_cache[value]
-
-    def _has_recursive_union(self, name: str, value: ast.expr) -> bool:
-        pending = [(value, value)]
-        expanded = {name}
-        union = False
-        recursive = False
-        while pending:
-            expression, at = pending.pop()
-            parsed = self.semantics.parse(expression) if isinstance(expression, ast.Constant) else expression
-            if isinstance(parsed, ast.BinOp) and isinstance(parsed.op, ast.BitOr):
-                union = True
-                pending.extend(((parsed.left, at), (parsed.right, at)))
-            elif isinstance(parsed, ast.Name) and parsed.id in self.semantics.aliases and parsed.id not in expanded:
-                expanded.add(parsed.id)
-                if (inner := self.alias_value(parsed, at)) is not None:
-                    pending.append((inner, inner))
-            elif isinstance(parsed, ast.Subscript):
-                recursive |= self._self_keyed_mapping(parsed, name, at)
-            if union and recursive:
-                return True
-        return False
-
-    def _self_keyed_mapping(self, node: ast.Subscript, alias: str, at: ast.AST) -> bool:
-        if not isinstance(node.slice, ast.Tuple) or len(node.slice.elts) != _MAPPING_ARITY:
-            return False
-        key, value = node.slice.elts
-        member = self.semantics.parse(value)
-        return (
-            (self.builtin(node.value, "dict", at) or self.qualified(node.value, at) in _MAPPINGS)
-            and self.builtin(key, "str", at)
-            and isinstance(member, ast.Name)
-            and member.id == alias
-        )
 
     def alias_annotation(self, node: ast.Name, at: ast.AST, *, mapping: bool | Literal["explicit"], depth: int) -> bool:
         value = self.alias_value(node, at)

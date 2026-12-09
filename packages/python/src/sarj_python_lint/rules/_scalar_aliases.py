@@ -12,6 +12,8 @@ from sarj_python_lint.rules._project_index import SourceUnit
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
+    from sarj_python_lint.rules._declared_contracts import DeclaredContracts
     from sarj_python_lint.rules._project_index import ProjectIndexSet
 
 
@@ -172,6 +174,20 @@ def _type_expression(value: ast.expr, imports: ImportIndex) -> bool:
 
 def declares_bound(member: ScalarMember) -> bool:
     return any(_bound(item) for item in member.metadata)
+
+
+def plain_str(
+    annotation: ast.expr, facts: AnnotationOrigins, contracts: DeclaredContracts, *, allow_metadata: bool = False
+) -> bool:
+    members = scalar_members(annotation, contracts.unit, contracts.project)
+    return (
+        len(members) == 1
+        and (member := members[0]) is not None
+        and member.primitive == "str"
+        and member.alias is None
+        and (allow_metadata or not member.metadata)
+        and facts.builtin(member.node, "str", annotation)
+    )
 
 
 def _bound(item: MetadataItem) -> bool:

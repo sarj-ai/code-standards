@@ -55,7 +55,7 @@ class NamedRecordAtBoundaries(Rule):
                 "opaque escapes, ambiguous control flow, generic aliases, and cross-module aliases make the rule abstain."
             ),
             "An explicit unique local mapping type alias preserves a named open/pinned mapping contract. Type aliases do not add required-key validation; stricter Any-value typing remains owned by SARJ447.",
-            "An abstract or Protocol stub receives a warning when its visible direct implementations in the same module all return literal dictionaries with identical keys across return paths.",
+            "An abstract or Protocol stub is reported when its visible direct implementations in the same module all return literal dictionaries with identical keys across return paths.",
         ),
         examples={
             "untyped-dictionary-boundary": RuleExample(
@@ -215,7 +215,7 @@ class NamedRecordAtBoundaries(Rule):
             line=node.lineno,
             col=node.col_offset + 1,
             code=self.code,
-            severity=Severity.WARNING,
+            severity=Severity.ERROR,
             message=(
                 f"`{owner.name}.{node.name}` declares `{ast.unparse(returns)}`, but "
                 f"`{implementation}.{node.name}` returns the fixed record {{{fields}}}. "

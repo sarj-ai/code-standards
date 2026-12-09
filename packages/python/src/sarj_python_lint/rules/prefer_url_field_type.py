@@ -15,7 +15,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._declared_contracts import MODEL_BASES, SETTINGS_BASES, DeclaredContracts
-from sarj_python_lint.rules._scalar_aliases import scalar_members
+from sarj_python_lint.rules._scalar_aliases import plain_str
 
 
 if TYPE_CHECKING:
@@ -92,7 +92,7 @@ class PreferUrlFieldType(ProjectRule):
                 )
                 for name, field in contracts.model_fields(resolved).items()
                 if _url_name(name)
-                and _plain_str(field.annotation, facts, contracts)
+                and plain_str(field.annotation, facts, contracts, allow_metadata=True)
                 and not context.suppressions.is_suppressed(field.lineno, self.code)
             )
         return findings
@@ -101,14 +101,3 @@ class PreferUrlFieldType(ProjectRule):
 def _url_name(name: str) -> bool:
     lowered = name.lower()
     return lowered.rsplit("_", 1)[-1] in _URL_TOKENS and not lowered.endswith(_EXEMPT_SUFFIXES)
-
-
-def _plain_str(annotation: ast.expr, facts: AnnotationOrigins, contracts: DeclaredContracts) -> bool:
-    members = scalar_members(annotation, contracts.unit, contracts.project)
-    return (
-        len(members) == 1
-        and (member := members[0]) is not None
-        and member.primitive == "str"
-        and member.alias is None
-        and facts.builtin(member.node, "str", annotation)
-    )
