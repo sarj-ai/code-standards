@@ -1052,6 +1052,7 @@ const RULES = {
   "@sarj/prefer-semantic-colors": ["error", {"requireSemanticTokens": true}],
   "@sarj/prefer-server-actions": ["error", {}],
   "@sarj/prefer-server-data-preparation": "warn",
+  "@sarj/prefer-shadcn-composites": "warn",
   "@sarj/prefer-shadcn-primitives": ["error", {}],
   "@sarj/prefer-shared-zod-enum": "error",
   "@sarj/prefer-switch-for-repeated-equality": "error",

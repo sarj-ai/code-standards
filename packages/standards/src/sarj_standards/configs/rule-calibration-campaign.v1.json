@@ -4380,6 +4380,14 @@
       "outcome": "Ship at WARNING with no autofix. Precision rests on fixtures (setTimeout, window.setTimeout, debounce helpers, same-file callbacks, hooks that re-arm on the binding or a value derived from it, setInterval) until a consumer produces live hits."
     },
     {
+      "task": "rule-audit/typescript/prefer-shadcn-composites",
+      "family": "typescript",
+      "ruleId": "prefer-shadcn-composites",
+      "state": "pending",
+      "evidence": "The consumer corpus includes five hand-built pulsing placeholders and four one-pixel separators. The rule requires the matching runtime export in the resolved UI directory.",
+      "outcome": "Ship at warning. Skip placeholders in inline wrappers or buttons because Skeleton may render a div. Single-side borders can be legend swatches."
+    },
+    {
       "task": "rule-audit/typescript/no-search-param-filter-read-outside-parser",
       "family": "typescript",
       "ruleId": "no-search-param-filter-read-outside-parser",

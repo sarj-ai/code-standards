@@ -180,6 +180,7 @@ import preferSchemaForApiPayload from "./rules/prefer-schema-for-api-payload.js"
 import preferSemanticColors from "./rules/prefer-semantic-colors.js";
 import preferServerActions from "./rules/prefer-server-actions.js";
 import preferServerDataPreparation from "./rules/prefer-server-data-preparation.js";
+import preferShadcnComposites from "./rules/prefer-shadcn-composites.js";
 import preferShadcnPrimitives from "./rules/prefer-shadcn-primitives.js";
 import preferSharedNonemptyStringSchema from "./rules/prefer-shared-nonempty-string-schema.js";
 import preferSharedZodEnum from "./rules/prefer-shared-zod-enum.js";
@@ -409,6 +410,7 @@ const RULES = {
   "prefer-semantic-colors": preferSemanticColors,
   "prefer-server-actions": preferServerActions,
   "prefer-server-data-preparation": preferServerDataPreparation,
+  "prefer-shadcn-composites": preferShadcnComposites,
   "prefer-shadcn-primitives": preferShadcnPrimitives,
   "prefer-shared-nonempty-string-schema": preferSharedNonemptyStringSchema,
   "prefer-shared-zod-enum": preferSharedZodEnum,

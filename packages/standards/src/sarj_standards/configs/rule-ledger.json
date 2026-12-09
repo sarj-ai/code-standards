@@ -576,6 +576,7 @@
       "prefer-semantic-colors",
       "prefer-server-actions",
       "prefer-server-data-preparation",
+      "prefer-shadcn-composites",
       "prefer-shadcn-primitives",
       "prefer-shared-nonempty-string-schema",
       "prefer-shared-zod-enum",
