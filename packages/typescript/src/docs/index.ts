@@ -179,6 +179,7 @@ import { PREFER_SERVER_ACTIONS_DOCUMENTATION } from "./prefer-server-actions.js"
 import { PREFER_SERVER_DATA_PREPARATION_DOCUMENTATION } from "./prefer-server-data-preparation.js";
 import { PREFER_SHADCN_COMPOSITES_DOCUMENTATION } from "./prefer-shadcn-composites.js";
 import { PREFER_SHADCN_PRIMITIVES_DOCUMENTATION } from "./prefer-shadcn-primitives.js";
+import { PREFER_SHADCN_SURFACES_DOCUMENTATION } from "./prefer-shadcn-surfaces.js";
 import { PREFER_SHARED_NONEMPTY_STRING_SCHEMA_DOCUMENTATION } from "./prefer-shared-nonempty-string-schema.js";
 import { PREFER_SHARED_ZOD_ENUM_DOCUMENTATION } from "./prefer-shared-zod-enum.js";
 import { PREFER_STUB_ENV_IN_TESTS_DOCUMENTATION } from "./prefer-stub-env-in-tests.js";
@@ -411,6 +412,7 @@ export const RULE_DOCUMENTATION = {
   "prefer-server-data-preparation": PREFER_SERVER_DATA_PREPARATION_DOCUMENTATION,
   "prefer-shadcn-composites": PREFER_SHADCN_COMPOSITES_DOCUMENTATION,
   "prefer-shadcn-primitives": PREFER_SHADCN_PRIMITIVES_DOCUMENTATION,
+  "prefer-shadcn-surfaces": PREFER_SHADCN_SURFACES_DOCUMENTATION,
   "prefer-shared-nonempty-string-schema": PREFER_SHARED_NONEMPTY_STRING_SCHEMA_DOCUMENTATION,
   "prefer-shared-zod-enum": PREFER_SHARED_ZOD_ENUM_DOCUMENTATION,
   "prefer-stub-env-in-tests": PREFER_STUB_ENV_IN_TESTS_DOCUMENTATION,

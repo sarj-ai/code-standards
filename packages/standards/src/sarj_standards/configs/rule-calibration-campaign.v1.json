@@ -4392,24 +4392,32 @@
       "family": "typescript",
       "ruleId": "prefer-shadcn-composites",
       "state": "pending",
-      "evidence": "The consumer corpus includes five hand-built pulsing placeholders and four one-pixel separators. The rule requires the matching runtime export in the resolved UI directory.",
-      "outcome": "Ship at warning. Skip placeholders in inline wrappers or buttons because Skeleton may render a div. Single-side borders can be legend swatches."
+      "evidence": "Both readers confirmed all five pulsing placeholders, all four separators, and the exact copy of an installed component. The rule requires the matching runtime export in the resolved UI directory.",
+      "outcome": "Promote the exact signatures to error after the warning release. Generic bordered containers are advisory under prefer-shadcn-surfaces."
+    },
+    {
+      "task": "rule-audit/typescript/prefer-shadcn-surfaces",
+      "family": "typescript",
+      "ruleId": "prefer-shadcn-surfaces",
+      "state": "pending",
+      "evidence": "The consumer corpus yielded 59 bordered-container suggestions. Both readers confirmed the named candidate in 15 of 20 sampled findings. The advice can misidentify grouped controls and informational callouts.",
+      "outcome": "Keep this heuristic at warning. Exact Skeleton, Separator, and installed class-copy findings are handled by prefer-shadcn-composites."
     },
     {
       "task": "rule-audit/typescript/require-schema-for-server-action-input",
       "family": "typescript",
       "ruleId": "require-schema-for-server-action-input",
       "state": "pending",
-      "evidence": "The broad argument-flow sample scored 8 of 20 because generated clients often parse inputs. The narrowed check targets argument destructuring, which runs before the action can validate the outer input or return an error.",
-      "outcome": "Ship at warning for exported async actions that destructure a parameter at entry."
+      "evidence": "Both readers confirmed all seven Server Action parameters destructured before the action body can validate the caller's argument or return a controlled error.",
+      "outcome": "Promote the parameter-destructuring rule to error after the warning release."
     },
     {
       "task": "rule-audit/typescript/no-layout-copy-in-loading",
       "family": "typescript",
       "ruleId": "no-layout-copy-in-loading",
       "state": "pending",
-      "evidence": "Loading elements in the consumer corpus repeat complete class lists that also appear in their own route segments. The rule matches the page and its direct application imports without scanning unrelated routes.",
-      "outcome": "Ship at warning. Use three static classes and three matching elements as the default thresholds to limit incidental matches."
+      "evidence": "Both readers confirmed 20 of 20 sampled file-level findings. The corpus contains 29 findings at the three-elements and three-classes thresholds.",
+      "outcome": "Promote to error after the warning release. The rule matches the same route segment and one direct application import hop."
     },
     {
       "task": "rule-audit/typescript/no-search-param-filter-read-outside-parser",

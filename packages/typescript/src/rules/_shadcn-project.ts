@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { dirname, isAbsolute, join, parse as parsePath, relative, resolve, sep } from "node:path";
 // Use the ESM build so esbuild can bundle it without dynamic requires.
 import { parse as parseJsonc, type ParseError } from "jsonc-parser/lib/esm/main.js";
+import type { ParserOptions } from "oxc-parser";
 
 import type { ESTree } from "../types.js";
 
@@ -123,16 +124,16 @@ interface OxcParseResult {
   readonly program: ESTree.Program;
   readonly errors: readonly unknown[];
 }
-type ParseModule = (filename: string, source: string, options: { lang: "tsx"; sourceType: "module" }) => OxcParseResult;
+type ParseModule = (filename: string, source: string, options: ParserOptions) => OxcParseResult;
 
 let parseModule: ParseModule | null | undefined;
 
-export function parsedProjectModule(path: string): ESTree.Program | null {
+export function parsedProjectModule(path: string, options?: Pick<ParserOptions, "preserveParens">): ESTree.Program | null {
   try {
     const source = readSmallRegularFile(path);
     const parse = moduleParser();
     if (source === null || parse === null) return null;
-    const { program, errors } = parse(path, source, { lang: "tsx", sourceType: "module" });
+    const { program, errors } = parse(path, source, { lang: "tsx", sourceType: "module", ...options });
     return errors.length === 0 ? program : null;
   } catch {
     return null;

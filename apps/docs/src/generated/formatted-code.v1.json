@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "dcb45a1a4c592202e30c8da9e0680f255f58602d42a392e4e7a6916499ffc956",
-  "cliSha256": "ee8f2b26fe1fe6ad762dcfdf1542e1c0bc90866638a562e44f5a18d507e87a6b",
+  "catalogSha256": "5f6922fbe2ae7002919b3dc1a9a888b5dfb65873357e3fdbd6424411bdf86073",
+  "cliSha256": "701e0eaa619a84fb08585524966bd9c45c3f3979ce095f719747936ac5017aa5",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -12069,6 +12069,65 @@
         }
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"assumeAvailable\": {\n      \"description\": \"Assume supported shared UI primitives are available in this project.\",\n      \"type\": \"boolean\"\n    },\n    \"detectProjectPrimitives\": {\n      \"description\": \"Resolve project-owned UI primitives before recommending replacements.\",\n      \"type\": \"boolean\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
+    "oxlint:prefer-shadcn-surfaces": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "components.json",
+              "source": "{ \"aliases\": { \"ui\": \"./src/components/ui\" } }\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"private\": true }\n"
+            },
+            {
+              "path": "src/components/ui/empty.tsx",
+              "source": "export function Empty({ children }: React.PropsWithChildren) {\n  return <div>{children}</div>;\n}\n"
+            },
+            {
+              "path": "src/results.tsx",
+              "source": "export const Results = () => (\n  <section className=\"rounded-lg border border-dashed p-6 text-center\">\n    No results\n  </section>\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/results.tsx",
+          "id": "hand-styled-empty",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Use Empty for a bordered empty state"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "components.json",
+              "source": "{ \"aliases\": { \"ui\": \"./src/components/ui\" } }\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"private\": true }\n"
+            },
+            {
+              "path": "src/components/ui/empty.tsx",
+              "source": "export function Empty({ children }: React.PropsWithChildren) {\n  return <div>{children}</div>;\n}\n"
+            },
+            {
+              "path": "src/results.tsx",
+              "source": "import { Empty } from \"./components/ui/empty\";\nexport const Results = () => <Empty>No results</Empty>;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/results.tsx",
+          "id": "shared-empty",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use the installed Empty component"
+        }
+      ],
+      "optionsSchemaSource": null
     },
     "oxlint:prefer-shared-nonempty-string-schema": {
       "examples": [

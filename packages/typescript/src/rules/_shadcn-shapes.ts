@@ -58,7 +58,8 @@ function moduleShapes(path: string): readonly ShapeSignature[] {
   const fingerprint = fileFingerprint(path);
   const cached = MODULE_SHAPES.get(path);
   if (cached?.fingerprint === fingerprint) return cached.shapes;
-  const program = parsedProjectModule(path);
+  // Formatting can parenthesize a component's root expression.
+  const program = parsedProjectModule(path, { preserveParens: false });
   const shapes = program === null ? [] : shapesFromModule(program);
   MODULE_SHAPES.set(path, { fingerprint, shapes });
   return shapes;
