@@ -589,6 +589,7 @@
       "prefer-server-data-preparation",
       "prefer-shadcn-composites",
       "prefer-shadcn-primitives",
+      "prefer-shadcn-surfaces",
       "prefer-shared-nonempty-string-schema",
       "prefer-shared-zod-enum",
       "prefer-stub-env-in-tests",

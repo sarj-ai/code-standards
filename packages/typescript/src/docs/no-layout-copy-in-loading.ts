@@ -18,7 +18,7 @@ export function PlaygroundShell({ children }: { children: ReactNode }) {
 `;
 
 export const NO_LAYOUT_COPY_IN_LOADING_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Share a Next.js route's layout when its loading component repeats the same JSX class lists.",
   rationale: "A shared route shell keeps the geometry of the page and its placeholder aligned when styling changes.",
   remediation: "Extract the repeated layout into a component that takes its content as children. Render it from the page and the loading file, using Item and Skeleton for placeholder rows where appropriate.",

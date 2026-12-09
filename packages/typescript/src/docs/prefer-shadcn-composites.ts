@@ -27,16 +27,15 @@ export function ItemContent({ children }: React.PropsWithChildren) { return <div
 const FOCUS = "src/loading-state.tsx";
 
 export const PREFER_SHADCN_COMPOSITES_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Use installed shadcn components for recognizable hand-built UI.",
-  rationale: "Shared components keep placeholders, dividers, and styled surfaces consistent across the interface.",
+  rationale: "Shared components keep placeholders, dividers, and copied component shapes consistent across the interface.",
   remediation: "Render the named component from the project's shared UI directory.",
   category: "style",
   limitations: [
     "The nearest package must provide components.json with a resolvable aliases.ui and the named runtime export.",
     "Only unconditional static classes count. Tests, stories, generated files, and the shared UI implementation are excluded.",
     "Shape matches require at least three exact unprefixed radius, border-width, padding, or shadow classes. They come from exported component roots or static CVA defaults in the shared UI directory.",
-    "Bordered surfaces get broader advice only when a matching component is installed.",
     "Pulsing placeholders inside inline wrappers or buttons are left alone because the shared Skeleton may render a div.",
   ],
   examples: [

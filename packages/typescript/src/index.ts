@@ -183,6 +183,7 @@ import preferServerActions from "./rules/prefer-server-actions.js";
 import preferServerDataPreparation from "./rules/prefer-server-data-preparation.js";
 import preferShadcnComposites from "./rules/prefer-shadcn-composites.js";
 import preferShadcnPrimitives from "./rules/prefer-shadcn-primitives.js";
+import preferShadcnSurfaces from "./rules/prefer-shadcn-surfaces.js";
 import preferSharedNonemptyStringSchema from "./rules/prefer-shared-nonempty-string-schema.js";
 import preferSharedZodEnum from "./rules/prefer-shared-zod-enum.js";
 import preferStubEnvInTests from "./rules/prefer-stub-env-in-tests.js";
@@ -415,6 +416,7 @@ const RULES = {
   "prefer-server-data-preparation": preferServerDataPreparation,
   "prefer-shadcn-composites": preferShadcnComposites,
   "prefer-shadcn-primitives": preferShadcnPrimitives,
+  "prefer-shadcn-surfaces": preferShadcnSurfaces,
   "prefer-shared-nonempty-string-schema": preferSharedNonemptyStringSchema,
   "prefer-shared-zod-enum": preferSharedZodEnum,
   "prefer-stub-env-in-tests": preferStubEnvInTests,

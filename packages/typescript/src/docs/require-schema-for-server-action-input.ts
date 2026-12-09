@@ -29,7 +29,7 @@ export async function transferScenario(input: unknown) {
 `;
 
 export const REQUIRE_SCHEMA_FOR_SERVER_ACTION_INPUT_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Validate a public Server Action argument with Zod before destructuring it.",
   rationale: "JavaScript destructures parameters before entering the function body. A malformed argument can throw before the action can return its expected validation error.",
   remediation: "Accept the argument whole, parse it with a module-level Zod schema in the function body, and destructure the parsed value.",

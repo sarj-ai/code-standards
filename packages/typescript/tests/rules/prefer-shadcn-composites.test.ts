@@ -22,7 +22,7 @@ writeFileSync(join(uiRoot, "item.tsx"), `
   });
   function Item() {
     const props = { className: cn(itemStyles()) };
-    return useRender({ props: mergeProps(props, rest) });
+    return (useRender({ props: mergeProps(props, rest) }));
   }
   export { Item };
 `);
@@ -47,6 +47,7 @@ const HORIZONTAL_LINE = '<div className="bg-border h-px flex-1" />';
 
 ruleTester({ lang: "tsx", cwd: root }).run("prefer-shadcn-composites", rule, withDefaults({ filename }, {
   valid: [
+    '<div className="rounded-lg border border-dashed p-6 text-center">No rules yet</div>',
     '<div className={cn("rounded-lg border", active && "px-3 py-2.5")} />',
     '<div className="rounded-2xl p-2 shadow-md" />',
     '<div className="rounded-full border px-3" />',
@@ -67,7 +68,6 @@ ruleTester({ lang: "tsx", cwd: root }).run("prefer-shadcn-composites", rule, wit
   invalid: [
     { code: '<div className="flex flex-col gap-1 rounded-lg border px-3 py-2.5"><Skeleton /></div>', errors: [{ messageId: "baseClassCopy", data: { component: "Item", classes: "border px-3 py-2.5 rounded-lg" } }] },
     { code: '<div className="rounded-md p-7 shadow-lg">Panel</div>', errors: [{ messageId: "baseClassCopy", data: { component: "Panel", classes: "p-7 rounded-md shadow-lg" } }] },
-    { code: '<div className="rounded-lg border border-dashed p-6 text-center">No rules yet</div>', errors: [{ messageId: "surface", data: { candidates: "Empty" } }] },
     { code: PULSE, errors: [{ messageId: "skeleton" }] },
     { code: '<span className={cn("bg-muted/50 h-3 animate-pulse rounded-sm", width)} />', errors: [{ messageId: "skeleton" }] },
     { code: HORIZONTAL_LINE, errors: [{ messageId: "separator" }] },
