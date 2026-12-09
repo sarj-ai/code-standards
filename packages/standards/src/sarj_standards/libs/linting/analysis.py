@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from hashlib import sha256
 import os
 from pathlib import Path
@@ -56,6 +57,7 @@ _MILLISECONDS_PER_SECOND = 1_000
 
 
 _PARALLEL_PYTHON_FILES = 512
+_DAILY_PYTHON_RULES = frozenset({"require-entry-point-lifecycle", "no-expired-entry-point"})
 _IAC_OUTPUTS_TOOL = "sarj-iac-lint/module-outputs"
 _POST_CREATE_FINGERPRINT_ANCHOR = (
     "POST already means create; name the collection (POST /tickets) instead of a create, add or new segment, "
@@ -371,6 +373,11 @@ def _native_report(
     try:
         if package != "sarj_python_lint":
             return run()
+        daily_parameters = (
+            (f"day={datetime.now(UTC).date().isoformat()}",)
+            if rule_ids is None or not _DAILY_PYTHON_RULES.isdisjoint(rule_ids)
+            else ()
+        )
         cached = cached_python_analysis(
             name,
             root,
@@ -378,6 +385,7 @@ def _native_report(
             parameters=(
                 f"rules={','.join(sorted(rule_ids)) if rule_ids is not None else '*'}",
                 f"baseline={python_baseline.read_text(encoding='utf-8') if python_baseline is not None else ''}",
+                *daily_parameters,
             ),
             compute=lambda: CachedResult((run(),)),
         )

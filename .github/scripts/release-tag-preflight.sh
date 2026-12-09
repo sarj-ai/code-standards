@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-standards_tag="$(python3 .github/scripts/release-metadata.py standards-tag packages/standards/pyproject.toml)"
+standards_tag="$(uv run --project packages/standards --frozen python .github/scripts/release-metadata.py standards-tag packages/standards/pyproject.toml)"
 
 set +e
 uv run --project packages/standards --frozen code-standards --root . \

@@ -24,6 +24,21 @@ if TYPE_CHECKING:
 
 MODEL_BASES = frozenset({"pydantic.BaseModel", "pydantic.main.BaseModel"})
 SETTINGS_BASES = frozenset({"pydantic_settings.BaseSettings", "pydantic_settings.main.BaseSettings"})
+_PYDANTIC_CONFIG_KEYWORDS = frozenset(
+    {
+        "arbitrary_types_allowed",
+        "extra",
+        "from_attributes",
+        "frozen",
+        "populate_by_name",
+        "str_strip_whitespace",
+        "strict",
+        "use_enum_values",
+        "validate_assignment",
+        "validate_by_alias",
+        "validate_by_name",
+    }
+)
 _MAX_DEPTH = 8
 _TYPING_SOURCES = frozenset({"typing", "typing_extensions"})
 
@@ -151,17 +166,20 @@ class DeclaredContracts:
         if source.tree is None:
             return None
         declarations = [node for node in source.tree.body if isinstance(node, ast.ClassDef) and node.name == name]
-        if len(declarations) != 1 or declarations[0].keywords:
+        if len(declarations) != 1:
+            return None
+        declaration = declarations[0]
+        if declaration.keywords and not self.pydantic_config_keywords(DeclaredClass(source, declaration)):
             return None
         if any(
             isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name == name for node in source.tree.body
         ):
             return None
-        if not self._identity_decorators(source, declarations[0]):
+        if not self._identity_decorators(source, declaration):
             return None
         if name in _module_statement_bindings(source.tree):
             return None
-        return declarations[0]
+        return declaration
 
     def _identity_decorators(self, source: SourceUnit, declaration: ast.ClassDef) -> bool:
         if not declaration.decorator_list:
@@ -180,6 +198,11 @@ class DeclaredContracts:
 
     def inherits(self, model: DeclaredClass, bases: frozenset[str]) -> bool:
         return self.project.class_inherits_from(model.unit, model.declaration.name, bases)
+
+    def pydantic_config_keywords(self, model: DeclaredClass) -> bool:
+        return all(
+            keyword.arg in _PYDANTIC_CONFIG_KEYWORDS for keyword in model.declaration.keywords
+        ) and self.inherits(model, MODEL_BASES | SETTINGS_BASES)
 
     def model_fields(
         self, model: DeclaredClass, *, inherited: bool = False, seen: frozenset[ast.ClassDef] = frozenset()

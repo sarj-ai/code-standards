@@ -41,9 +41,11 @@ _AUTHORED_EXAMPLES = tuple(
 
 _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("no-invalid-pydantic-bypass", "unchecked-mapping-payloads"): Severity.WARNING,
+    ("no-vague-suppression-description", "missing-runtime-reason"): Severity.WARNING,
     ("prefer-match-none-check", "consumed-lookup-binding"): Severity.WARNING,
     ("prefer-match-value-dispatch", "finite-format-partition"): Severity.WARNING,
     ("prefer-nominal-id-types", "established-string-domain"): Severity.WARNING,
+    ("prefer-nominal-id-types", "consensus-field-type"): Severity.WARNING,
     ("prefer-match-type-dispatch", "reuse-or-construct-normalization"): Severity.WARNING,
     ("prefer-match-type-dispatch", "single-optional-update-match"): Severity.WARNING,
     ("prefer-match-type-dispatch", "single-type-checks"): Severity.WARNING,
@@ -61,6 +63,9 @@ _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("require-pydantic-for-mapping-shape", "imported-parser-contract"): Severity.WARNING,
     ("require-pydantic-for-mapping-shape", "opaque-json-field-shape"): Severity.WARNING,
     ("require-pydantic-for-mapping-shape", "manual-mapping-shape"): Severity.WARNING,
+    ("require-pydantic-for-mapping-shape", "hand-declared-json-alias"): Severity.WARNING,
+    ("require-pydantic-for-mapping-shape", "iterated-environment-fields"): Severity.WARNING,
+    ("require-pydantic-for-mapping-shape", "iterated-connection-options"): Severity.WARNING,
     ("fastapi-explicit-openapi-contract", "missing-operation-metadata"): Severity.WARNING,
     ("fastapi-explicit-openapi-contract", "schema-erasing-response"): Severity.WARNING,
     ("fastapi-explicit-openapi-contract", "unannotated-record-response"): Severity.WARNING,
@@ -77,6 +82,7 @@ _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("prefer-required-constructor-parameters", "defaulted-choice"): Severity.WARNING,
     ("prefer-required-constructor-parameters", "nullable-constructed-fallback"): Severity.WARNING,
     ("prefer-pydantic-model-assertion", "identity-fields"): Severity.WARNING,
+    ("named-record-at-boundaries", "abstract-declaration-with-fixed-implementation"): Severity.WARNING,
 }
 
 _RENAMED_RULES = {

@@ -402,6 +402,7 @@ def deduplicate_diagnostics(
     )
     diags = _deduplicate_test_composition(diags, tree)
     diags = _deduplicate_outcome_variants(diags, tree)
+    diags = _deduplicate_field_consensus(diags)
     owners = _DiagnosticOwners(
         docstrings=_docstring_owner_locations(tree) if needs_docstring_owners else {},
         signatures=_function_signature_owner_locations(tree) if needs_signature_owners else {},
@@ -435,6 +436,27 @@ def _diagnostic_owner_tree(source: str | None, context: PythonFileContext | None
     with suppress(SyntaxError):
         return ast.parse(source)
     return None
+
+
+def _deduplicate_field_consensus(diags: list[Diagnostic]) -> list[Diagnostic]:
+    consensus = {(item.path, item.line) for item in diags if item.subject is DiagnosticSubject.FIELD_TYPE_CONSENSUS}
+    if not consensus:
+        return diags
+    owned = {
+        (item.path, item.line)
+        for item in diags
+        if item.code in {"SARJ573", "SARJ613", "SARJ643"}
+        or (item.code == "SARJ530" and item.severity is Severity.ERROR)
+    }
+    suggested = consensus - owned
+    return [
+        item
+        for item in diags
+        if not (
+            (item.subject is DiagnosticSubject.FIELD_TYPE_CONSENSUS and (item.path, item.line) in owned)
+            or (item.code == "SARJ530" and item.severity is Severity.WARNING and (item.path, item.line) in suggested)
+        )
+    ]
 
 
 def _field_owners(tree: ast.Module | None) -> tuple[ast.AnnAssign, ...]:

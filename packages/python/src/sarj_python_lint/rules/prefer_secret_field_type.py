@@ -38,6 +38,7 @@ class WorkerSettings(BaseSettings):
 """
 _SETTINGS_MESSAGE = "Declare {name} with Pydantic {preferred} to mask the credential in settings output."
 _MODEL_MESSAGE = "Use Pydantic {preferred} for {name} to mask the validated credential by default."
+_PUBLIC_VALUE_SUFFIXES = frozenset({"hash", "digest", "fingerprint", "url", "uri", "endpoint", "prefix", "hasher"})
 
 
 @final
@@ -53,7 +54,7 @@ class PreferSecretFieldType(ProjectRule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Reports errors on source-resolved Pydantic BaseSettings and Pydantic models directly annotated as their fields in the same module. Other source-resolved Pydantic model findings are warnings. Check the serialization contract before changing a field in a wire schema or database row.",
-            "Uses the shared credential vocabulary on field names. Names such as page tokens and token counts are excluded. Naming can still match public values, hashes, or references.",
+            "Uses the shared credential vocabulary on field names. Page tokens, token counts, digests, endpoints, visible prefixes and hasher fields are excluded.",
             "Only annotated instance fields declared directly in module-level models are inspected. Inherited fields are reported at their declaration. Dataclasses, function parameters, generated files, tests, and already typed credentials are excluded.",
             "Masking covers validated values. Settings classes can also use hide_input_in_errors to mask raw inputs on validation errors.",
             "SARJ613 takes precedence over SARJ530 at the same field. An exact SARJ613 suppression lets SARJ530 report the field.",
@@ -87,7 +88,9 @@ class PreferSecretFieldType(ProjectRule):
         secret_names = {
             field.target.id
             for field in context.nodes(ast.AnnAssign)
-            if isinstance(field.target, ast.Name) and is_secret_name(field.target.id)
+            if isinstance(field.target, ast.Name)
+            and is_secret_name(field.target.id)
+            and field.target.id.lower().rsplit("_", 1)[-1] not in _PUBLIC_VALUE_SUFFIXES
         }
         if not secret_names:
             return []

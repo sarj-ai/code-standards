@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import re
 from typing import TYPE_CHECKING, final, override
 
 from sqlglot import exp
@@ -16,7 +17,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics
-from sarj_python_lint.rules._ast_names import empty_literal_iterable as _empty
+from sarj_python_lint.rules._ast_names import empty_literal_iterable as _empty, unqualified_name
 from sarj_python_lint.rules._store_writes import depends_on_target, discarded_call, known_single_iteration, sql_query
 from sarj_python_lint.rules.no_psycopg_execution_outside_injected_owner import psycopg_execution_calls
 
@@ -30,6 +31,8 @@ _BAD = "from psycopg import AsyncConnection\nasync def remove(connection: AsyncC
 _GOOD = "from psycopg import AsyncConnection\nasync def remove(connection: AsyncConnection, rows):\n    identifiers = [row.id for row in rows]\n    await connection.execute('DELETE FROM item WHERE id = ANY(%s)', (identifiers,))\n"
 _EXECUTEMANY_BAD = "from psycopg import AsyncCursor\nasync def save(cursor: AsyncCursor, rows):\n    for row in rows:\n        await cursor.execute('INSERT INTO users (id) VALUES (%s)', (row.id,))\n"
 _EXECUTE_ARGUMENT_COUNT = 2
+_CHUNK_WORDS = frozenset({"batch", "batches", "batched", "chunk", "chunks", "chunked", "page", "pages", "paged"})
+_ADVISORY_LOCK = re.compile(r"pg_(?:try_)?advisory_(?:xact_)?(?:lock|unlock)(?:_shared|_all)?", re.IGNORECASE)
 
 
 @final
@@ -53,6 +56,7 @@ class NoPsycopgExecutionInLoop(Rule):
             "No automatic batching or performance claim is made for a particular workload. Advisory severity preserves deliberately sequential database effects; exact suppressions document those contracts.",
             "Generated/vendor sources are excluded; maintained tests are checked. Stable aliases and cursors acquired through context managers are intentionally outside the initial proof boundary.",
             "Cursor state reads, iteration and opaque cursor escapes are excluded: executemany accumulates rowcount and can change observable execution interleaving.",
+            "In statement loops the general message skips a query built from the loop target, a literal PostgreSQL advisory-lock call, and chunk-shaped iteration identified by batch, chunk or page names. Comprehension detection and the specific executemany message retain their existing scope.",
         ),
         examples={
             "per-item-write": RuleExample(
@@ -177,7 +181,7 @@ def _repeated(call: ast.Call, context: PythonFileContext) -> bool:
             case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.Lambda() | ast.ClassDef():
                 return False
             case ast.For() | ast.AsyncFor() if child in parent.body and not known_single_iteration(parent.iter):
-                return True
+                return not _statement_loop_exception(call, parent, context)
             case ast.comprehension() if _comprehension_repeats(parent, child, context):
                 return True
             case ast.ListComp() | ast.SetComp() | ast.GeneratorExp() if child is parent.elt and not _at_most_once(
@@ -190,6 +194,43 @@ def _repeated(call: ast.Call, context: PythonFileContext) -> bool:
                 pass
         child, parent = parent, context.parents.get(parent)
     return False
+
+
+def _statement_loop_exception(call: ast.Call, loop: ast.For | ast.AsyncFor, context: PythonFileContext) -> bool:
+    query = (
+        call.args[0]
+        if call.args
+        else next((keyword.value for keyword in call.keywords if keyword.arg == "query"), None)
+    )
+    if query is None:
+        return False
+    if depends_on_target(query, loop.target) or _chunk_iteration(loop):
+        return True
+    if not any(
+        isinstance(node, ast.Constant) and isinstance(node.value, str) and "advisory_" in node.value.lower()
+        for node in ast.walk(query)
+    ):
+        return False
+    statement = sql_query(query, context.imports)
+    return statement is not None and any(
+        _ADVISORY_LOCK.fullmatch(function.name) for function in statement.find_all(exp.Anonymous)
+    )
+
+
+def _chunk_iteration(loop: ast.For | ast.AsyncFor) -> bool:
+    if isinstance(loop.iter, ast.Call):
+        return _chunk_name(unqualified_name(loop.iter.func))
+    return (
+        isinstance(loop.target, ast.Name)
+        and isinstance(loop.iter, ast.Name)
+        and _chunk_name(loop.target.id)
+        and _chunk_name(loop.iter.id)
+    )
+
+
+def _chunk_name(name: str) -> bool:
+    words = name.lower().split("_")
+    return words[-1] not in {"id", "ids", "key", "keys"} and not _CHUNK_WORDS.isdisjoint(words)
 
 
 def _comprehension_repeats(parent: ast.comprehension, child: ast.AST, context: PythonFileContext) -> bool:

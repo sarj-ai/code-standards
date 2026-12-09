@@ -249,13 +249,13 @@ def test_resolves_opaque_mapping_annotations(prefix: str, annotation: str) -> No
         "def f(raw):\n    return isinstance(raw.get('flag'), bool)",
         "def f(value: object):\n    return isinstance(value, bool)",
         "def f(raw: dict[str, object]):\n    raw = other\n    return isinstance(raw.get('flag'), bool)",
-        "def f(raw: dict[str, object]):\n    value = raw['flag']\n    value = other\n    return isinstance(value, bool)",
-        "def f(raw: dict[str, object]):\n    return isinstance(transform(raw['flag']), bool)",
-        "def f(raw: dict[str, object]):\n    match raw['flag']:\n        case value:\n            return value",
-        "def f(raw: dict[str, object], claim):\n    match claim, raw['flag']:\n        case 'known', value:\n            return value",
+        "from pydantic import JsonValue\ndef f(raw: JsonValue):\n    value = raw['flag']\n    value = other\n    return isinstance(value, bool)",
+        "from pydantic import JsonValue\ndef f(raw: JsonValue):\n    return isinstance(transform(raw['flag']), bool)",
+        "from pydantic import JsonValue\ndef f(raw: JsonValue):\n    match raw['flag']:\n        case value:\n            return value",
+        "from pydantic import JsonValue\ndef f(raw: JsonValue, claim):\n    match claim, raw['flag']:\n        case 'known', value:\n            return value",
         "class dict: pass\ndef f(raw: dict[str, object]):\n    return isinstance(raw.get('flag'), bool)",
         "class object: pass\ndef f(raw: dict[str, object]):\n    return isinstance(raw.get('flag'), bool)",
-        "def f(raw: dict[str, object], isinstance):\n    return isinstance(raw['flag'], bool)",
+        "from pydantic import JsonValue\ndef f(raw: JsonValue, isinstance):\n    return isinstance(raw['flag'], bool)",
         "def f(raw: dict[str, object], str):\n    return isinstance(raw['flag'], str)",
         "from custom import Mapping\ndef f(raw: Mapping[str, object]):\n    return isinstance(raw.get('flag'), bool)",
         "from typing import Any\ndef f(raw: dict[str, Any], Any):\n    return isinstance(raw.get('flag'), bool)",
@@ -718,6 +718,119 @@ def test_json_value_proof_does_not_follow_names_or_plain_forwarding(source: str)
     assert _check(source) == []
 
 
+@pytest.mark.parametrize(
+    ("declarations", "value_type", "count"),
+    [
+        ("type Json = str | list[Json] | dict[str, Json] | None", "Json", 1),
+        ("from typing import TypeAlias\nJson: TypeAlias = int | dict[str, 'Json']", "Json", 1),
+        ("type Json = int | JsonObject\ntype JsonObject = dict[str, Json]", "Json", 1),
+        ("type Scalar = str | int | None", "Scalar", 0),
+        ("type Tree = dict[str, Tree]", "Tree", 0),
+        ("type Tree = str | dict[int, Tree]", "Tree", 0),
+        ("type Json = str | dict[str, Json]\nJson = Other", "Json", 0),
+    ],
+)
+def test_open_recursive_json_alias_requires_a_stable_string_keyed_union(
+    declarations: str, value_type: str, count: int
+) -> None:
+    source = f"{declarations}\ndef read(raw: dict[str, {value_type}]):\n    return raw.get('name')\n"
+    assert len(_check(source)) == count
+
+
+def test_nested_decoded_assignment_proves_later_read() -> None:
+    findings = _check("""
+        import json
+
+        def read(text: str, enabled: bool):
+            if enabled:
+                value = json.loads(text)
+                return value.get("name")
+    """)
+    [finding] = findings
+    assert finding.severity is Severity.WARNING
+
+
+@pytest.mark.parametrize(
+    ("annotation", "body", "expected"),
+    [
+        ("list[dict[str, object]]", "return [row.get('name') for row in rows]", 1),
+        ("dict[str, dict[str, object]]", "return [row.get('name') for _, row in rows.items()]", 1),
+        ("dict[str, dict[str, object]]", "return [row.get('name') for row in rows.values()]", 1),
+        ("dict[str, dict[str, object]]", "return rows['id'].get('name')", 1),
+        ("list[dict[str, object]]", "return rows[0].get('name')", 1),
+        ("list[dict[str, object]]", "[row] = rows\n    return row.get('name')", 1),
+        (
+            "list[dict[str, object]]",
+            "selected = [row for row in rows if row]\n    return [row.get('name') for row in selected]",
+            1,
+        ),
+        ("list[dict[str, str]]", "return [row.get('name') for row in rows]", 0),
+        ("dict[str, dict[str, object]]", "return [key.get('name') for key in rows]", 0),
+        ("dict[str, dict[str, object]]", "return [key.get('name') for key, _ in rows.items()]", 0),
+        ("tuple[dict[str, object], dict[str, str]]", "return rows[1].get('name')", 0),
+    ],
+)
+def test_element_mapping_proof(annotation: str, body: str, expected: int) -> None:
+    source = f"def read(rows: {annotation}):\n    {body}\n"
+    assert len(_check(source)) == expected
+    assert _check(source, "tests/test_rows.py") == []
+
+
+@pytest.mark.parametrize(
+    ("header", "setup", "body", "expected"),
+    [
+        ("", "('a', 'b')", "any(isinstance(raw[k], str) for k in keys)", 1),
+        ("", "['a', 'b']", "tuple(int(raw.get(k, 0)) for k in keys)", 1),
+        ("", "frozenset({'a', 'b'})", "any(raw.get(k) for k in keys)", 0),
+        ("", "{'a': 1, 'b': 2}", "any(raw.get(k) != expected for k, expected in keys.items())", 1),
+        ("", "('a',)", "any(isinstance(raw[k], str) for k in keys)", 0),
+        ("", "('a', dynamic)", "any(isinstance(raw[k], str) for k in keys)", 0),
+        ("keys = ('a', 'b')\n", "load()", "any(isinstance(raw[k], str) for k in keys)", 0),
+        ("", "('a', 'b')", "{k: raw[k] for k in keys if k in raw}", 0),
+        ("", "('a', 'b')", "[raw.get(k) for k in keys]", 0),
+        ("", "('a', 'b')", "any('size' in raw.get(k, {}) for k in keys)", 0),
+        ("", "('anyOf', 'oneOf')", "any(isinstance(raw[k], list) for k in keys)", 0),
+    ],
+)
+def test_iterated_field_reads_require_literal_names_and_field_use(
+    header: str, setup: str, body: str, expected: int
+) -> None:
+    source = f"{header}keys = {setup}\ndef read(raw: dict[str, object]):\n    return {body}\n"
+    assert len(_check(source)) == expected
+
+
+@pytest.mark.parametrize(
+    ("annotation", "body", "expected"),
+    [
+        ("dict[str, object]", "return raw['name']", 1),
+        ("dict[str, object]", "value = raw['name']\n    value = other\n    return isinstance(value, str)", 1),
+        ("JsonValue", "return raw['name']", 0),
+        ("object", "return raw['name']", 0),
+        ("dict[str, str]", "return raw['name']", 0),
+        ("dict[str, object]", "raw['name'] = 1", 0),
+        ("dict[str, object]", "del raw['name']", 0),
+        (
+            "dict[str, object]",
+            "value = raw.get('name')\n    if isinstance(value, str):\n        raw['name'] = value.strip()",
+            0,
+        ),
+        ("dict[str, object]", "value = raw.get('name')\n    raw['other'] = value", 1),
+    ],
+)
+def test_plain_subscripts_and_in_place_writes(annotation: str, body: str, expected: int) -> None:
+    source = f"from pydantic import JsonValue\ndef read(raw: {annotation}):\n    {body}\n"
+    assert len(_check(source)) == expected
+
+
+def test_iterated_shape_read_used_to_remove_same_fields_is_not_parsing() -> None:
+    assert not _check("""
+        def drop_defaults(raw: dict[str, object]) -> None:
+            for key, default in (("interval", 0), ("threshold", 1)):
+                if raw.get(key) == default:
+                    raw.pop(key)
+    """)
+
+
 @dataclass(slots=True)
 class _MappingProofState:
     entries: int = 0
@@ -731,10 +844,11 @@ def _mapping_receiver_queries(monkeypatch: pytest.MonkeyPatch) -> Callable[[], i
         facts: MappingShapeFacts,
         node: ast.expr,
         *,
+        explicit: bool = False,
         seen: frozenset[ast.AST] = frozenset(),
     ) -> bool:
         callback_state.entries += 1
-        return original(facts, node, seen=seen)
+        return original(facts, node, explicit=explicit, seen=seen)
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- count delegated real proof entries without replacing inference or diagnostics.
         MappingShapeFacts, "mapping", counted

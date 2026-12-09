@@ -46,6 +46,21 @@ _VAGUE_RE = re.compile(
     r"python|mypy|pyright|ruff)[.!?]?$",
     re.IGNORECASE,
 )
+_MISSING_RUNTIME_RE = re.compile(
+    r"\bbare\s+(?:ci\s+)?python3?\b"
+    r"|\bbefore\s+(?:any\s+|the\s+)?(?:dependenc(?:y|ies)|(?:app\s+|project\s+|environment\s+)?setup|install(?:ation|ing)?)\b"
+    r"|\b(?:stdlib|standard[- ]library)(?:[- ]only)?\b"
+    r"|\b(?:no|without)\s+(?:third[- ]party\s+)?(?:dependenc(?:y|ies)|typer|pydantic|virtualenv|venv)\b"
+    r"|\b(?:dependenc(?:y|ies)|typer|pydantic)\s+(?:is\s+|are\s+)?(?:not\s+|un)(?:installed|available)\b",
+    re.IGNORECASE,
+)
+_UV_BOOTSTRAP_RE = re.compile(r"\bbefore\s+`?uv`?\b.*\b(?:install|setup-uv|bootstrap)", re.IGNORECASE)
+_TYPED_CLI_CODE_RE = re.compile(r"\bSARJ533\b", re.IGNORECASE)
+_MISSING_RUNTIME_MESSAGE = (
+    "Suppression reason says the script runs without its dependencies; declare an inline `# /// script` dependency "
+    "block and start the file with `uv run --script`, or run it from the project environment, then declare the "
+    "command with Typer."
+)
 
 
 @final
@@ -65,6 +80,7 @@ class NoVagueSuppressionDescription(Rule):
             "Checks missing descriptions and supported Python suppression descriptions that exactly match a bounded generic phrase. Multiple directives on one line may share its trailing boundary explanation.",
             "Blanket directives, formatter and coverage pragmas, Pylint directives, and whether a suppression is necessary remain outside this rule.",
             "Ordinary scoped directives must be attached to code; recognized Ruff and Flake8 file directives may stand alone.",
+            "A sarj-noqa for SARJ533 whose reason is that the interpreter has no dependencies (bare Python, before dependencies or setup, standard library only) is a warning: an inline script dependency block gives the script Typer. A reason that names the step installing uv after the script runs is accepted.",
             "Generated-source markers do not waive this check. Generated/vendor boundaries belong in explicit whole-path exclusions.",
         ),
         examples={
@@ -95,6 +111,28 @@ class NoVagueSuppressionDescription(Rule):
                 expected_count=1,
                 public=True,
             ),
+            "missing-runtime-reason": RuleExample(
+                scenario="missing-runtime",
+                title="Missing dependencies do not justify hand-parsed arguments",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "scripts/resolve_environment.py": "import sys\narguments = sys.argv[1:]  # sarj-noqa: SARJ533 -- CI runs this resolver before dependencies.\n"
+                },
+                focus_path="scripts/resolve_environment.py",
+                expected_count=1,
+                public=True,
+            ),
+            "forwarding-reason": RuleExample(
+                scenario="missing-runtime",
+                title="Forwarding the vector to a typed command is a concrete reason",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "scripts/launcher.py": "import sys\nstatus = run(sys.argv[1:])  # sarj-noqa: SARJ533 -- forwards the vector unchanged to the pinned typed command\n"
+                },
+                focus_path="scripts/launcher.py",
+                expected_count=0,
+                public=True,
+            ),
             "explained-suppression-reason": RuleExample(
                 scenario="missing-reason",
                 title="Explain the concrete dependency typing boundary",
@@ -121,6 +159,18 @@ class NoVagueSuppressionDescription(Rule):
         for comment in comments:
             vague_reason = _vague_reason(comment)
             if vague_reason is None:
+                if _missing_runtime_reason(comment):
+                    diagnostics.append(
+                        Diagnostic(
+                            path=path,
+                            line=comment.line,
+                            col=comment.col,
+                            code=self.code,
+                            message=_MISSING_RUNTIME_MESSAGE,
+                            severity=Severity.WARNING,
+                            column_encoding=ColumnEncoding.CODEPOINTS,
+                        )
+                    )
                 continue
             diagnostics.append(
                 Diagnostic(
@@ -150,3 +200,15 @@ def _vague_reason(comment: Comment) -> str | None:
     if scoped and not any(re.sub(r"^(?:--|—|–|-)\s*", "", match["description"].strip()) for match in scoped):
         return ""
     return None
+
+
+def _missing_runtime_reason(comment: Comment) -> bool:
+    if comment.standalone:
+        return False
+    return any(
+        match["inline"] is not None
+        and _TYPED_CLI_CODE_RE.search(match["inline"]) is not None
+        and _MISSING_RUNTIME_RE.search(match["description"]) is not None
+        and _UV_BOOTSTRAP_RE.search(match["description"]) is None
+        for match in _DIRECTIVE_RE.finditer(comment.body)
+    )

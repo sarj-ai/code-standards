@@ -447,3 +447,19 @@ def test_money_advice_replaces_the_float_bound_error(tmp_path: Path) -> None:
         (3, "SARJ611", Severity.WARNING),
         (4, "SARJ530", Severity.ERROR),
     ]
+
+
+def test_numeric_magnitude_and_temporal_role_get_distinct_advice(tmp_path: Path) -> None:
+    source = tmp_path / "measurements.py"
+    source.write_text(
+        "from pydantic import BaseModel\n"
+        "class Measurements(BaseModel):\n"
+        "    response_ms: int = 0\n"
+        "    timeout_ms: int = 0\n",
+        encoding="utf-8",
+    )
+    diagnostics = analyze(["prefer-semantic-temporal-types", "prefer-typed-settings-field"], [source])
+    assert sorted((item.line, item.code, item.severity) for item in diagnostics) == [
+        (3, "SARJ530", Severity.ERROR),
+        (4, "SARJ573", Severity.ERROR),
+    ]

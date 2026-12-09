@@ -461,5 +461,12 @@
   "SARJ682": "no-optional-status-enum-field",
   "SARJ683": "require-none-default-in-override-settings",
   "SARJ684": "require-explicit-frozen-settings-model",
-  "SARJ685": "no-json-schema-example-values"
+  "SARJ685": "no-json-schema-example-values",
+  "SARJ720": "require-entry-point-lifecycle",
+  "SARJ721": "no-expired-entry-point",
+  "SARJ722": "prefer-package-for-module-family",
+  "SARJ787": "no-formatted-error-return",
+  "SARJ788": "prefer-result-over-caught-builtin-error",
+  "SARJ794": "no-keyed-accessor-helper",
+  "SARJ710": "no-singleton-store-call-in-loop"
 }

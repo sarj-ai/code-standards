@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ast
-from collections import deque
+from collections import Counter, defaultdict, deque
 from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -19,7 +19,12 @@ from sarj_rule_contracts import SourceSnapshot
 from sarj_python_lint._prepared_sources import CapturedSource, NeedsSerialSourceError
 from sarj_python_lint._source import decode_python_source, read_python_source, symbol_prefilter_source
 from sarj_python_lint.json_boundary import is_object_mapping
-from sarj_python_lint.rules._annotation_semantics import bit_or_members
+from sarj_python_lint.rules._annotation_semantics import (
+    AnnotationSemantics,
+    bit_or_members,
+    module_rebindings,
+    union_members,
+)
 from sarj_python_lint.rules._ast_index import (
     NodeIndex,
     SharedModule,
@@ -32,7 +37,7 @@ from sarj_python_lint.rules._ast_index import (
 )
 from sarj_python_lint.rules._ast_names import unqualified_name as _tail
 from sarj_python_lint.rules._first_party import FirstPartyFacts, project_root
-from sarj_python_lint.rules._imports import ImportIndex
+from sarj_python_lint.rules._imports import TYPING_SOURCES, ImportIndex
 from sarj_python_lint.rules._namespace_access import dynamic_namespace_access
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
 
@@ -80,11 +85,32 @@ _TRANSFERABLE_FACTS = (
     "_potential_bases",
     "_typed_class_consumers",
     "_mock_specs",
+    "_field_consensuses",
 )
 _NEW_TYPE_MIN_ARGS = 2
 _MIN_SHARED_ROLE_TOKENS = 2
 _NOMINAL_CARRIERS = frozenset({"UUID", "int", "str"})
 _FORMAT_VALIDATORS = frozenset({"AfterValidator", "BeforeValidator", "PlainValidator", "WrapValidator"})
+_FIELD_CARRIERS = frozenset({"str", "int", "float"})
+_RECORD_BASES = frozenset(
+    {"pydantic.BaseModel", "pydantic.main.BaseModel"}
+    | {f"{module}.{name}" for module in TYPING_SOURCES for name in ("NamedTuple", "TypedDict")}
+)
+_DATACLASS_DECORATORS = frozenset({"dataclasses.dataclass", "pydantic.dataclasses.dataclass"})
+_FIELD_PROVIDERS = frozenset({"pydantic.Field", "pydantic.fields.Field"})
+_FIELD_BOUNDS = frozenset({"gt", "ge", "lt", "le", "min_length", "max_length", "pattern", "multiple_of"})
+_REFINEMENTS = MappingProxyType(
+    {
+        "PositiveInt": "int",
+        "NonNegativeInt": "int",
+        "PositiveFloat": "float",
+        "NonNegativeFloat": "float",
+        "SecretStr": "str",
+    }
+)
+_MIN_FIELD_VOTES = 5
+_FIELD_VOTE_RATIO = 2
+_FIELD_VOTE_DOMINANCE = 0.8
 _CLASS_VALUE_NODES = (ast.Name, ast.Attribute)
 _BUILTIN_TYPE_PROVIDERS = frozenset({"dict", "frozenset", "list", "set", "tuple", "type"})
 _GENERIC_TYPE_SOURCES = frozenset({"typing", "typing_extensions", "collections.abc"})
@@ -535,6 +561,16 @@ class ProjectIndexSet:
 
     def nominal_for_field(self, name: str) -> NominalType | None:
         return self._nominal_index.for_field(name)
+
+    def consensus_for_field(self, name: str, carrier: str) -> FieldConsensus | None:
+        return self._field_consensuses.get((name, carrier))
+
+    @cached_property
+    def _field_consensuses(self) -> Mapping[tuple[str, str], FieldConsensus]:
+        units = (
+            unit for unit in self._by_module.values() if isinstance(unit, SourceUnit) and _counts_consensus_fields(unit)
+        )
+        return self._nominal_index.field_consensuses(self, units)
 
     @staticmethod
     def resolve(unit: SourceUnit, expression: ast.expr) -> SymbolRef | None:
@@ -1406,6 +1442,7 @@ def _units(
 def _is_index_candidate(source: str) -> bool:
     return (
         "import" in source
+        or "raise" in source
         or "pytest_plugins" in source
         or "pytest_generate_tests" in source
         or "NewType" in source
@@ -1553,6 +1590,13 @@ class NominalType:
 
 
 @dataclass(frozen=True, slots=True)
+class FieldConsensus:
+    symbol: SymbolRef
+    support: int
+    total: int  # sarj-noqa: SARJ530 -- Counted votes prove a positive tally in the standalone analyzer.
+
+
+@dataclass(frozen=True, slots=True)
 class _UnitSymbols:
     classes: tuple[tuple[SymbolRef, ClassSummary], ...]
     nominals: tuple[NominalType, ...]
@@ -1604,6 +1648,214 @@ class _NominalIndex:
             symbol for symbol in self.uses.get(name, ()) if _shared_role(name, _field_key(symbol.name))
         )
         return self.types[next(iter(matches))] if len(matches) == 1 else None
+
+    def field_consensuses(
+        self, project: ProjectIndexSet, units: Iterator[SourceUnit]
+    ) -> Mapping[tuple[str, str], FieldConsensus]:
+        carriers = {symbol: nominal.carrier for symbol, nominal in self.types.items()}
+        carriers.update({SymbolRef("pydantic", name): carrier for name, carrier in _REFINEMENTS.items()})
+        typed: defaultdict[str, Counter[SymbolRef]] = defaultdict(Counter)
+        bare: Counter[tuple[str, str]] = Counter()
+        for unit in units:
+            if unit.tree is None:
+                continue
+            imports = ImportIndex.from_tree(unit.tree, module_scope_only=True)
+            carriers.update(_refined_types(unit, imports))
+            for name, annotation in _declared_field_votes(unit, project, imports):
+                if isinstance(annotation, str):
+                    bare[name, annotation] += 1
+                else:
+                    typed[name][annotation] += 1
+
+        return MappingProxyType(_strong_field_consensuses(typed, bare, carriers))
+
+
+def _counts_consensus_fields(unit: SourceUnit) -> bool:
+    path = unit.path
+    return (
+        not {"scripts", "tools"}.intersection(path.parts)
+        and not is_test_path(path)
+        and not is_test_support_path(path)
+        and not is_generated(path, unit.source)
+    )
+
+
+def _strong_field_consensuses(
+    typed: Mapping[str, Counter[SymbolRef]], bare: Counter[tuple[str, str]], carriers: Mapping[SymbolRef, str]
+) -> dict[tuple[str, str], FieldConsensus]:
+    findings: dict[tuple[str, str], FieldConsensus] = {}
+    for name, votes in typed.items():
+        eligible = Counter({symbol: count for symbol, count in votes.items() if symbol in carriers})
+        if not eligible:
+            continue
+        symbol, count = eligible.most_common(1)[0]
+        carrier = carriers[symbol]
+        untyped = bare[name, carrier]
+        total = eligible.total()
+        if (
+            carrier in _FIELD_CARRIERS
+            and untyped
+            and count >= _MIN_FIELD_VOTES
+            and count >= _FIELD_VOTE_RATIO * untyped
+            and count >= _FIELD_VOTE_DOMINANCE * total
+        ):
+            findings[name, carrier] = FieldConsensus(symbol, count, total + untyped)
+    return findings
+
+
+def _declared_field_votes(
+    unit: SourceUnit, project: ProjectIndexSet, imports: ImportIndex
+) -> Iterator[tuple[str, str | SymbolRef]]:
+    if unit.tree is None:
+        return
+    for owner in unit.tree.body:
+        if not isinstance(owner, ast.ClassDef) or not _is_field_record(owner, unit, project, imports):
+            continue
+        fields = {
+            field.target.id: field
+            for field in owner.body
+            if isinstance(field, ast.AnnAssign)
+            and isinstance(field.target, ast.Name)
+            and not field.target.id.startswith("_")
+            and field.target.id != "model_config"
+        }
+        for name, declaration in fields.items():
+            if (vote := field_vote(declaration, unit, imports)) is not None:
+                yield name, vote
+
+
+def _is_field_record(owner: ast.ClassDef, unit: SourceUnit, project: ProjectIndexSet, imports: ImportIndex) -> bool:
+    if any(
+        imports.resolved_qualified_name(decorator.func if isinstance(decorator, ast.Call) else decorator)
+        in _DATACLASS_DECORATORS
+        for decorator in owner.decorator_list
+    ):
+        return True
+    return project.class_inherits_from(unit, owner.name, _RECORD_BASES)
+
+
+def field_vote(field: ast.AnnAssign, unit: SourceUnit, imports: ImportIndex) -> str | SymbolRef | None:
+    component = _field_component(field.annotation, imports)
+    if (
+        isinstance(component, ast.Name)
+        and component.id in _FIELD_CARRIERS
+        and imports.builtin_is_unshadowed(component.id)
+    ):
+        return None if _field_has_bound(field.value, imports) else component.id
+    if not isinstance(component, ast.Name | ast.Attribute):
+        return None
+    symbol = _resolve(unit, component)
+    root = component if isinstance(component, ast.Name) else component.value
+    if isinstance(root, ast.Name) and root.id in unit.imports and root.id in imports.shadowed_names:
+        return None
+    if symbol is not None and symbol.module in {"pydantic", "pydantic.types"} and symbol.name in _REFINEMENTS:
+        return SymbolRef("pydantic", symbol.name)
+    return symbol
+
+
+def _field_component(annotation: ast.expr, imports: ImportIndex) -> ast.expr | None:
+    component = AnnotationSemantics.parse(annotation)
+    annotated = False
+    while component is not None:
+        if (union := union_members(component, imports)) is not None:
+            component = _single_present_member(union)
+            continue
+        if not isinstance(component, ast.Subscript):
+            break
+        wrapper = imports.resolved_symbol(component.value, sources=TYPING_SOURCES)
+        if wrapper in {"NotRequired", "Required", "ReadOnly"}:
+            component = component.slice
+            continue
+        if wrapper != "Annotated" or not isinstance(component.slice, ast.Tuple) or not component.slice.elts:
+            return None
+        annotated = True
+        component = component.slice.elts[0]
+    if annotated and isinstance(component, ast.Name) and component.id in _FIELD_CARRIERS:
+        return None
+    return component
+
+
+def _single_present_member(members: list[ast.expr]) -> ast.expr | None:
+    present = [item for item in members if not _none_constant(item)]
+    return present[0] if len(present) == 1 else None
+
+
+def _field_has_bound(value: ast.expr | None, imports: ImportIndex) -> bool:
+    return (
+        isinstance(value, ast.Call)
+        and imports.resolved_qualified_name(value.func) in _FIELD_PROVIDERS
+        and any(keyword.arg is None or keyword.arg in _FIELD_BOUNDS for keyword in value.keywords)
+    )
+
+
+def _refined_types(unit: SourceUnit, imports: ImportIndex) -> Iterator[tuple[SymbolRef, str]]:
+    if unit.tree is None or unit.module is None:
+        return
+    rebound = module_rebindings(unit.tree)
+    for statement in unit.tree.body:
+        match statement:
+            case ast.ClassDef(name=name):
+                carrier = _enum_carrier(statement, imports)
+            case (
+                ast.TypeAlias(name=ast.Name(id=name), type_params=[], value=value)
+                | ast.Assign(targets=[ast.Name(id=name)], value=value)
+            ):
+                carrier = _refined_alias_carrier(value, imports)
+            case ast.AnnAssign(target=ast.Name(id=name), annotation=annotation, value=ast.expr() as value) if (
+                imports.resolves(annotation, sources=TYPING_SOURCES, symbol="TypeAlias")
+            ):
+                carrier = _refined_alias_carrier(value, imports)
+            case _:
+                continue
+        if name not in rebound and carrier is not None:
+            yield SymbolRef(unit.module, name), carrier
+
+
+def _enum_carrier(owner: ast.ClassDef, imports: ImportIndex) -> str | None:
+    native = {imports.resolved_symbol(base, sources=frozenset({"enum"})) for base in owner.bases}
+    if "StrEnum" in native:
+        return "str"
+    if "IntEnum" in native:
+        return "int"
+    if "Enum" in native:
+        return next(
+            (
+                base.id
+                for base in owner.bases
+                if isinstance(base, ast.Name) and base.id in _FIELD_CARRIERS and imports.builtin_is_unshadowed(base.id)
+            ),
+            None,
+        )
+    return None
+
+
+def _refined_alias_carrier(value: ast.expr, imports: ImportIndex) -> str | None:
+    if not isinstance(value, ast.Subscript):
+        return None
+    wrapper = imports.resolved_symbol(value.value, sources=TYPING_SOURCES)
+    items = value.slice.elts if isinstance(value.slice, ast.Tuple) else [value.slice]
+    if wrapper == "Literal":
+        return _literal_carrier(items)
+    if wrapper != "Annotated" or not items or not isinstance(base := items[0], ast.Name):
+        return None
+    if base.id not in _FIELD_CARRIERS or not imports.builtin_is_unshadowed(base.id):
+        return None
+    for metadata in items[1:]:
+        if _field_has_bound(metadata, imports) or (
+            isinstance(metadata, ast.Call)
+            and imports.resolved_symbol(metadata.func, sources=frozenset({"annotated_types"}))
+            in {"Gt", "Ge", "Lt", "Le", "Interval", "Len", "MinLen", "MaxLen"}
+        ):
+            return base.id
+    return None
+
+
+def _literal_carrier(items: list[ast.expr]) -> str | None:
+    carriers = {type(item.value).__name__ if isinstance(item, ast.Constant) else None for item in items}
+    if len(carriers) != 1:
+        return None
+    carrier = carriers.pop()
+    return carrier if carrier in _FIELD_CARRIERS else None
 
 
 def _named_uses(unit: SourceUnit, tree: ast.Module) -> Iterator[tuple[str, SymbolRef]]:

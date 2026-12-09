@@ -17,6 +17,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._annotation_semantics import (
     AnnotationSemantics,
     bit_or_members as _flatten_annotation_union,
@@ -219,6 +220,7 @@ class PreferStrEnum(ProjectRule):
             "Automatic fixes reuse one existing canonical module Literal alias only when its finite string domain strictly contains a closed private nested helper's handled literal match cases and every direct caller supplies a handled-case literal. Reachable fallback exceptions retain manual ownership because their tracebacks can expose private helper frames. An unhandled alias member must keep the existing rejecting fallback reachable; exact handled-domain aliases remain manual because narrowing would introduce an unreachable-pattern type error. Only the str parameter annotation changes; defaults, comments, generics, aliases/escapes, reflection/frame access, shared bodies and runtime enum creation remain manual.",
             "Containing callables must also be ordinary synchronous nongenerators with proven inert execution; unknown callouts, properties, overloads, reachable frame-exporting exceptions, and helper references crossing additional function, class, lambda, or comprehension scopes prevent fixes.",
             "Rejecting dispatch, sibling choice collections, literal-only string returns and unguarded parameter lookups in a fixed string-keyed mapping are errors. Literal-only returns accept short lowercase tokens that may start with a digit or contain + (such as 2-3 and 4+) when at least one returned token has a letter; prose, bracketed placeholders and fixed message text are left to other rules. Fields compared with fixed tokens are warnings.",
+            "A leading rejecting guard can prove a single accepted string token on an unrebound plain-str parameter. Use a Literal at a typed boundary or remove the parameter when the value is fixed. These guard findings have no automatic fix.",
             "A uniquely declared raw-string field compared with multiple short tokens in its module receives a warning. Conflicting annotations in the same distribution and fields already reported by rejecting dispatch or choice collections abstain.",
             "Generated code, external vocabularies, open-ended name domains, and test-only comparison clusters are excluded.",
         ),
@@ -408,6 +410,35 @@ class PreferStrEnum(ProjectRule):
                 expected_count=0,
                 public=True,
             ),
+            "single-bucket-guard": RuleExample(
+                scenario="single-value-parameter",
+                title="The seed operation only accepts one bucket",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "scripts/seed_sample_assets.py": 'BUCKET_NAME = "example-assets-dev"\n\n'
+                    "def seed_sample_assets(bucket_name: str) -> None:\n"
+                    "    if bucket_name != BUCKET_NAME:\n"
+                    '        message = "Select the development bucket"\n'
+                    "        raise ValueError(message)\n"
+                    "    upload_assets(bucket_name)\n"
+                },
+                focus_path="scripts/seed_sample_assets.py",
+                expected_count=1,
+                public=True,
+            ),
+            "fixed-seed-bucket": RuleExample(
+                scenario="single-value-parameter",
+                title="Seed the development bucket directly",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "scripts/seed_sample_assets.py": 'BUCKET_NAME = "example-assets-dev"\n\n'
+                    "def seed_sample_assets() -> None:\n"
+                    "    upload_assets(BUCKET_NAME)\n"
+                },
+                focus_path="scripts/seed_sample_assets.py",
+                expected_count=0,
+                public=True,
+            ),
         },
     )
     description = documentation.summary
@@ -449,7 +480,7 @@ class PreferStrEnum(ProjectRule):
         check_clusters = not is_test_path(path)
         child_nodes = context.node_index.children
         alias_names = _module_literal_aliases(tree).names
-        closed_collections = _module_closed_collections(tree, node_index=context.node_index)
+        closed_collections = _module_closed_collections(tree, context=context)
         raw_string_aliases = _module_raw_string_aliases(tree)
         choice_string_aliases: frozenset[str] = (
             _module_proven_raw_string_aliases(tree, imports, node_index=context.node_index)
@@ -475,6 +506,7 @@ class PreferStrEnum(ProjectRule):
         cluster_opacity: dict[int, frozenset[str]] = {}
         cluster_owned_attributes: dict[int, frozenset[str] | None] = {}
         cluster_closed_nodes: dict[int, frozenset[int]] = {}
+        single_guards: dict[ast.FunctionDef | ast.AsyncFunctionDef, tuple[_SingleGuard, ...]] = {}
         cluster_methods: dict[int, int | None] = {}
         comprehension_opacity: dict[int, frozenset[str]] = {}
 
@@ -509,9 +541,10 @@ class PreferStrEnum(ProjectRule):
                 all_clusters.append((child_active, opaque, owned_attributes))
                 cluster_opacity[id(child_active)] = opaque
                 cluster_owned_attributes[id(child_active)] = owned_attributes
-                cluster_closed_nodes[id(child_active)] = _closed_domain_node_ids(
-                    node, rejection_imports, closed_collections
-                )
+                domains = _closed_domain_evidence(node, rejection_imports, closed_collections)
+                cluster_closed_nodes[id(child_active)] = domains.closed
+                if domains.single:
+                    single_guards[node] = domains.single
                 inherited_method = cluster_methods.get(id(active))
                 if not _OWNED_ROOTS.isdisjoint(shadowed):
                     inherited_method = None
@@ -645,6 +678,8 @@ class PreferStrEnum(ProjectRule):
         collect_diagnostics()
 
         diags.extend(class_findings.diagnostics)
+        if single_guards:
+            diags.extend(_single_guard_diagnostics(context, single_guards, self.code))
         return diags
 
     def _all_class_field_diags(
@@ -1941,8 +1976,10 @@ def _class_choice_groups(
     ]
 
 
-def _module_closed_collections(tree: ast.Module, *, node_index: NodeIndex) -> dict[str, list[str]]:
-    candidates = _module_literal_collections(tree)
+def _module_closed_collections(tree: ast.Module, *, context: PythonFileContext) -> dict[str, list[str]]:
+    node_index = context.node_index
+    builtin_frozenset = "frozenset" in context.symbol_source and context.imports.builtin_is_unshadowed("frozenset")
+    candidates = _module_literal_collections(tree, builtin_frozenset=builtin_frozenset)
     if not candidates:
         return {}
     if any(
@@ -1955,7 +1992,7 @@ def _module_closed_collections(tree: ast.Module, *, node_index: NodeIndex) -> di
     return {name: values for name, values in candidates.items() if bindings.get(name) == 1 and name not in unsafe}
 
 
-def _module_literal_collections(tree: ast.Module) -> dict[str, list[str]]:
+def _module_literal_collections(tree: ast.Module, *, builtin_frozenset: bool) -> dict[str, list[str]]:
     candidates: dict[str, list[str]] = {}
     for statement in tree.body:
         match statement:
@@ -1963,15 +2000,25 @@ def _module_literal_collections(tree: ast.Module) -> dict[str, list[str]]:
                 ast.Assign(targets=[ast.Name(id=name)], value=value)
                 | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value)
             ):
-                pass
+                members = _literal_collection_members(value, builtin_frozenset=builtin_frozenset)
+                if members:
+                    candidates[name] = members
             case _:
-                continue
-        if not isinstance(value, (ast.List, ast.Tuple, ast.Set)) or not value.elts:
-            continue
-        members = [_str_const(element) for element in value.elts]
-        if all(member is not None for member in members):
-            candidates[name] = [member for member in members if member is not None]
+                pass
     return candidates
+
+
+def _literal_collection_members(value: ast.expr, *, builtin_frozenset: bool) -> list[str]:
+    match value:
+        case ast.Call(func=ast.Name(id="frozenset"), args=[items], keywords=[]) if builtin_frozenset:
+            value = items
+        case _:
+            pass
+    if not isinstance(value, ast.List | ast.Tuple | ast.Set):
+        return []
+    members = [_str_const(element) for element in value.elts]
+    strings = [member for member in members if member is not None]
+    return strings if len(strings) == len(members) else []
 
 
 def _non_membership_collection_reads(tree: ast.AST, *, node_index: NodeIndex | None = None) -> set[str]:
@@ -2176,7 +2223,10 @@ def _is_finite_string_pattern(pattern: ast.pattern) -> bool:
 def _statements_definitely_reject(statements: list[ast.stmt], key: str, imports: ImportIndex | None) -> bool:
     if not statements:
         return False
-    if any(not isinstance(statement, (ast.Expr, ast.Pass)) for statement in statements[:-1]):
+    if any(
+        not (isinstance(statement, (ast.Expr, ast.Pass)) or _is_message_assignment(statement))
+        for statement in statements[:-1]
+    ):
         return False
     final = statements[-1]
     return (
@@ -2201,23 +2251,64 @@ def _statements_definitely_reject(statements: list[ast.stmt], key: str, imports:
     )
 
 
-def _closed_domain_node_ids(
+@dataclass(frozen=True, slots=True)
+class _SingleGuard:
+    comparison: ast.Compare
+    rejection: ast.Raise
+
+
+@dataclass(frozen=True, slots=True)
+class _GuardEvidence:
+    closed: frozenset[int]
+    single: tuple[_SingleGuard, ...]
+
+
+def _closed_domain_evidence(
     function: ast.FunctionDef | ast.AsyncFunctionDef,
     imports: ImportIndex | None,
     closed_collections: dict[str, list[str]],
-) -> frozenset[int]:
+) -> _GuardEvidence:
     closed: set[int] = set()
+    single: list[_SingleGuard] = []
     for node in function.body:
         if isinstance(node, ast.If):
-            _record_rejecting_membership_guard(node, imports, closed, closed_collections)
-            _record_exhaustive_if_chain(node, imports, closed)
+            if _collect_rejecting_if(node, imports, closed_collections, closed, single):
+                continue
         elif isinstance(node, ast.Match) and _match_rejects_unlisted_values(
             node, _name_key(node.subject) or "", imports
         ):
             closed.add(id(node))
         if not _statement_always_falls_through(node):
             break
-    return frozenset(closed)
+    return _GuardEvidence(frozenset(closed), tuple(single))
+
+
+def _collect_rejecting_if(
+    node: ast.If,
+    imports: ImportIndex | None,
+    closed_collections: dict[str, list[str]],
+    closed: set[int],
+    single: list[_SingleGuard],
+) -> bool:
+    tests = _guard_tests(node)
+    for test in tests:
+        _record_rejecting_membership_guard(test, node.body, imports, closed, closed_collections)
+    _record_exhaustive_if_chain(node, imports, closed)
+    if node.orelse or not _statements_definitely_reject(node.body, "", imports):
+        return False
+    if isinstance(final := node.body[-1], ast.Raise):
+        single.extend(
+            _SingleGuard(test, final)
+            for test in tests
+            if isinstance(test, ast.Compare) and len(test.ops) == 1 and isinstance(test.ops[0], ast.NotEq)
+        )
+    return True
+
+
+def _guard_tests(node: ast.If) -> list[ast.expr]:
+    if not node.orelse and isinstance(node.test, ast.BoolOp) and isinstance(node.test.op, ast.Or):
+        return node.test.values
+    return [node.test]
 
 
 def _statement_always_falls_through(statement: ast.stmt) -> bool:
@@ -2236,27 +2327,21 @@ def _statement_always_falls_through(statement: ast.stmt) -> bool:
 
 
 def _record_rejecting_membership_guard(
-    node: ast.If,
+    test: ast.expr,
+    body: list[ast.stmt],
     imports: ImportIndex | None,
     closed: set[int],
     closed_collections: dict[str, list[str]],
-) -> str | None:
-    if not (
-        isinstance(node.test, ast.Compare)
-        and len(node.test.ops) == 1
-        and isinstance(node.test.ops[0], ast.NotIn)
-        and len(node.test.comparators) == 1
-    ):
-        return None
-    key = _name_key(node.test.left)
-    collection = node.test.comparators[0]
-    explicit = _extract_compare(node.test) is not None or (
+) -> None:
+    if not isinstance(test, ast.Compare) or len(test.ops) != 1 or not isinstance(test.ops[0], ast.NotIn):
+        return
+    key = _name_key(test.left)
+    collection = test.comparators[0]
+    explicit = _extract_compare(test) is not None or (
         isinstance(collection, ast.Name) and collection.id in closed_collections
     )
-    if key is None or not explicit or not _statements_definitely_reject(node.body, key, imports):
-        return None
-    closed.add(id(node.test))
-    return key
+    if key is not None and explicit and _statements_definitely_reject(body, key, imports):
+        closed.add(id(test))
 
 
 def _record_exhaustive_if_chain(node: ast.If, imports: ImportIndex | None, closed: set[int]) -> None:
@@ -2675,3 +2760,97 @@ def _collect_class_owned_attributes(cls: ast.ClassDef, attributes: set[str]) -> 
             case _:
                 pass
         attributes.update(target.id for target in class_targets if isinstance(target, ast.Name))
+
+
+def _is_message_assignment(statement: ast.stmt) -> bool:
+    match statement:
+        case ast.Assign(targets=[ast.Name()], value=ast.JoinedStr() | ast.Constant(value=str())):
+            return True
+        case _:
+            return False
+
+
+def _single_guard_diagnostics(
+    context: PythonFileContext,
+    guards: dict[ast.FunctionDef | ast.AsyncFunctionDef, tuple[_SingleGuard, ...]],
+    code: str,
+) -> list[Diagnostic]:
+    facts = AnnotationOrigins(context)
+    if facts.provenance.wildcard:
+        return []
+    return [
+        Diagnostic(
+            path=context.path,
+            line=guard.comparison.lineno,
+            col=guard.comparison.col_offset + 1,
+            code=code,
+            message=f"`{name}` accepts only one value — annotate `Literal[{value!r}]` or remove the parameter",
+            severity=Severity.ERROR,
+        )
+        for function, candidates in guards.items()
+        if _can_narrow_parameters(function, context)
+        for guard in candidates
+        if isinstance(guard.comparison.left, ast.Name)
+        and (name := guard.comparison.left.id)
+        and _single_guard_parameter(function, name, guard, facts)
+        and (value := _single_guard_value(guard.comparison.comparators[0], facts)) is not None
+    ]
+
+
+def _can_narrow_parameters(function: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext) -> bool:
+    return (
+        not function.name.startswith("__")
+        and not function.decorator_list
+        and isinstance(context.parents.get(function), ast.Module | ast.ClassDef)
+    )
+
+
+def _single_guard_parameter(
+    function: ast.FunctionDef | ast.AsyncFunctionDef, name: str, guard: _SingleGuard, facts: AnnotationOrigins
+) -> bool:
+    bindings = facts.provenance.bindings.get(function, {}).get(name, ())
+    if len(bindings) != 1 or not isinstance(parameter := bindings[0], ast.arg):
+        return False
+    expected = (*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs)
+    raised = guard.rejection.exc
+    if isinstance(raised, ast.Call):
+        raised = raised.func
+    return (
+        parameter in expected
+        and parameter.annotation is not None
+        and facts.builtin(parameter.annotation, "str", parameter.annotation)
+        and not _cluster_is_already_closed(name, frozenset())
+        and isinstance(raised, ast.Name)
+        and raised.id in {"ValueError", "TypeError"}
+        and facts.builtin(raised, raised.id, raised)
+        and not _other_string_comparisons(function, name, guard.comparison)
+    )
+
+
+def _single_guard_value(expression: ast.expr, facts: AnnotationOrigins) -> str | None:
+    if isinstance(expression, ast.Name):
+        if facts.provenance.dynamic_namespace or expression.id in facts.provenance.external_bindings:
+            return None
+        binding = facts.binding(expression.id, expression)
+        assignment = facts.context.parents.get(binding) if binding is not None else None
+        if not isinstance(assignment, ast.Assign | ast.AnnAssign) or not isinstance(
+            facts.context.parents.get(assignment), ast.Module
+        ):
+            return None
+        value = _str_const(assignment.value) if assignment.value is not None else None
+    else:
+        value = _str_const(expression)
+    return value if value is not None and _LOWER_TOKEN_RE.fullmatch(value) else None
+
+
+def _other_string_comparisons(function: ast.FunctionDef | ast.AsyncFunctionDef, name: str, guard: ast.Compare) -> bool:
+    for node in walk(function):
+        match node:
+            case ast.Compare() if node is not guard:
+                if any(isinstance(side, ast.Name) and side.id == name for side in (node.left, *node.comparators)):
+                    return True
+            case ast.Match(subject=ast.Name(id=subject)) if subject == name:
+                return True
+            case _:
+                pass
+    return False

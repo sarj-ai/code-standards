@@ -154,7 +154,12 @@ def test_strict_promotions_block_enter_baselines_and_accept_exact_exceptions(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], rule_id: RuleId
 ) -> None:
     rule_type = REGISTRY[rule_id]
-    example = next(example for example in rule_type.public_examples().values() if example.expected_count)
+    examples = rule_type.public_examples()
+    example = (
+        examples["project-nominal-field"]
+        if rule_id == "prefer-nominal-id-types"
+        else next(example for example in examples.values() if example.expected_count)
+    )
     root = tmp_path.parent / "strict-cli-examples" / rule_id
     root.mkdir(parents=True)
     (root / "pyproject.toml").write_text(

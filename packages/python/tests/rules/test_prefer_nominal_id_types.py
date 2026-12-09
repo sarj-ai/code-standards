@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from sarj_python_lint.__main__ import check_source, main
+from sarj_python_lint.__main__ import analyze, check_source, main
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules._project_index import ProjectIndexSet
 from sarj_python_lint.rules.prefer_nominal_id_types import PreferNominalIdTypes
@@ -526,6 +526,46 @@ def _project_check(tmp_path: Path, source: str, definitions: str) -> list[Diagno
     path = package / "service.py"
     path.write_text(source)
     return PreferNominalIdTypes().check(path, source)
+
+
+@pytest.mark.parametrize(
+    ("header", "annotation", "expected"),
+    [
+        (
+            "from typing import Protocol, TYPE_CHECKING\nif TYPE_CHECKING:\n    from uuid import UUID\n",
+            "UUID",
+            True,
+        ),
+        (
+            "from typing import Protocol\nimport typing\nif typing.TYPE_CHECKING:\n    import uuid\n",
+            "uuid.UUID",
+            True,
+        ),
+        (
+            "from typing import Protocol, TYPE_CHECKING\nif TYPE_CHECKING:\n    pass\nelse:\n    from uuid import UUID\n",
+            "UUID",
+            False,
+        ),
+        (
+            "from typing import Protocol, TYPE_CHECKING\nif TYPE_CHECKING:\n    from uuid import UUID\nUUID = other\n",
+            "UUID",
+            False,
+        ),
+    ],
+)
+def test_owned_contract_resolves_unshadowed_type_checking_imports(header: str, annotation: str, expected: bool) -> None:
+    source = header + f"class TaskStore(Protocol):\n    def get(self, task_id: {annotation}) -> None: ...\n"
+    assert [item.severity for item in _check(source)] == ([Severity.ERROR] if expected else [])
+
+
+@pytest.mark.parametrize("shadowing", ["", "\ndef binding(FolderId: object) -> None: ...\n"])
+def test_type_checking_nominal_imports_preserve_shadowing(tmp_path: Path, shadowing: str) -> None:
+    source = (
+        "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from example.types import FolderId\n"
+        "def move(file_id: str, folder_id: FolderId) -> None: ...\n" + shadowing
+    )
+    findings = _project_check(tmp_path, source, "from typing import NewType\nFolderId = NewType('FolderId', str)\n")
+    assert [item.severity for item in findings] == ([] if shadowing else [Severity.ERROR])
 
 
 def test_checks_established_id_in_first_party_integration(tmp_path: Path) -> None:
@@ -1371,7 +1411,24 @@ def test_unmarked_inherited_raw_id_contract_is_preserved() -> None:
         "    def route(self, source_id: str, destination_id: str) -> str:\n        return source_id + destination_id\n"
         "    def internal(self, file_id: str, folder_id: str) -> None: ...\n"
     )
-    assert [item.line for item in _check(source)] == [2]
+    assert [item.line for item in _check(source)] == [2, 6]
+
+
+def test_inherited_names_from_imported_ancestors_preserve_contracts(tmp_path: Path) -> None:
+    base = (
+        "from abc import ABC\nclass Parent(ABC):\n"
+        "    def inherited(self, file_id: str, folder_id: str) -> None: ...\n"
+        "class Port(Parent):\n    delegated = Parent.inherited\n"
+    )
+    source = (
+        "from example.types import Port\nclass Adapter(Port):\n"
+        "    def inherited(self, file_id: str, folder_id: str) -> None: ...\n"
+        "    def delegated(self, file_id: str, folder_id: str) -> None: ...\n"
+        "    def __init__(self, file_id: str, folder_id: str) -> None: ...\n"
+        "    def owned(self, file_id: str, folder_id: str) -> None: ...\n"
+    )
+    files = {"example/types.py": base, "example/service.py": source}
+    assert [item.line for item in _indexed_check(tmp_path, files, "example/service.py", every=True)] == [6]
 
 
 @pytest.mark.parametrize(
@@ -1792,6 +1849,28 @@ def test_reports_a_role_that_other_declarations_already_type(tmp_path: Path) -> 
     assert [finding.line for finding in findings] == [4]
 
 
+@pytest.mark.parametrize(
+    ("annotation", "expected"),
+    [
+        ("str | None", 1),
+        ("int", 0),
+        ("ScenarioInsightId", 0),
+    ],
+)
+def test_owned_parameter_uses_same_carrier_nominal_role_evidence(
+    tmp_path: Path, annotation: str, expected: int
+) -> None:
+    types = "from typing import NewType\nScenarioInsightId = NewType('ScenarioInsightId', str)\n"
+    use = "from app.types import ScenarioInsightId\nasync def link(insight_id: ScenarioInsightId) -> None: ...\n"
+    source = f"from app.types import ScenarioInsightId\ndef store(insight_id: {annotation}) -> None: ...\n"
+    findings = _indexed_check(
+        tmp_path, {"app/types.py": types, "app/link.py": use, "app/message.py": source}, every=True
+    )
+    assert [(finding.severity, "ScenarioInsightId" in finding.message) for finding in findings] == [
+        (Severity.WARNING, True)
+    ] * expected
+
+
 def test_a_longer_type_name_alone_does_not_claim_a_role(tmp_path: Path) -> None:
     types = "from typing import NewType\nScenarioInsightId = NewType('ScenarioInsightId', str)\n"
     model = _RECORDS["pydantic"] + "    insight_id: str\n"
@@ -1856,3 +1935,113 @@ def test_script_records_do_not_borrow_project_nominal_types(tmp_path: Path) -> N
     }
     assert _indexed_check(tmp_path, files, "app/scripts/provision.py") == []
     assert len(_indexed_check(tmp_path, files, "app/models.py")) == 1
+
+
+def _record_votes(field: str, count: int, prefix: str) -> str:
+    return "".join(f"class {prefix}{index}(BaseModel):\n    {field}\n" for index in range(count))
+
+
+@pytest.mark.parametrize(
+    ("typed", "bare", "contested", "expected"),
+    [(6, 1, 0, 1), (4, 1, 0, 0), (6, 4, 0, 0), (6, 1, 6, 0), (6, 1, 2, 0)],
+    ids=["dominant", "small-population", "bare-ratio", "tied", "insufficient-dominance"],
+)
+def test_field_consensus_counts_exact_names_and_distinct_types(
+    tmp_path: Path, typed: int, bare: int, contested: int, expected: int
+) -> None:
+    files = {
+        "app/domains.py": "from enum import StrEnum\n"
+        "class Language(StrEnum):\n    EN = 'en'\n"
+        "class RegionLanguage(StrEnum):\n    ES = 'es'\n",
+        "app/siblings.py": "from pydantic import BaseModel\nfrom app.domains import Language, RegionLanguage\n"
+        + _record_votes("language: Language", typed, "Typed")
+        + _record_votes("language: RegionLanguage", contested, "Contested")
+        + _record_votes("language: str", bare - 1, "Bare"),
+        "app/message.py": _RECORDS["pydantic"] + "    language: str | None = None\n    voice_language: str\n",
+    }
+    findings = _indexed_check(tmp_path, files, every=True)
+    assert [(item.severity, "`Language`" in item.message) for item in findings] == [(Severity.WARNING, True)] * expected
+
+
+@pytest.mark.parametrize(
+    ("typed_field", "focus_field", "expected_type"),
+    [
+        ("port: Port", "port: int", "Port"),
+        ("port: Port", "port: str", None),
+        ("transport: Transport", "transport: str", "Transport"),
+        ("speed: Speed", "speed: float", "Speed"),
+    ],
+)
+def test_field_consensus_preserves_carrier_and_reports_on_native_records(
+    tmp_path: Path, typed_field: str, focus_field: str, expected_type: str | None
+) -> None:
+    types = (
+        "from typing import Annotated, Literal\nfrom pydantic import Field\n"
+        "type Port = Annotated[int, Field(ge=0, le=65535)]\n"
+        "type Transport = Literal['tcp', 'udp']\n"
+        "type Speed = Annotated[float, Field(gt=0)]\n"
+    )
+    files = {
+        "app/domains.py": types,
+        "app/siblings.py": "from pydantic import BaseModel\nfrom app.domains import Port, Speed, Transport\n"
+        + _record_votes(typed_field, 6, "Typed"),
+        "app/message.py": "from typing import NamedTuple\nclass Row(NamedTuple):\n    " + focus_field + "\n",
+    }
+    findings = _indexed_check(tmp_path, files, every=True)
+    assert [item.severity for item in findings] == ([] if expected_type is None else [Severity.WARNING])
+    if expected_type is not None:
+        assert f"`{expected_type}`" in findings[0].message
+
+
+@pytest.mark.parametrize(
+    ("focus", "statement", "expected"),
+    [
+        ("app/message.py", "api_key: str", 1),
+        ("app/message.py", "api_key: str  # sarj-noqa: SARJ093 -- legacy interface", 0),
+        ("tools/message.py", "api_key: str", 0),
+        ("tests/test_message.py", "api_key: str", 0),
+        ("app/mapping.py", "api_key: str", 0),
+    ],
+)
+def test_field_consensus_on_records_respects_scope_and_secret_kwargs(
+    tmp_path: Path, focus: str, statement: str, expected: int
+) -> None:
+    declaration = _RECORDS["typed-dict"] if focus.endswith("/mapping.py") else _RECORDS["dataclass"]
+    files = {
+        "app/siblings.py": "from pydantic import BaseModel, SecretStr\n"
+        + _record_votes("api_key: SecretStr", 6, "Typed"),
+        focus: declaration + f"    {statement}\n",
+    }
+    assert len(_indexed_check(tmp_path, files, focus, every=True)) == expected
+
+
+def test_field_consensus_ignores_types_from_an_unrelated_distribution(tmp_path: Path) -> None:
+    (tmp_path / ".git").mkdir()
+    mail = tmp_path / "other"
+    mail.mkdir()
+    (mail / "pyproject.toml").write_text('[project]\nname = "other"\nversion = "0.1"\n')
+    files = {
+        "other/other/domains.py": "from enum import StrEnum\nclass Language(StrEnum):\n    EN = 'en'\n",
+        "other/other/siblings.py": "from pydantic import BaseModel\nfrom other.domains import Language\n"
+        + _record_votes("language: Language", 6, "Typed"),
+        "app/message.py": _RECORDS["pydantic"] + "    language: str\n",
+    }
+    assert _indexed_check(tmp_path, files, every=True) == []
+
+
+def test_field_consensus_precedence_and_parallel_analysis(tmp_path: Path) -> None:
+    files = {
+        "app/siblings.py": "from typing import Annotated\nfrom pydantic import BaseModel, Field, SecretStr\n"
+        "type Port = Annotated[int, Field(ge=0, le=65535)]\n"
+        + _record_votes("api_key: SecretStr\n    port: Port", 6, "Typed"),
+        "app/message.py": _RECORDS["pydantic"] + "    api_key: str\n    port: int\n",
+    }
+    _indexed_check(tmp_path, files, every=True)
+    paths = [tmp_path / file for file in files]
+    focus = tmp_path / "app/message.py"
+    rules = ["prefer-nominal-id-types", "prefer-typed-settings-field", "prefer-secret-field-type"]
+    expected = {(3, "SARJ613", Severity.WARNING), (4, "SARJ093", Severity.WARNING)}
+    assert {(item.line, item.code, item.severity) for item in analyze(rules, paths) if item.path == focus} == expected
+    assert {
+        (item.line, item.code, item.severity) for item in analyze(rules, paths, jobs=2) if item.path == focus
+    } == expected

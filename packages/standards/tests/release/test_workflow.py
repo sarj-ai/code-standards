@@ -99,6 +99,10 @@ def _run_release_tag_preflight(
         """
         #!/bin/sh
         case "$*" in
+          "run --project packages/standards --frozen python .github/scripts/release-metadata.py standards-tag packages/standards/pyproject.toml")
+            shift 5
+            exec python3 "$@"
+            ;;
           *"maintain release verify-tags --commit $TARGET_SHA") ;;
           *) exit 64 ;;
         esac

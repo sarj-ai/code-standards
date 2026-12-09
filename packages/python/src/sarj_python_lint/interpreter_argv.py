@@ -18,11 +18,19 @@ ProgramKind = Literal["external", "inline", "shell", "stdin", "other", "unknown"
 
 
 @dataclass(frozen=True, slots=True)
+class PythonScript:
+    path: str
+    arguments: tuple[str, ...]
+    isolated: bool
+
+
+@dataclass(frozen=True, slots=True)
 class InterpreterInvocation:
     kind: ProgramKind
     payload: str | None = None
     forwarded: tuple[str, ...] = ()
     execution_options: frozenset[str] = field(default=frozenset[str](), compare=False)
+    python_script: PythonScript | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -278,7 +286,15 @@ def _python(arguments: Sequence[str]) -> InterpreterInvocation:
     while index < len(arguments):
         boundary = _external_boundary(arguments, index)
         if boundary is not None:
-            return boundary
+            if boundary.kind != "external":
+                return boundary
+            script = index + int(arguments[index] == "--")
+            return replace(
+                boundary,
+                python_script=PythonScript(
+                    arguments[script], tuple(arguments[script + 1 :]), "-I" in arguments[:index]
+                ),
+            )
         argument = arguments[index]
         if argument == "--check-hash-based-pycs":
             if _following_operand(arguments, index) not in {"default", "always", "never"}:

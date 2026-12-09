@@ -592,6 +592,13 @@ class StoreOwners:
         self.provenance = context.static_resource_provenance
         self.project = context.session.project
         self.aliases = _ReceiverAliases(context)
+        self._imported_class_modules: dict[ast.ClassDef, ast.Module] = {}
+
+    def declaring_module(self, declaration: ast.ClassDef) -> ast.Module | None:
+        tree = self.context.tree
+        if tree is not None and declaration in tree.body:
+            return tree
+        return self._imported_class_modules.get(declaration)
 
     def receiver(self, expression: ast.expr, at: ast.AST) -> tuple[ast.ClassDef, ImportIndex] | None:
         if isinstance(expression, ast.Name):
@@ -711,6 +718,7 @@ class StoreOwners:
             or symbol.name in provenance.mutated
         ):
             return None
+        self._imported_class_modules[declaration] = owner.tree
         return declaration, _decorator_imports(definition, declaration)
 
 

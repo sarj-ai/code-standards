@@ -269,11 +269,13 @@ from sarj_python_lint.rules.no_empty_string_default import NoEmptyStringDefault
 from sarj_python_lint.rules.no_enum_literal_comparison import NoEnumLiteralComparison
 from sarj_python_lint.rules.no_enum_value_bridge import NoEnumValueBridge
 from sarj_python_lint.rules.no_exception_text_in_500_detail import NoExceptionTextIn500Detail
+from sarj_python_lint.rules.no_expired_entry_point import NoExpiredEntryPoint
 from sarj_python_lint.rules.no_failure_conflated_with_absence import NoFailureConflatedWithAbsence
 from sarj_python_lint.rules.no_false_default_in_patch_model import NoFalseDefaultInPatchModel
 from sarj_python_lint.rules.no_field_by_field_model_copy import NoFieldByFieldModelCopy
 from sarj_python_lint.rules.no_fixed_message_property_on_model import NoFixedMessagePropertyOnModel
 from sarj_python_lint.rules.no_folded_bad_request_not_found import NoFoldedBadRequestNotFound
+from sarj_python_lint.rules.no_formatted_error_return import NoFormattedErrorReturn
 from sarj_python_lint.rules.no_gather_first_exception_reraise import NoGatherFirstExceptionReraise
 from sarj_python_lint.rules.no_http_exception_in_services import NoHttpExceptionInServices
 from sarj_python_lint.rules.no_impossible_pydantic_field_bounds import NoImpossiblePydanticFieldBounds
@@ -281,6 +283,7 @@ from sarj_python_lint.rules.no_injected_dependency_close import NoInjectedDepend
 from sarj_python_lint.rules.no_invalid_pydantic_bypass import NoInvalidPydanticBypass
 from sarj_python_lint.rules.no_invalid_pydantic_validator_return import NoInvalidPydanticValidatorReturn
 from sarj_python_lint.rules.no_json_schema_example_values import NoJsonSchemaExampleValues
+from sarj_python_lint.rules.no_keyed_accessor_helper import NoKeyedAccessorHelper
 from sarj_python_lint.rules.no_literal_flag_argument import NoLiteralFlagArgument
 from sarj_python_lint.rules.no_magic_arithmetic import NoMagicArithmetic
 from sarj_python_lint.rules.no_model_dump_json_default import NoModelDumpJsonDefault
@@ -309,6 +312,7 @@ from sarj_python_lint.rules.no_repeated_isinstance_unwrap import NoRepeatedIsins
 from sarj_python_lint.rules.no_retained_feature_flag import NoRetainedFeatureFlag
 from sarj_python_lint.rules.no_shallow_record_type_guard import NoShallowRecordTypeGuard
 from sarj_python_lint.rules.no_shared_mutable_default import NoSharedMutableDefault
+from sarj_python_lint.rules.no_singleton_store_call_in_loop import NoSingletonStoreCallInLoop
 from sarj_python_lint.rules.no_slash_collection_root_under_prefix import NoSlashCollectionRootUnderPrefix
 from sarj_python_lint.rules.no_swallowed_exception import NoSwallowedException
 from sarj_python_lint.rules.no_sys_path_mutation import NoSysPathMutation
@@ -345,10 +349,12 @@ from sarj_python_lint.rules.prefer_nominal_mapping_keys import PreferNominalMapp
 from sarj_python_lint.rules.prefer_optional_composite import PreferOptionalComposite
 from sarj_python_lint.rules.prefer_optional_field_group import PreferOptionalFieldGroup
 from sarj_python_lint.rules.prefer_outcome_variants import PreferOutcomeVariants
+from sarj_python_lint.rules.prefer_package_for_module_family import PreferPackageForModuleFamily
 from sarj_python_lint.rules.prefer_precise_object_contract import PreferPreciseObjectContract
 from sarj_python_lint.rules.prefer_pydantic_model_assertion import PreferPydanticModelAssertion
 from sarj_python_lint.rules.prefer_pytest_dependency_fixtures import PreferPytestDependencyFixtures
 from sarj_python_lint.rules.prefer_required_prerequisite import PreferRequiredPrerequisite
+from sarj_python_lint.rules.prefer_result_over_caught_builtin_error import PreferResultOverCaughtBuiltinError
 from sarj_python_lint.rules.prefer_result_over_nullable_exception import PreferResultOverNullableException
 from sarj_python_lint.rules.prefer_runtime_validation import PreferRuntimeValidation
 from sarj_python_lint.rules.prefer_secret_field_type import PreferSecretFieldType
@@ -366,6 +372,7 @@ from sarj_python_lint.rules.preserve_json_merge_patch_nulls import PreserveJsonM
 from sarj_python_lint.rules.pytest_fixture_returns_closed_resource import PytestFixtureReturnsClosedResource
 from sarj_python_lint.rules.pytest_test_size_budget import PytestTestSizeBudget
 from sarj_python_lint.rules.redundant_test_constructor_forwarder import RedundantTestConstructorForwarder
+from sarj_python_lint.rules.require_entry_point_lifecycle import RequireEntryPointLifecycle
 from sarj_python_lint.rules.require_exp_on_jwt_decode import RequireExpOnJwtDecode
 from sarj_python_lint.rules.require_explicit_frozen_settings_model import RequireExplicitFrozenSettingsModel
 from sarj_python_lint.rules.require_hidden_settings_input import RequireHiddenSettingsInput
@@ -386,6 +393,13 @@ from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOr
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoExpiredEntryPoint.id: NoExpiredEntryPoint,
+        RequireEntryPointLifecycle.id: RequireEntryPointLifecycle,
+        PreferPackageForModuleFamily.id: PreferPackageForModuleFamily,
+        NoFormattedErrorReturn.id: NoFormattedErrorReturn,
+        PreferResultOverCaughtBuiltinError.id: PreferResultOverCaughtBuiltinError,
+        NoKeyedAccessorHelper.id: NoKeyedAccessorHelper,
+        NoSingletonStoreCallInLoop.id: NoSingletonStoreCallInLoop,
         NoJsonSchemaExampleValues.id: NoJsonSchemaExampleValues,
         RequireExplicitFrozenSettingsModel.id: RequireExplicitFrozenSettingsModel,
         RequireNoneDefaultInOverrideSettings.id: RequireNoneDefaultInOverrideSettings,

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import ast
+from dataclasses import dataclass
+from itertools import chain, pairwise
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
@@ -16,10 +18,22 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_names import dotted_parts, is_none as _is_none
 from sarj_python_lint.rules._validator_hook_fix import bound_fixes
-from sarj_python_lint.rules._validator_hook_shapes import ModelShape, helpers, raises, reads_clock, rewrites, self_root
+from sarj_python_lint.rules._validator_hook_shapes import (
+    ModelShape,
+    helpers,
+    raises,
+    reads_clock,
+    rewrites,
+    self_root,
+    single_assignments,
+)
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator, Mapping
+
+    from sarj_rule_contracts import DiagnosticSeverity
+
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._validator_hook_shapes import Hook
 
@@ -41,7 +55,9 @@ _BOUND = "This validator checks a numeric or length bound on one field; use Posi
 _CLOSED = "This field validator admits a fixed set of values; type the field as a Literal or a StrEnum instead."
 _REWRITE = "This model validator rewrites fields instead of rejecting input, so the model holds something other than what it was given; normalize where the raw value is read, or expose the computed value as a plain property."
 _NAMED = "This field validator checks or rewrites one value through custom code; name that refined type once at module level as `Annotated[T, AfterValidator(check)]` and use it as the field's type."
-_ORDERING = "This model validator orders two fields, such as start before end; hold the pair in one range type named once at module level, for example `Annotated[tuple[T, T], AfterValidator(ordered)]`, and reuse it."
+_ORDERING = "This model validator orders two fields, such as start before end. Represent the distance as a constrained field, for example `duration: Annotated[timedelta, Field(gt=timedelta(0))]`. When both endpoints belong in the schema, define a named interval type and reuse it."
+_COMPOUND = "This guard enforces an additional invariant in the same validator. "
+_COMPOUND_VARIANTS = "Model the allowed combinations with a nested type or variant models. Move a narrower bound or required field onto the relevant variant."
 _SIZED = frozenset({"str", "list", "tuple", "set", "frozenset", "dict", "Sequence", "Mapping", "AbstractSet"})
 _SELECTORS = ast.Is | ast.IsNot | ast.Eq | ast.NotEq | ast.In | ast.NotIn
 _ORDERS = ast.Lt | ast.LtE | ast.Gt | ast.GtE
@@ -52,6 +68,15 @@ _HOOKS: Final[dict[str, str]] = {
     "root_validator": _CROSS_FIELD,
 }
 _METADATA = frozenset({"AfterValidator", "BeforeValidator", "PlainValidator", "WrapValidator"})
+type _HookFinding = tuple[ast.expr | ast.If, str, tuple[Fix, ...], DiagnosticSeverity]
+
+
+@dataclass(frozen=True, slots=True)
+class _HookAdvice:
+    message: str
+    supplemental: tuple[_HookFinding, ...] = ()
+
+
 _BAD = (
     "from typing import Annotated\n\nfrom pydantic import BaseModel, Field, field_validator\n\n"
     "class PostTurnMapping(BaseModel):\n    response: Annotated[str, Field(min_length=1, max_length=500)]\n\n"
@@ -90,6 +115,47 @@ _UNIQUE_GOOD = (
     "class RunBatchTestMessage(BaseModel):\n"
     "    rows_by_phone_number: Annotated[Mapping[str, BatchTestRow], Field(min_length=1, max_length=10)]\n"
 )
+_DASHBOARD_BAD = (
+    "from datetime import timedelta\nfrom typing import Literal, Self\n"
+    "from pydantic import AwareDatetime, BaseModel, model_validator\n"
+    "MAX_WINDOW = timedelta(days=731)\nMAX_HOURLY_WINDOW = timedelta(days=7)\n"
+    "class DashboardQuery(BaseModel):\n"
+    "    start: AwareDatetime\n    end: AwareDatetime\n"
+    "    granularity: Literal['hour', 'day'] = 'day'\n"
+    "    version: str | None = None\n    compare_to: str | None = None\n"
+    "    @model_validator(mode='after')\n    def _bounded(self) -> Self:\n"
+    "        window = self.end - self.start\n"
+    "        if window <= timedelta():\n            raise ValueError('end must be after start')\n"
+    "        if window > MAX_WINDOW:\n            raise ValueError('window exceeds 731 days')\n"
+    "        if self.granularity == 'hour' and window > MAX_HOURLY_WINDOW:\n"
+    "            raise ValueError('hourly buckets need a window of at most 7 days')\n"
+    "        if self.compare_to is not None and self.version in {None, 'unknown', self.compare_to}:\n"
+    "            raise ValueError('compare_to needs a different recorded version')\n"
+    "        return self\n"
+)
+_DASHBOARD_GOOD = (
+    "from datetime import timedelta\nfrom typing import Annotated, Literal\n"
+    "from pydantic import AfterValidator, AwareDatetime, BaseModel, Field\n"
+    "from app.versions import RecordedVersionId\n"
+    "class DashboardWindow(BaseModel):\n    start: AwareDatetime\n"
+    "    duration: Annotated[timedelta, Field(gt=timedelta(0), le=timedelta(days=731))]\n"
+    "class HourlyWindow(DashboardWindow):\n"
+    "    duration: Annotated[timedelta, Field(gt=timedelta(0), le=timedelta(days=7))]\n"
+    "class Comparison(BaseModel):\n    baseline: RecordedVersionId\n    candidate: RecordedVersionId\n"
+    "def distinct(comparison: Comparison) -> Comparison:\n"
+    "    if comparison.baseline == comparison.candidate:\n"
+    "        raise ValueError('comparison needs different versions')\n    return comparison\n"
+    "type DistinctComparison = Annotated[Comparison, AfterValidator(distinct)]\n"
+    "class AllVersions(BaseModel):\n    kind: Literal['all']\n"
+    "class OneVersion(BaseModel):\n    kind: Literal['one']\n    version: RecordedVersionId\n"
+    "class CompareVersions(BaseModel):\n    kind: Literal['compare']\n    comparison: DistinctComparison\n"
+    "type DashboardVersions = Annotated[AllVersions | OneVersion | CompareVersions, Field(discriminator='kind')]\n"
+    "class DailyQuery(BaseModel):\n    granularity: Literal['day']\n"
+    "    window: DashboardWindow\n    versions: DashboardVersions\n"
+    "class HourlyQuery(BaseModel):\n    granularity: Literal['hour']\n"
+    "    window: HourlyWindow\n    versions: DashboardVersions\n"
+    "type DashboardQuery = Annotated[DailyQuery | HourlyQuery, Field(discriminator='granularity')]\n"
+)
 
 
 @final
@@ -109,6 +175,7 @@ class NoPydanticValidatorDecorator(ProjectRule):
             "Named module-level Annotated aliases, serializers and generated sources are not reported.",
             "A hook with a ValidationInfo parameter that reads its context, or passes it to a call, depends on caller-supplied validation context that no field type can carry, and is not reported. Nor is a hook that reads the clock (datetime.now, utcnow or today), directly or through one called helper.",
             "Advice follows one level of called helpers in the same module, the same class or a resolved project module, so a hook that delegates a duplicate, clock or bound check is classified by the helper's body.",
+            "Ordering advice recognizes field pairs in direct or chained comparisons, including a single local assignment to a field or field difference. When top-level raising guards in a model hook cover several recognized concerns, each additional concern gets a warning at its guard. Nested guards and conditions joined in one guard are not split.",
             "The safe fix rewrites only an after-mode field_validator on one non-nullable field whose body is `if <test>: raise` checks followed by returning the value unchanged, where every test is a numeric or `len()` comparison against a literal, an upper-case constant or a call with literal arguments, or emptiness of a sized type. It adds ge, gt, le, lt, min_length or max_length to the field's Field call, or assigns a new Field, deletes the hook and updates a single-line `from pydantic import`. Error messages change to Pydantic's; the accepted values do not. Blank-text checks are not rewritten because str.strip() and a `\\S` pattern disagree on control separators.",
         ),
         examples={
@@ -150,6 +217,22 @@ class NoPydanticValidatorDecorator(ProjectRule):
                 focus_path="app/messages.py",
                 expected_count=0,
             ),
+            "compound-dashboard-validator": RuleExample(
+                scenario="dashboard-query",
+                title="The dashboard hook checks window ordering, limits and comparison choices",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/dashboard.py": _DASHBOARD_BAD},
+                focus_path="app/dashboard.py",
+                expected_count=2,
+            ),
+            "dashboard-interval-and-variants": RuleExample(
+                scenario="dashboard-query",
+                title="The domain query declares a bounded duration and typed variants",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/dashboard.py": _DASHBOARD_GOOD},
+                focus_path="app/dashboard.py",
+                expected_count=0,
+            ),
         },
     )
     description = documentation.summary
@@ -165,32 +248,114 @@ class NoPydanticValidatorDecorator(ProjectRule):
                     line=node.lineno,
                     col=node.col_offset + 1,
                     code=self.code,
-                    severity=Severity.ERROR,
+                    severity=severity,
                     message=message,
                     fixes=fixes,
                 )
-                for node, (message, fixes) in (_hooks(context) | _inline_metadata(context)).items()
+                for node, message, fixes, severity in chain(_hooks(context, self.code), _inline_metadata(context))
                 if not context.suppressions.is_suppressed(node.lineno, self.code)
             ),
             key=lambda finding: (finding.line, finding.col),
         )
 
 
-def _hooks(context: PythonFileContext) -> dict[ast.expr, tuple[str, tuple[Fix, ...]]]:
-    findings: dict[ast.expr, tuple[str, tuple[Fix, ...]]] = {}
+def _hooks(context: PythonFileContext, code: str) -> Iterator[_HookFinding]:
     for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
-        advice = next(filter(None, (_advice(decorator, context) for decorator in function.decorator_list)), None)
-        if advice is None or _reads_context(function):
+        decorators = [
+            (decorator, advice)
+            for decorator in function.decorator_list
+            if (advice := _advice(decorator, context)) is not None
+        ]
+        if not decorators or _reads_context(function):
             continue
         bodies = (function, *helpers(function, context))
         if reads_clock(bodies):
             continue
-        message = _body_advice(function, advice, bodies, context)
-        fixes = bound_fixes(function, context) if advice is _FIELD and message is _BOUND else ()
-        findings.update(
-            (decorator, (message, fixes)) for decorator in function.decorator_list if _advice(decorator, context)
-        )
-    return findings
+        yield from _diagnosed_hook(function, decorators, bodies, context, code)
+
+
+def _diagnosed_hook(
+    function: Hook,
+    decorators: list[tuple[ast.expr, str]],
+    bodies: tuple[Hook, ...],
+    context: PythonFileContext,
+    code: str,
+) -> Iterator[_HookFinding]:
+    active = [
+        decorator for decorator, _ in decorators if not context.suppressions.is_suppressed(decorator.lineno, code)
+    ]
+    if not active:
+        return
+    advice = decorators[0][1]
+    finding = _hook_advice(function, advice, bodies, context)
+    fixes = bound_fixes(function, context) if advice is _FIELD and finding.message is _BOUND else ()
+    for decorator in active:
+        yield decorator, finding.message, fixes, Severity.ERROR
+    yield from finding.supplemental
+
+
+def _hook_advice(function: Hook, advice: str, bodies: tuple[Hook, ...], context: PythonFileContext) -> _HookAdvice:
+    message = _body_advice(function, advice, bodies, context)
+    if advice is not _CROSS_FIELD:
+        return _HookAdvice(message)
+    values = _ordering_locals(function)
+    supplemental = tuple(_compound_findings(function, message, values))
+    if (
+        not supplemental
+        and message in {_CROSS_FIELD, _DERIVED, _SELECTION}
+        and any(_orders_fields(node, values) for test in _raise_tests(function) for node in ast.walk(test))
+    ):
+        message = _ORDERING
+    return _HookAdvice(message, supplemental)
+
+
+def _compound_findings(function: Hook, primary: str, values: Mapping[str, ast.expr]) -> Iterator[_HookFinding]:
+    families: dict[str, tuple[ast.If, str]] = {}
+    for statement in function.body:
+        if not isinstance(statement, ast.If) or not isinstance(statement.body[-1], ast.Raise):
+            continue
+        if (message := _guard_advice(statement.test, values)) is not None:
+            families.setdefault(_guard_family(message), (statement, message))
+    if len(families) <= 1:
+        return
+    primary_family = _guard_family(primary)
+    for family, (node, message) in families.items():
+        if family != primary_family:
+            advice = _COMPOUND_VARIANTS if family is _SELECTION else message
+            yield node, _COMPOUND + advice, (), Severity.WARNING
+
+
+def _guard_family(message: str) -> str:
+    return _SELECTION if message is _PRESENCE else message
+
+
+def _guard_advice(test: ast.expr, values: Mapping[str, ast.expr]) -> str | None:
+    nodes = tuple(ast.walk(test))
+    if any(map(_unique_check, nodes)):
+        return _UNIQUE
+    if any(_orders_fields(node, values) for node in nodes):
+        return _ORDERING
+    if (message := _model_test(test)) is _SELECTION:
+        return message
+    if _guard_presence(test):
+        return _PRESENCE
+    if message is not None:
+        return message
+    return _BOUND if any(_bound_test(node, "self") for node in nodes) else None
+
+
+def _guard_presence(test: ast.expr) -> bool:
+    if _presence_test(test):
+        return True
+    match test:
+        case ast.BoolOp(values=values):
+            return any(map(_guard_presence, values))
+        case ast.UnaryOp(op=ast.Not(), operand=ast.Attribute() as field) | (ast.Attribute() as field):
+            return self_root(field) is not None
+        case ast.Compare(left=left, ops=[ast.Eq() | ast.NotEq()], comparators=[right]):
+            return _presence_test(left) or _presence_test(right)
+        case _:
+            return False
 
 
 def _reads_context(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
@@ -229,7 +394,7 @@ def _cross_field_advice(function: Hook, bodies: tuple[Hook, ...], context: Pytho
     if found := next((message for message in (_DERIVED, _SELECTION) if message in messages), None):
         return found
     guards = [node for test in _raise_tests(function) for node in ast.walk(test)]
-    if any(map(_orders_fields, guards)):
+    if any(map(_directly_orders_fields, guards)):
         return _ORDERING
     if _presence_only(function):
         return _PRESENCE
@@ -450,12 +615,55 @@ def _model_test(test: ast.expr) -> str | None:
     return None
 
 
-def _orders_fields(node: ast.AST) -> bool:
+def _ordering_locals(function: Hook) -> dict[str, ast.expr]:
+    values = single_assignments(function)
+    return {
+        target.id: statement.value
+        for statement in function.body
+        if isinstance(statement, ast.Assign)
+        and len(statement.targets) == 1
+        and isinstance(target := statement.targets[0], ast.Name)
+        and target.id in values
+    }
+
+
+def _orders_fields(node: ast.AST, values: Mapping[str, ast.expr]) -> bool:
+    if not isinstance(node, ast.Compare) or not all(isinstance(op, _ORDERS) for op in node.ops):
+        return False
+    sides = (
+        value
+        if isinstance(side, ast.Name) and (value := values.get(side.id)) is not None and value.lineno < side.lineno
+        else side
+        for side in (node.left, *node.comparators)
+    )
+    return any(
+        _distinct_fields(left, right)
+        or (_field_difference(left) and _bound(right))
+        or (_field_difference(right) and _bound(left))
+        for left, right in pairwise(sides)
+    )
+
+
+def _directly_orders_fields(node: ast.AST) -> bool:
+    return (
+        isinstance(node, ast.Compare)
+        and len(node.ops) == 1
+        and isinstance(node.ops[0], _ORDERS)
+        and _distinct_fields(node.left, node.comparators[0])
+    )
+
+
+def _distinct_fields(left: ast.expr, right: ast.expr) -> bool:
+    return self_root(left) is not None and self_root(right) is not None and dotted_parts(left) != dotted_parts(right)
+
+
+def _field_difference(node: ast.expr) -> bool:
     match node:
-        case ast.Compare(left=left, ops=[op], comparators=[right]) if isinstance(op, _ORDERS):
-            return self_root(left) is not None and self_root(right) is not None
+        case ast.Call(func=ast.Attribute(value=value, attr="total_seconds"), args=[], keywords=[]):
+            node = value
         case _:
-            return False
+            pass
+    return isinstance(node, ast.BinOp) and isinstance(node.op, ast.Sub) and _distinct_fields(node.left, node.right)
 
 
 def _presence_only(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
@@ -478,8 +686,7 @@ def _presence_test(test: ast.expr) -> bool:
             return False
 
 
-def _inline_metadata(context: PythonFileContext) -> dict[ast.expr, tuple[str, tuple[Fix, ...]]]:
-    findings: dict[ast.expr, tuple[str, tuple[Fix, ...]]] = {}
+def _inline_metadata(context: PythonFileContext) -> Iterator[_HookFinding]:
     for model in context.nodes(ast.ClassDef):
         for field in model.body:
             if not isinstance(field, ast.AnnAssign):
@@ -491,8 +698,7 @@ def _inline_metadata(context: PythonFileContext) -> dict[ast.expr, tuple[str, tu
                 and context.imports.resolved_symbol(node.func, sources=_SOURCES) in _METADATA
             )
             if node := next(metadata, None):
-                findings[node] = (_INLINE, ())
-    return findings
+                yield node, _INLINE, (), Severity.ERROR
 
 
 def _advice(decorator: ast.expr, context: PythonFileContext) -> str | None:

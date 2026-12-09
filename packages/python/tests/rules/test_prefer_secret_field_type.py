@@ -70,6 +70,10 @@ def test_near_miss_fields() -> None:
         + "    signing_secret: str | SecretBytes\n"
         + "    auth_token: ClassVar[str]\n"
         + "    _access_token: str\n"
+        + "    api_token_hash: str\n"
+        + "    token_endpoint: str\n"
+        + "    token_prefix: str\n"
+        + "    password_hasher: str\n"
     )
     assert PreferSecretFieldType().check(_PATH, source) == []
 

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "8db7e3ee05c4baa41d43bd512957218f7dcc1513c84663f6c235b11e7372bd0b",
-  "cliSha256": "2c514941e0e71f9d04c791c63ea53fc13985f3ed1653bed10de1b676685b82f7",
+  "catalogSha256": "179f016f8e1a73ba686434abd1c61c884aaf25fc9c07762df269f980f31e4cc4",
+  "cliSha256": "f514d5621c7d5bd31032a4f4abe45efc8d77ede886037d520a3b7fb9ea36f478",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -5884,6 +5884,61 @@
         }
       ],
       "optionsSchemaSource": null
+    },
+    "oxlint:no-layout-copy-in-loading": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"private\": true }\n"
+            },
+            {
+              "path": "src/app/(playground)/loading.tsx",
+              "source": "import { Skeleton } from \"@/components/ui/skeleton\";\n\nexport default function Loading() {\n  return (\n    <main className=\"grid min-h-screen grid-cols-2\">\n      <section className=\"flex min-w-0 flex-col\">\n        <div className=\"flex gap-2 px-3\">\n          <Skeleton />\n        </div>\n      </section>\n    </main>\n  );\n}\n"
+            },
+            {
+              "path": "src/app/(playground)/page.tsx",
+              "source": "import { ScenarioList } from \"./scenario-list\";\n\nexport default function Page() {\n  return (\n    <main className=\"grid min-h-screen grid-cols-2\">\n      <section className=\"flex min-w-0 flex-col\">\n        <div className=\"flex gap-2 px-3\">\n          <ScenarioList />\n        </div>\n      </section>\n    </main>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/(playground)/loading.tsx",
+          "id": "duplicate-playground-shell",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Share the repeated layout between the page and the loading state"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"private\": true }\n"
+            },
+            {
+              "path": "src/app/(playground)/loading.tsx",
+              "source": "import { Item, ItemContent, ItemGroup } from \"@/components/ui/item\";\nimport { Skeleton } from \"@/components/ui/skeleton\";\n\nimport { PlaygroundShell } from \"./playground-shell\";\n\nexport default function Loading() {\n  return (\n    <PlaygroundShell>\n      <ItemGroup>\n        <Item variant=\"outline\">\n          <ItemContent>\n            <Skeleton className=\"h-5 w-40\" />\n            <Skeleton className=\"h-5 w-16\" />\n          </ItemContent>\n        </Item>\n      </ItemGroup>\n    </PlaygroundShell>\n  );\n}\n"
+            },
+            {
+              "path": "src/app/(playground)/page.tsx",
+              "source": "import { PlaygroundShell } from \"./playground-shell\";\nimport { ScenarioList } from \"./scenario-list\";\n\nexport default function Page() {\n  return (\n    <PlaygroundShell>\n      <ScenarioList />\n    </PlaygroundShell>\n  );\n}\n"
+            },
+            {
+              "path": "src/app/(playground)/playground-shell.tsx",
+              "source": "import type { ReactNode } from \"react\";\n\nexport function PlaygroundShell({ children }: { children: ReactNode }) {\n  return (\n    <main className=\"grid min-h-screen grid-cols-2\">\n      <section className=\"flex min-w-0 flex-col\">\n        <div className=\"flex gap-2 px-3\">{children}</div>\n      </section>\n    </main>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/(playground)/loading.tsx",
+          "id": "shared-playground-shell",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Share the playground shell between the page and its loading state"
+        }
+      ],
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"minimumClasses\": {\n      \"description\": \"Number of unique static classes needed in a matching element.\",\n      \"minimum\": 1,\n      \"type\": \"integer\"\n    },\n    \"minimumCopies\": {\n      \"description\": \"Number of matching loading elements before reporting.\",\n      \"minimum\": 1,\n      \"type\": \"integer\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-log-only-catch": {
       "examples": [
@@ -11873,6 +11928,37 @@
               "source": "{ \"private\": true }\n"
             },
             {
+              "path": "src/components/ui/item.tsx",
+              "source": "import { cva } from \"class-variance-authority\";\nconst itemVariants = cva(\"rounded-lg border\", {\n  variants: { size: { default: \"px-3 py-2.5\", compact: \"px-1 py-1\" } },\n  defaultVariants: { size: \"default\" },\n});\nexport function Item({\n  variant,\n  children,\n}: React.PropsWithChildren<{ variant: \"outline\" }>) {\n  return (\n    <div data-variant={variant} className={itemVariants()}>\n      {children}\n    </div>\n  );\n}\nexport function ItemGroup({ children }: React.PropsWithChildren) {\n  return <div>{children}</div>;\n}\nexport function ItemContent({ children }: React.PropsWithChildren) {\n  return <div>{children}</div>;\n}\n"
+            },
+            {
+              "path": "src/components/ui/skeleton.tsx",
+              "source": "export function Skeleton() {\n  return <div className=\"animate-pulse bg-muted\" />;\n}\n"
+            },
+            {
+              "path": "src/loading-state.tsx",
+              "source": "import { Skeleton } from \"./components/ui/skeleton\";\n\nexport function LoadingRows() {\n  return (\n    <div className=\"flex flex-col gap-1 rounded-lg border px-3 py-2.5\">\n      <Skeleton />\n      <Skeleton />\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/loading-state.tsx",
+          "id": "copied-item-row",
+          "outcome": "reject",
+          "scenarioId": "item-row",
+          "title": "Use Item when a raw row repeats its classes"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "components.json",
+              "source": "{ \"aliases\": { \"ui\": \"./src/components/ui\" } }\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"private\": true }\n"
+            },
+            {
               "path": "src/components/ui/skeleton.tsx",
               "source": "export function Skeleton() {\n  return <div className=\"animate-pulse bg-muted\" />;\n}\n"
             },
@@ -11887,6 +11973,37 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Use Skeleton for a pulsing placeholder"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "components.json",
+              "source": "{ \"aliases\": { \"ui\": \"./src/components/ui\" } }\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"private\": true }\n"
+            },
+            {
+              "path": "src/components/ui/item.tsx",
+              "source": "import { cva } from \"class-variance-authority\";\nconst itemVariants = cva(\"rounded-lg border\", {\n  variants: { size: { default: \"px-3 py-2.5\", compact: \"px-1 py-1\" } },\n  defaultVariants: { size: \"default\" },\n});\nexport function Item({\n  variant,\n  children,\n}: React.PropsWithChildren<{ variant: \"outline\" }>) {\n  return (\n    <div data-variant={variant} className={itemVariants()}>\n      {children}\n    </div>\n  );\n}\nexport function ItemGroup({ children }: React.PropsWithChildren) {\n  return <div>{children}</div>;\n}\nexport function ItemContent({ children }: React.PropsWithChildren) {\n  return <div>{children}</div>;\n}\n"
+            },
+            {
+              "path": "src/components/ui/skeleton.tsx",
+              "source": "export function Skeleton() {\n  return <div className=\"animate-pulse bg-muted\" />;\n}\n"
+            },
+            {
+              "path": "src/loading-state.tsx",
+              "source": "import { Item, ItemContent, ItemGroup } from \"./components/ui/item\";\nimport { Skeleton } from \"./components/ui/skeleton\";\n\nexport function LoadingRows() {\n  return (\n    <ItemGroup>\n      <Item variant=\"outline\">\n        <ItemContent>\n          <Skeleton />\n          <Skeleton />\n        </ItemContent>\n      </Item>\n    </ItemGroup>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/loading-state.tsx",
+          "id": "shared-item-row",
+          "outcome": "accept",
+          "scenarioId": "item-row",
+          "title": "Compose a loading row from Item and Skeleton"
         },
         {
           "expectedCount": 0,
@@ -13483,6 +13600,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Implement the service port"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:require-schema-for-server-action-input": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/app/scenarios/actions.ts",
+              "source": "\"use server\";\n\nimport { services } from \"@/services\";\n\nexport async function transferScenario({ scenarioId }: { scenarioId: string }) {\n  return services.scenarios.transfer(scenarioId);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/scenarios/actions.ts",
+          "id": "destructured-action-argument",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Validate an object before reading its fields"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/app/scenarios/actions.ts",
+              "source": "\"use server\";\n\nimport { z } from \"zod\";\n\nimport { services } from \"@/services\";\n\nconst ScenarioIdSchema = z.uuid().brand<\"ScenarioId\">();\nconst TransferInputSchema = z.object({ scenarioId: ScenarioIdSchema });\n\nexport async function transferScenario(input: unknown) {\n  const parsed = TransferInputSchema.safeParse(input);\n  if (!parsed.success) return { ok: false };\n  const { scenarioId } = parsed.data;\n  return services.scenarios.transfer(scenarioId);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/scenarios/actions.ts",
+          "id": "parsed-action-argument",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Validate the argument before destructuring it"
         }
       ],
       "optionsSchemaSource": null
@@ -15432,6 +15584,36 @@
     },
     "python:named-record-at-boundaries": {
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/webhooks.py",
+              "source": "from abc import ABC, abstractmethod\nfrom typing import override\n\n\nclass EventWebhooks(ABC):\n    @abstractmethod\n    async def record(self, event_id: str) -> dict[str, str]: ...\n\n\nclass EventWebhooksImpl(EventWebhooks):\n    @override\n    async def record(self, event_id: str) -> dict[str, str]:\n        return {\"event_id\": event_id}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/webhooks.py",
+          "id": "abstract-declaration-with-fixed-implementation",
+          "outcome": "reject",
+          "scenarioId": "abstract-return",
+          "title": "The abstract method hides the event record"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/webhooks.py",
+              "source": "from abc import ABC, abstractmethod\nfrom typing import TypedDict, override\n\n\nclass RecordedCallEvent(TypedDict):\n    event_id: str\n\n\nclass EventWebhooks(ABC):\n    @abstractmethod\n    async def record(self, event_id: str) -> RecordedCallEvent: ...\n\n\nclass EventWebhooksImpl(EventWebhooks):\n    @override\n    async def record(self, event_id: str) -> RecordedCallEvent:\n        return {\"event_id\": event_id}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/webhooks.py",
+          "id": "abstract-declaration-with-typed-record",
+          "outcome": "accept",
+          "scenarioId": "abstract-return",
+          "title": "The abstract method declares the TypedDict"
+        },
         {
           "expectedCount": 0,
           "files": [
@@ -17948,6 +18130,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-expired-entry-point": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "scripts/backfill.py",
+              "source": "__retire_by__ = \"2000-01-01\"\n__remove_when__ = \"Delete this script once the archive is backfilled.\"\n\n\nif __name__ == \"__main__\":\n    backfill_archive()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "scripts/backfill.py",
+          "id": "expired-backfill",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A backfill's retirement date passed"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "scripts/backfill.py",
+              "source": "__retire_by__ = \"2099-12-31\"\n__remove_when__ = \"Delete this script once the archive is backfilled.\"\n\n\nif __name__ == \"__main__\":\n    backfill_archive()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "scripts/backfill.py",
+          "id": "unexpired-backfill",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A backfill still has time before retirement"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-failure-conflated-with-absence": {
       "examples": [
         {
@@ -18418,6 +18635,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Not found and bad request are separate outcomes"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-formatted-error-return": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/check_test_duration_budget.py",
+              "source": "def over_budget(\n    durations: dict[str, float], ceilings: dict[str, float], default: float\n) -> list[str]:\n    violations: list[str] = []\n    for node_id, seconds in sorted(durations.items()):\n        ceiling = ceilings.get(node_id, default)\n        if seconds > ceiling:\n            violations.append(f\"{node_id}: {seconds:.2f}s exceeds {ceiling:.2f}s\")\n        elif seconds > ceiling * 0.8:\n            print(f\"::warning::{node_id} is approaching its duration ceiling\")\n    return violations\n\n\ndef check_budget(\n    durations: dict[str, float], ceilings: dict[str, float], default: float\n) -> int:\n    violations = over_budget(durations, ceilings, default)\n    for violation in violations:\n        print(f\"::error::{violation}\")\n    return 1 if violations else 0\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/check_test_duration_budget.py",
+          "id": "rendered-budget-violations",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "String violations lose durations and ceilings"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/check_test_duration_budget.py",
+              "source": "from dataclasses import dataclass\nfrom typing import Literal\n\n\n@dataclass(frozen=True, slots=True)\nclass BudgetFinding:\n    node_id: str\n    seconds: float\n    ceiling: float\n    kind: Literal[\"over_budget\", \"near_ceiling\"]\n\n\ndef over_budget(\n    durations: dict[str, float], ceilings: dict[str, float], default: float\n) -> list[BudgetFinding]:\n    findings: list[BudgetFinding] = []\n    for node_id, seconds in sorted(durations.items()):\n        ceiling = ceilings.get(node_id, default)\n        if seconds > ceiling:\n            findings.append(BudgetFinding(node_id, seconds, ceiling, \"over_budget\"))\n        elif seconds > ceiling * 0.8:\n            findings.append(BudgetFinding(node_id, seconds, ceiling, \"near_ceiling\"))\n    return findings\n\n\ndef check_budget(\n    durations: dict[str, float], ceilings: dict[str, float], default: float\n) -> int:\n    exceeded = False\n    for finding in over_budget(durations, ceilings, default):\n        level = \"error\" if finding.kind == \"over_budget\" else \"warning\"\n        exceeded |= finding.kind == \"over_budget\"\n        print(\n            f\"::{level}::{finding.node_id}: {finding.seconds:.2f}s (ceiling {finding.ceiling:.2f}s)\"\n        )\n    return 1 if exceeded else 0\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/check_test_duration_budget.py",
+          "id": "structured-budget-findings",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Structured budget findings leave rendering to the command"
         }
       ],
       "optionsSchemaSource": null
@@ -19182,6 +19434,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Examples use the Field examples argument"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-keyed-accessor-helper": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "scripts/sarj_ops.py",
+              "source": "type JsonValue = str | list[JsonValue] | dict[str, JsonValue] | None\n\n\ndef _string(entry: dict[str, JsonValue], key: str) -> str:\n    value = entry.get(key)\n    if not isinstance(value, str) or not value:\n        raise ValueError(f\"Selected environment requires {key}\")\n    return value\n\n\ndef platform_entry(entry: dict[str, JsonValue]) -> tuple[str, str, str]:\n    return (\n        _string(entry, \"project\"),\n        _string(entry, \"workspace\"),\n        _string(entry, \"tfvars_secret\"),\n    )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "scripts/sarj_ops.py",
+          "id": "keyed-environment-accessor",
+          "outcome": "reject",
+          "scenarioId": "environment-record",
+          "title": "A computed-key helper validates named environment fields"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "scripts/sarj_ops.py",
+              "source": "from typing import Annotated\n\nfrom pydantic import BaseModel, StringConstraints\n\n\ntype NonEmptyStr = Annotated[str, StringConstraints(min_length=1, strict=True)]\n\n\nclass PlatformEntry(BaseModel):\n    project: NonEmptyStr\n    workspace: NonEmptyStr\n    tfvars_secret: NonEmptyStr\n\n\ndef platform_entry(entry: object) -> PlatformEntry:\n    return PlatformEntry.model_validate(entry)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "scripts/sarj_ops.py",
+          "id": "validated-environment-record",
+          "outcome": "accept",
+          "scenarioId": "environment-record",
+          "title": "A named model validates the environment at the boundary"
         }
       ],
       "optionsSchemaSource": null
@@ -21760,6 +22047,71 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-singleton-store-call-in-loop": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/profiles.py",
+              "source": "class AgentProfileStore:\n    async def get(self, profile_id: str) -> AgentProfile | None: ...\n    async def get_many(self, profile_ids: list[str]) -> list[AgentProfile | None]: ...\n\n\nasync def load(store: AgentProfileStore, profile_ids: list[str]):\n    return await store.get_many(profile_ids)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/profiles.py",
+          "id": "bulk-store-read",
+          "outcome": "accept",
+          "scenarioId": "profile-read",
+          "title": "Read the profiles through one bulk call"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/retention.py",
+              "source": "from abc import ABC, abstractmethod\n\n\nclass DataRetentionStore(ABC):\n    @abstractmethod\n    async def record_deletion(self, entry: DeletionLogEntry) -> None: ...\n    @abstractmethod\n    async def record_deletions(self, entries: list[DeletionLogEntry]) -> None: ...\n\n\nclass DataRetentionService:\n    def __init__(\n        self, store: DataRetentionStore, targets: Sequence[RetentionTarget]\n    ) -> None:\n        self.store = store\n        self.targets = targets\n\n    async def process_organization(self, organization: Organization) -> None:\n        entries: list[DeletionLogEntry] = []\n        try:\n            for target in self.targets:\n                result = await self._process_target(target, organization.id)\n                entries.append(DeletionLogEntry(target.category, result.rows_deleted))\n        finally:\n            await self.store.record_deletions(entries)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/retention.py",
+          "id": "collected-bulk-write",
+          "outcome": "accept",
+          "scenarioId": "retention-write",
+          "title": "Save completed targets with one bulk call"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/profiles.py",
+              "source": "import asyncio\n\n\nclass AgentProfileStore:\n    async def get(self, profile_id: str) -> AgentProfile | None: ...\n\n\nasync def load(store: AgentProfileStore, profile_ids: list[str]):\n    return await asyncio.gather(*(store.get(profile_id) for profile_id in profile_ids))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/profiles.py",
+          "id": "fan-out-store-read",
+          "outcome": "reject",
+          "scenarioId": "profile-read",
+          "title": "Gather a singleton read for every profile"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/retention.py",
+              "source": "from abc import ABC, abstractmethod\n\n\nclass DataRetentionStore(ABC):\n    @abstractmethod\n    async def record_deletion(self, entry: DeletionLogEntry) -> None: ...\n\n\nclass DataRetentionService:\n    def __init__(\n        self, store: DataRetentionStore, targets: Sequence[RetentionTarget]\n    ) -> None:\n        self.store = store\n        self.targets = targets\n\n    async def process_organization(self, organization: Organization) -> None:\n        for target in self.targets:\n            result = await self._process_target(target, organization.id)\n            await self.store.record_deletion(\n                DeletionLogEntry(target.category, result.rows_deleted)\n            )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/retention.py",
+          "id": "per-item-store-write",
+          "outcome": "reject",
+          "scenarioId": "retention-write",
+          "title": "Save one retention log row per target"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-slash-collection-root-under-prefix": {
       "examples": [
         {
@@ -22903,6 +23255,21 @@
           "title": "Explain the concrete dependency typing boundary"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "scripts/launcher.py",
+              "source": "import sys\n\nstatus = run(\n    sys.argv[1:]\n)  # sarj-noqa: SARJ533 -- forwards the vector unchanged to the pinned typed command\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "scripts/launcher.py",
+          "id": "forwarding-reason",
+          "outcome": "accept",
+          "scenarioId": "missing-runtime",
+          "title": "Forwarding the vector to a typed command is a concrete reason"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -22916,6 +23283,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Generic reason does not make the suppression auditable"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "scripts/resolve_environment.py",
+              "source": "import sys\n\narguments = sys.argv[\n    1:\n]  # sarj-noqa: SARJ533 -- CI runs this resolver before dependencies.\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "scripts/resolve_environment.py",
+          "id": "missing-runtime-reason",
+          "outcome": "reject",
+          "scenarioId": "missing-runtime",
+          "title": "Missing dependencies do not justify hand-parsed arguments"
         },
         {
           "expectedCount": 1,
@@ -25659,6 +26041,36 @@
           "expectedCount": 1,
           "files": [
             {
+              "path": "app/models.py",
+              "source": "from enum import StrEnum\nfrom pydantic import BaseModel\n\n\nclass Language(StrEnum):\n    EN = \"en\"\n    ES = \"es\"\n\n\nclass Conversation(BaseModel):\n    language: Language\n\n\nclass Voice(BaseModel):\n    language: Language\n\n\nclass Transcript(BaseModel):\n    language: Language\n\n\nclass Prompt(BaseModel):\n    language: Language\n\n\nclass Profile(BaseModel):\n    language: Language\n\n\nclass Message(BaseModel):\n    language: str\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "consensus-field-type",
+          "outcome": "reject",
+          "scenarioId": "same-name-field-evidence",
+          "title": "A response erases the shared language type"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from enum import StrEnum\nfrom pydantic import BaseModel\n\n\nclass Language(StrEnum):\n    EN = \"en\"\n    ES = \"es\"\n\n\nclass Conversation(BaseModel):\n    language: Language\n\n\nclass Voice(BaseModel):\n    language: Language\n\n\nclass Transcript(BaseModel):\n    language: Language\n\n\nclass Prompt(BaseModel):\n    language: Language\n\n\nclass Profile(BaseModel):\n    language: Language\n\n\nclass Message(BaseModel):\n    language: Language\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "consensus-type-preserved",
+          "outcome": "accept",
+          "scenarioId": "same-name-field-evidence",
+          "title": "The response keeps the shared language type"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
               "path": "app/service.py",
               "source": "from typing import Literal\n\nEnvironment = Literal[\"sandbox\", \"live\"]\n\n\ndef save(environment: Environment) -> None: ...\ndef run(value: str) -> None:\n    save(value)\n"
             }
@@ -26074,6 +26486,65 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Success and failure variants carry non-null payloads under one Result alias"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-package-for-module-family": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/services/simulated_test_models.py",
+              "source": "class Simulation:\n    name: str\n"
+            },
+            {
+              "path": "app/services/simulated_test_player.py",
+              "source": "from .simulated_test_models import Simulation\n"
+            },
+            {
+              "path": "app/services/simulated_test_worker.py",
+              "source": "from .simulated_test_player import Simulation\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\nversion = \"0\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/services/simulated_test_worker.py",
+          "id": "flat-simulation-family",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Three related simulation modules share a flat directory"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/services/simulated_tests/models.py",
+              "source": "class Simulation:\n    name: str\n"
+            },
+            {
+              "path": "app/services/simulated_tests/player.py",
+              "source": "from .models import Simulation\n"
+            },
+            {
+              "path": "app/services/simulated_tests/worker.py",
+              "source": "from .player import Simulation\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\nversion = \"0\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/services/simulated_tests/worker.py",
+          "id": "packaged-simulation-family",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Simulation modules live in their own package"
         }
       ],
       "optionsSchemaSource": null
@@ -26886,6 +27357,45 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:prefer-result-over-caught-builtin-error": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/seed.py",
+              "source": "from collections.abc import Mapping\n\nfrom psycopg.conninfo import conninfo_to_dict\nfrom psycopg.errors import ProgrammingError\n\n\ndef require_seedable_database(conninfo: str, routing: Mapping[str, str]) -> str:\n    try:\n        options = conninfo_to_dict(conninfo)\n    except ProgrammingError as error:\n        message = \"Invalid PostgreSQL connection string\"\n        raise ValueError(message) from error\n    if overrides := sorted({\"hostaddr\", \"service\", \"servicefile\"} & options.keys()):\n        message = f\"Connection routing overrides: {overrides}\"\n        raise ValueError(message)\n    if environment := sorted(name for name, value in routing.items() if value):\n        message = f\"Active routing environment variables: {environment}\"\n        raise ValueError(message)\n    host, database = options.get(\"host\"), options.get(\"dbname\")\n    if host != \"localhost\" or database != \"sarj\":\n        message = f\"Seed refused for {host}/{database}\"\n        raise ValueError(message)\n    return database\n\n\ndef main(conninfo: str, routing: Mapping[str, str]) -> int:\n    try:\n        target = require_seedable_database(conninfo, routing)\n    except ValueError as error:\n        print(error)\n        return 2\n    print(f\"Seeding {target}\")\n    return 0\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/seed.py",
+          "id": "seed-refusals-raised",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Database seed refusals arrive as ValueError"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/result.py",
+              "source": "from dataclasses import dataclass\nfrom typing import Literal\n\n\n@dataclass(frozen=True, slots=True)\nclass Success[T]:\n    value: T\n    kind: Literal[\"success\"] = \"success\"\n\n\n@dataclass(frozen=True, slots=True)\nclass Failure[E]:\n    reason: E\n    kind: Literal[\"failure\"] = \"failure\"\n\n\ntype Result[T, E] = Success[T] | Failure[E]\n"
+            },
+            {
+              "path": "app/seed.py",
+              "source": "from collections.abc import Mapping\nfrom dataclasses import dataclass\nfrom typing import Literal\n\nfrom psycopg.conninfo import conninfo_to_dict\nfrom psycopg.errors import ProgrammingError\n\nfrom app.result import Failure, Result, Success\n\n\n@dataclass(frozen=True, slots=True)\nclass InvalidConnection:\n    cause: ProgrammingError\n\n\n@dataclass(frozen=True, slots=True)\nclass RoutingOverride:\n    kind: Literal[\"connection\", \"environment\"]\n    keys: tuple[str, ...]\n\n\n@dataclass(frozen=True, slots=True)\nclass UnsupportedDatabase:\n    host: str | None\n    database: str | None\n\n\ntype SeedRefusal = InvalidConnection | RoutingOverride | UnsupportedDatabase\n\n\ndef require_seedable_database(\n    conninfo: str, routing: Mapping[str, str]\n) -> Result[str, SeedRefusal]:\n    try:\n        options = conninfo_to_dict(conninfo)\n    except ProgrammingError as error:\n        return Failure(InvalidConnection(error))\n    if overrides := tuple(\n        sorted({\"hostaddr\", \"service\", \"servicefile\"} & options.keys())\n    ):\n        return Failure(RoutingOverride(kind=\"connection\", keys=overrides))\n    if environment := tuple(sorted(name for name, value in routing.items() if value)):\n        return Failure(RoutingOverride(kind=\"environment\", keys=environment))\n    host, database = options.get(\"host\"), options.get(\"dbname\")\n    if host != \"localhost\" or database != \"sarj\":\n        return Failure(UnsupportedDatabase(host, database))\n    return Success(database)\n\n\ndef main(conninfo: str, routing: Mapping[str, str]) -> int:\n    match require_seedable_database(conninfo, routing):\n        case Success(value=target):\n            print(f\"Seeding {target}\")\n            return 0\n        case Failure(reason=InvalidConnection()):\n            print(\"Invalid PostgreSQL connection string\")\n        case Failure(reason=RoutingOverride(kind=kind, keys=keys)):\n            print(f\"Active {kind} routing overrides: {', '.join(keys)}\")\n        case Failure(reason=UnsupportedDatabase(host=host, database=database)):\n            print(f\"Seed refused for {host}/{database}\")\n    return 2\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/seed.py",
+          "id": "seed-refusals-returned",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The seed command formats a typed refusal"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:prefer-result-over-nullable-exception": {
       "examples": [
         {
@@ -27383,6 +27893,21 @@
           "title": "A string field is compared with fixed tokens in several functions"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "scripts/seed_sample_assets.py",
+              "source": "BUCKET_NAME = \"example-assets-dev\"\n\n\ndef seed_sample_assets() -> None:\n    upload_assets(BUCKET_NAME)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "scripts/seed_sample_assets.py",
+          "id": "fixed-seed-bucket",
+          "outcome": "accept",
+          "scenarioId": "single-value-parameter",
+          "title": "Seed the development bucket directly"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -27518,6 +28043,21 @@
           "title": "Dispatch rejects every unlisted string"
         },
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "scripts/seed_sample_assets.py",
+              "source": "BUCKET_NAME = \"example-assets-dev\"\n\n\ndef seed_sample_assets(bucket_name: str) -> None:\n    if bucket_name != BUCKET_NAME:\n        message = \"Select the development bucket\"\n        raise ValueError(message)\n    upload_assets(bucket_name)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "scripts/seed_sample_assets.py",
+          "id": "single-bucket-guard",
+          "outcome": "reject",
+          "scenarioId": "single-value-parameter",
+          "title": "The seed operation only accepts one bucket"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -27648,6 +28188,36 @@
           "title": "Positional strings hide the CLI contract"
         },
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "scripts/resolve_environment.py",
+              "source": "import sys\n\n\ndef main(argv: list[str] | None = None) -> int:\n    arguments = argv\n    if arguments is None:\n        arguments = sys.argv[\n            1:\n        ]  # sarj-noqa: SARJ533 -- CI runs this resolver before dependencies.\n    if len(arguments) != 4 or arguments[0] != \"--stack\" or arguments[2] != \"--ref\":\n        return 2\n    print(resolve_environment(arguments[1], arguments[3]))\n    return 0\n\n\nif __name__ == \"__main__\":\n    sys.exit(main())\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "scripts/resolve_environment.py",
+          "id": "suppressed-read-hand-parse",
+          "outcome": "reject",
+          "scenarioId": "argument-vector-parameter",
+          "title": "A suppressed argv read still feeds hand parsing"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "scripts/resolve_environment.py",
+              "source": "from pathlib import Path\nfrom typing import Annotated\n\nimport typer\n\n\ndef main(\n    stack: Annotated[str, typer.Option()],\n    ref: Annotated[str, typer.Option()],\n    github_output: Annotated[Path | None, typer.Option()] = None,\n) -> None:\n    write_environment(resolve_environment(stack, ref), github_output)\n\n\nif __name__ == \"__main__\":\n    typer.run(main)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "scripts/resolve_environment.py",
+          "id": "typed-options",
+          "outcome": "accept",
+          "scenarioId": "argument-vector-parameter",
+          "title": "Typer declares the options the script accepted by position"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -27716,6 +28286,21 @@
           "outcome": "accept",
           "scenarioId": "alias-zero-bound",
           "title": "The alias names the standard type"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/records.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass\nclass CallUsageAccumulator:\n    eou_turns: int = 0\n    dial_ms: int | None = None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/records.py",
+          "id": "bare-record-count-and-magnitude",
+          "outcome": "reject",
+          "scenarioId": "record-count-and-magnitude",
+          "title": "A record leaves its counters and measurements unbounded"
         },
         {
           "expectedCount": 1,
@@ -27871,6 +28456,21 @@
           "outcome": "accept",
           "scenarioId": "raw-dataclass-token-default",
           "title": "A dataclass status retains its named domain"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/records.py",
+              "source": "from dataclasses import dataclass\nfrom pydantic import NonNegativeInt\n\n\n@dataclass\nclass CallUsageAccumulator:\n    eou_turns: NonNegativeInt = 0\n    dial_ms: NonNegativeInt | None = None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/records.py",
+          "id": "typed-record-count-and-magnitude",
+          "outcome": "accept",
+          "scenarioId": "record-count-and-magnitude",
+          "title": "The record declares the nonnegative domain"
         },
         {
           "expectedCount": 0,
@@ -28855,6 +29455,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:require-entry-point-lifecycle": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "scripts/seed.py",
+              "source": "import typer\n\n\n__retire_by__ = \"2099-12-31\"\n__remove_when__ = \"Delete after every environment has an applied prompt version.\"\n\n\ndef seed(database_url: str) -> None:\n    typer.echo(database_url)\n\n\nif __name__ == \"__main__\":\n    typer.run(seed)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "scripts/seed.py",
+          "id": "dated-seed-command",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The seed command declares when it can be removed"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "scripts/seed.py",
+              "source": "import typer\n\n\ndef seed(database_url: str) -> None:\n    typer.echo(database_url)\n\n\nif __name__ == \"__main__\":\n    typer.run(seed)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "scripts/seed.py",
+          "id": "undeclared-seed-command",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A prompt-version seed command lacks a lifecycle"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:require-exp-on-jwt-decode": {
       "examples": [
         {
@@ -29666,6 +30301,21 @@
           "title": "Strict fields and bounds declare the accepted shape"
         },
         {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "scripts/peers.py",
+              "source": "from collections.abc import Callable\n\n\ntype JsonValue = (\n    bool | int | float | str | list[JsonValue] | dict[str, JsonValue] | None\n)\ntype ApiRequest = Callable[[str, dict[str, JsonValue] | None], JsonValue]\n\n\ndef _object(value: JsonValue) -> dict[str, JsonValue]:\n    if not isinstance(value, dict):\n        raise TypeError(\"PeerDB returned a non-object\")\n    return value\n\n\ndef _objects(value: JsonValue) -> list[dict[str, JsonValue]]:\n    if not isinstance(value, list):\n        raise TypeError(\"PeerDB returned a non-list\")\n    return [_object(entry) for entry in value]\n\n\ndef existing_peers(api_request: ApiRequest, name: str) -> list[dict[str, JsonValue]]:\n    peers = _objects(_object(api_request(\"/v1/peers/list\", None)).get(\"items\", []))\n    return [peer for peer in peers if peer.get(\"name\") == name]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "scripts/peers.py",
+          "id": "hand-declared-json-alias",
+          "outcome": "reject",
+          "scenarioId": "peer-list",
+          "title": "A recursive JSON alias leaves PeerDB fields open"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -29740,6 +30390,36 @@
           "outcome": "accept",
           "scenarioId": "imported-return",
           "title": "An imported parser validates a named model"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "scripts/seed.py",
+              "source": "from psycopg.conninfo import conninfo_to_dict\n\n\ndef target(conninfo: str) -> tuple[str, str, str]:\n    parameters = conninfo_to_dict(conninfo)\n    host, name, user = (\n        str(parameters.get(key, \"\")) for key in (\"host\", \"dbname\", \"user\")\n    )\n    return host, name, user\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "scripts/seed.py",
+          "id": "iterated-connection-options",
+          "outcome": "reject",
+          "scenarioId": "connection-options",
+          "title": "A comprehension reads fixed connection options"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "scripts/resolve_environment.py",
+              "source": "import re\n\nfrom pydantic import JsonValue\n\n\ndef check_environment(entry: dict[str, JsonValue]) -> None:\n    for name, pattern in (\n        (\"project\", r\"[a-z][a-z0-9-]{4,28}[a-z0-9]\"),\n        (\"project_number\", r\"[0-9]+\"),\n    ):\n        value = entry.get(name)\n        if not isinstance(value, str) or re.fullmatch(pattern, value) is None:\n            raise ValueError(f\"Selected environment has invalid {name}\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "scripts/resolve_environment.py",
+          "id": "iterated-environment-fields",
+          "outcome": "reject",
+          "scenarioId": "environment-fields",
+          "title": "A loop validates named environment fields"
         },
         {
           "expectedCount": 1,
@@ -29925,6 +30605,36 @@
           "expectedCount": 0,
           "files": [
             {
+              "path": "scripts/seed.py",
+              "source": "from psycopg.conninfo import conninfo_to_dict\nfrom pydantic import BaseModel\n\n\nclass SeedConnection(BaseModel):\n    host: str = \"\"\n    dbname: str = \"\"\n    user: str = \"\"\n\n\ndef target(conninfo: str) -> SeedConnection:\n    return SeedConnection.model_validate(conninfo_to_dict(conninfo))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "scripts/seed.py",
+          "id": "validated-connection-options",
+          "outcome": "accept",
+          "scenarioId": "connection-options",
+          "title": "A named model owns the connection option defaults"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "scripts/resolve_environment.py",
+              "source": "from pydantic import BaseModel, Field\n\n\nclass SelectedEnvironment(BaseModel):\n    project: str = Field(pattern=r\"^[a-z][a-z0-9-]{4,28}[a-z0-9]$\")\n    project_number: str = Field(pattern=r\"^[0-9]+$\")\n\n\ndef check_environment(entry: object) -> SelectedEnvironment:\n    return SelectedEnvironment.model_validate(entry)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "scripts/resolve_environment.py",
+          "id": "validated-environment-fields",
+          "outcome": "accept",
+          "scenarioId": "environment-fields",
+          "title": "The model declares each environment pattern"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
               "path": "app/state.py",
               "source": "from pydantic import BaseModel\n\n\nclass State(BaseModel):\n    name: str\n\n\ndef name(text: str) -> str:\n    return State.model_validate_json(text).name\n"
             }
@@ -29935,6 +30645,21 @@
           "outcome": "accept",
           "scenarioId": "decoded-json",
           "title": "Validate JSON before reading its fields"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "scripts/peers.py",
+              "source": "# /// script\n# dependencies = [\"pydantic>=2\"]\n# ///\nfrom collections.abc import Callable\n\nfrom pydantic import BaseModel, Field\n\n\nclass Peer(BaseModel):\n    name: str\n    type: str\n\n\nclass PeerList(BaseModel):\n    items: list[Peer] = Field(default_factory=list)\n\n\ndef existing_peers(api_request: Callable[[str, None], bytes], name: str) -> list[Peer]:\n    peers = PeerList.model_validate_json(api_request(\"/v1/peers/list\", None)).items\n    return [peer for peer in peers if peer.name == name]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "scripts/peers.py",
+          "id": "validated-peer-list",
+          "outcome": "accept",
+          "scenarioId": "peer-list",
+          "title": "A named model parses the PeerDB list response"
         }
       ],
       "optionsSchemaSource": null
@@ -33508,6 +34233,57 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "A thin shell adapter remains at the platform boundary"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:no-bare-python-script-launch": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": ".github/workflows/release.yml",
+              "source": "jobs:\n  resolve:\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 scripts/resolve_environment.py --stack dev --ref main\n"
+            },
+            {
+              "path": ".sarj-standards.toml",
+              "source": "# Repository root for the checked launch.\n"
+            },
+            {
+              "path": "scripts/resolve_environment.py",
+              "source": "from pathlib import Path\nimport typer\n\n\ndef main(stack: str, ref: str, github_output: Path | None = None) -> None:\n    write_environment(stack, ref, github_output)\n\n\nif __name__ == \"__main__\":\n    typer.run(main)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/release.yml",
+          "id": "bare-resolver",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The release workflow launches the resolver without its environment"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": ".github/workflows/release.yml",
+              "source": "jobs:\n  resolve:\n    runs-on: ubuntu-latest\n    steps:\n      - run: uv run --script scripts/resolve_environment.py --stack dev --ref main\n"
+            },
+            {
+              "path": ".sarj-standards.toml",
+              "source": "# Repository root for the checked launch.\n"
+            },
+            {
+              "path": "scripts/resolve_environment.py",
+              "source": "# /// script\n# dependencies = [\"typer\"]\n# ///\nfrom pathlib import Path\nimport typer\n\n\ndef main(stack: str, ref: str, github_output: Path | None = None) -> None:\n    write_environment(stack, ref, github_output)\n\n\nif __name__ == \"__main__\":\n    typer.run(main)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/release.yml",
+          "id": "script-environment",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The release workflow selects the resolver's script dependencies"
         }
       ],
       "optionsSchemaSource": null
