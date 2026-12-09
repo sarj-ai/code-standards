@@ -7,6 +7,7 @@ from sarj_standards.libs.linting.text_rules.agent_instruction_budget import Agen
 from sarj_standards.libs.linting.text_rules.baseline_gate_regeneration_command import BaselineGateRegenerationCommand
 from sarj_standards.libs.linting.text_rules.cloudbuild_contract import CloudBuildContract
 from sarj_standards.libs.linting.text_rules.concise_shell_prose import ConciseShellProse
+from sarj_standards.libs.linting.text_rules.no_bare_python_script_launch import NoBarePythonScriptLaunch
 from sarj_standards.libs.linting.text_rules.no_collapsed_secrets_baseline import NoCollapsedSecretsBaseline
 from sarj_standards.libs.linting.text_rules.repeated_instruction_text import RepeatedInstructionText
 from sarj_standards.libs.linting.text_rules.slack_event_text_in_mrkdwn import SlackEventTextInMrkdwn
@@ -26,6 +27,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         ConciseShellProse.id: ConciseShellProse,
         SlackEventTextInMrkdwn.id: SlackEventTextInMrkdwn,
         CloudBuildContract.id: CloudBuildContract,
+        NoBarePythonScriptLaunch.id: NoBarePythonScriptLaunch,
         NoCollapsedSecretsBaseline.id: NoCollapsedSecretsBaseline,
         UncollectedTestFile.id: UncollectedTestFile,
         BaselineGateRegenerationCommand.id: BaselineGateRegenerationCommand,

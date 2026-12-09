@@ -1634,6 +1634,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "no-wildcard-secret-read-permission",
         "repeated-instruction-text",
         "slack-event-text-in-mrkdwn",
+        "no-bare-python-script-launch",
         "subshell-masked-pipeline-failure",
         "test-file-outside-testpaths",
         "workflow-embedded-program",

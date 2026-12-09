@@ -14,7 +14,7 @@ from sarj_python_lint.rules.prefer_typed_settings_field import PreferTypedSettin
     ("field", "expected", "severity"),
     [
         ("duration_seconds: float", "PositiveFloat", Severity.WARNING),
-        ("samples: int", "PositiveInt", Severity.WARNING),
+        ("samples: int", "PositiveInt", Severity.ERROR),
         ("elapsed: float = Field(ge=0)", "NonNegativeFloat", Severity.ERROR),
         ("voice: str = 'voice_a'", "StrEnum", Severity.WARNING),
         ("mode: str = Field(default='streaming')", "StrEnum", Severity.WARNING),

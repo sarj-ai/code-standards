@@ -3091,7 +3091,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _root_option_first(argv: list[str]) -> list[str]:
-    options = argv[: argv.index("--")] if "--" in argv else argv
+    options = argv[: argv.index("--")] if "--" in argv else argv  # sarj-noqa: SARJ533 -- Allow --root after commands.
     equals_positions = [index for index, value in enumerate(options) if value.startswith("--root=")]
     if equals_positions:
         if len(equals_positions) != 1:

@@ -68,10 +68,12 @@ def _supported_declaration(
     tree = model.unit.tree
     if owner.type_params or tree is None or _wildcard(tree):
         return False
-    if owner.keywords and (
-        not allow_record_options or any(keyword.arg not in _TYPING_RECORD_OPTIONS for keyword in owner.keywords)
-    ):
-        return False
+    if owner.keywords:
+        record_options = allow_record_options and all(
+            keyword.arg in _TYPING_RECORD_OPTIONS for keyword in owner.keywords
+        )
+        if not record_options and not contracts.pydantic_config_keywords(model):
+            return False
     imports = contracts.imports_for(model.unit)
     return all(
         _identity_decorator(node, model, imports, allow_model_config=allow_model_config)

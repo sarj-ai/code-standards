@@ -31,6 +31,50 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
     assert len(PreferStrEnum().check(Path(example.focus_path), example.focus_source)) == example.expected_count
 
 
+def test_closed_guard_after_rejection_and_inside_disjunction() -> None:
+    source = """
+SUPPORTED = frozenset(("draft", "live"))
+
+def materialize(mode: str, stop: bool) -> None:
+    if stop:
+        message = "Retired"
+        raise ValueError(message)
+    if stop or mode not in SUPPORTED:
+        message = f"No renderer for {mode}"
+        raise ValueError(message)
+    render(mode)
+"""
+    (finding,) = _check(source)
+    assert finding.line == 8
+    assert finding.severity is Severity.ERROR
+    assert finding.fixes == ()
+
+
+@pytest.mark.parametrize(
+    "prefix",
+    [
+        "TOKEN = load_token()",
+        "TOKEN = 'draft'\nTOKEN = 'live'",
+        "TOKEN = 'draft'\nValueError = RemoteRejection",
+        "TOKEN = 'draft'\nstr = ExternalType",
+    ],
+    ids=["dynamic-token", "rebound-token", "shadowed-exception", "shadowed-str"],
+)
+def test_single_guard_requires_builtin_contract_and_stable_literal(prefix: str) -> None:
+    source = (
+        prefix
+        + """
+
+def materialize(mode: str) -> None:
+    if mode != TOKEN:
+        message = f"No renderer for {mode}"
+        raise ValueError(message)
+    render(mode)
+"""
+    )
+    assert _check(source) == []
+
+
 @pytest.mark.parametrize(
     ("source", "count", "position"),
     [

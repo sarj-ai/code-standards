@@ -9,7 +9,8 @@ git -C "$consumer" config user.email "standards-ci@example.invalid"
 printf 'VALUE: int = 1\n' >"$consumer/smoke.py"
 printf 'SELECT 1;\n' >"$consumer/smoke.sql"
 : >"$consumer/smoke.tf"
-python "$GITHUB_WORKSPACE/.github/scripts/ci-precommit-config.py" "$consumer/.pre-commit-config.yaml" "$GITHUB_WORKSPACE" "$GITHUB_SHA"
+uv run --project "$GITHUB_WORKSPACE/packages/standards" --frozen python "$GITHUB_WORKSPACE/.github/scripts/ci-precommit-config.py" \
+  "$consumer/.pre-commit-config.yaml" "$GITHUB_WORKSPACE" "$GITHUB_SHA"
 git -C "$consumer" add .
 git -C "$consumer" commit -qm fixture
 pc=(uv run --project "$GITHUB_WORKSPACE/packages/standards" --frozen pre-commit)

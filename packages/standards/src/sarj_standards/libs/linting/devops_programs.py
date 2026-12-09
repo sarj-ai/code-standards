@@ -59,6 +59,8 @@ class ExecutionBlock:
     literal: LiteralSource | None = field(default=None, compare=False)
     context: str = field(default="", compare=False)
     runtime_shell: str | None = field(default=None, compare=False)
+    working_directory: str | None = field(default=None, compare=False)
+    source_line: int | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -227,6 +229,7 @@ def _block(node: Node, *, interpreter: str = "shell") -> ExecutionBlock:
         end_line=end.line,
         end_column=end.column,
         literal=_literal_source(node, value),
+        source_line=node.start_mark.line + 2 if isinstance(node, ScalarNode) and node.style in {"|", ">"} else None,
     )
 
 
@@ -1448,14 +1451,16 @@ def _script_interpreter(source: str) -> str:
 def _actions_blocks(top: Mapping[str, Node]) -> list[ExecutionBlock]:
     defaults = _table(_table(top.get("defaults")).get("run"))
     workflow_shell = _scalar(defaults.get("shell")) or "shell"
+    workflow_directory = _scalar(defaults.get("working-directory"))
     blocks: list[ExecutionBlock] = []
     for job in _table(top.get("jobs")).values():
         fields = _table(job)
         defaults = _table(_table(fields.get("defaults")).get("run"))
         shell = _scalar(defaults.get("shell")) or workflow_shell
+        directory = _scalar(defaults.get("working-directory")) or workflow_directory
         blocks.extend(
             replace(block, runtime_shell=_actions_runtime_shell(fields, block.interpreter))
-            for block in _actions_step_blocks(_items(fields.get("steps")), interpreter=shell)
+            for block in _actions_step_blocks(_items(fields.get("steps")), interpreter=shell, directory=directory)
         )
     blocks.extend(_actions_step_blocks(_items(_table(top.get("runs")).get("steps")), interpreter="shell"))
     return blocks
@@ -1481,13 +1486,19 @@ def _actions_runtime_shell(fields: Mapping[str, Node], interpreter: str) -> str 
     return None
 
 
-def _actions_step_blocks(steps: Sequence[Node], *, interpreter: str) -> list[ExecutionBlock]:
+def _actions_step_blocks(
+    steps: Sequence[Node], *, interpreter: str, directory: str | None = None
+) -> list[ExecutionBlock]:
     blocks: list[ExecutionBlock] = []
     for step in steps:
         fields = _table(step)
         if (run := fields.get("run")) is not None:
             blocks.append(
-                replace(_block(run, interpreter=_scalar(fields.get("shell")) or interpreter), context="actions")
+                replace(
+                    _block(run, interpreter=_scalar(fields.get("shell")) or interpreter),
+                    context="actions",
+                    working_directory=_scalar(fields.get("working-directory")) or directory,
+                )
             )
     return blocks
 

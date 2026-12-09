@@ -181,15 +181,22 @@ def test_count_validator_guard_refines_domain_guidance(
 
 
 @pytest.mark.parametrize(
-    "declaration", ["count: int = 1", "count: int = -1", "discount: int = 0", "counterparty: int = 0"]
+    ("declaration", "severity"),
+    [
+        ("count: int = 1", Severity.ERROR),
+        ("count: int = -1", Severity.WARNING),
+        ("discount: int = 0", Severity.ERROR),
+        ("discount: int = 1", Severity.WARNING),
+    ],
 )
 def test_count_heuristic_does_not_invent_positive_or_nonnegative_contract(
-    rule: PreferTypedSettingsField, declaration: str
+    rule: PreferTypedSettingsField, declaration: str, severity: Severity
 ) -> None:
     source = "from pydantic import BaseModel\nclass Result(BaseModel):\n    " + declaration + "\n"
     findings = rule.check(Path("app/models.py"), source)
     assert len(findings) == 1
     assert "an explicit numeric domain such as" in findings[0].message
+    assert findings[0].severity == severity
 
 
 def test_plain_function_numeric_annotations_are_not_runtime_validation(rule: PreferTypedSettingsField) -> None:
@@ -400,7 +407,7 @@ def test_direct_annotated_field_constraint_is_active(rule: PreferTypedSettingsFi
         ),
         ("from typing import NamedTuple", "class Record(NamedTuple):", "status: str = 'has already completed'", 0),
         ("from dataclasses import dataclass", "@dataclass\nclass Record:", "title: str = 'record'", 0),
-        ("from dataclasses import dataclass", "@dataclass\nclass Record:", "retry_label: int = 0", 0),
+        ("from dataclasses import dataclass", "@dataclass\nclass Record:", "retry_label: int = 1", 0),
         (
             "from dataclasses import dataclass",
             "@dataclass\nclass Record:",
@@ -452,7 +459,26 @@ _COUNT_RECORDS = (
         ("lag_samples: int", 0),
         ("sentinel_index: int = -1", 0),
         ("reference_id: int", 0),
-        ("total_seconds: int", 0),
+        ("total_seconds: int", 1),
+        ("settled_calls: int", 1),
+        ("eou_turns: int", 1),
+        ("tts_characters: int", 1),
+        ("ready_replicas: int", 1),
+        ("response_ms: int | None", 1),
+        ("latest_version_number: int | None", 1),
+        ("batch_completed: int", 1),
+        ("timeout_ms: int = 0", 0),
+        ("created_at_ms: int = 0", 0),
+        ("arrival_ms: int", 0),
+        ("now_ms: int = 0", 0),
+        ("modified_ns: int = 0", 0),
+        ("call_id_number: int", 0),
+        ("http_status: int", 0),
+        ("port: int = 0", 0),
+        ("checked: int = 0", 1),
+        ("delta: int = 0", 0),
+        ("weight: int = 1", 0),
+        ("enabled: int = False", 0),
         ("score: float", 0),
     ],
 )
@@ -467,6 +493,47 @@ def test_count_like_record_fields_are_errors(
 
 
 @pytest.mark.parametrize(
+    ("import_line", "fields", "lines"),
+    [
+        (
+            "from dataclasses import dataclass, field",
+            "    generation: int = field(default=0)\n    cursor: int = field(default_factory=int)\n",
+            [4],
+        ),
+        (
+            "from pydantic.dataclasses import dataclass\nfrom pydantic import Field",
+            "    runs: int = Field(default=0)\n    rows: int = Field(default=0, ge=-1)\n",
+            [5],
+        ),
+    ],
+)
+def test_dataclass_zero_defaults_and_explicit_bounds(
+    rule: PreferTypedSettingsField, import_line: str, fields: str, lines: list[int]
+) -> None:
+    source = f"{import_line}\n@dataclass\nclass Batch:\n{fields}"
+    assert [item.line for item in rule.check(Path("app/records.py"), source)] == lines
+
+
+@pytest.mark.parametrize(("imports", "header"), _COUNT_RECORDS, ids=["namedtuple", "dataclass", "typeddict"])
+def test_record_float_magnitudes_warn_without_claiming_instants_or_durations(
+    rule: PreferTypedSettingsField, imports: str, header: str
+) -> None:
+    source = (
+        f"{imports}\n{header}\n"
+        "    response_ms: float | None\n"
+        "    timeout_ms: float\n"
+        "    lag_ms: float\n"
+        "    created_at_ms: float\n"
+        "    first_audio_ms: float = -1.0\n"
+    )
+    [finding] = rule.check(Path("app/records.py"), source)
+    assert finding.severity is Severity.WARNING
+    assert "NonNegativeFloat" in finding.message
+    assert "Outside Pydantic" in finding.message
+    assert source.splitlines()[finding.line - 1].strip().startswith("response_ms")
+
+
+@pytest.mark.parametrize(
     ("declaration", "severity"),
     [
         ("byte_size: int", Severity.ERROR),
@@ -474,6 +541,9 @@ def test_count_like_record_fields_are_errors(
         ("page: int = 1", Severity.ERROR),
         ("ratio: float", Severity.WARNING),
         ("priority: int", Severity.WARNING),
+        ("selection_ms: int | None = None", Severity.ERROR),
+        ("timeout_ms: int", Severity.WARNING),
+        ("response_ms: int = Field(default=0, le=10)", None),
         ("cart_reference_id: int | None = None", None),
         ("id: int", None),
     ],
@@ -481,7 +551,7 @@ def test_count_like_record_fields_are_errors(
 def test_model_count_names_promote_and_identifiers_abstain(
     rule: PreferTypedSettingsField, declaration: str, severity: Severity | None
 ) -> None:
-    source = f"from pydantic import BaseModel\nclass Size(BaseModel):\n    {declaration}\n"
+    source = f"from pydantic import BaseModel, Field\nclass Size(BaseModel):\n    {declaration}\n"
     diagnostics = rule.check(Path("app/models.py"), source)
     assert [item.severity for item in diagnostics] == ([] if severity is None else [severity])
 

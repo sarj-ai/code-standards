@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from functools import cached_property
+from types import MappingProxyType
 from typing import TYPE_CHECKING, final
 
 from sarj_python_lint._analysis_session import AnalysisSession
@@ -114,6 +115,14 @@ class PythonFileContext:
     @cached_property
     def module_imports(self) -> ImportIndex:
         return ImportIndex.from_tree(self._valid_tree(), module_scope_only=True)
+
+    @cached_property
+    def annotation_imports(self) -> ImportIndex:
+        """Include type-checking imports with the runtime index's shadowing guarantees."""
+        runtime = self.imports
+        module = self.module_imports
+        bindings = {name: target for name, target in module.bindings.items() if name not in runtime.shadowed_names}
+        return ImportIndex(MappingProxyType(bindings), runtime.shadowed_names)
 
     @cached_property
     def annotation_semantics(self) -> AnnotationSemantics:

@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_names import is_main_guard
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
@@ -209,23 +210,12 @@ def _entry_points(tree: ast.Module, imports: ImportIndex) -> frozenset[str]:
 def _entry_roots(tree: ast.Module, imports: ImportIndex) -> set[str]:
     roots: set[str] = set()
     for statement in tree.body:
-        if isinstance(statement, ast.If) and _is_main_guard(statement.test):
+        if isinstance(statement, ast.If) and is_main_guard(statement.test):
             roots.update(_called_names(statement.body))
     for node in walk_ast(tree):
         if isinstance(node, ast.Call) and imports.resolved_qualified_name(node.func) in _RUNNERS:
             roots.update(_referenced_names(node.args))
     return roots
-
-
-def _is_main_guard(test: ast.expr) -> bool:
-    match test:
-        case (
-            ast.Compare(left=ast.Name(id="__name__"), ops=[ast.Eq()], comparators=[ast.Constant(value="__main__")])
-            | ast.Compare(left=ast.Constant(value="__main__"), ops=[ast.Eq()], comparators=[ast.Name(id="__name__")])
-        ):
-            return True
-        case _:
-            return False
 
 
 def _called_names(body: list[ast.stmt]) -> set[str]:

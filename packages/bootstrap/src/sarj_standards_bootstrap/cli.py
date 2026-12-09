@@ -39,7 +39,7 @@ def explicit_root(arguments: Sequence[str], *, cwd: Path) -> ParsedArguments:
     root: Path | None = None
     forwarded: list[str] = []
     index = 0
-    while index < len(arguments):
+    while index < len(arguments):  # sarj-noqa: SARJ533 -- Resolve the checkout before loading its pinned CLI.
         argument = arguments[index]
         if argument == "--":
             forwarded.extend(arguments[index:])
@@ -163,8 +163,7 @@ def run(arguments: Sequence[str], *, cwd: Path) -> NoReturn:
     else:
         root = find_root(cwd)
     selected_bundle = bundle(root)
-    uvx = shutil.which("uvx")
-    if uvx is None:
+    if (uvx := shutil.which("uvx")) is None:
         message = "uvx is required; install uv and retry"
         raise BootstrapError(message)
     exact_command = command(uvx, root, selected_bundle, parsed.forwarded)

@@ -17,10 +17,19 @@ export function jsxClassName(node: ESTree.JSXOpeningElement): Node | null {
 }
 
 export function unconditionalClasses(node: Node | null): readonly string[] {
+  return node === null ? [] : classInputs(node).flatMap((input) => classTokens(staticString(input) ?? ""));
+}
+
+export function fullyStaticClasses(node: Node | null): readonly string[] {
   if (node === null) return [];
+  const strings = classInputs(node).map((input) => staticString(input));
+  return strings.some((value) => value === null) ? [] : strings.flatMap((value) => classTokens(value ?? ""));
+}
+
+function classInputs(node: Node): readonly Node[] {
   const value = unwrapExpression(node);
   if (value.type === "CallExpression" && value.callee.type === "Identifier" && CLASS_COMPOSITORS.has(value.callee.name)) {
-    return value.arguments.flatMap((argument) => classTokens(staticString(argument) ?? ""));
+    return value.arguments;
   }
-  return classTokens(staticString(value) ?? "");
+  return [value];
 }

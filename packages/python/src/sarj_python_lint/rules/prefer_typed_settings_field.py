@@ -43,16 +43,66 @@ _FIELD_VALIDATOR_ARGUMENT_COUNT = 2
 _GUARD_AND_RETURN_STATEMENTS = 2
 _NUMERIC_BOUNDS = frozenset({"gt", "ge", "lt", "le"})
 _COUNT_TOKENS = frozenset({"count", "length", "size", "attempt", "attempts", "page", "limit"})
-_COUNT_DOMAIN_TOKENS = _COUNT_TOKENS | frozenset({"bytes", "index", "num", "retries", "tokens", "total"})
+_COUNT_DOMAIN_TOKENS = _COUNT_TOKENS | frozenset(
+    {
+        "bytes",
+        "index",
+        "num",
+        "retries",
+        "tokens",
+        "total",
+        "calls",
+        "turns",
+        "words",
+        "characters",
+        "chars",
+        "samples",
+        "frames",
+        "replicas",
+        "cases",
+        "requests",
+        "runs",
+        "errors",
+    }
+)
+_COUNT_SUFFIXES = frozenset(
+    {"completed", "failed", "skipped", "passed", "succeeded", "matched", "processed", "dropped", "discarded", "number"}
+)
+_ZERO_DEFAULT_EXCLUSIONS = frozenset({"port", "status", "code", "version", "priority"})
 _SIGNED_TOKENS = frozenset(
     {"adjustment", "balance", "change", "delta", "diff", "lag", "negative", "offset", "signed", "trend"}
 )
 _TEMPORAL_TOKENS = frozenset({"delay", "duration", "elapsed", "interval", "latency", "timeout", "ttl"})
-_UNIT_TOKENS = frozenset(
-    {"ms", "milliseconds", "us", "microseconds", "ns", "nanoseconds", "s", "seconds", "minutes", "hours"}
+_MAGNITUDE_UNITS = frozenset({"ms", "milliseconds", "s", "seconds", "minutes", "hours", "days"})
+_FINE_TIME_UNITS = frozenset({"us", "microseconds", "ns", "nanoseconds"})
+_INSTANT_TOKENS = frozenset(
+    {
+        "created",
+        "updated",
+        "expires",
+        "expired",
+        "deleted",
+        "received",
+        "sent",
+        "timestamp",
+        "at",
+        "epoch",
+        "time",
+        "start",
+        "end",
+        "started",
+        "ended",
+        "deadline",
+        "since",
+        "until",
+        "arrival",
+        "now",
+        "clock",
+    }
 )
 _PYDANTIC_TYPES = ("pydantic", "pydantic.types")
 _RECORD_COUNT_ADVICE = "Declare this record field with NonNegativeInt, or PositiveInt when zero is invalid. Outside Pydantic the annotation is not enforced at run time: it documents the domain and lets a later Pydantic boundary reuse it."
+_RECORD_FLOAT_ADVICE = "Declare this measurement with NonNegativeFloat or a named project alias that preserves the unit. Outside Pydantic the annotation documents the domain."
 _RECORD_CHOICE_SUFFIXES = frozenset(
     {
         "action",
@@ -146,7 +196,9 @@ class PreferTypedSettingsField(ProjectRule):
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.SAFE,
         limitations=(
-            "Errors: a model field whose only lower bound is Field(ge=0), Field(gt=0) or, for int, Field(ge=1) (use NonNegativeInt, PositiveInt, NonNegativeFloat or PositiveFloat and keep every other constraint in Field; on a field prefer-decimal-money reports, its Decimal advice takes precedence), a module-level alias spelled Annotated[int, Field(ge=0)] or Annotated[int, Field(gt=0)] (use NonNegativeInt or PositiveInt), a str field whose default is an http, https, ws or wss URL, and a plain int field whose name has a count, size, bytes, index, attempt, retries, page, length, limit, total, tokens or num token, in a model, dataclass, NamedTuple or TypedDict. Names with a signed token (offset, delta, lag, negative, diff, change, trend, balance, adjustment), a temporal token or unit suffix, or an id token, and negative defaults, stay out of the error tier. Every other numeric and token-default finding is a warning.",
+            "Errors cover standard zero lower bounds, the integer Field(ge=1) lower bound, module-level aliases of those standard zero bounds, and string defaults with an http, https, ws or wss URL. On a field reported by prefer-decimal-money, its Decimal advice takes precedence.",
+            "An unbounded int is also an error in a model, dataclass, NamedTuple or TypedDict when its name denotes a count, ends in number or a count participle such as completed, has an unambiguous magnitude unit, or defaults to the integer literal 0. Signed and identifier names, duration roles, instant units, and negative defaults are excluded. Other numeric and token-default advice is a warning.",
+            "An unbounded float on a dataclass, NamedTuple or TypedDict receives a warning for an unambiguous magnitude suffix such as ms or seconds. Names identifying an instant, a duration role or a signed value keep their existing treatment.",
             "Safe rewrites require a reachable standard Pydantic type and a matching gt=0 or ge=0 bound. Integer Field(ge=1) stays reported for manual review because PositiveInt changes its JSON Schema keyword and validation error type. The fix preserves comments and a use of each affected import. Additional Annotated metadata or Field calls require manual review because their order can affect validation.",
             "Outside Pydantic a NonNegativeInt annotation is not enforced at run time: on a dataclass, NamedTuple or TypedDict it documents the domain and lets a later Pydantic boundary reuse it. Converting those records to Pydantic dataclasses is not suggested.",
             "Function parameters are not checked: platform had 299 count-like int parameters in 98 files at dev 132ee92, where an annotation has no run-time effect.",
@@ -192,6 +244,32 @@ class PreferTypedSettingsField(ProjectRule):
                     "app/models.py": "from pydantic import BaseModel, PositiveFloat\nclass Audio(BaseModel):\n    duration_seconds: PositiveFloat\n"
                 },
                 focus_path="app/models.py",
+                expected_count=0,
+                public=True,
+            ),
+            "bare-record-count-and-magnitude": RuleExample(
+                scenario="record-count-and-magnitude",
+                title="A record leaves its counters and measurements unbounded",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "app/records.py": "from dataclasses import dataclass\n"
+                    "@dataclass\nclass CallUsageAccumulator:\n"
+                    "    eou_turns: int = 0\n    dial_ms: int | None = None\n"
+                },
+                focus_path="app/records.py",
+                expected_count=2,
+                public=True,
+            ),
+            "typed-record-count-and-magnitude": RuleExample(
+                scenario="record-count-and-magnitude",
+                title="The record declares the nonnegative domain",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/records.py": "from dataclasses import dataclass\nfrom pydantic import NonNegativeInt\n"
+                    "@dataclass\nclass CallUsageAccumulator:\n"
+                    "    eou_turns: NonNegativeInt = 0\n    dial_ms: NonNegativeInt | None = None\n"
+                },
+                focus_path="app/records.py",
                 expected_count=0,
                 public=True,
             ),
@@ -388,7 +466,10 @@ def _record_diagnostics(context: PythonFileContext, contracts: DeclaredContracts
 
 def _is_native_record(model: ast.ClassDef, facts: AnnotationOrigins) -> bool:
     decorators = (node.func if isinstance(node, ast.Call) else node for node in model.decorator_list)
-    return any(facts.qualified(node, node) == "dataclasses.dataclass" for node in decorators) or any(
+    return any(
+        facts.qualified(node, node) in {"dataclasses.dataclass", "pydantic.dataclasses.dataclass"}
+        for node in decorators
+    ) or any(
         facts.qualified(base, base)
         in {"typing.NamedTuple", "typing_extensions.NamedTuple", "typing.TypedDict", "typing_extensions.TypedDict"}
         for base in model.bases
@@ -408,10 +489,13 @@ def _record_fields(
         scalar = _primitive(field.annotation, facts, contracts)
         if scalar is None:
             continue
-        default = _record_default(field.value, facts)
-        if scalar.primitive == "int" and _count_domain_name(name) and not _negative(default):
+        options = _field_options(field, facts, context)
+        if options is None:
+            continue
+        default = _record_default(options.default, facts)
+        if (advice := _record_numeric_advice(scalar, name, default, options)) is not None:
             yield Diagnostic(
-                context.path, field.lineno, field.col_offset + 1, code, _RECORD_COUNT_ADVICE, severity=Severity.ERROR
+                context.path, field.lineno, field.col_offset + 1, code, advice.domain, severity=advice.severity
             )
             continue
         if name.lower().rsplit("_", 1)[-1] not in _RECORD_CHOICE_SUFFIXES:
@@ -434,6 +518,20 @@ def _record_default(value: ast.expr | None, facts: AnnotationOrigins) -> ast.exp
     if any(keyword.arg is None for keyword in value.keywords):
         return None
     return next((keyword.value for keyword in value.keywords if keyword.arg == "default"), None)
+
+
+def _record_numeric_advice(
+    scalar: ScalarMember, name: str, default: ast.expr | None, options: _FieldOptions
+) -> _Advice | None:
+    if not _NUMERIC_BOUNDS.isdisjoint(options.options) or declares_bound(scalar):
+        return None
+    if scalar.primitive == "int" and _count_domain(name, default):
+        return _Advice(_RECORD_COUNT_ADVICE, Severity.ERROR)
+    if scalar.primitive == "float" and not _negative(default):
+        tokens = name.lower().split("_")
+        if _unsigned_name(tokens) and _magnitude_name(tokens):
+            return _Advice(_RECORD_FLOAT_ADVICE)
+    return None
 
 
 def _settings_fields(
@@ -488,7 +586,9 @@ def _preferred(
     if numeric is None or not isinstance(field.target, ast.Name) or _identifier_name(field.target.id):
         return None
     counted = (
-        scalar.primitive == "int" and _count_domain_name(field.target.id) and not _negative(default_contract.default)
+        scalar.primitive == "int"
+        and not declares_bound(scalar)
+        and _count_domain(field.target.id, default_contract.default)
     )
     return _Advice(
         numeric,
@@ -500,15 +600,33 @@ def _identifier_name(name: str) -> bool:
     return "id" in name.lower().split("_")
 
 
-def _count_domain_name(name: str) -> bool:
+def _count_domain(name: str, default: ast.expr | None) -> bool:
     tokens = name.lower().split("_")
+    if not _unsigned_name(tokens) or _negative(default):
+        return False
+    suffix = tokens[-1]
+    if suffix in _MAGNITUDE_UNITS:
+        return _magnitude_name(tokens)
+    if suffix in _FINE_TIME_UNITS:
+        return False
     return (
         not _COUNT_DOMAIN_TOKENS.isdisjoint(tokens)
-        and _SIGNED_TOKENS.isdisjoint(tokens)
-        and _TEMPORAL_TOKENS.isdisjoint(tokens)
-        and tokens[-1] not in _UNIT_TOKENS
-        and "id" not in tokens
+        or suffix in _COUNT_SUFFIXES
+        or (
+            suffix not in _ZERO_DEFAULT_EXCLUSIONS
+            and isinstance(default, ast.Constant)
+            and type(default.value) is int
+            and default.value == 0
+        )
     )
+
+
+def _unsigned_name(tokens: list[str]) -> bool:
+    return "id" not in tokens and _SIGNED_TOKENS.isdisjoint(tokens) and _TEMPORAL_TOKENS.isdisjoint(tokens)
+
+
+def _magnitude_name(tokens: list[str]) -> bool:
+    return tokens[-1] in _MAGNITUDE_UNITS and _INSTANT_TOKENS.isdisjoint(tokens[:-1])
 
 
 def _negative(expression: ast.expr | None) -> bool:

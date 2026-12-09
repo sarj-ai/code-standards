@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Annotated, ClassVar, Literal, NamedTuple, NewT
 from urllib.parse import quote
 
 from packaging.version import InvalidVersion, Version
-from pydantic import AliasPath, BaseModel, Field, ValidationError
+from pydantic import AliasPath, BaseModel, Field, StringConstraints, ValidationError
 from repo_standards.core.pull_request_body import missing_required_body_sections
 from repo_standards.repository import (
     load_manifest as load_repository_manifest,
@@ -936,10 +936,13 @@ def same_repository_pull(consumer: Consumer, pull: Mapping[str, JsonValue]) -> b
     )
 
 
+type _NonEmptyStr = Annotated[str, StringConstraints(min_length=1)]
+
+
 class _OpenPullOrigin(BaseModel, frozen=True):
     is_cross_repository: bool = Field(validation_alias="isCrossRepository")
-    repository_name: str = Field(validation_alias=AliasPath("headRepository", "name"), min_length=1)
-    owner_login: str = Field(validation_alias=AliasPath("headRepositoryOwner", "login"), min_length=1)
+    repository_name: _NonEmptyStr = Field(validation_alias=AliasPath("headRepository", "name"))
+    owner_login: _NonEmptyStr = Field(validation_alias=AliasPath("headRepositoryOwner", "login"))
 
 
 def closed_rollout_decline(consumer: Consumer, version: str, runner: CommandRunner) -> Outcome | None:

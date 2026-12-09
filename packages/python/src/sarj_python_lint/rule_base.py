@@ -88,6 +88,7 @@ class ColumnEncoding(StrEnum):
 
 
 class DiagnosticSubject(StrEnum):
+    FIELD_TYPE_CONSENSUS = "field-type-consensus"
     RETURN = "return"
 
 

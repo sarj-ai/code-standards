@@ -17,9 +17,16 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
+from sarj_python_lint.rules._annotation_semantics import bit_or_members
 from sarj_python_lint.rules._declared_contracts import MODEL_BASES, DeclaredContracts
 from sarj_python_lint.rules._local_source import LocalSourceFacts, unshadowed_import_namespace
 from sarj_python_lint.rules._mapping_shape_callbacks import RawMappingCallbacks
+from sarj_python_lint.rules._mapping_shape_reads import (
+    MappingRead,
+    MappingReadPatterns,
+    iterated_keys,
+    membership_projection,
+)
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._sdk_metadata_fields import sdk_metadata_reads
 from sarj_python_lint.rules._test_composition import direct_nodes
@@ -28,6 +35,7 @@ from sarj_python_lint.rules._test_composition import direct_nodes
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
+    from typing import Literal
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -43,12 +51,18 @@ _MAPPINGS = frozenset(
     }
 )
 _WRAPPERS = frozenset({"Annotated", "Final", "ClassVar", "Required", "NotRequired", "ReadOnly", "Optional"})
+_ITERABLES = frozenset({"List", "Tuple", "Set", "FrozenSet", "Sequence", "Iterable", "Iterator", "Collection"})
+_INDEXABLE = frozenset({"List", "Tuple", "Sequence"})
 _MAX_DEPTH = 32
 _MAPPING_ARITY = 2
 _MIN_VALIDATED_KEYS = 3
 _MIN_DECODED_FIELDS = 2
 _VALIDATION_METHODS = frozenset({"model_validate", "model_validate_json", "validate_python", "validate_json"})
 _FIELD_MESSAGE = "Declare this opaque mapping field in a named Pydantic model or a precise internal record."
+_ITERATED_MESSAGE = (
+    "These keys are fixed fields of one record: declare them in a named Pydantic model "
+    "(Field(pattern=...) for per-field patterns) instead of looping over their names."
+)
 _DECODED_RECORD_MESSAGE = "Parse this decoded record once with a named Pydantic model before reading its fields."
 _HEADER_MESSAGE = "Parse these HTTP header fields through a named Pydantic model or FastAPI Header contract; preserve fallback precedence, defaults and scalar parsing behavior."
 _SDK_MESSAGE = (
@@ -67,6 +81,7 @@ _UNTYPED = frozenset(
 )
 _JSON_PARSERS = frozenset({"json.load", "json.loads"})
 _OIDC_VERIFIER = "google.oauth2.id_token.verify_oauth2_token"
+_OPEN_RECORD_RETURNS = frozenset({"psycopg.conninfo.conninfo_to_dict"})
 _REFLECTIVE_MAPPINGS = frozenset({"runpy.run_module", "runpy.run_path"})
 _HTTP_REQUESTS = frozenset({"fastapi.Request", "starlette.requests.Request", "starlette.requests.HTTPConnection"})
 _HEADER_COERCIONS = frozenset({"int", "float", "bool"})
@@ -150,6 +165,102 @@ _GOOD = (
     "    return True\n"
 )
 
+_BAD_PEERS = """from collections.abc import Callable
+
+
+type JsonValue = bool | int | float | str | list[JsonValue] | dict[str, JsonValue] | None
+type ApiRequest = Callable[[str, dict[str, JsonValue] | None], JsonValue]
+
+
+def _object(value: JsonValue) -> dict[str, JsonValue]:
+    if not isinstance(value, dict):
+        raise TypeError("PeerDB returned a non-object")
+    return value
+
+
+def _objects(value: JsonValue) -> list[dict[str, JsonValue]]:
+    if not isinstance(value, list):
+        raise TypeError("PeerDB returned a non-list")
+    return [_object(entry) for entry in value]
+
+
+def existing_peers(api_request: ApiRequest, name: str) -> list[dict[str, JsonValue]]:
+    peers = _objects(_object(api_request("/v1/peers/list", None)).get("items", []))
+    return [peer for peer in peers if peer.get("name") == name]
+"""
+
+_GOOD_PEERS = """# /// script
+# dependencies = ["pydantic>=2"]
+# ///
+from collections.abc import Callable
+
+from pydantic import BaseModel, Field
+
+
+class Peer(BaseModel):
+    name: str
+    type: str
+
+
+class PeerList(BaseModel):
+    items: list[Peer] = Field(default_factory=list)
+
+
+def existing_peers(api_request: Callable[[str, None], bytes], name: str) -> list[Peer]:
+    peers = PeerList.model_validate_json(api_request("/v1/peers/list", None)).items
+    return [peer for peer in peers if peer.name == name]
+"""
+
+_BAD_ENVIRONMENT = """import re
+
+from pydantic import JsonValue
+
+
+def check_environment(entry: dict[str, JsonValue]) -> None:
+    for name, pattern in (
+        ("project", r"[a-z][a-z0-9-]{4,28}[a-z0-9]"),
+        ("project_number", r"[0-9]+"),
+    ):
+        value = entry.get(name)
+        if not isinstance(value, str) or re.fullmatch(pattern, value) is None:
+            raise ValueError(f"Selected environment has invalid {name}")
+"""
+
+_GOOD_ENVIRONMENT = """from pydantic import BaseModel, Field
+
+
+class SelectedEnvironment(BaseModel):
+    project: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+    project_number: str = Field(pattern=r"^[0-9]+$")
+
+
+def check_environment(entry: object) -> SelectedEnvironment:
+    return SelectedEnvironment.model_validate(entry)
+"""
+
+_BAD_CONNINFO = """from psycopg.conninfo import conninfo_to_dict
+
+
+def target(conninfo: str) -> tuple[str, str, str]:
+    parameters = conninfo_to_dict(conninfo)
+    host, name, user = (str(parameters.get(key, "")) for key in ("host", "dbname", "user"))
+    return host, name, user
+"""
+
+_GOOD_CONNINFO = """from psycopg.conninfo import conninfo_to_dict
+from pydantic import BaseModel
+
+
+class SeedConnection(BaseModel):
+    host: str = ""
+    dbname: str = ""
+    user: str = ""
+
+
+def target(conninfo: str) -> SeedConnection:
+    return SeedConnection.model_validate(conninfo_to_dict(conninfo))
+"""
+
 
 @final
 class RequirePydanticForMappingShape(Rule):
@@ -177,7 +288,9 @@ class RequirePydanticForMappingShape(Rule):
                 "verification. Every use of the mapping must be a literal get in the same function. "
                 "Other findings are warnings."
             ),
-            "Checks literal-string get reads on opaque mappings and literal-string get/subscript reads used in type, shape or discriminator probes. Bounded source resolution recognizes decoded JSON, stable aliases and source-visible helper returns. Computed keys, homogeneous typed maps, TypedDicts, and unresolved receivers are excluded.",
+            "Checks string-key get and subscript reads on open mappings. Plain subscripts require mapping provenance and production code. Probes can also read bare JSON values. A type, value, or truth check or a scalar conversion can identify a field whose key iterates two or more literal names.",
+            "Source resolution follows decoded JSON, known Psycopg connection options, stable recursive JSON aliases, unique local assignments, and source-visible helper returns. In production code, receivers can also come from collection elements, mapping values, or single-element unpacking.",
+            "Parameter-supplied and other unresolved keys, homogeneous typed maps, TypedDicts, and unresolved receivers are excluded. Reads followed by writes to the same field and iterated schema-key traversal are excluded. Unchanged membership-guarded projections are outside the iterated-key check.",
             "Also checks literal HTTP header fields used in scalar coercions and known SDK metadata fields used in boolean conditions. Whole-value forwarding, reflective namespaces and individual reads directly consumed by an existing Pydantic model are excluded.",
             "Checks separate validation of three or more distinct literal keys of one opaque mapping within a function, including reads wrapped in one import-resolved json.dumps call.",
             "Import-resolved Pydantic before/wrap decorators with literal or stable local mode aliases, metadata validators and registered Discriminator callbacks own raw normalization. Stable function aliases, functools.partial binding only keyword-only configuration and simple bound/static/class methods are recognized. Prefer declarative fields before introducing callbacks.",
@@ -366,6 +479,60 @@ class RequirePydanticForMappingShape(Rule):
                 expected_count=0,
                 public=True,
             ),
+            "hand-declared-json-alias": RuleExample(
+                scenario="peer-list",
+                title="A recursive JSON alias leaves PeerDB fields open",
+                outcome=ExampleOutcome.MATCH,
+                files={"scripts/peers.py": _BAD_PEERS},
+                focus_path="scripts/peers.py",
+                expected_count=2,
+                public=True,
+            ),
+            "validated-peer-list": RuleExample(
+                scenario="peer-list",
+                title="A named model parses the PeerDB list response",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"scripts/peers.py": _GOOD_PEERS},
+                focus_path="scripts/peers.py",
+                expected_count=0,
+                public=True,
+            ),
+            "iterated-environment-fields": RuleExample(
+                scenario="environment-fields",
+                title="A loop validates named environment fields",
+                outcome=ExampleOutcome.MATCH,
+                files={"scripts/resolve_environment.py": _BAD_ENVIRONMENT},
+                focus_path="scripts/resolve_environment.py",
+                expected_count=1,
+                public=True,
+            ),
+            "validated-environment-fields": RuleExample(
+                scenario="environment-fields",
+                title="The model declares each environment pattern",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"scripts/resolve_environment.py": _GOOD_ENVIRONMENT},
+                focus_path="scripts/resolve_environment.py",
+                expected_count=0,
+                public=True,
+            ),
+            "iterated-connection-options": RuleExample(
+                scenario="connection-options",
+                title="A comprehension reads fixed connection options",
+                outcome=ExampleOutcome.MATCH,
+                files={"scripts/seed.py": _BAD_CONNINFO},
+                focus_path="scripts/seed.py",
+                expected_count=1,
+                public=True,
+            ),
+            "validated-connection-options": RuleExample(
+                scenario="connection-options",
+                title="A named model owns the connection option defaults",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"scripts/seed.py": _GOOD_CONNINFO},
+                focus_path="scripts/seed.py",
+                expected_count=0,
+                public=True,
+            ),
         },
     )
     description = documentation.summary
@@ -386,24 +553,26 @@ class RequirePydanticForMappingShape(Rule):
             if facts.raw_boundary(node) or _test_assertion(node, context):
                 continue
             sources.update(_probe_sources(node, facts))
-        sources.update(_validated_reads(facts))
-        fields = dict.fromkeys(sources, _FIELD_MESSAGE)
-        if "get" in context.symbol_source:
-            fields.update(_fixed_reads(facts))
+        literal_probes = {
+            field for field in sources if (read := MappingRead.of(field)) is not None and _string(read.key)
+        }
+        fields = dict.fromkeys(chain(literal_probes, _validated_reads(facts)), _FIELD_MESSAGE)
+        fields.update(_fixed_reads(facts, sources))
         return _field_diagnostics(fields, facts, self.code)
 
 
 def _field_diagnostics(fields: dict[ast.expr, str], facts: MappingShapeFacts, code: str) -> list[Diagnostic]:
     context = facts.context
     positions: dict[tuple[int, int], Diagnostic] = {}
-    seen_fields: set[tuple[ast.stmt, ast.AST, str]] = set()
+    seen_fields: set[tuple[ast.stmt, ast.AST, tuple[str, ...]]] = set()
     decoded_records: dict[ast.Name, bool] = {}
+    if not fields:
+        return []
+    patterns = MappingReadPatterns(facts)
     for field, message in sorted(fields.items(), key=lambda item: (item[0].lineno, item[0].col_offset)):
-        if context.suppressions.is_suppressed(field.lineno, code) or _assertion_helper(field, facts):
+        if context.suppressions.is_suppressed(field.lineno, code) or _excluded_read(field, message, facts, patterns):
             continue
-        if _raw_mapping_adapter(field, facts) or _walks_json_values(field, facts):
-            continue
-        if (key := _field_in_statement(field, facts)) is not None:
+        if (key := _field_in_statement(field, facts, include_iterated=True)) is not None:
             if key in seen_fields:
                 continue
             seen_fields.add(key)
@@ -415,6 +584,14 @@ def _field_diagnostics(fields: dict[ast.expr, str], facts: MappingShapeFacts, co
         else:
             positions[position] = Diagnostic(context.path, *position, code, message, severity=Severity.WARNING)
     return list(positions.values())
+
+
+def _excluded_read(field: ast.expr, message: str, facts: MappingShapeFacts, patterns: MappingReadPatterns) -> bool:
+    if _assertion_helper(field, facts) or _raw_mapping_adapter(field, facts) or _walks_json_values(field, facts):
+        return True
+    return (read := MappingRead.of(field)) is not None and (
+        patterns.same_key_rewrite(read) or (message == _ITERATED_MESSAGE and patterns.schema_document(read))
+    )
 
 
 def _decoded_record_read(field: ast.expr, facts: MappingShapeFacts, decoded_records: dict[ast.Name, bool]) -> bool:
@@ -552,45 +729,73 @@ def _same_argument(node: ast.expr | None, binding: ast.arg, facts: MappingShapeF
     return isinstance(node, ast.Name) and facts.binding(node.id, node) is binding
 
 
-def _field_in_statement(field: ast.expr, facts: MappingShapeFacts) -> tuple[ast.stmt, ast.AST, str] | None:
-    match field:
-        case ast.Call(func=ast.Attribute(value=ast.Name() as receiver, attr="get"), args=[key, *_]):
-            pass
-        case ast.Subscript(value=ast.Name() as receiver, slice=key):
-            pass
+def _field_in_statement(
+    field: ast.expr, facts: MappingShapeFacts, *, include_iterated: bool = False
+) -> tuple[ast.stmt, ast.AST, tuple[str, ...]] | None:
+    if (read := MappingRead.of(field)) is None or not isinstance(read.receiver, ast.Name):
+        return None
+    match read.key:
+        case ast.Constant(value=str() as key):
+            keys = (key,)
+        case _ if include_iterated:
+            keys = iterated_keys(read.key, facts)
         case _:
             return None
-    if not isinstance(key, ast.Constant) or not isinstance(key.value, str):
+    if not keys or (binding := facts.binding(read.receiver.id, read.receiver)) is None:
         return None
-    binding = facts.binding(receiver.id, receiver)
     owner = facts.context.parents.get(field)
     while owner is not None and not isinstance(owner, ast.stmt | ast.Lambda):
         owner = facts.context.parents.get(owner)
-    return (owner, binding, key.value) if isinstance(owner, ast.stmt) and binding is not None else None
+    return (owner, binding, keys) if isinstance(owner, ast.stmt) else None
 
 
-def _fixed_reads(facts: MappingShapeFacts) -> dict[ast.expr, str]:
+def _fixed_reads(facts: MappingShapeFacts, probes: set[ast.expr]) -> dict[ast.expr, str]:
     context = facts.context
     contracts = _ReturnContracts(facts)
-    findings: dict[ast.expr, str] = {
-        call: _FIELD_MESSAGE
-        for call in context.nodes(ast.Call)
-        if (receiver := _get_receiver(call)) is not None
-        and not facts.raw_boundary(call)
-        and not _test_assertion(call, context)
-        and not _consumed_by_model(call, facts)
-        and not _reflective_mapping(receiver, facts)
-        and _untyped_receiver(receiver, facts, contracts)
-    }
-    findings.update((call, _HEADER_MESSAGE) for call in _header_coercions(facts))
-    findings.update((call, _SDK_MESSAGE) for call in sdk_metadata_reads(facts))
+    explicit = _ReturnContracts(facts, explicit=True)
+    findings: dict[ast.expr, str] = {}
+    candidates = context.nodes(ast.Call, ast.Subscript) if explicit.follow_elements else context.nodes(ast.Call)
+    for node in candidates:
+        if (read := MappingRead.of(node)) is None:
+            continue
+        literal = _string(read.key)
+        if not literal and not _iterated_read(node, read, probes, facts):
+            continue
+        if _unchecked_read(node, read, facts, explicit if isinstance(node, ast.Subscript) else contracts):
+            findings[node] = _FIELD_MESSAGE if literal else _ITERATED_MESSAGE
+    if "get" in context.symbol_source:
+        findings.update((call, _HEADER_MESSAGE) for call in _header_coercions(facts))
+        findings.update((call, _SDK_MESSAGE) for call in sdk_metadata_reads(facts))
     return findings
 
 
-def _validated_reads(facts: MappingShapeFacts) -> Iterator[ast.expr]:
-    groups: defaultdict[tuple[ast.FunctionDef | ast.AsyncFunctionDef, ast.AST], defaultdict[str, list[ast.expr]]] = (
-        defaultdict(lambda: defaultdict(list))
+def _iterated_read(node: ast.expr, read: MappingRead, probes: set[ast.expr], facts: MappingShapeFacts) -> bool:
+    if not iterated_keys(read.key, facts) or membership_projection(node, read, facts):
+        return False
+    if node in probes:
+        return True
+    match facts.context.parents.get(node):
+        case ast.Call(func=ast.Name(id=name) as func, args=[argument], keywords=[]) as call if argument is node:
+            return name in {"str", "int", "float", "bool"} and facts.builtin(func, name, call)
+        case _:
+            return False
+
+
+def _unchecked_read(node: ast.expr, read: MappingRead, facts: MappingShapeFacts, contracts: _ReturnContracts) -> bool:
+    return (
+        not facts.raw_boundary(node)
+        and not _test_assertion(node, facts.context)
+        and not _consumed_by_model(node, facts)
+        and not (isinstance(node, ast.Subscript) and _validated_subscript(node, facts))
+        and not _reflective_mapping(read.receiver, facts)
+        and _untyped_receiver(read.receiver, facts, contracts)
     )
+
+
+def _validated_reads(facts: MappingShapeFacts) -> Iterator[ast.expr]:
+    groups: defaultdict[
+        tuple[ast.FunctionDef | ast.AsyncFunctionDef, ast.AST], defaultdict[tuple[str, ...], list[ast.expr]]
+    ] = defaultdict(lambda: defaultdict(list))
     for call in facts.context.nodes(ast.Call):
         if (
             (field := _validated_field(call, facts)) is None
@@ -618,7 +823,7 @@ def _validated_field(call: ast.Call, facts: MappingShapeFacts) -> ast.expr | Non
     return field if facts.field(field) is field else None
 
 
-def _consumed_by_model(call: ast.Call, facts: MappingShapeFacts) -> bool:
+def _consumed_by_model(call: ast.expr, facts: MappingShapeFacts) -> bool:
     match facts.context.parents.get(call):
         case ast.Call(func=ast.Attribute(value=receiver, attr="model_validate"), args=[first, *_]) if first is call:
             contracts = DeclaredContracts(facts.context)
@@ -627,6 +832,27 @@ def _consumed_by_model(call: ast.Call, facts: MappingShapeFacts) -> bool:
             return model is not None and contracts.inherits(model, bases)
         case _:
             return False
+
+
+def _validated_subscript(node: ast.Subscript, facts: MappingShapeFacts) -> bool:
+    value: ast.expr = node
+    parent = facts.context.parents.get(value)
+    if (
+        isinstance(parent, ast.Call)
+        and parent.args
+        and parent.args[0] is value
+        and facts.qualified(parent.func, parent) == "json.dumps"
+    ):
+        value, parent = parent, facts.context.parents.get(parent)
+    match parent:
+        case ast.Call(func=ast.Attribute(value=ast.Subscript(value=root), attr=method), args=[first, *_]):
+            return (
+                first is value
+                and method in _VALIDATION_METHODS
+                and facts.qualified(root, root) in {"pydantic.RootModel", "pydantic.root_model.RootModel"}
+            )
+        case _:
+            return _consumed_by_model(value, facts)
 
 
 def _reflective_mapping(node: ast.expr, facts: MappingShapeFacts) -> bool:
@@ -650,10 +876,11 @@ class MappingShapeFacts(AnnotationOrigins):
     def __init__(self, context: PythonFileContext) -> None:
         super().__init__(context)
         self.semantics = context.annotation_semantics
-        self._annotation_cache: dict[tuple[ast.expr, ast.AST, bool, int], bool] = {}
+        self._annotation_cache: dict[tuple[ast.expr, ast.AST, bool | Literal["explicit"], int], bool] = {}
+        self._recursive_json_cache: dict[ast.expr, bool] = {}
         self.callbacks = RawMappingCallbacks(context, self.provenance, self.qualified, self.builtin, self.shadowed)
 
-    def annotation(self, node: ast.expr, at: ast.AST, *, mapping: bool, depth: int = 0) -> bool:
+    def annotation(self, node: ast.expr, at: ast.AST, *, mapping: bool | Literal["explicit"], depth: int = 0) -> bool:
         if depth >= _MAX_DEPTH:
             return False
         key = (node, at, mapping, depth)
@@ -661,32 +888,76 @@ class MappingShapeFacts(AnnotationOrigins):
             self._annotation_cache[key] = self._annotation(node, at, mapping=mapping, depth=depth)
         return self._annotation_cache[key]
 
-    def _annotation(self, node: ast.expr, at: ast.AST, *, mapping: bool, depth: int) -> bool:
+    def _annotation(self, node: ast.expr, at: ast.AST, *, mapping: bool | Literal["explicit"], depth: int) -> bool:
         parsed = self.semantics.parse(node)
         if parsed is None:
             return False
         if isinstance(parsed, ast.Name) and self.shadowed(parsed.id, at):
             return False
         if isinstance(parsed, ast.Name) and parsed.id in self.semantics.aliases:
+            if self.recursive_json_alias(parsed, at):
+                return mapping != "explicit"
             return self.alias_annotation(parsed, at, mapping=mapping, depth=depth)
         if isinstance(parsed, ast.BinOp) and isinstance(parsed.op, ast.BitOr):
             return any(
                 self.annotation(member, at, mapping=mapping, depth=depth + 1) for member in (parsed.left, parsed.right)
             )
         qualified = self.qualified(parsed, at)
-        if qualified == "pydantic.JsonValue" or (
-            not mapping and (self.builtin(parsed, "object", at) or qualified in {"typing.Any", "typing_extensions.Any"})
-        ):
+        if qualified == "pydantic.JsonValue":
+            return mapping != "explicit"
+        if not mapping and (self.builtin(parsed, "object", at) or qualified in {"typing.Any", "typing_extensions.Any"}):
             return True
         if not isinstance(parsed, ast.Subscript):
             return False
         return self.subscription_annotation(parsed, at, mapping=mapping, depth=depth)
 
-    def alias_annotation(self, node: ast.Name, at: ast.AST, *, mapping: bool, depth: int) -> bool:
+    def recursive_json_alias(self, node: ast.Name, at: ast.AST) -> bool:
+        if (value := self.alias_value(node, at)) is None:
+            return False
+        if value not in self._recursive_json_cache:
+            self._recursive_json_cache[value] = self._has_recursive_union(node.id, value)
+        return self._recursive_json_cache[value]
+
+    def _has_recursive_union(self, name: str, value: ast.expr) -> bool:
+        pending = [(value, value)]
+        expanded = {name}
+        union = False
+        recursive = False
+        while pending:
+            expression, at = pending.pop()
+            parsed = self.semantics.parse(expression) if isinstance(expression, ast.Constant) else expression
+            if isinstance(parsed, ast.BinOp) and isinstance(parsed.op, ast.BitOr):
+                union = True
+                pending.extend(((parsed.left, at), (parsed.right, at)))
+            elif isinstance(parsed, ast.Name) and parsed.id in self.semantics.aliases and parsed.id not in expanded:
+                expanded.add(parsed.id)
+                if (inner := self.alias_value(parsed, at)) is not None:
+                    pending.append((inner, inner))
+            elif isinstance(parsed, ast.Subscript):
+                recursive |= self._self_keyed_mapping(parsed, name, at)
+            if union and recursive:
+                return True
+        return False
+
+    def _self_keyed_mapping(self, node: ast.Subscript, alias: str, at: ast.AST) -> bool:
+        if not isinstance(node.slice, ast.Tuple) or len(node.slice.elts) != _MAPPING_ARITY:
+            return False
+        key, value = node.slice.elts
+        member = self.semantics.parse(value)
+        return (
+            (self.builtin(node.value, "dict", at) or self.qualified(node.value, at) in _MAPPINGS)
+            and self.builtin(key, "str", at)
+            and isinstance(member, ast.Name)
+            and member.id == alias
+        )
+
+    def alias_annotation(self, node: ast.Name, at: ast.AST, *, mapping: bool | Literal["explicit"], depth: int) -> bool:
         value = self.alias_value(node, at)
         return value is not None and self.annotation(value, value, mapping=mapping, depth=depth + 1)
 
-    def subscription_annotation(self, node: ast.Subscript, at: ast.AST, *, mapping: bool, depth: int) -> bool:
+    def subscription_annotation(
+        self, node: ast.Subscript, at: ast.AST, *, mapping: bool | Literal["explicit"], depth: int
+    ) -> bool:
         qualified = self.qualified(node.value, at)
         members = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
         wrapper = qualified.rpartition(".")[-1] if qualified is not None else None
@@ -704,19 +975,20 @@ class MappingShapeFacts(AnnotationOrigins):
             and self.annotation(value, at, mapping=False, depth=depth + 1)
         )
 
-    def mapping(self, node: ast.expr, *, seen: frozenset[ast.AST] = frozenset()) -> bool:
+    def mapping(self, node: ast.expr, *, explicit: bool = False, seen: frozenset[ast.AST] = frozenset()) -> bool:
         if not isinstance(node, ast.Name) or len(seen) >= _MAX_DEPTH or node.id in self.provenance.external_bindings:
             return False
         binding = self.provenance.binding(node.id, node)
         if binding is None or binding in seen:
             return False
+        mode = "explicit" if explicit else True
         if isinstance(binding, ast.arg):
-            return binding.annotation is not None and self.annotation(binding.annotation, binding, mapping=True)
+            return binding.annotation is not None and self.annotation(binding.annotation, binding, mapping=mode)
         parent = self.context.parents.get(binding)
         if isinstance(parent, ast.AnnAssign) and parent.annotation is not None:
-            return self.annotation(parent.annotation, binding, mapping=True)
-        value = self.provenance.assignment_value(binding, node) if isinstance(binding, ast.Name) else None
-        return value is not None and self.mapping(value, seen=seen | {binding})
+            return self.annotation(parent.annotation, binding, mapping=mode)
+        value = _local_value(binding, node, self) if isinstance(binding, ast.Name) else None
+        return value is not None and self.mapping(value, explicit=explicit, seen=seen | {binding})
 
     def field(self, node: ast.expr, *, seen: frozenset[ast.AST] = frozenset()) -> ast.expr | None:
         if len(seen) >= _MAX_DEPTH:
@@ -728,10 +1000,12 @@ class MappingShapeFacts(AnnotationOrigins):
                 binding = self.provenance.binding(node.id, node)
                 if not isinstance(binding, ast.Name) or binding in seen or node.id in self.provenance.external_bindings:
                     return None
-                value = self.provenance.assignment_value(binding, node)
+                value = _local_value(binding, node, self)
                 return self.field(value, seen=seen | {binding}) if value is not None else None
             case _:
                 pass
+        if (read := MappingRead.of(node)) is not None and iterated_keys(read.key, self):
+            return node
         if (
             isinstance(node, ast.Subscript)
             and isinstance(node.ctx, ast.Load)
@@ -750,6 +1024,25 @@ class MappingShapeFacts(AnnotationOrigins):
 
     def raw_boundary(self, node: ast.AST) -> bool:
         return self.callbacks.owns(node)
+
+
+def _local_value(binding: ast.Name, at: ast.Name, facts: MappingShapeFacts) -> ast.expr | None:
+    provenance = facts.provenance
+    if (value := provenance.assignment_value(binding, at)) is not None:
+        return value
+    statement = facts.context.parents.get(binding)
+    match statement:
+        case ast.Assign(targets=[target], value=assigned) | ast.AnnAssign(target=target, value=ast.expr() as assigned):
+            if target is not binding:
+                return None
+        case _:
+            return None
+    scope = provenance.scope(binding)
+    if not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef):
+        return None
+    if len(provenance.bindings.get(scope, {}).get(binding.id, ())) != 1 or binding.id in provenance.mutated:
+        return None
+    return assigned if statement.lineno < at.lineno else None
 
 
 def _string(node: ast.expr) -> bool:
@@ -798,14 +1091,17 @@ def _probe_sources(node: ast.AST, facts: MappingShapeFacts) -> Iterator[ast.expr
 
 def _comparison_fields(node: ast.Compare, facts: MappingShapeFacts) -> Iterator[ast.expr]:
     operands = [node.left, *node.comparators]
-    for value in operands:
-        if (
-            any(_literal(other) for other in operands if other is not value)
-            and (field := facts.field(value)) is not None
-        ):
+    for index, value in enumerate(operands):
+        if (field := facts.field(value)) is not None and _field_comparison(node, operands, index, field):
             yield field
         if (field := _type_field(value, facts)) is not None:
             yield field
+
+
+def _field_comparison(node: ast.Compare, operands: list[ast.expr], index: int, field: ast.expr) -> bool:
+    if (read := MappingRead.of(field)) is not None and not _string(read.key):
+        return index == 0 or not isinstance(node.ops[index - 1], ast.In | ast.NotIn)
+    return any(_literal(other) for offset, other in enumerate(operands) if offset != index)
 
 
 def _literal(node: ast.expr) -> bool:
@@ -951,11 +1247,13 @@ class _ReturnProofKey:
 
 
 class _ReturnContracts:
-    def __init__(self, facts: MappingShapeFacts) -> None:
+    def __init__(self, facts: MappingShapeFacts, *, explicit: bool = False) -> None:
         self.owners = {facts.context.path: facts}
         self.local_source = LocalSourceFacts(source_inputs=facts.context.session.source_inputs)
         self._return_proofs: dict[_ReturnProofKey, bool] = {}
         self._return_nodes: dict[Path, dict[ast.FunctionDef | ast.AsyncFunctionDef, tuple[ast.Return, ...]]] = {}
+        self.follow_elements = not is_test_path(facts.context.path)
+        self.explicit = explicit
 
     def returned_mapping(
         self, owner: MappingShapeFacts, function: ast.FunctionDef | ast.AsyncFunctionDef, seen: frozenset[ast.AST]
@@ -1096,15 +1394,22 @@ def _untyped_receiver(
 ) -> bool:
     if len(seen) >= _MAX_DEPTH:
         return False
-    if facts.mapping(node):
+    if facts.mapping(node, explicit=contracts.explicit):
         return True
     match node:
         case ast.Name():
             return _name_receiver(node, facts, contracts, seen)
         case ast.Call(func=func, keywords=keywords) if facts.qualified(func, node) in _JSON_PARSERS:
             return not any(keyword.arg in {None, "object_hook", "object_pairs_hook", "cls"} for keyword in keywords)
+        case ast.Call(func=func) if facts.qualified(func, node) in _OPEN_RECORD_RETURNS:
+            return unshadowed_import_namespace(facts.context.path, "psycopg", facts=facts.context.session.first_party)
         case ast.Call(func=ast.Attribute(value=receiver, attr="get")) | ast.Subscript(value=receiver):
-            return _untyped_receiver(receiver, facts, contracts, seen=seen | {node})
+            path = seen | {node}
+            return _untyped_receiver(receiver, facts, contracts, seen=path) or (
+                contracts.follow_elements
+                and not (isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Slice))
+                and _element_receiver(receiver, "item", facts, contracts, path)
+            )
         case ast.Await(value=ast.Call() as call):
             return _returned_mapping(call, facts, contracts, seen, awaited=True)
         case ast.Call():
@@ -1123,9 +1428,9 @@ def _returned_mapping(
     if function in seen or isinstance(function, ast.AsyncFunctionDef) != awaited:
         return False
     if function.returns is not None:
-        return owner.annotation(function.returns, function.returns, mapping=True) or _erased_annotation(
-            function.returns, owner
-        )
+        return owner.annotation(
+            function.returns, function.returns, mapping="explicit" if contracts.explicit else True
+        ) or (not contracts.explicit and _erased_annotation(function.returns, owner))
     return contracts.returned_mapping(owner, function, seen)
 
 
@@ -1138,12 +1443,126 @@ def _name_receiver(
     if binding is None or binding in seen:
         return False
     if isinstance(binding, ast.arg):
-        return binding.annotation is not None and _erased_annotation(binding.annotation, facts)
+        return (
+            not contracts.explicit and binding.annotation is not None and _erased_annotation(binding.annotation, facts)
+        )
     parent = facts.context.parents.get(binding)
     if isinstance(parent, ast.AnnAssign):
-        return _erased_annotation(parent.annotation, facts)
-    value = facts.provenance.assignment_value(binding, node) if isinstance(binding, ast.Name) else None
+        return not contracts.explicit and _erased_annotation(parent.annotation, facts)
+    if contracts.follow_elements and isinstance(binding, ast.Name) and (source := _iteration_source(binding, facts)):
+        iterable, access = source
+        return _element_receiver(iterable, access, facts, contracts, seen | {binding})
+    value = _local_value(binding, node, facts) if isinstance(binding, ast.Name) else None
     return value is not None and _untyped_receiver(value, facts, contracts, seen=seen | {binding})
+
+
+type _ElementAccess = Literal["elements", "values", "item"]
+
+
+def _iteration_source(binding: ast.Name, facts: MappingShapeFacts) -> tuple[ast.expr, _ElementAccess] | None:
+    parent = facts.context.parents.get(binding)
+    target: ast.AST = binding
+    if isinstance(parent, ast.Tuple | ast.List):
+        assignment = facts.context.parents.get(parent)
+        if len(parent.elts) == 1 and isinstance(assignment, ast.Assign) and assignment.targets == [parent]:
+            return assignment.value, "elements"
+        if len(parent.elts) != _MAPPING_ARITY or parent.elts[1] is not binding:
+            return None
+        target, parent = parent, assignment
+    unpacked = target is not binding
+    if not isinstance(parent, ast.For | ast.AsyncFor | ast.comprehension) or parent.target is not target:
+        return None
+    iterable = parent.iter
+    match iterable:
+        case ast.Call(func=ast.Attribute(value=owner, attr="items"), args=[], keywords=[]) if unpacked:
+            return owner, "values"
+        case ast.Call(func=ast.Attribute(value=owner, attr="values"), args=[], keywords=[]) if not unpacked:
+            return owner, "values"
+        case _ if not unpacked:
+            return iterable, "elements"
+        case _:
+            return None
+
+
+def _element_receiver(
+    node: ast.expr, via: _ElementAccess, facts: MappingShapeFacts, contracts: _ReturnContracts, seen: frozenset[ast.AST]
+) -> bool:
+    if len(seen) >= _MAX_DEPTH:
+        return False
+    match node:
+        case ast.Name() if node.id not in facts.provenance.external_bindings:
+            return _element_binding(node, via, facts, contracts, seen)
+        case ast.ListComp(elt=ast.Name() as element) if via != "values":
+            return _name_receiver(element, facts, contracts, seen | {node}) or facts.mapping(element)
+        case ast.Await(value=ast.Call() as call):
+            awaited = True
+        case ast.Call(func=ast.Attribute(attr="get")) | ast.Subscript():
+            return via != "values" and _untyped_receiver(node, facts, contracts, seen=seen | {node})
+        case ast.Call() as call:
+            awaited = False
+        case _:
+            return False
+    resolved = contracts.function(call.func, facts, seen)
+    if resolved is None or isinstance(resolved.definition, ast.AsyncFunctionDef) != awaited:
+        return False
+    returns = resolved.definition.returns
+    return returns is not None and _element_annotation(returns, via, resolved.owner)
+
+
+def _element_binding(
+    node: ast.Name, via: _ElementAccess, facts: MappingShapeFacts, contracts: _ReturnContracts, seen: frozenset[ast.AST]
+) -> bool:
+    if (binding := facts.provenance.binding(node.id, node)) is None or binding in seen:
+        return False
+    if isinstance(binding, ast.arg):
+        return binding.annotation is not None and _element_annotation(binding.annotation, via, facts)
+    if isinstance(parent := facts.context.parents.get(binding), ast.AnnAssign):
+        return _element_annotation(parent.annotation, via, facts)
+    value = _local_value(binding, node, facts) if isinstance(binding, ast.Name) else None
+    return value is not None and _element_receiver(value, via, facts, contracts, seen | {binding})
+
+
+def _element_annotation(node: ast.expr, via: _ElementAccess, facts: MappingShapeFacts) -> bool:
+    if (resolved := facts.resolve_annotation(node)) is None:
+        return False
+    return any(
+        _open_collection_element(parsed, resolved.at, via, facts)
+        for member in bit_or_members(resolved.expression)
+        if isinstance(parsed := facts.semantics.parse(member), ast.Subscript)
+    )
+
+
+def _open_collection_element(node: ast.Subscript, at: ast.expr, via: _ElementAccess, facts: MappingShapeFacts) -> bool:
+    qualified = facts.qualified(node.value, at) or ""
+    match node.slice:
+        case ast.Tuple(elts=[_, value]) if via != "elements" and (
+            qualified in _MAPPINGS or facts.builtin(node.value, "dict", at)
+        ):
+            return facts.annotation(value, at, mapping=True)
+        case _:
+            pass
+    if via == "values" or not _collection_type(node.value, at, via, qualified, facts):
+        return False
+    match node.slice:
+        case ast.Tuple(elts=[*items, ast.Constant(value=value)]) if value is Ellipsis:
+            members = items
+        case ast.Tuple(elts=items):
+            members = items
+        case item:
+            members = [item]
+    return bool(members) and all(facts.annotation(member, at, mapping=True) for member in members)
+
+
+def _collection_type(
+    origin: ast.expr, at: ast.expr, via: _ElementAccess, qualified: str, facts: MappingShapeFacts
+) -> bool:
+    namespace, _, symbol = qualified.rpartition(".")
+    containers = _INDEXABLE if via == "item" else _ITERABLES
+    if namespace in {"typing", "collections.abc"} and symbol in containers:
+        return True
+    if isinstance(origin, ast.Name) and origin.id in {"list", "tuple", "set", "frozenset"}:
+        return (via != "item" or origin.id in {"list", "tuple"}) and facts.builtin(origin, origin.id, at)
+    return False
 
 
 def _erased_annotation(node: ast.expr, facts: MappingShapeFacts) -> bool:

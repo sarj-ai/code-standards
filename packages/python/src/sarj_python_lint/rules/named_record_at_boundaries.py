@@ -18,14 +18,17 @@ from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, sc
 from sarj_python_lint.rules._ast_index import children, nodes, walk as walk_ast
 from sarj_python_lint.rules._fixed_record import builds_fixed_record
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
+from sarj_python_lint.rules._test_composition import direct_nodes
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._ast_index import NodeIndex
     from sarj_python_lint.rules._imports import ImportIndex
+    from sarj_python_lint.rules._test_composition import Function
 
 
 _DICT_CONVERSION_NAMES = frozenset({"asdict", "as_dict", "dict", "model_dump", "to_data", "to_dict"})
@@ -41,7 +44,7 @@ class NamedRecordAtBoundaries(Rule):
         default_level=Severity.ERROR,
         summary="Public Python API returns an unnamed fixed-shape record.",
         rationale="A named record makes field types and required keys explicit to callers and static tooling.",
-        remediation="Define and return a `TypedDict`, Pydantic model, or frozen dataclass for a closed record shape. When the API intentionally exposes an extensible concrete dictionary, use one explicit named mapping type alias to preserve its dictionary contract and runtime API.",
+        remediation="Define and return a `TypedDict`, Pydantic model, or frozen dataclass for a closed record shape. When the API intentionally exposes an extensible concrete dictionary, use one explicit named mapping type alias to preserve its dictionary contract and runtime API. Declare a shared return type on the abstract method when implementations override one.",
         category=RuleCategory.ARCHITECTURE,
         aliases=("pydantic-at-boundaries", "named-fixed-record-return"),
         limitations=(
@@ -52,6 +55,7 @@ class NamedRecordAtBoundaries(Rule):
                 "opaque escapes, ambiguous control flow, generic aliases, and cross-module aliases make the rule abstain."
             ),
             "An explicit unique local mapping type alias preserves a named open/pinned mapping contract. Type aliases do not add required-key validation; stricter Any-value typing remains owned by SARJ447.",
+            "An abstract or Protocol stub receives a warning when its visible direct implementations in the same module all return literal dictionaries with identical keys across return paths.",
         ),
         examples={
             "untyped-dictionary-boundary": RuleExample(
@@ -69,6 +73,47 @@ class NamedRecordAtBoundaries(Rule):
                     "service.py": "from typing import TypedDict\n\nclass CallPayload(TypedDict):\n    id: str\n\ndef build_payload(call) -> CallPayload:\n    return {'id': call.id}\n"
                 },
                 focus_path="service.py",
+                expected_count=0,
+                public=True,
+            ),
+            "abstract-declaration-with-fixed-implementation": RuleExample(
+                scenario="abstract-return",
+                title="The abstract method hides the event record",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "app/webhooks.py": (
+                        "from abc import ABC, abstractmethod\nfrom typing import override\n\n"
+                        "class EventWebhooks(ABC):\n"
+                        "    @abstractmethod\n"
+                        "    async def record(self, event_id: str) -> dict[str, str]: ...\n\n"
+                        "class EventWebhooksImpl(EventWebhooks):\n"
+                        "    @override\n"
+                        "    async def record(self, event_id: str) -> dict[str, str]:\n"
+                        "        return {'event_id': event_id}\n"
+                    ),
+                },
+                focus_path="app/webhooks.py",
+                expected_count=1,
+                public=True,
+            ),
+            "abstract-declaration-with-typed-record": RuleExample(
+                scenario="abstract-return",
+                title="The abstract method declares the TypedDict",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/webhooks.py": (
+                        "from abc import ABC, abstractmethod\nfrom typing import TypedDict, override\n\n"
+                        "class RecordedCallEvent(TypedDict):\n    event_id: str\n\n"
+                        "class EventWebhooks(ABC):\n"
+                        "    @abstractmethod\n"
+                        "    async def record(self, event_id: str) -> RecordedCallEvent: ...\n\n"
+                        "class EventWebhooksImpl(EventWebhooks):\n"
+                        "    @override\n"
+                        "    async def record(self, event_id: str) -> RecordedCallEvent:\n"
+                        "        return {'event_id': event_id}\n"
+                    ),
+                },
+                focus_path="app/webhooks.py",
                 expected_count=0,
                 public=True,
             ),
@@ -133,7 +178,167 @@ class NamedRecordAtBoundaries(Rule):
 
         for node in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
             collect_boundary(node)
+        diags.extend(self._abstract_contract_findings(context, tree, class_shadowed_annotations))
         return sorted(diags, key=lambda diagnostic: (diagnostic.line, diagnostic.col, diagnostic.message))
+
+    def _abstract_contract_findings(
+        self, context: PythonFileContext, tree: ast.Module, shadowed: set[int]
+    ) -> Iterator[Diagnostic]:
+        classes = [node for node in tree.body if isinstance(node, ast.ClassDef)]
+        subclasses = _direct_subclasses(classes)
+        for owner in classes:
+            implementations = subclasses.get(owner.name)
+            if not implementations or owner.name.startswith("_"):
+                continue
+            if context.binding_inventory.bindings.get(tree, {}).get(owner.name) != (owner,):
+                continue
+            for node in _abstract_methods(owner, context, shadowed):
+                if (finding := self._abstract_diagnostic(context, owner, node, implementations)) is not None:
+                    yield finding
+
+    def _abstract_diagnostic(
+        self, context: PythonFileContext, owner: ast.ClassDef, node: Function, implementations: list[ast.ClassDef]
+    ) -> Diagnostic | None:
+        if is_suppressed(context.source_lines, node.lineno, self.code):
+            return None
+        semantics = context.annotation_semantics
+        returns = semantics.parse(node.returns)
+        if returns is None or _classify_return(returns, semantics) is None:
+            return None
+        records = _implementation_records(context, implementations, node.name)
+        if not records or len(set(records.values())) != 1:
+            return None
+        implementation, keys = next(iter(records.items()))
+        fields = ", ".join(repr(key) for key in sorted(keys))
+        return Diagnostic(
+            path=context.path,
+            line=node.lineno,
+            col=node.col_offset + 1,
+            code=self.code,
+            severity=Severity.WARNING,
+            message=(
+                f"`{owner.name}.{node.name}` declares `{ast.unparse(returns)}`, but "
+                f"`{implementation}.{node.name}` returns the fixed record {{{fields}}}. "
+                "Declare a `TypedDict` on the abstract method, or use a frozen dataclass or model "
+                "when callers read the fields. Return that type from every implementation."
+            ),
+        )
+
+
+def _base_expression(node: ast.expr) -> ast.expr:
+    return node.value if isinstance(node, ast.Subscript) else node
+
+
+def _direct_subclasses(classes: list[ast.ClassDef]) -> dict[str, list[ast.ClassDef]]:
+    subclasses: dict[str, list[ast.ClassDef]] = {}
+    for owner in classes:
+        for base in owner.bases:
+            target = _base_expression(base)
+            if isinstance(target, ast.Name):
+                subclasses.setdefault(target.id, []).append(owner)
+    return subclasses
+
+
+def _abstract_methods(owner: ast.ClassDef, context: PythonFileContext, shadowed: set[int]) -> Iterator[Function]:
+    imports = context.annotation_semantics.imports
+    protocol = any(_is_typing_type(_base_expression(base), imports, "Protocol") for base in owner.bases)
+    bindings = context.binding_inventory.bindings.get(owner, {})
+    for node in owner.body:
+        if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) or node.name.startswith("_"):
+            continue
+        if not _is_stub(node) or (not protocol and not _is_abstract(node, imports)):
+            continue
+        if id(node) in shadowed or bindings.get(node.name) != (node,):
+            continue
+        if _is_overload(node, imports) or _is_framework_hook(node, imports) or _is_dict_conversion_name(node.name):
+            continue
+        yield node
+
+
+def _is_abstract(node: Function, imports: ImportIndex) -> bool:
+    return any(
+        imports.resolves(decorator, sources=frozenset({"abc"}), symbol="abstractmethod")
+        for decorator in node.decorator_list
+    )
+
+
+def _is_stub(node: Function) -> bool:
+    return all(
+        isinstance(statement, ast.Pass)
+        or (
+            isinstance(statement, ast.Expr)
+            and isinstance(statement.value, ast.Constant)
+            and (isinstance(statement.value.value, str) or statement.value.value is Ellipsis)
+        )
+        for statement in node.body
+    )
+
+
+def _implementation_records(
+    context: PythonFileContext,
+    implementations: list[ast.ClassDef],
+    name: str,
+) -> dict[str, frozenset[str]]:
+    records: dict[str, frozenset[str]] = {}
+    bindings = context.binding_inventory.bindings
+    imports = context.annotation_semantics.imports
+    for owner in implementations:
+        members = bindings.get(owner, {}).get(name, ())
+        if not members:
+            continue
+        member = members[0]
+        if (
+            bindings.get(context.tree, {}).get(owner.name) != (owner,)
+            or len(members) != 1
+            or not isinstance(member, ast.FunctionDef | ast.AsyncFunctionDef)
+            or member not in owner.body
+            or _is_overload(member, imports)
+        ):
+            return {}
+        if _is_abstract(member, imports):
+            continue
+        if any(
+            not (
+                _is_typing_type(decorator, imports, "override")
+                or _is_typing_type(decorator, imports, "final")
+                or _is_builtin(decorator, imports, "classmethod")
+                or _is_builtin(decorator, imports, "staticmethod")
+            )
+            for decorator in member.decorator_list
+        ):
+            return {}
+        keys = _fixed_return_keys(member, imports)
+        if not keys:
+            return {}
+        records[owner.name] = keys
+    return records
+
+
+def _fixed_return_keys(node: Function, imports: ImportIndex) -> frozenset[str]:
+    keys: frozenset[str] = frozenset()
+    for item in direct_nodes(node):
+        if not isinstance(item, ast.Return):
+            continue
+        value = item.value
+        if value is None or (isinstance(value, ast.Constant) and value.value is None):
+            continue
+        returned_keys = _literal_return_keys(value, imports)
+        if not returned_keys or (keys and keys != returned_keys):
+            return frozenset()
+        keys = returned_keys
+    return keys if keys and builds_fixed_record(node, imports=imports) else frozenset()
+
+
+def _literal_return_keys(value: ast.expr, imports: ImportIndex) -> frozenset[str]:
+    if isinstance(value, ast.Dict):
+        keys = frozenset(
+            key.value for key in value.keys if isinstance(key, ast.Constant) and isinstance(key.value, str)
+        )
+        return keys if len(keys) == len(value.keys) else frozenset()
+    if isinstance(value, ast.Call) and not value.args and _is_builtin(value.func, imports, "dict"):
+        keys = frozenset(keyword.arg for keyword in value.keywords if keyword.arg is not None)
+        return keys if len(keys) == len(value.keywords) else frozenset()
+    return frozenset()
 
 
 def _local_function_ids(tree: ast.Module) -> set[int]:

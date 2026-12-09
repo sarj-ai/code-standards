@@ -12,7 +12,7 @@ _COMMIT_MESSAGE_ARGUMENT_COUNT = 2
 
 def main(argv: list[str] | None = None) -> int:
     arguments = sys.argv[1:] if argv is None else argv  # sarj-noqa: SARJ533 -- typed CLI forwarding
-    if arguments == ["--version"] or (
+    if arguments == ["--version"] or (  # sarj-noqa: SARJ533 -- Run metadata and commit hooks before loading the CLI.
         len(arguments) == _ROOTED_VERSION_ARGUMENT_COUNT
         and arguments[0] == "--root"
         and arguments[2] == "--version"

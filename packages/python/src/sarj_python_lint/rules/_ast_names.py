@@ -53,6 +53,17 @@ def dotted_name(node: ast.expr) -> str | None:
     return ".".join(parts) if parts is not None else None
 
 
+def is_main_guard(test: ast.expr) -> bool:
+    match test:
+        case (
+            ast.Compare(left=ast.Name(id="__name__"), ops=[ast.Eq()], comparators=[ast.Constant(value="__main__")])
+            | ast.Compare(left=ast.Constant(value="__main__"), ops=[ast.Eq()], comparators=[ast.Name(id="__name__")])
+        ):
+            return True
+        case _:
+            return False
+
+
 def assignment_names(node: ast.AST) -> set[str]:
     match node:
         case ast.Name(id=name):

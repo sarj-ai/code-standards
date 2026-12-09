@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.named_record_at_boundaries import NamedRecordAtBoundaries
 
 
@@ -1231,6 +1232,92 @@ def test_deep_field_union_preserves_private_class_boundary_exclusion(owner: str,
     annotation = " | ".join(["str"] * 3001 + ["None"])
     source = f"class {owner}:\n    payload: {annotation}\n    def payload_record(self) -> dict[str, object]:\n        return {{'id': 1}}\n"
     assert len(_check(source)) == expected
+
+
+_ABSTRACT_RECORD = (
+    "import abc\nfrom typing import override\n"
+    "class EventWebhooks(abc.ABC):\n"
+    "    @abc.abstractmethod\n"
+    "    def record(self) -> dict[str, str]:\n"
+    '        """Store the event."""\n'
+)
+
+_RECORD_IMPLEMENTATION = (
+    "class EventWebhooksImpl(EventWebhooks):\n    @override\n    def record(self) -> dict[str, str]:\n"
+)
+
+
+def test_reports_fixed_implementations_once_at_the_abstract_declaration() -> None:
+    implementation_body = (
+        "        if self.cached:\n            return {'event_id': 'cached'}\n        return dict(event_id='new')\n"
+    )
+    source = (
+        _ABSTRACT_RECORD
+        + _RECORD_IMPLEMENTATION
+        + implementation_body
+        + _RECORD_IMPLEMENTATION.replace("EventWebhooksImpl", "OtherWebhooks")
+        + "        return {'event_id': 'other'}\n"
+    )
+
+    [finding] = _check(source)
+
+    assert finding.line == 5
+    assert finding.severity is Severity.WARNING
+    assert "`EventWebhooks.record`" in finding.message
+    assert "`EventWebhooksImpl.record` returns the fixed record {'event_id'}" in finding.message
+
+
+def test_reports_protocol_declaration_for_same_file_specialization() -> None:
+    source = (
+        "from typing import Protocol, override\n"
+        "class Publisher[T](Protocol):\n"
+        "    def publish(self, event: T) -> dict[str, int]: ...\n"
+        "class Http(Publisher[str]):\n"
+        "    @override\n"
+        "    def publish(self, event: str) -> dict[str, int]:\n"
+        "        return {'status_code': 200}\n"
+    )
+
+    [finding] = _check(source)
+
+    assert finding.line == 3
+    assert finding.severity is Severity.WARNING
+
+
+@pytest.mark.parametrize(
+    "implementation",
+    [
+        "",
+        _RECORD_IMPLEMENTATION + "        return {row.id: row.name for row in self.rows}\n",
+        _RECORD_IMPLEMENTATION + "        return {'event_id': 'new'}\n    record = inherited_record\n",
+        _RECORD_IMPLEMENTATION
+        + "        if self.cached:\n            return {'event_id': 'old'}\n        return {'event_id': 'new', 'source': 'api'}\n",
+        _RECORD_IMPLEMENTATION
+        + "        return {'event_id': 'new'}\n"
+        + _RECORD_IMPLEMENTATION.replace("EventWebhooksImpl", "OtherWebhooks")
+        + "        return {'delivery_id': 'new'}\n",
+    ],
+    ids=["no-implementation", "dynamic-keys", "rebound", "variable-keys", "different-implementations"],
+)
+def test_open_or_unproven_abstract_contract_is_skipped(implementation: str) -> None:
+    assert _check(_ABSTRACT_RECORD + implementation) == []
+
+
+@pytest.mark.parametrize(
+    "annotation",
+    ["Mapping[str, str]:", "dict[str, str]:  # sarj-noqa: SARJ008 -- intentionally open task result"],
+    ids=["mapping", "exact-suppression"],
+)
+def test_abstract_contract_preserves_matching_and_suppression_boundaries(annotation: str) -> None:
+    declaration = _ABSTRACT_RECORD.replace("dict[str, str]:", annotation)
+    source = (
+        "from collections.abc import Mapping\n"
+        + declaration
+        + _RECORD_IMPLEMENTATION
+        + "        return {'event_id': 'new'}\n"
+    )
+
+    assert _check(source) == []
 
 
 @pytest.mark.parametrize("annotation", [r'"\ud800"', r'"\udfff"', '"?"'])

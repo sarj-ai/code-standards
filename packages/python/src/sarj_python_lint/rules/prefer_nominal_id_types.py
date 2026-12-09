@@ -12,6 +12,7 @@ from sarj_python_lint._source import symbol_prefilter_source
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
+    DiagnosticSubject,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -23,15 +24,17 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._annotation_semantics import bit_or_members as _flatten_union
 from sarj_python_lint.rules._ast_index import nodes, parent_map, walk as walk_ast
+from sarj_python_lint.rules._binding_inventory import scope_binding_names
 from sarj_python_lint.rules._declared_contracts import MODEL_BASES, SETTINGS_BASES, DeclaredClass, DeclaredContracts
 from sarj_python_lint.rules._imports import ABC_SOURCES
 from sarj_python_lint.rules._inherited_contract import inherited_contract
 from sarj_python_lint.rules._nominal_project import NominalSource
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
+from sarj_python_lint.rules._project_index import field_vote
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Iterator
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -52,6 +55,15 @@ _PYDANTIC_VALIDATORS = frozenset({"AfterValidator", "BeforeValidator", "PlainVal
 _FASTAPI_PARAMETER_SOURCES = frozenset({"fastapi", "fastapi.param_functions", "fastapi.params"})
 _FASTAPI_PARAMETERS = frozenset({"Body", "Cookie", "Depends", "File", "Form", "Header", "Path", "Query", "Security"})
 _VALIDATED_CARRIERS = frozenset({"int", "str"})
+_LANGUAGE_RECORDS = (
+    "from enum import StrEnum\nfrom pydantic import BaseModel\n"
+    "class Language(StrEnum):\n    EN = 'en'\n    ES = 'es'\n"
+    "class Conversation(BaseModel):\n    language: Language\n"
+    "class Voice(BaseModel):\n    language: Language\n"
+    "class Transcript(BaseModel):\n    language: Language\n"
+    "class Prompt(BaseModel):\n    language: Language\n"
+    "class Profile(BaseModel):\n    language: Language\n"
+)
 _OPERATIONAL_IDS = frozenset(
     {
         "correlation_id",
@@ -207,6 +219,7 @@ class PreferNominalIdTypes(ProjectRule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
+            "Annotation imports under TYPE_CHECKING are included when the imported name has no conflicting binding.",
             "Local source-proven Literal, NewType and Enum domains propagate through direct calls and rejecting equality guards against a matching typed record field. A relationship and carrier proof are required; a variable name alone does not establish a domain. Raw-input factories returning an established domain retain their construction boundary. Scoped bindings preserve unrelated same-name values. Ambiguous, rebound and type-parameter-shadowed declarations abstain. Dynamic calls, external domain declarations and arbitrary attribute inference are not resolved by this local flow extension. No automatic annotation rewrite is safe, especially for optional values or shadowing names.",
             "A single primitive ID field on a direct Pydantic model is an error when an explicit pattern already demonstrates its own identifier domain. Reuse or introduce a nominal ID while retaining the pattern and wire representation; an ID-shaped name alone is insufficient.",
             "The rule checks functions, methods, constructors, and classes for at least two ID-shaped roles with the same proven carrier. Existing coverage remains an error.",
@@ -221,11 +234,31 @@ class PreferNominalIdTypes(ProjectRule):
             "Generated code, migrations, operational context, settings models, SQLAlchemy Mapped fields, ambiguous imports, and unlike carrier shapes are excluded.",
             "TypedDict fields, Pydantic model fields, fields with Pydantic wire aliases, non-settings Config, Credentials, and Settings boundaries, and proven nested FastAPI route parameters are errors for newly visible swappable raw ID roles (platform sample: 36/37), with fields that have matching validated domains left to the validated-domain diagnostic. A name suffix alone does not establish a settings contract.",
             "Functions and properties receive a warning when a raw return erases a unique matching nominal ID. Return roles match exactly, optionally after one leading verb, and plural roles require a collection carrier. Methods of classes that inherit a non-marker base keep the inherited return contract and are skipped.",
-            "Canonical object, ABC, Protocol and Generic bases do not hide fields or methods declared by the class. Mutated, escaped or rebound providers remain unknown. Other explicit bases stay excluded from the original boundary checks; their inherited API may prescribe raw carriers. Local custom bases do not prove runtime member ownership remains closed.",
+            "Canonical object, ABC, Protocol and Generic bases do not hide owned fields or methods. A new method on a subclass is also checked when its first-party ancestry resolves and no ancestor declares that member. Inherited method signatures, dunder methods on these subclasses, and unresolved or mutable base providers retain their existing exclusions.",
+            "An owned parameter can also reuse a unique project NewType already used for the same ID role. The carrier and distribution visibility must match.",
+            "An unbounded record field receives advisory type evidence when one importable refinement with the same carrier has at least five votes from fields with its exact name, twice the bare declarations and at least 80 percent of the typed votes. Test, script, adapter and settings records are excluded. Outside a validation boundary, the annotation documents the domain.",
             "Fields of Pydantic models, dataclasses, NamedTuples and TypedDicts are errors when their bare str, int or UUID annotation erases a project type for that field name: a NewType, or an Annotated alias with a validator or pattern, whose snake-case name equals the field name, or else the one such type that other fields and parameters of that exact name already use when both names end in the same two role tokens. The index spans every analyzed project module; test and script modules neither declare nor use project types, ambiguous names abstain, and settings models, test and script code and fields already reported for another reason are skipped. Scripts often mirror third-party payloads whose ids only share a name with a project type, such as an identity provider's connector_id. Length- or range-only aliases are refinements, not identities, and do not count.",
             "A NewType over str leaves the JSON schema and accepted wire values unchanged, so models that mirror LLM structured output or an external payload still use the nominal type. A validating alias such as a normalizing phone-number type changes the input a field accepts; that is the intent, but it is a behaviour change, so there is no automatic rewrite.",
         ),
         examples={
+            "consensus-field-type": RuleExample(
+                scenario="same-name-field-evidence",
+                title="A response erases the shared language type",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/models.py": _LANGUAGE_RECORDS + "class Message(BaseModel):\n    language: str\n"},
+                focus_path="app/models.py",
+                expected_count=1,
+                public=True,
+            ),
+            "consensus-type-preserved": RuleExample(
+                scenario="same-name-field-evidence",
+                title="The response keeps the shared language type",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/models.py": _LANGUAGE_RECORDS + "class Message(BaseModel):\n    language: Language\n"},
+                focus_path="app/models.py",
+                expected_count=0,
+                public=True,
+            ),
             "project-nominal-field": RuleExample(
                 scenario="project-nominal-field",
                 title="A message field erases the project's trunk identifier type",
@@ -418,16 +451,17 @@ class PreferNominalIdTypes(ProjectRule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
-        path = context.path
-        if _is_excluded_path(path) or context.generated:
+        if _is_excluded_path(context.path) or context.generated:
             return []
         tree = context.tree
         if tree is None or context.has_wildcard_import:
             return []
 
-        imports = context.imports
+        imports = context.annotation_imports
         original_facts = _type_facts(tree, imports, node_index=context.node_index)
+        contracts = DeclaredContracts(context)
         boundaries = _boundary_nodes(tree, imports, original_facts)
+        boundaries.extend(_owned_inheritance_methods(tree, contracts, imports, original_facts.shadowed_names))
         facts = (
             self._expanded_facts(context, tree, imports)
             if any(_can_expand(node, imports, original_facts) for node in boundaries)
@@ -469,7 +503,7 @@ class PreferNominalIdTypes(ProjectRule):
                     continue
                 diagnostics.append(
                     Diagnostic(
-                        path=path,
+                        path=context.path,
                         line=first_raw.annotation.lineno,
                         col=first_raw.annotation.col_offset + 1,
                         code=self.code,
@@ -490,42 +524,125 @@ class PreferNominalIdTypes(ProjectRule):
         proven.extend(domain)
         diagnostics.extend(domain)
         diagnostics.extend(self._additional_diagnostics(context, tree, original_facts, facts, diagnostics))
-        diagnostics = _superseded_by(diagnostics, self._project_nominal_diagnostics(context, original_facts, proven))
+        diagnostics = _superseded_by(diagnostics, self._project_nominal_diagnostics(contracts, original_facts, proven))
+        diagnostics.extend(self._parameter_nominal_diagnostics(contracts, boundaries, facts, diagnostics))
         return sorted(diagnostics, key=lambda diagnostic: (diagnostic.line, diagnostic.col))
 
-    def _project_nominal_diagnostics(
-        self, context: PythonFileContext, facts: _TypeFacts, existing: list[Diagnostic]
+    def _parameter_nominal_diagnostics(
+        self,
+        contracts: DeclaredContracts,
+        boundaries: list[_Function | ast.ClassDef],
+        facts: _TypeFacts,
+        existing: list[Diagnostic],
     ) -> list[Diagnostic]:
+        context = contracts.context
+        path = context.path
+        if is_test_path(path) or is_test_support_path(path) or not {"scripts", "tools"}.isdisjoint(path.parts):
+            return []
+        occupied = {finding.line for finding in existing}
+        project = contracts.project
+        findings: list[Diagnostic] = []
+        for boundary in boundaries:
+            if not isinstance(boundary, ast.FunctionDef | ast.AsyncFunctionDef):
+                continue
+            for role in _boundary_roles(boundary, context.annotation_imports, facts):
+                line = role.annotation.lineno
+                if not role.carrier.raw or not role.name.endswith("_id") or line in occupied:
+                    continue
+                nominal = project.nominal_for_field(role.name)
+                if (
+                    nominal is None
+                    or nominal.validated
+                    or role.carrier.shape != nominal.carrier
+                    or context.suppressions.is_suppressed(line, self.code)
+                ):
+                    continue
+                scope = context.session.nominal_project.scope(path, context.session.first_party, project=project)
+                if scope.get(nominal.symbol.module) is None:
+                    continue
+                findings.append(
+                    Diagnostic(
+                        path,
+                        line,
+                        role.annotation.col_offset + 1,
+                        self.code,
+                        f"`{role.name}` uses a raw identifier where the project uses `{nominal.symbol.name}`; "
+                        "preserve the nominal type and its optionality at this boundary.",
+                        severity=Severity.WARNING,
+                    )
+                )
+        return findings
+
+    def _project_nominal_diagnostics(
+        self, contracts: DeclaredContracts, facts: _TypeFacts, existing: list[Diagnostic]
+    ) -> list[Diagnostic]:
+        context = contracts.context
         if is_test_path(context.path) or is_test_support_path(context.path) or "scripts" in context.path.parts:
             return []
         occupied = {diagnostic.line for diagnostic in existing}
-        contracts = DeclaredContracts(context)
+        return [
+            diagnostic
+            for node in context.nodes(ast.ClassDef)
+            if _record_class(node, context, contracts)
+            for diagnostic in self._declared_field_diagnostics(contracts, node, facts, occupied)
+        ]
+
+    def _declared_field_diagnostics(
+        self, contracts: DeclaredContracts, node: ast.ClassDef, facts: _TypeFacts, occupied: set[int]
+    ) -> Iterator[Diagnostic]:
+        context = contracts.context
         project = contracts.project
-        diagnostics: list[Diagnostic] = []
-        for node in context.nodes(ast.ClassDef):
-            if not _record_class(node, context, contracts):
+        for name, field in _effective_fields(node).items():
+            if name.startswith("_") or name in _OPERATIONAL_IDS or field.lineno in occupied:
                 continue
-            for name, field in _effective_fields(node).items():
-                if name.startswith("_") or name in _OPERATIONAL_IDS or field.lineno in occupied:
-                    continue
-                nominal = project.nominal_for_field(name)
-                if (
-                    nominal is None
-                    or _bare_primitive(field.annotation, context.imports, facts) != nominal.carrier
-                    or context.suppressions.is_suppressed(field.lineno, self.code)
-                ):
-                    continue
-                diagnostics.append(
-                    Diagnostic(
-                        context.path,
-                        field.annotation.lineno,
-                        field.annotation.col_offset + 1,
-                        self.code,
-                        _project_nominal_message(name, nominal),
-                        severity=Severity.ERROR,
-                    )
+            if context.suppressions.is_suppressed(field.lineno, self.code):
+                continue
+            nominal = project.nominal_for_field(name)
+            if nominal is None:
+                if (warning := self._field_consensus_warning(contracts, node, field, name)) is not None:
+                    yield warning
+            elif _bare_primitive(field.annotation, context.annotation_imports, facts) == nominal.carrier:
+                yield Diagnostic(
+                    context.path,
+                    field.annotation.lineno,
+                    field.annotation.col_offset + 1,
+                    self.code,
+                    _project_nominal_message(name, nominal),
+                    severity=Severity.ERROR,
                 )
-        return diagnostics
+
+    def _field_consensus_warning(
+        self, contracts: DeclaredContracts, owner: ast.ClassDef, field: ast.AnnAssign, name: str
+    ) -> Diagnostic | None:
+        context = contracts.context
+        unit = contracts.unit
+        if (
+            unit is None
+            or "tools" in context.path.parts
+            or not isinstance(carrier := field_vote(field, unit, context.annotation_imports), str)
+            or (consensus := contracts.project.consensus_for_field(name, carrier)) is None
+        ):
+            return None
+        symbol = consensus.symbol
+        if symbol.module == "pydantic":
+            if symbol.name == "SecretStr" and contracts.inherits(DeclaredClass(unit, owner), _TYPED_DICT_BASES):
+                return None
+        elif symbol.module != unit.module:
+            scope = context.session.nominal_project.scope(
+                context.path, context.session.first_party, project=contracts.project
+            )
+            if symbol.name.startswith("_") or scope.get(symbol.module) is None:
+                return None
+        return Diagnostic(
+            context.path,
+            field.lineno,
+            field.col_offset + 1,
+            self.code,
+            f"`{name}` uses `{symbol.name}` on {consensus.support} of {consensus.total} project fields with this name. "
+            "Reuse that annotation where the value has the same domain. Outside Pydantic, a constraint documents the domain.",
+            severity=Severity.WARNING,
+            subject=DiagnosticSubject.FIELD_TYPE_CONSENSUS,
+        )
 
     def _additional_diagnostics(
         self,
@@ -535,7 +652,7 @@ class PreferNominalIdTypes(ProjectRule):
         facts: _TypeFacts,
         existing: list[Diagnostic],
     ) -> list[Diagnostic]:
-        imports = context.imports
+        imports = context.annotation_imports
         nested_routes = _nested_routes(context)
         boundaries = _additional_class_boundaries(context, tree, original_facts)
         boundaries.extend(_AdditionalBoundary(node, "nested route") for node in nested_routes)
@@ -560,7 +677,7 @@ class PreferNominalIdTypes(ProjectRule):
         facts: _TypeFacts,
         existing: list[Diagnostic],
     ) -> list[Diagnostic]:
-        imports = context.imports
+        imports = context.annotation_imports
         domains = facts.validated_roles or {}
         reported_lines = {diagnostic.line for diagnostic in existing}
         diagnostics: list[Diagnostic] = []
@@ -594,7 +711,7 @@ class PreferNominalIdTypes(ProjectRule):
     def _return_warnings(
         self, context: PythonFileContext, returns: list[tuple[_Function, str]], facts: _TypeFacts
     ) -> list[Diagnostic]:
-        imports = context.imports
+        imports = context.annotation_imports
         diagnostics: list[Diagnostic] = []
         for function, name in returns:
             prefix, _, remainder = name.partition("_")
@@ -686,7 +803,7 @@ class PreferNominalIdTypes(ProjectRule):
         explicit = owned_contract or _explicit_contract(node, context)
         raw_roles = [
             role
-            for role in _boundary_roles(node, context.imports, facts)
+            for role in _boundary_roles(node, context.annotation_imports, facts)
             if role.carrier.raw
             and role.name.endswith(("_id", "_ids"))
             and (explicit or _pattern_identifier(node, role, context))
@@ -739,10 +856,12 @@ def _explicit_contract(node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassD
     owner = node if isinstance(node, ast.ClassDef) else context.parents.get(node)
     if not isinstance(owner, ast.ClassDef):
         return False
-    if any(context.imports.resolved_symbol(base, sources=_TYPING_SOURCES) == "Protocol" for base in owner.bases):
+    if any(
+        context.annotation_imports.resolved_symbol(base, sources=_TYPING_SOURCES) == "Protocol" for base in owner.bases
+    ):
         return True
     return isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and any(
-        context.imports.resolves(decorator, sources=ABC_SOURCES, symbol="abstractmethod")
+        context.annotation_imports.resolves(decorator, sources=ABC_SOURCES, symbol="abstractmethod")
         for decorator in node.decorator_list
     )
 
@@ -783,14 +902,14 @@ def _local_abstract_methods(context: PythonFileContext, facts: _TypeFacts) -> di
     contracts: dict[ast.ClassDef, set[str]] = {}
     for owner in context.tree.body:
         if not isinstance(owner, ast.ClassDef) or not _has_only_marker_bases(
-            owner, context.imports, facts.shadowed_names
+            owner, context.annotation_imports, facts.shadowed_names
         ):
             continue
         declared = {
             method.name
             for method in _boundary_methods(owner)
             if _explicit_contract(method, context)
-            and not _qualifying_roles(_boundary_roles(method, context.imports, facts))
+            and not _qualifying_roles(_boundary_roles(method, context.annotation_imports, facts))
         }
         if declared:
             contracts[owner] = declared
@@ -812,29 +931,101 @@ def _boundary_nodes(
     imports: ImportIndex,
     facts: _TypeFacts,
 ) -> list[ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef]:
-    result: list[ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef] = []
-    for statement in tree.body:
-        if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            if not _is_operational_function(statement):
-                result.append(statement)
-            continue
-        if not isinstance(statement, ast.ClassDef):
-            continue
+    result: list[_Function | ast.ClassDef] = [
+        node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and not _is_operational_function(node)
+    ]
+    for statement in _boundary_classes(tree):
         if inherited_contract(statement) and not _has_only_marker_bases(statement, imports, facts.shadowed_names):
-            continue
-        if _name_parts(statement.name) & _OPERATIONAL_NAME_PARTS:
-            continue
-        if statement.name.endswith(_FORMER_SCHEMA_SUFFIXES):
             continue
         result.append(statement)
         result.extend(_boundary_methods(statement))
     return result
 
 
+def _boundary_classes(tree: ast.Module) -> Iterator[ast.ClassDef]:
+    return (
+        node
+        for node in tree.body
+        if isinstance(node, ast.ClassDef)
+        and not (_name_parts(node.name) & _OPERATIONAL_NAME_PARTS)
+        and not node.name.endswith(_FORMER_SCHEMA_SUFFIXES)
+    )
+
+
+def _owned_inheritance_methods(
+    tree: ast.Module, contracts: DeclaredContracts, imports: ImportIndex, shadowed_names: frozenset[str]
+) -> Iterator[_Function]:
+    for node in _boundary_classes(tree):
+        if inherited_contract(node) and not _has_only_marker_bases(node, imports, shadowed_names):
+            yield from _owned_subclass_methods(node, contracts, imports, shadowed_names)
+
+
+def _owned_subclass_methods(
+    node: ast.ClassDef,
+    contracts: DeclaredContracts,
+    imports: ImportIndex,
+    shadowed_names: frozenset[str],
+) -> list[_Function]:
+    methods = [
+        method
+        for method in _boundary_methods(node)
+        if not (method.name.startswith("__") and method.name.endswith("__"))
+    ]
+    unit = contracts.unit
+    if unit is None or not methods or node.keywords:
+        return []
+    ancestors = _resolved_ancestry(DeclaredClass(unit, node), contracts, imports, shadowed_names)
+    if ancestors is None:
+        return []
+    inherited = {
+        name
+        for ancestor in ancestors
+        for statement in ancestor.declaration.body
+        for name in scope_binding_names(statement)
+    }
+    return [method for method in methods if method.name not in inherited]
+
+
+def _resolved_ancestry(
+    model: DeclaredClass, contracts: DeclaredContracts, imports: ImportIndex, shadowed_names: frozenset[str]
+) -> list[DeclaredClass] | None:
+    pending = [(model, imports, shadowed_names)]
+    seen = {model.declaration}
+    ancestors: list[DeclaredClass] = []
+    while pending:
+        owner, owner_imports, shadowed = pending.pop()
+        if (parents := _resolved_parent_classes(owner, contracts, owner_imports, shadowed)) is None:
+            return None
+        for parent in parents:
+            if parent.declaration in seen:
+                continue
+            seen.add(parent.declaration)
+            ancestors.append(parent)
+            parent_imports = contracts.semantics_for(parent.unit).imports
+            pending.append((parent, parent_imports, parent_imports.shadowed_names))
+    return ancestors
+
+
+def _resolved_parent_classes(
+    model: DeclaredClass, contracts: DeclaredContracts, imports: ImportIndex, shadowed_names: frozenset[str]
+) -> list[DeclaredClass] | None:
+    parents: list[DeclaredClass] = []
+    for expression in model.declaration.bases:
+        base = expression.value if isinstance(expression, ast.Subscript) else expression
+        if _marker_base(base, imports, shadowed_names):
+            continue
+        if (parent := contracts.class_type(base, model.unit)) is None:
+            return None
+        parents.append(parent)
+    return parents
+
+
 def _additional_class_boundaries(
     context: PythonFileContext, tree: ast.Module, facts: _TypeFacts
 ) -> list[_AdditionalBoundary]:
-    imports = context.imports
+    imports = context.annotation_imports
     boundaries: list[_AdditionalBoundary] = []
     contracts: DeclaredContracts | None = None
     for node in tree.body:
@@ -880,13 +1071,16 @@ def _framework_field_boundary(
     return None
 
 
-def _superseded_by(existing: list[Diagnostic], errors: list[Diagnostic]) -> list[Diagnostic]:
-    lines = {finding.line for finding in errors}
-    return [finding for finding in existing if finding.line not in lines] + errors
+def _superseded_by(existing: list[Diagnostic], field_findings: list[Diagnostic]) -> list[Diagnostic]:
+    errors = {finding.line for finding in field_findings if finding.severity is Severity.ERROR}
+    occupied = {finding.line for finding in existing}
+    return [finding for finding in existing if finding.line not in errors] + [
+        finding for finding in field_findings if finding.severity is Severity.ERROR or finding.line not in occupied
+    ]
 
 
 def _record_class(node: ast.ClassDef, context: PythonFileContext, contracts: DeclaredContracts) -> bool:
-    imports = context.imports
+    imports = context.annotation_imports
     if any(
         imports.resolves(
             decorator.func if isinstance(decorator, ast.Call) else decorator,
@@ -980,7 +1174,7 @@ def _named_returns(
 def _validated_slots(
     context: PythonFileContext, tree: ast.Module, nested_routes: list[_Function], facts: _TypeFacts
 ) -> list[_IdRole]:
-    imports = context.imports
+    imports = context.annotation_imports
     primitives = _TypeFacts({}, {}, shadowed_names=facts.shadowed_names)
     boundaries = _boundary_nodes(tree, imports, facts)
     boundaries.extend(nested_routes)
@@ -994,7 +1188,7 @@ def _validated_slots(
 
 
 def _validated_field_slots(context: PythonFileContext, tree: ast.Module, primitives: _TypeFacts) -> list[_IdRole]:
-    imports = context.imports
+    imports = context.annotation_imports
     slots: list[_IdRole] = []
     contracts: DeclaredContracts | None = None
     for node in tree.body:
@@ -1047,20 +1241,20 @@ def _validated_slot(
 
 
 def _has_only_marker_bases(node: ast.ClassDef, imports: ImportIndex, shadowed_names: frozenset[str]) -> bool:
-    for expression in node.bases:
-        base = expression.value if isinstance(expression, ast.Subscript) else expression
-        if _expression_is_shadowed(base, shadowed_names):
-            return False
-        if isinstance(base, ast.Name) and base.id == "object" and imports.builtin_is_unshadowed("object"):
-            continue
-        if imports.resolves(base, sources=_BUILTIN_SOURCES, symbol="object"):
-            continue
-        if imports.resolves(base, sources=ABC_SOURCES, symbol="ABC"):
-            continue
-        if imports.resolved_symbol(base, sources=_TYPING_SOURCES) in {"Generic", "Protocol"}:
-            continue
+    return all(
+        _marker_base(expression.value if isinstance(expression, ast.Subscript) else expression, imports, shadowed_names)
+        for expression in node.bases
+    )
+
+
+def _marker_base(base: ast.expr, imports: ImportIndex, shadowed_names: frozenset[str]) -> bool:
+    if _expression_is_shadowed(base, shadowed_names):
         return False
-    return True
+    return (isinstance(base, ast.Name) and base.id == "object" and imports.builtin_is_unshadowed("object")) or (
+        imports.resolves(base, sources=_BUILTIN_SOURCES, symbol="object")
+        or imports.resolves(base, sources=ABC_SOURCES, symbol="ABC")
+        or imports.resolved_symbol(base, sources=_TYPING_SOURCES) in {"Generic", "Protocol"}
+    )
 
 
 def _is_operational_function(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
@@ -1251,7 +1445,7 @@ def _closed_string_message(
         return None
     domain = visible[0]
     owner = context.parents.get(slot.annotation)
-    if isinstance(owner, ast.AnnAssign) and _has_pydantic_wire_alias(owner, context.imports):
+    if isinstance(owner, ast.AnnAssign) and _has_pydantic_wire_alias(owner, context.annotation_imports):
         return None
     default = _slot_default(owner, context)
     if (
@@ -1269,8 +1463,8 @@ def _closed_string_message(
 
 def _slot_default(owner: ast.AST | None, context: PythonFileContext) -> ast.expr | None:
     match owner:
-        case ast.AnnAssign(value=ast.Call(func=func, args=arguments, keywords=keywords)) if context.imports.resolves(
-            func, sources=_PYDANTIC_SOURCES, symbol="Field"
+        case ast.AnnAssign(value=ast.Call(func=func, args=arguments, keywords=keywords)) if (
+            context.annotation_imports.resolves(func, sources=_PYDANTIC_SOURCES, symbol="Field")
         ):
             return arguments[0] if arguments else next((item.value for item in keywords if item.arg == "default"), None)
         case ast.AnnAssign(value=value):

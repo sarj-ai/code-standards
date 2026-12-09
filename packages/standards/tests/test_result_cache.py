@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta, tzinfo
 import json
 from typing import TYPE_CHECKING
 
 import pytest
+from sarj_python_lint.rules import no_expired_entry_point
 
 from sarj_standards.api import Standards
 from sarj_standards.libs.diagnostics import (
@@ -24,8 +26,9 @@ from sarj_standards.libs.diagnostics import (
     TextEdit,
     ToolReport,
 )
+from sarj_standards.libs.diagnostics.baseline import is_baselineable
 from sarj_standards.libs.json_boundary import parse_unique_json
-from sarj_standards.libs.linting import result_cache
+from sarj_standards.libs.linting import analysis, result_cache
 from sarj_standards.libs.linting.result_cache import CachedResult, cached_python_analysis
 
 
@@ -214,3 +217,40 @@ def test_cached_native_python_report_is_identical(cached_repository: Path, capsy
     assert second == first
     assert first.diagnostics
     assert "sarj-python-lint reused" in capsys.readouterr().err
+
+
+class _Clock:
+    def __init__(self, instant: datetime) -> None:
+        self.instant = instant
+
+    def now(self, zone: tzinfo) -> datetime:
+        return self.instant.astimezone(zone)
+
+
+def test_cached_python_entry_point_expires_after_the_utc_day(
+    cached_repository: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = cached_repository / "app/backfill.py"
+    path.write_text(
+        '__retire_by__ = "2026-12-08"\n'
+        '__remove_when__ = "Delete after the archive backfill finishes."\n'
+        'if __name__ == "__main__":\n'
+        "    backfill()\n",
+        encoding="utf-8",
+    )
+    clock = _Clock(datetime(2026, 12, 8, 23, 59, tzinfo=UTC))
+    monkeypatch.setattr(analysis, "datetime", clock)  # sarj-noqa: SARJ445 -- advance the cache's production UTC clock.
+    monkeypatch.setattr(no_expired_entry_point, "datetime", clock)  # sarj-noqa: SARJ445 -- test UTC rollover.
+    standards = Standards(cached_repository)
+    rules = ["python:no-expired-entry-point"]
+
+    first = standards.analyze(["app/backfill.py"], rules=rules)
+    assert first.completion is Completion.COMPLETE
+    assert not first.diagnostics
+    assert standards.analyze(["app/backfill.py"], rules=rules) == first
+    assert "sarj-python-lint reused" in capsys.readouterr().err
+
+    clock.instant += timedelta(minutes=1)
+    [expired] = standards.analyze(["app/backfill.py"], rules=rules).diagnostics
+    assert expired.code == "SARJ721"
+    assert not is_baselineable(expired)

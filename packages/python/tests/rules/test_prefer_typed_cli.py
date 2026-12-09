@@ -334,3 +334,218 @@ def test_transport_retention_preserves_other_cli_findings(additional: str) -> No
     (finding,) = PreferTypedCli().check(Path("app/worker.py"), _ISOLATED_TRANSPORT + additional)
     assert finding.code == PreferTypedCli.code
     assert finding.severity is Severity.ERROR
+
+
+_NOQA = "# sarj-noqa: SARJ533 -- forwards the vector to the typed command"
+VECTOR_CASES: tuple[tuple[str, str, list[int]], ...] = (
+    (
+        "statement-fallback-alias",
+        (
+            "import sys\n"
+            "def main(argv: list[str] | None = None) -> int:\n"
+            "    arguments = argv\n"
+            "    if arguments is None:\n"
+            f"        arguments = sys.argv[1:]  {_NOQA}\n"
+            "    if len(arguments) != 4 or arguments[0] != '--stack':\n"
+            "        return 2\n"
+            "    return run(arguments[1], arguments[3])\n"
+        ),
+        [6],
+    ),
+    (
+        "ternary-fallback-then-helper",
+        (
+            "import sys\n"
+            "def main(argv: list[str] | None = None) -> int:\n"
+            "    arguments = (\n"
+            f"        sys.argv[1:]  {_NOQA}\n"
+            "        if argv is None\n"
+            "        else list(argv)\n"
+            "    )\n"
+            "    return _delivery(arguments) if arguments[:1] == ['delivery'] else matrix(arguments)\n"
+            "def _delivery(argv: list[str]) -> int:\n"
+            "    if argv[2::2] != ['--ref', '--base-sha']:\n"
+            "        return 2\n"
+            "    return plan(argv[3])\n"
+            "def matrix(words: list[str]) -> int:\n"
+            "    return render(words)\n"
+        ),
+        [8, 10],
+    ),
+    (
+        "suppressed-call-site",
+        (
+            "import sys\n"
+            "def main(argv: list[str]) -> None:\n"
+            "    if len(argv) not in {3, 4} or argv[1] not in ACTIONS:\n"
+            "        raise SystemExit('usage')\n"
+            "    operate(*argv[1:])\n"
+            "if __name__ == '__main__':\n"
+            f"    main(sys.argv)  {_NOQA}\n"
+        ),
+        [3],
+    ),
+    (
+        "classmethod-parser",
+        (
+            "import sys\n"
+            "class Options:\n"
+            "    @classmethod\n"
+            "    def parse(cls, arguments: list[str]) -> 'Options':\n"
+            "        if len(arguments) != 3:\n"
+            "            raise SystemExit(2)\n"
+            "        return cls(*arguments)\n"
+            "def main(arguments: list[str]) -> int:\n"
+            "    return reconcile(Options.parse(arguments))\n"
+            f"raise SystemExit(main(sys.argv[1:]))  {_NOQA}\n"
+        ),
+        [5],
+    ),
+    (
+        "starred-remainder",
+        (
+            "import sys\n"
+            "def render(mode: str, arguments: list[str]) -> None:\n"
+            "    write(mode, arguments[0])\n"
+            f"mode, *rest = sys.argv[1:]  {_NOQA}\n"
+            "render(mode, rest)\n"
+        ),
+        [3],
+    ),
+    (
+        "named-main-argv-without-read",
+        (
+            "def main(argv: list[str]) -> int:\n"
+            "    if len(argv) != 2:\n"
+            "        return 2\n"
+            "    return verify(argv[0], argv[1])\n"
+        ),
+        [2],
+    ),
+    (
+        "argument-loop",
+        (
+            "import sys\n"
+            "def main(argv: list[str] | None = None) -> int:\n"
+            f"    arguments = sys.argv[1:] if argv is None else argv  {_NOQA}\n"
+            "    verbose = False\n"
+            "    for argument in arguments:\n"
+            "        if argument == '--verbose':\n"
+            "            verbose = True\n"
+            "    return run(verbose)\n"
+        ),
+        [5],
+    ),
+    (
+        "unsuppressed-read-reports-once",
+        (
+            "import sys\n"
+            "def main(argv: list[str] | None = None) -> int:\n"
+            "    arguments = sys.argv[1:] if argv is None else argv\n"
+            "    if len(arguments) != 2:\n"
+            "        return 2\n"
+            "    return verify(arguments[0])\n"
+        ),
+        [3],
+    ),
+    (
+        "suppressed-read-forwarded-unparsed",
+        (
+            "import sys\n"
+            "def main(argv: list[str] | None = None) -> int:\n"
+            f"    return run(sys.argv[1:] if argv is None else argv)  {_NOQA}\n"
+            "def run(arguments: list[str]) -> int:\n"
+            "    return application(arguments, prog_name='tool')\n"
+        ),
+        [],
+    ),
+    (
+        "forwarded-command-vector",
+        (
+            "import os, sys\n"
+            "def launch(command: list[str]) -> None:\n"
+            "    os.execvp(command[0], command)\n"
+            f"launch(sys.argv[1:])  {_NOQA}\n"
+        ),
+        [],
+    ),
+    (
+        "main-with-args-name-is-not-proof",
+        "def main(args: list[str]) -> int:\n    if len(args) != 2:\n        return 2\n    return verify(args[0])\n",
+        [],
+    ),
+    (
+        "subprocess-double-named-argv",
+        "def run(argv: list[str]) -> int:\n    if argv[0] == 'gitleaks':\n        return 0\n    return 1\n",
+        [],
+    ),
+    (
+        "parse-site-suppression",
+        (
+            "import sys\n"
+            "def main(argv: list[str]) -> None:\n"
+            "    if len(argv) != 3:  # sarj-noqa: SARJ533 -- fast path runs before the command graph is imported\n"
+            "        raise SystemExit('usage')\n"
+            f"main(sys.argv)  {_NOQA}\n"
+        ),
+        [],
+    ),
+    (
+        "unannotated-main-argv",
+        "def main(argv):\n    if len(argv) != 2:\n        return 2\n    return verify(argv[0])\n",
+        [],
+    ),
+)
+
+
+@pytest.mark.parametrize(("label", "source", "lines"), VECTOR_CASES, ids=[case[0] for case in VECTOR_CASES])
+def test_hand_parsed_argument_vectors(label: str, source: str, lines: list[int]) -> None:
+    findings = PreferTypedCli().check(Path("scripts/tool.py"), source)
+    assert [finding.line for finding in findings] == lines, label
+
+
+def test_hand_parse_message_names_the_suppression_gap() -> None:
+    (finding,) = PreferTypedCli().check(Path("scripts/tool.py"), VECTOR_CASES[2][1])
+    assert "parses the process argument vector by hand" in finding.message
+    assert finding.fixes == ()
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        f"import sys\narguments = sys.argv[1:]  {_NOQA}\narguments = build_command()\nprint(arguments[0])\n",
+        (
+            "import sys\nclass Options:\n"
+            "    @classmethod\n    def parse(cls, args):\n        return args[0]\n"
+            f"unknown.parse(sys.argv[1:])  {_NOQA}\n"
+        ),
+    ],
+    ids=["rebound-vector", "unresolved-receiver"],
+)
+def test_vector_or_callee_requires_provenance(source: str) -> None:
+    assert PreferTypedCli().check(Path("scripts/tool.py"), source) == []
+
+
+def test_registered_typer_main_accepts_a_typed_sequence_of_positional_values() -> None:
+    source = """import typer
+
+def main(argv: list[str]) -> None:
+    print(argv[0])
+
+if __name__ == "__main__":
+    typer.run(main)
+"""
+    assert PreferTypedCli().check(Path("scripts/tool.py"), source) == []
+
+
+def test_unregistered_main_accepts_optional_spelling_as_vector_evidence() -> None:
+    source = """from collections.abc import Sequence
+from typing import Optional
+
+def main(argv: Optional[Sequence[str]]) -> int:
+    if argv is None or len(argv) != 2:
+        return 2
+    return send(argv[0], argv[1])
+"""
+    (finding,) = PreferTypedCli().check(Path("scripts/tool.py"), source)
+    assert finding.line == 5

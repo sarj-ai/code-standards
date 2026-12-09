@@ -6,6 +6,7 @@ from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._fixes import apply_fixes
+from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_pydantic_validator_decorator import NoPydanticValidatorDecorator
 
 
@@ -166,6 +167,89 @@ def test_model_advice_matches_check(test: str, advice: str) -> None:
     )
     [finding] = NoPydanticValidatorDecorator().check(Path("app/models.py"), source)
     assert finding.message.startswith(advice)
+
+
+def _model_validator(*statements: str) -> str:
+    return (
+        "from datetime import timedelta\nfrom pydantic import BaseModel, model_validator\n"
+        "class Query(BaseModel):\n"
+        "    @model_validator(mode='after')\n"
+        "    def check(self):\n"
+        + "".join(f"        {statement}\n" for statement in statements)
+        + "        return self\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("statements", "orders"),
+    [
+        (("if self.low < self.middle > self.high: raise ValueError",), True),
+        (("if self.range.low >= self.range.high: raise ValueError",), True),
+        (("length = self.end - self.start", "if length <= timedelta(): raise ValueError"), True),
+        (("if (self.end - self.start).total_seconds() > MAX_WINDOW: raise ValueError",), True),
+        (("start = self.start", "if self.end <= start: raise ValueError"), True),
+        (("if self.start <= self.start: raise ValueError",), False),
+        (("if set(self.start) <= set(self.end): raise ValueError",), False),
+        (("if self.port > ip_address(self.addr).max_prefixlen: raise ValueError",), False),
+        (("if distance > MAX_WINDOW: raise ValueError", "distance = self.end - self.start"), False),
+        (
+            ("if self.enabled:", "    distance = self.end - self.start", "if distance < 0: raise ValueError"),
+            False,
+        ),
+    ],
+)
+def test_model_ordering_requires_distinct_fields_or_a_proven_difference(
+    statements: tuple[str, ...], orders: bool
+) -> None:
+    [finding] = NoPydanticValidatorDecorator().check(Path("app/models.py"), _model_validator(*statements))
+    assert finding.message.startswith("This model validator orders two fields") is orders
+
+
+def test_compound_model_hook_points_to_each_additional_guard() -> None:
+    source = _model_validator(
+        "length = self.end - self.start",
+        "if length <= timedelta(): raise ValueError",
+        "if length > MAX_WINDOW: raise ValueError",
+        "if self.granularity == 'hour' and self.extra is None: raise ValueError",
+        "if len(self.ids) != len(set(self.ids)): raise ValueError",
+    )
+    primary, ordering, selection = NoPydanticValidatorDecorator().check(Path("app/models.py"), source)
+    assert primary.severity is Severity.ERROR
+    assert primary.message.startswith("This validator rejects duplicates")
+    assert [(item.line, item.severity, item.fixes) for item in (ordering, selection)] == [
+        (7, Severity.WARNING, ()),
+        (9, Severity.WARNING, ()),
+    ]
+    assert "orders two fields" in ordering.message
+    assert "allowed combinations" in selection.message
+
+
+@pytest.mark.parametrize(
+    "statements",
+    [
+        ("if self.low > self.high: raise ValueError", "if self.start >= self.end: raise ValueError"),
+        ("if self.low > self.high or len(self.ids) != len(set(self.ids)): raise ValueError",),
+        ("if self.first == self.second: raise ValueError", "if len(self.ids) != len(set(self.ids)): raise ValueError"),
+        (
+            "if self.granularity == 'hour':",
+            "    if self.low > self.high: raise ValueError",
+            "if len(self.ids) != len(set(self.ids)): raise ValueError",
+        ),
+        (
+            "if self.extra is None: raise ValueError",
+            "if self.kind == 'hour' and self.tags is None: raise ValueError",
+        ),
+    ],
+)
+def test_single_family_or_joined_guards_keep_one_diagnostic(statements: tuple[str, ...]) -> None:
+    assert len(NoPydanticValidatorDecorator().check(Path("app/models.py"), _model_validator(*statements))) == 1
+
+
+def test_compound_findings_follow_decorator_suppression() -> None:
+    source = _model_validator(
+        "if self.low > self.high: raise ValueError", "if len(self.ids) != len(set(self.ids)): raise ValueError"
+    ).replace("@model_validator(mode='after')", "@model_validator(mode='after')  # sarj-noqa: SARJ618 -- wire contract")
+    assert NoPydanticValidatorDecorator().check(Path("app/models.py"), source) == []
 
 
 def test_inline_field_reports_once() -> None:

@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_vague_suppression_description import NoVagueSuppressionDescription
 
 
@@ -81,7 +82,7 @@ def test_generated_marker_cannot_waive_explanation_but_malformed_source_abstains
 
 def test_public_examples_execute() -> None:
     examples = NoVagueSuppressionDescription.public_examples().values()
-    assert [len(_check(example.focus_source)) for example in examples] == [1, 0, 1, 0]
+    assert [len(_check(example.focus_source)) for example in examples] == [1, 0, 1, 1, 0, 0]
 
 
 def test_reports_as_error_and_quotes_the_reason() -> None:
@@ -139,3 +140,52 @@ def test_rule_cannot_suppress_its_own_vague_description(tmp_path: Path) -> None:
     path.write_text("value = thing  # sarj-noqa: SARJ419 — needed\n", encoding="utf-8")
 
     assert [finding.code for finding in analyze([NoVagueSuppressionDescription.id], [path])] == ["SARJ419"]
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "Bare CI Python.",
+        "CI runs this resolver before dependencies.",
+        "CI's stdlib test-plan bootstrap runs before App setup; retire when selection can invoke an installed typed CLI.",
+        "operators run this from make with bare python3.",
+        "standard-library only so the hook starts fast",
+        "Typer is not installed in the deploy image",
+        "runs with no third-party dependencies",
+        "the workflow calls it before install",
+    ],
+)
+def test_missing_runtime_reason_for_typed_cli_is_a_warning(reason: str) -> None:
+    (finding,) = _check(f"arguments = sys.argv[1:]  # sarj-noqa: SARJ533 -- {reason}\n")
+    assert finding.severity is Severity.WARNING
+    assert "uv run --script" in finding.message
+    assert finding.fixes == ()
+
+
+@pytest.mark.parametrize(
+    "comment",
+    [
+        "# sarj-noqa: SARJ533 -- typed CLI forwarding",
+        "# sarj-noqa: SARJ533 -- native executable-vector forwarding",
+        "# sarj-noqa: SARJ533 -- bare python3 bootstrap before uv is installed by the setup-uv step of ci.yml",
+        "# sarj-noqa: SARJ528 -- Stdlib extras accept arbitrary values.",
+        "# sarj-noqa: SARJ445 -- make only the unselected FK dependency unavailable during analysis.",
+        "# noqa: PLR2004 -- bare python3 is the documented interpreter",
+    ],
+)
+def test_other_reasons_and_other_codes_are_accepted(comment: str) -> None:
+    assert _check(f"arguments = sys.argv[1:]  {comment}\n") == []
+
+
+def test_missing_runtime_reason_checks_each_listed_code() -> None:
+    (finding,) = _check("arguments = sys.argv[1:]  # sarj-noqa: SARJ521, SARJ533 -- Bare CI Python.\n")
+    assert finding.severity is Severity.WARNING
+
+
+def test_standalone_missing_runtime_comment_is_not_a_suppression() -> None:
+    assert _check("# sarj-noqa: SARJ533 -- Bare CI Python.\narguments = sys.argv[1:]\n") == []
+
+
+def test_generic_reason_stays_the_blocking_finding() -> None:
+    (finding,) = _check("arguments = sys.argv[1:]  # sarj-noqa: SARJ533 -- needed\n")
+    assert finding.severity is Severity.ERROR

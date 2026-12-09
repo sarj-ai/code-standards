@@ -88,6 +88,49 @@ def test_specific_executemany_rule_owns_its_existing_diagnostic() -> None:
     assert "executemany" in finding.message
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        "for statement in statements:\n    await connection.execute(statement, parameters)",
+        "for statement in statements:\n    await connection.execute(query=statement)",
+        "for rows in batched(items, 500):\n    await connection.execute(insert_sql, rows)",
+        "for batch in batches:\n    await connection.execute(insert_sql, batch)",
+        "async for page in iter_pages(items):\n    await connection.execute(insert_sql, page)",
+        "for key in sorted(keys):\n    await connection.execute('SELECT pg_advisory_xact_lock(%s)', (key,))",
+    ],
+    ids=["statement-tuple", "keyword-query", "batched", "named-chunks", "async-pages", "advisory-lock"],
+)
+def test_general_diagnostic_abstains_for_statement_chunk_and_lock_loops(body: str) -> None:
+    source = (
+        "from psycopg import AsyncConnection\n"
+        "async def work(connection: AsyncConnection, items):\n" + indent(body, "    ") + "\n"
+    )
+
+    assert NoPsycopgExecutionInLoop().check(P, source) == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "for row in rows:\n    await connection.execute('SELECT id FROM item WHERE id = %s', (row.id,))",
+        "for batch_id in batch_ids:\n    await connection.execute(query, (batch_id,))",
+        "for row in rows:\n    await connection.execute(\"SELECT 'pg_advisory_lock(1)' FROM item WHERE id = %s\", (row,))",
+        "return [await connection.execute(statement) for statement in statements]",
+        "for row in rows:\n    for batch in await connection.execute(query, (row,)):\n        log(batch)",
+    ],
+    ids=["per-row-query", "batch-is-entity", "advisory-string", "comprehension", "inner-loop-header"],
+)
+def test_general_diagnostic_preserves_per_row_and_comprehension_findings(body: str) -> None:
+    source = (
+        "from psycopg import AsyncConnection\n"
+        "async def work(connection: AsyncConnection, rows):\n" + indent(body, "    ") + "\n"
+    )
+
+    [finding] = NoPsycopgExecutionInLoop().check(P, source)
+
+    assert "executes a Psycopg operation per iteration" in finding.message
+
+
 def test_suppression_generated_code_and_malformed_input() -> None:
     source = "from psycopg import AsyncConnection\nasync def save(connection: AsyncConnection, rows):\n    for row in rows:\n        await connection.execute(query)  # sarj-noqa: SARJ560 -- intentionally serialized row effects\n"
     assert NoPsycopgExecutionInLoop().check(P, source) == []
