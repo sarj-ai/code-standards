@@ -118,7 +118,7 @@ def test_cli_deletes_module_docstring_and_reports_clean_file(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     target = tmp_path / "service.py"
-    target.write_text('"""Service entry points."""\nVALUE = 1\n', encoding="utf-8")
+    target.write_text('"""Service."""\nVALUE = 1\n', encoding="utf-8")
     assert main(["check", "--rule", "no-unnecessary-docstring", "--fix", str(target)]) == 0
     assert target.read_text(encoding="utf-8") == "VALUE = 1\n"
     assert "SARJ420" not in capsys.readouterr().out

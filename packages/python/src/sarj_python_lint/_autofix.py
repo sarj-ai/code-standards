@@ -22,7 +22,6 @@ from sarj_python_lint._autofix_declared_contracts import DeclaredContractFixes
 from sarj_python_lint._autofix_declared_tests import fixes as declared_test_fixes
 from sarj_python_lint._autofix_docs import DocstringFixes
 from sarj_python_lint._autofix_enums import EnumFixes
-from sarj_python_lint._autofix_exhaustiveness import ExhaustivenessFixes
 from sarj_python_lint._autofix_parameters import ParameterFixes
 from sarj_python_lint._autofix_repeated import RepeatedLiteralFixes
 from sarj_python_lint._autofix_rewrite_checks import RewriteChecks
@@ -151,10 +150,6 @@ class _Source:
     @cached_property
     def declared_contracts(self) -> DeclaredContractFixes:
         return DeclaredContractFixes(self.context)
-
-    @cached_property
-    def exhaustiveness(self) -> ExhaustivenessFixes:
-        return ExhaustivenessFixes(self.context)
 
     @cached_property
     def repeated(self) -> RepeatedLiteralFixes:
@@ -520,10 +515,6 @@ def _testing_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
 
 def _commentary_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
     return source.commentary.fixes(diagnostic)
-
-
-def _exhaustiveness_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
-    return source.exhaustiveness.fixes(diagnostic)
 
 
 def _repeated_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
@@ -1577,7 +1568,6 @@ _BUILDERS: Final[dict[str, Callable[[_Source, Diagnostic], list[TextEdit]]]] = {
     **dict.fromkeys({"SARJ050", "SARJ086", "SARJ087", "SARJ092", "SARJ099", "SARJ420"}, _docstring_fix),
     "SARJ023": _stepdown_fix,
     "SARJ024": _repeated_fix,
-    "SARJ032": _exhaustiveness_fix,
     "SARJ046": _xfail_fix,
     **dict.fromkeys({"SARJ049", "SARJ051", "SARJ054", "SARJ434", "SARJ551"}, _commentary_fix),
     "SARJ067": _mock_fix,
@@ -1607,7 +1597,6 @@ _BUILDERS: Final[dict[str, Callable[[_Source, Diagnostic], list[TextEdit]]]] = {
     "SARJ567": _native_fix,
     "SARJ592": _native_fix,
     "SARJ607": _native_fix,
-    "SARJ618": _native_fix,
     "SARJ530": _native_fix,
     "SARJ645": _native_fix,
     "SARJ477": _parameter_fix,

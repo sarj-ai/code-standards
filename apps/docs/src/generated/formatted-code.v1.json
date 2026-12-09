@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "5f6922fbe2ae7002919b3dc1a9a888b5dfb65873357e3fdbd6424411bdf86073",
-  "cliSha256": "701e0eaa619a84fb08585524966bd9c45c3f3979ce095f719747936ac5017aa5",
+  "catalogSha256": "d237c5776b1e56b72de85a8763bbd42f04d353ec1643ad3e5b112bccb82361bb",
+  "cliSha256": "36dad2b18143852e95ec72ba46d92aeb14738888848be703ecf94ec36e9d946b",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -23018,7 +23018,7 @@
           "files": [
             {
               "path": "app/service.py",
-              "source": "\"\"\"Service entry points.\n\nCoordinates requests.\n\"\"\"\n\nVALUE = 1\n"
+              "source": "\"\"\"Service.\"\"\"\n\nVALUE = 1\n"
             }
           ],
           "fixedFiles": [
@@ -23031,7 +23031,7 @@
           "id": "module-docstring-autofix",
           "outcome": "reject",
           "scenarioId": "module-docstring-autofix",
-          "title": "Unconsumed top-of-file prose is deleted"
+          "title": "A standalone module name restatement can be deleted"
         },
         {
           "expectedCount": 0,

@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from sarj_python_lint.__main__ import deduplicate_diagnostics
+from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import Rule, Severity
 from sarj_python_lint.rules._project_index import ProjectIndexSet
 from sarj_python_lint.rules.no_unnecessary_docstring import NoUnnecessaryDocstring
@@ -79,6 +80,74 @@ async def stop() -> None:
 )
 def test_empty_docstrings_remain_eligible(source: str, line: int) -> None:
     assert [(finding.line, finding.code) for finding in _check(source)] == [(line, "SARJ420")]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            '"""Deployment.\n\nTest runs use the newest commit whose build passed.\n'
+            'The fingerprint identifies the file at that commit.\n"""\nVALUE = 1\n',
+            id="deployment-contract",
+        ),
+        pytest.param('"""Deployment for test runs."""\nVALUE = 1\n', id="extra-words"),
+        pytest.param('"""Deployment. Deployment."""\nVALUE = 1\n', id="second-sentence"),
+        pytest.param('"""Deployment 2."""\nVALUE = 1\n', id="number"),
+        pytest.param('"""DEPLOYMENT_ID."""\nVALUE = 1\n', id="identifier"),
+        pytest.param('"""Deployment at https://example.invalid."""\nVALUE = 1\n', id="url"),
+        pytest.param('"""Deployment."""  # fmt: skip\nVALUE = 1\n', id="trailing-directive"),
+        pytest.param('(\n    # fmt: off\n    "Deployment."\n)\nVALUE = 1\n', id="inner-directive"),
+        pytest.param('"""Deployment."""\n\n# type: ignore\nVALUE = 1\n', id="promoted-header-directive"),
+        pytest.param('"""Deployment."""\n"""A second string."""\nVALUE = 1\n', id="adjacent-string"),
+    ],
+)
+def test_module_docstring_review_preserves_source(source: str) -> None:
+    path = Path("app/deployment.py")
+    [finding] = _check(source, str(path))
+    assert finding.code == "SARJ420"
+    assert fix_source(path, source, rule_ids=[NoUnnecessaryDocstring.id]) == source
+
+
+@pytest.mark.parametrize("docstring", ['""""""', '"""Deployment plan."""'], ids=["empty", "name"])
+def test_redundant_module_docstring_deletion_converges(docstring: str) -> None:
+    path = Path("app/deployment_plan.py")
+    expected = "VALUE = 1\n"
+    source = f"{docstring}\n{expected}"
+    assert [finding.code for finding in _check(source, str(path))] == ["SARJ420"]
+    fixed = fix_source(path, source, rule_ids=[NoUnnecessaryDocstring.id])
+    assert fixed == expected
+    assert _check(fixed, str(path)) == []
+    assert fix_source(path, fixed, rule_ids=[NoUnnecessaryDocstring.id]) == fixed
+
+
+@pytest.mark.parametrize("docstring", ['""""""', '"""Normalize."""'], ids=["empty", "name"])
+def test_redundant_closed_helper_docstring_deletion_converges(docstring: str) -> None:
+    path = Path("app/service.py")
+    prefix = "def outer(value):\n    def _normalize(item):\n"
+    body = "        return item\n    return _normalize(value)\n"
+    source = f"{prefix}        {docstring}\n{body}"
+    assert [finding.code for finding in _check(source, str(path))] == ["SARJ420"]
+    fixed = fix_source(path, source, rule_ids=[NoUnnecessaryDocstring.id])
+    assert fixed == prefix + body
+    assert _check(fixed, str(path)) == []
+    assert fix_source(path, fixed, rule_ids=[NoUnnecessaryDocstring.id]) == fixed
+
+
+@pytest.mark.parametrize(
+    "docstring",
+    [
+        pytest.param('"""Normalize. Return the item unchanged."""', id="second-sentence"),
+        pytest.param('"""Normalize."""  # fmt: skip', id="directive"),
+    ],
+)
+def test_closed_helper_docstring_review_preserves_source(docstring: str) -> None:
+    source = (
+        f"def outer(value):\n    def _normalize(item):\n        {docstring}\n"
+        "        return item\n    return _normalize(value)\n"
+    )
+    [finding] = _check(source)
+    assert finding.code == "SARJ420"
+    assert fix_source(Path("app/service.py"), source, rule_ids=[NoUnnecessaryDocstring.id]) == source
 
 
 def test_flags_test_module_incident_narration_with_ticket_and_cross_file_reference() -> None:

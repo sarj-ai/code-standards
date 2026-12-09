@@ -9,7 +9,6 @@ from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     ExampleOutcome,
-    Fix,
     ProjectRule,
     RuleCategory,
     RuleDocumentation,
@@ -17,7 +16,6 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_names import dotted_parts, is_none as _is_none
-from sarj_python_lint.rules._validator_hook_fix import bound_fixes
 from sarj_python_lint.rules._validator_hook_shapes import (
     ModelShape,
     helpers,
@@ -68,7 +66,7 @@ _HOOKS: Final[dict[str, str]] = {
     "root_validator": _CROSS_FIELD,
 }
 _METADATA = frozenset({"AfterValidator", "BeforeValidator", "PlainValidator", "WrapValidator"})
-type _HookFinding = tuple[ast.expr | ast.If, str, tuple[Fix, ...], DiagnosticSeverity]
+type _HookFinding = tuple[ast.expr | ast.If, str, DiagnosticSeverity]
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,10 +93,6 @@ _BOUND_BAD = (
     "    @field_validator('tags')\n    @classmethod\n"
     "    def _tags_non_empty(cls, tags: frozenset[str]) -> frozenset[str]:\n"
     "        if not tags:\n            msg = 'tags must be non-empty'\n            raise ValueError(msg)\n        return tags\n"
-)
-_BOUND_FIXED = (
-    "from pydantic import BaseModel, Field\n\n\n"
-    "class TestCase(BaseModel):\n    name: str\n    tags: frozenset[str] = Field(min_length=1)\n"
 )
 _UNIQUE_BAD = (
     "from typing import Self\n\nfrom pydantic import BaseModel, model_validator\n\n"
@@ -167,16 +161,16 @@ class NoPydanticValidatorDecorator(ProjectRule):
         default_level=Severity.ERROR,
         summary="Encode Pydantic invariants in field types instead of validator hooks.",
         rationale="A validator hook means the declared types admit values the model rejects; the invariant lives in imperative code that readers, type checkers and schemas cannot see.",
-        remediation="Make illegal states unrepresentable: use Literal, Enum, constrained or Annotated types, Field bounds, nested models or discriminated unions so the field types alone define the valid values, and name any remaining refined type once at module level.",
+        remediation="Use Literal, Enum, constrained or Annotated types, Field bounds, nested models or discriminated unions to encode valid values. Check the published schema, validation error details and evaluation timing before replacing a hook.",
         category=RuleCategory.MAINTAINABILITY,
-        autofix=AutofixPolicy.SAFE,
+        autofix=AutofixPolicy.NONE,
         limitations=(
             "Reports import-proven field_validator, model_validator, validator and root_validator decorators, and validator metadata written inline in a class field annotation.",
             "Named module-level Annotated aliases, serializers and generated sources are not reported.",
             "A hook with a ValidationInfo parameter that reads its context, or passes it to a call, depends on caller-supplied validation context that no field type can carry, and is not reported. Nor is a hook that reads the clock (datetime.now, utcnow or today), directly or through one called helper.",
             "Advice follows one level of called helpers in the same module, the same class or a resolved project module, so a hook that delegates a duplicate, clock or bound check is classified by the helper's body.",
             "Ordering advice recognizes field pairs in direct or chained comparisons, including a single local assignment to a field or field difference. When top-level raising guards in a model hook cover several recognized concerns, each additional concern gets a warning at its guard. Nested guards and conditions joined in one guard are not split.",
-            "The safe fix rewrites only an after-mode field_validator on one non-nullable field whose body is `if <test>: raise` checks followed by returning the value unchanged, where every test is a numeric or `len()` comparison against a literal, an upper-case constant or a call with literal arguments, or emptiness of a sized type. It adds ge, gt, le, lt, min_length or max_length to the field's Field call, or assigns a new Field, deletes the hook and updates a single-line `from pydantic import`. Error messages change to Pydantic's; the accepted values do not. Blank-text checks are not rewritten because str.strip() and a `\\S` pattern disagree on control separators.",
+            "Replacing a hook with Field constraints can change the published JSON schema and validation error type, message and context. Calls and global lookups in bounds can also move from validation time to class definition.",
         ),
         examples={
             "validator-hook": RuleExample(
@@ -195,13 +189,12 @@ class NoPydanticValidatorDecorator(ProjectRule):
                 expected_count=0,
                 public=True,
             ),
-            "bound-hook-fix": RuleExample(
-                title="A hook that only rejects an empty collection becomes a Field bound",
+            "bound-hook": RuleExample(
+                title="An empty-collection hook supplies a custom validation error",
                 outcome=ExampleOutcome.MATCH,
                 files={"app/corpus.py": _BOUND_BAD},
                 focus_path="app/corpus.py",
                 expected_count=1,
-                fixed_files={"app/corpus.py": _BOUND_FIXED},
             ),
             "unique-validator": RuleExample(
                 title="A validator rejects duplicate phone numbers across a primary field and a tuple of rows",
@@ -250,9 +243,8 @@ class NoPydanticValidatorDecorator(ProjectRule):
                     code=self.code,
                     severity=severity,
                     message=message,
-                    fixes=fixes,
                 )
-                for node, message, fixes, severity in chain(_hooks(context, self.code), _inline_metadata(context))
+                for node, message, severity in chain(_hooks(context, self.code), _inline_metadata(context))
                 if not context.suppressions.is_suppressed(node.lineno, self.code)
             ),
             key=lambda finding: (finding.line, finding.col),
@@ -286,11 +278,9 @@ def _diagnosed_hook(
     ]
     if not active:
         return
-    advice = decorators[0][1]
-    finding = _hook_advice(function, advice, bodies, context)
-    fixes = bound_fixes(function, context) if advice is _FIELD and finding.message is _BOUND else ()
+    finding = _hook_advice(function, decorators[0][1], bodies, context)
     for decorator in active:
-        yield decorator, finding.message, fixes, Severity.ERROR
+        yield decorator, finding.message, Severity.ERROR
     yield from finding.supplemental
 
 
@@ -322,7 +312,7 @@ def _compound_findings(function: Hook, primary: str, values: Mapping[str, ast.ex
     for family, (node, message) in families.items():
         if family != primary_family:
             advice = _COMPOUND_VARIANTS if family is _SELECTION else message
-            yield node, _COMPOUND + advice, (), Severity.WARNING
+            yield node, _COMPOUND + advice, Severity.WARNING
 
 
 def _guard_family(message: str) -> str:
@@ -698,7 +688,7 @@ def _inline_metadata(context: PythonFileContext) -> Iterator[_HookFinding]:
                 and context.imports.resolved_symbol(node.func, sources=_SOURCES) in _METADATA
             )
             if node := next(metadata, None):
-                yield node, _INLINE, (), Severity.ERROR
+                yield node, _INLINE, Severity.ERROR
 
 
 def _advice(decorator: ast.expr, context: PythonFileContext) -> str | None:

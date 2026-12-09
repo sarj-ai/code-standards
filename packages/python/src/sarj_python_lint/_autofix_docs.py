@@ -13,9 +13,10 @@ from sarj_python_lint._autofix_inert import inert_private_scope
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules import REGISTRY
 from sarj_python_lint.rules._closed_helpers import dynamic_namespace
-from sarj_python_lint.rules._comments import has_legal_notice
+from sarj_python_lint.rules._comments import has_legal_notice, split_identifier
 from sarj_python_lint.rules._docstrings import ARG_SECTIONS, docstring_expression, section_ranges
 from sarj_python_lint.rules._prose_budget import groups
+from sarj_python_lint.rules._suppression_comments import scan_comments_or_none
 from sarj_python_lint.rules.no_unnecessary_docstring import module_docstring_may_escape
 
 
@@ -69,6 +70,16 @@ _FRAME_NAMES = frozenset(
 )
 _ARGUMENT_LABEL = re.compile(r"^[ \t]*\*{0,2}[A-Za-z_]\w*(?P<label>[ \t]*\([^)]+\))[ \t]*:")
 _RESULT_LABEL = re.compile(r"^(?P<indent>[ \t]*)[^:]+:[ \t]*(?P<description>.*?)(?P<newline>\r?\n)?$")
+_NAME_PROSE = re.compile(r"[A-Za-z]+(?:[ \t]+[A-Za-z]+)*\.?")
+
+
+def _empty_or_name_restatement(name: str, docstring: str) -> bool:
+    prose = docstring.strip()
+    return not prose or (
+        name.isascii()
+        and _NAME_PROSE.fullmatch(prose) is not None
+        and prose.removesuffix(".").lower().split() == split_identifier(name)
+    )
 
 
 def frame_metadata_observed(context: PythonFileContext) -> bool:
@@ -202,12 +213,28 @@ class DocstringFixes:
                 expression.end_lineno or expression.lineno
             ):
                 continue
-            if diagnostic.code in {"SARJ050", "SARJ420"}:
+            if diagnostic.code == "SARJ420":
+                return self._unnecessary_function(owner, expression, location)
+            if diagnostic.code == "SARJ050":
                 return self._remove(owner, expression) if location in self.redundant else []
             if diagnostic.code in {"SARJ086", "SARJ087"}:
                 return self._sections(owner, expression, diagnostic)
             return self._labels(expression, diagnostic)
         return []
+
+    def _unnecessary_function(
+        self, owner: _Function, expression: ast.Expr, location: tuple[int, int]
+    ) -> list[TextEdit]:
+        docstring = ast.get_docstring(owner, clean=False)
+        if docstring is None or not _empty_or_name_restatement(owner.name, docstring):
+            return []
+        if docstring.strip() and location not in self.redundant:
+            return []
+        comments = scan_comments_or_none(self.context.source)
+        end_line = expression.end_lineno or expression.lineno
+        if comments is None or any(expression.lineno <= comment.line <= end_line for comment in comments):
+            return []
+        return self._remove(owner, expression)
 
     def _module(self, diagnostic: Diagnostic) -> list[TextEdit]:
         tree = self.context.tree
@@ -232,11 +259,21 @@ class DocstringFixes:
             return []
         if module_docstring_may_escape(self.context):
             return []
-        if has_legal_notice(ast.get_docstring(tree, clean=False) or ""):
+        docstring = ast.get_docstring(tree, clean=False) or ""
+        if diagnostic.code == "SARJ420" and not self._may_remove_unnecessary_module(expression, docstring):
+            return []
+        if has_legal_notice(docstring):
             return []
         if not self._module_header_preserved(expression):
             return []
         return self._remove(tree, expression)
+
+    def _may_remove_unnecessary_module(self, expression: ast.Expr, docstring: str) -> bool:
+        if not _empty_or_name_restatement(self.context.path.stem, docstring):
+            return False
+        end_line = expression.end_lineno or expression.lineno
+        first_following_line = next((line.lstrip() for line in self.lines[end_line:] if line.strip()), "")
+        return not first_following_line.startswith("#")
 
     def _module_header_preserved(self, expression: ast.Expr) -> bool:
         end_line = expression.end_lineno or expression.lineno

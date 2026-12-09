@@ -5,7 +5,7 @@ from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
-from sarj_python_lint._fixes import apply_fixes
+from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_pydantic_validator_decorator import NoPydanticValidatorDecorator
 
@@ -338,62 +338,35 @@ def test_clock_bound_hooks_are_exempt() -> None:
 
 
 @pytest.mark.parametrize(
-    ("source", "fixed"),
+    "source",
     [
         pytest.param(
             "from pydantic import BaseModel, field_validator\n\n\nclass M(BaseModel):\n    tags: frozenset[str]\n    name: str\n\n"
             "    @field_validator('tags')\n    @classmethod\n    def _non_empty(cls, v: frozenset[str]) -> frozenset[str]:\n"
             "        if not v:\n            msg = 'tags are required'\n            raise ValueError(msg)\n        return v\n",
-            "from pydantic import BaseModel, Field\n\n\nclass M(BaseModel):\n    tags: frozenset[str] = Field(min_length=1)\n    name: str\n",
-            id="non-empty-adds-field-import",
+            id="non-empty-collection-error-and-schema",
         ),
         pytest.param(
             "from datetime import timedelta\n\nfrom pydantic import BaseModel, Field, field_validator\n\nMAX = timedelta(hours=1)\n\n\n"
-            "class M(BaseModel):\n    ttl: timedelta = Field(default=timedelta(minutes=5), alias='TTL')  # seconds\n\n"
+            "class M(BaseModel):\n    ttl: timedelta = Field(default=timedelta(minutes=5), alias='TTL')\n\n"
             "    @field_validator('ttl')\n    @classmethod\n    def _bounded(cls, value: timedelta) -> timedelta:\n"
             "        if not timedelta(0) < value <= MAX:\n            raise ValueError\n        return value\n",
-            "from datetime import timedelta\n\nfrom pydantic import BaseModel, Field\n\nMAX = timedelta(hours=1)\n\n\n"
-            "class M(BaseModel):\n    ttl: timedelta = Field(default=timedelta(minutes=5), alias='TTL', gt=timedelta(0), le=MAX)  # seconds\n",
-            id="chained-bound-joins-existing-field",
+            id="chained-bound-evaluation-timing",
         ),
         pytest.param(
             "from pydantic import BaseModel, field_validator\n\n\nclass M(BaseModel):\n    n: int = 3\n\n"
-            "    @field_validator('n')\n    @classmethod\n    def _bounded(cls, n: int) -> int:\n"
+            "    @field_validator('n')  # type: ignore[arg-type]\n    @classmethod\n    def _bounded(cls, n: int) -> int:\n"
             "        if n < 1 or n > 10:\n            raise ValueError\n        return n\n",
-            "from pydantic import BaseModel, Field\n\n\nclass M(BaseModel):\n    n: int = Field(default=3, ge=1, le=10)\n",
-            id="either-side-bound",
+            id="either-side-bound-with-directive",
         ),
     ],
 )
-def test_bound_hooks_are_rewritten_into_field_constraints(source: str, fixed: str) -> None:
-    [finding] = NoPydanticValidatorDecorator().check(Path("app/models.py"), source)
-    assert apply_fixes(source, finding.fixes) == fixed
-
-
-@pytest.mark.parametrize(
-    "source",
-    [
-        pytest.param(
-            _FIELD.replace("    a: int", "    a: int | None").replace(
-                "return a", "if a < 0:\n            raise ValueError\n        return a"
-            ),
-            id="nullable",
-        ),
-        pytest.param(
-            _FIELD.replace("return a", "if a < 0:\n            raise ValueError\n        return a + 1"), id="transforms"
-        ),
-        pytest.param(
-            _FIELD.replace("    a: int", "    a: int = Field(ge=5)")
-            .replace("BaseModel,", "BaseModel, Field,")
-            .replace("return a", "if a < 0:\n            raise ValueError\n        return a"),
-            id="existing-bound",
-        ),
-        pytest.param(
-            _FIELD.replace("return a", "if not a.strip():\n            raise ValueError\n        return a"),
-            id="blank-text",
-        ),
-    ],
-)
-def test_bound_fix_abstains(source: str) -> None:
-    [finding] = NoPydanticValidatorDecorator().check(Path("app/models.py"), source)
+def test_reported_bound_hooks_preserve_validator_behavior(source: str) -> None:
+    path = Path("app/models.py")
+    rule = NoPydanticValidatorDecorator()
+    [finding] = rule.check(path, source)
+    assert finding.code == "SARJ618"
     assert not finding.fixes
+    fixed = fix_source(path, source, rule_ids=[rule.id])
+    assert fixed == source
+    assert fix_source(path, fixed, rule_ids=[rule.id]) == fixed
