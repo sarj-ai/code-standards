@@ -25,6 +25,7 @@ from sarj_python_lint._autofix_enums import EnumFixes
 from sarj_python_lint._autofix_exhaustiveness import ExhaustivenessFixes
 from sarj_python_lint._autofix_parameters import ParameterFixes
 from sarj_python_lint._autofix_repeated import RepeatedLiteralFixes
+from sarj_python_lint._autofix_rewrite_checks import RewriteChecks
 from sarj_python_lint._autofix_security import fixes as security_fixes
 from sarj_python_lint._autofix_sql_projection import alias_fixes as sql_alias_fixes, fixes as sql_projection_fixes
 from sarj_python_lint._autofix_tests import fixes as testing_fixes
@@ -40,6 +41,7 @@ from sarj_python_lint.rules import (
 )
 from sarj_python_lint.rules._ast_index import object_list
 from sarj_python_lint.rules._closed_helpers import dynamic_namespace
+from sarj_python_lint.rules._comments import has_legal_notice
 from sarj_python_lint.rules._resource_provenance import ResourceProvenance
 from sarj_python_lint.rules.prefer_match_type_dispatch import body_terminates
 
@@ -165,6 +167,10 @@ class _Source:
     @cached_property
     def parameters(self) -> ParameterFixes:
         return ParameterFixes(self.context)
+
+    @cached_property
+    def rewrite_checks(self) -> RewriteChecks:
+        return RewriteChecks(self.context)
 
     def offset(self, line: int, column: int) -> int:
         prefix = self.lines[line - 1].encode("utf-8")[:column].decode("utf-8")
@@ -1365,23 +1371,35 @@ def _inert_annotation(annotation: ast.expr | None) -> bool:
     )
 
 
+_STEPDOWN_DIRECTIVE = re.compile(
+    r"\b(?:noqa|pragma|pyright|mypy|pylint|flake8|nosec|nosemgrep|typechecker|coverage|isort|ruff|black|yapf|autopep8|"
+    r"fmt|lint|coding|region|endregion|type-ignore|type-check|shellcheck)\b|^[-!@]|^[\w-]+\s*[:=]",
+    re.IGNORECASE,
+)
+
+
 def _stepdown_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
     tree = source.context.tree
     if tree is None:
         return []
     postponed_annotations = _postponed_module_annotations(tree) or bool(source.context.nodes(ast.TemplateStr))
     for index, helper in enumerate(tree.body):
-        if not isinstance(helper, (ast.FunctionDef, ast.AsyncFunctionDef)) or not _at(helper, diagnostic):
-            continue
-        if not _inert_definition(helper, postponed_annotations=postponed_annotations):
+        if (
+            not isinstance(helper, ast.FunctionDef | ast.AsyncFunctionDef)
+            or not _at(helper, diagnostic)
+            or not _inert_definition(helper, postponed_annotations=postponed_annotations)
+        ):
             continue
         caller = _inert_stepdown_caller(helper, tree.body[index + 1 :], postponed_annotations=postponed_annotations)
-        if caller is None or _stepdown_comments(helper, caller, source):
+        if caller is None or (span := source.full_statement(helper)) is None:
             continue
-        span = source.full_statement(helper)
-        if span is None:
-            continue
-        return _stepdown_move(source, helper, caller, span)
+        edits = _stepdown_move(source, helper, caller, span)
+        comments = _stepdown_comments(helper, caller, source)
+        if not comments or (
+            _stepdown_stationary_move(source, helper, tree.body[index + 1 : tree.body.index(caller) + 1], comments)
+            and source.rewrite_checks.preserves_checks(edits, diagnostic.code)
+        ):
+            return edits
     return []
 
 
@@ -1463,14 +1481,75 @@ def _calls_function(node: ast.AST, name: str) -> bool:
 
 def _stepdown_comments(
     helper: ast.FunctionDef | ast.AsyncFunctionDef, caller: ast.FunctionDef | ast.AsyncFunctionDef, source: _Source
-) -> bool:
+) -> list[tokenize.TokenInfo]:
     start_line = helper.lineno
     while start_line > 1 and _blank_or_comment(source.lines[start_line - 2]):
         start_line -= 1
     end_line = _last_line(caller)
     while end_line < len(source.lines) and _blank_or_comment(source.lines[end_line]):
         end_line += 1
-    return source.comments_between(start_line, end_line)
+    first = bisect_left(source.comment_lines, start_line)
+    end = bisect_left(source.comment_lines, end_line + 1)
+    return [source.comments[line] for line in source.comment_lines[first:end]]
+
+
+def _stepdown_stationary_move(
+    source: _Source,
+    helper: ast.FunctionDef | ast.AsyncFunctionDef,
+    stationary: list[ast.stmt],
+    comments: list[tokenize.TokenInfo],
+) -> bool:
+    definitions = [node for node in stationary if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)]
+    if source.rewrite_checks.observes_namespace or not all(
+        _stationary_suite_comment(comment, definitions, source) for comment in comments
+    ):
+        return False
+    crossed_names = {node.name for node in definitions}
+    return not any(isinstance(node, ast.Name) and node.id in crossed_names for node in ast.walk(helper)) and not any(
+        _stationary_depends_on_helper(node, helper.name) for node in definitions
+    )
+
+
+def _stationary_suite_comment(
+    comment: tokenize.TokenInfo, definitions: list[ast.FunctionDef | ast.AsyncFunctionDef], source: _Source
+) -> bool:
+    body = comment.string.removeprefix("#").strip()
+    if has_legal_notice(body) or not body or _STEPDOWN_DIRECTIVE.search(body):
+        return False
+    line, column = comment.start
+    for definition in definitions:
+        first = definition.body[0]
+        if (
+            not definition.lineno < line <= _last_line(definition)
+            or not 0 < first.col_offset <= column
+            or not source.lines[line - 1].startswith(" " * first.col_offset)
+        ):
+            continue
+        if line >= first.lineno:
+            return first.lineno > definition.lineno
+        return _stepdown_leading_suite_comment(line, first.lineno, source)
+    return False
+
+
+def _stepdown_leading_suite_comment(line: int, first_statement: int, source: _Source) -> bool:
+    header_end = line - 1
+    while header_end and _blank_or_comment(source.lines[header_end - 1]):
+        header_end -= 1
+    return (
+        header_end > 0
+        and source.lines[header_end - 1].rstrip().endswith(":")
+        and all(_blank_or_comment(text) for text in source.lines[line : first_statement - 1])
+    )
+
+
+def _stationary_depends_on_helper(definition: ast.FunctionDef | ast.AsyncFunctionDef, helper: str) -> bool:
+    body = set(definition.body)
+    return any(
+        isinstance(node, ast.Name) and node.id == helper
+        for child in ast.iter_child_nodes(definition)
+        if child not in body
+        for node in ast.walk(child)
+    )
 
 
 def _blank_or_comment(line: str) -> bool:
