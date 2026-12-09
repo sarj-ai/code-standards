@@ -4924,12 +4924,20 @@
       "outcome": "Shipped SARJ786 at WARNING in 9.270.0; promoted to ERROR (18/19 meets the error bar). The one false finding already converts at a single boundary function."
     },
     {
+      "task": "rule-audit/python/no-all-string-record",
+      "family": "python",
+      "ruleId": "no-all-string-record",
+      "state": "pending",
+      "evidence": "A 2,831-file private corpus yielded 20 warnings. Both readers found an actionable known field domain in all 20 records.",
+      "outcome": "Stage at warning for records with at least five fields whose annotations erase all field domains to strings."
+    },
+    {
       "task": "rule-audit/python/no-formatted-error-return",
       "family": "python",
       "ruleId": "no-formatted-error-return",
-      "state": "pending",
+      "state": "complete",
       "evidence": "Pinned production Python, scripts and tools yielded 25 findings. Both readers verified all 20 findings in the seeded draw after excluding fixed interpolations. The prior draw identified one fixed rendering of declared coverage areas.",
-      "outcome": "Stage SARJ787 at WARNING. A separate promotion follows the warning release. Retain real return contracts with structured reasons and consumer-side formatting."
+      "outcome": "Enforce SARJ787 at ERROR after its warning release. Review record fields and consumer-side formatting during migration."
     },
     {
       "task": "rule-audit/python/no-keyed-accessor-helper",
@@ -4938,30 +4946,52 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/python/prefer-digest-field-type",
+      "family": "python",
+      "ruleId": "prefer-digest-field-type",
+      "state": "pending",
+      "evidence": "A 2,831-file private corpus yielded 56 warnings. Both readers confirmed the domain and encoding on all 20 sampled findings.",
+      "outcome": "Stage at warning for sha, sha1, sha256 and md5 record fields. Preserve the producer width and encoding."
+    },
+    {
+      "task": "rule-audit/python/prefer-email-field-type",
+      "family": "python",
+      "ruleId": "prefer-email-field-type",
+      "state": "pending",
+      "evidence": "A 2,831-file private corpus yielded 42 warnings. The fixed draw scored 19/20 with both readers. The false case echoes rejected user input.",
+      "outcome": "Stage at warning for Pydantic email domains and preserve provider wire text where required."
+    },
+    {
       "task": "rule-audit/python/prefer-package-for-module-family",
       "family": "python",
       "ruleId": "prefer-package-for-module-family",
-      "state": "pending"
+      "state": "pending",
+      "evidence": "Both readers confirmed all eight import-cohesive families and 29 member diagnostics on the full pinned consumer corpus. The project index abstains on four unindexed flat scripts from a ninth prototype family.",
+      "outcome": "Promote to ERROR after the warning release."
     },
     {
       "task": "rule-audit/python/prefer-result-over-caught-builtin-error",
       "family": "python",
       "ruleId": "prefer-result-over-caught-builtin-error",
-      "state": "pending",
+      "state": "complete",
       "evidence": "The pinned production corpus yielded 21 warnings after excluding a sole membership rejection already discharged by its caller. Both readers verified all 20 findings in the final seeded draw. The initial draw found the redundant host membership rejection.",
-      "outcome": "Stage SARJ788 at WARNING. A separate promotion follows the warning release. Retain exception exits required by validation protocols, propagation or rollback."
+      "outcome": "Enforce SARJ788 at ERROR after its warning release. Preserve validation protocols, exceptional propagation and resource unwinding."
     },
     {
       "task": "rule-audit/python/require-entry-point-lifecycle",
       "family": "python",
       "ruleId": "require-entry-point-lifecycle",
-      "state": "pending"
+      "state": "pending",
+      "evidence": "The full pinned consumer corpus yields 116 lifecycle findings. Both readers confirmed all 116, including the refined deterministic sample of 20. A test-only pytest launcher was the sole initial false positive and is exempt after source-resolved qualification.",
+      "outcome": "Promote to ERROR after the warning release."
     },
     {
       "task": "rule-audit/python/no-expired-entry-point",
       "family": "python",
       "ruleId": "no-expired-entry-point",
-      "state": "pending"
+      "state": "pending",
+      "evidence": "There were no natural expiry findings in the pinned corpus. Both readers and the native analyzer agreed on three expired controls and seven clear controls. A cache integration test crosses UTC midnight on unchanged input and verifies that expiry remains protected from baselines.",
+      "outcome": "Promote to ERROR after the warning release."
     },
     {
       "task": "rule-audit/text/no-bare-python-script-launch",

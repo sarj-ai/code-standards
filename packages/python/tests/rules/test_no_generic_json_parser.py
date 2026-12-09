@@ -57,6 +57,50 @@ def test_recursive_alias_and_malformed_source_are_bounded(rule: Rule) -> None:
     assert rule.check(Path("app/parser.py"), "class Parser(:") == []
 
 
+_RECURSIVE_JSON = "type Value = bool | str | list[Value] | dict[str, Value] | None\n"
+
+
+@pytest.mark.parametrize(
+    "decoder",
+    [
+        "record: Value = json.loads(text)\n",
+        "decoder: Callable[[str], Value] = json.loads\n",
+        "decoder: Callable[[str], Value] = partial(json.loads, object_hook=dict)\n",
+        "def decode(text: str) -> dict[str, Value]:\n    return object_value(json.loads(text))\n",
+        "def decode(text: str, *, decoder=json) -> Value:\n    return decoder.loads(text)\n",
+        "def decode(text: str) -> dict[str, Value]:\n    return tomllib.loads(text)\n",
+    ],
+)
+def test_recursive_alias_used_by_a_resolved_decoder(rule: Rule, decoder: str) -> None:
+    imports = "import json\nimport tomllib\nfrom functools import partial\nfrom collections.abc import Callable\n"
+    [finding] = rule.check(Path("app/parser.py"), imports + _RECURSIVE_JSON + decoder)
+    assert (finding.line, finding.code) == (5, "SARJ552")
+    assert "This alias declares an open JSON or TOML value by hand" in finding.message
+
+
+def test_recursive_decoder_alias_can_reach_a_plain_userdict_class(rule: Rule) -> None:
+    [finding] = rule.check(
+        Path("app/parser.py"),
+        "import json\nfrom collections import UserDict\nfrom typing import TypeAlias, Union\n"
+        "Value: TypeAlias = Union[str, Node, None]\nclass Node(UserDict[str, 'Value']): pass\n"
+        "payload: Value = json.loads(text)\n",
+    )
+    assert finding.line == 4
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    [
+        "raw = json.loads(text)\ndef echo(raw: Value) -> Value: return raw\n",
+        "def decode(text: str, json) -> Value: return json.loads(text)\n",
+        "def decode(text: str, *, decoder=custom) -> Value: return decoder.loads(text)\n",
+        "Value = Replacement\npayload: Value = json.loads(text)\n",
+    ],
+)
+def test_decoder_must_own_the_recursive_alias(rule: Rule, suffix: str) -> None:
+    assert rule.check(Path("app/parser.py"), "import json\n" + _RECURSIVE_JSON + suffix) == []
+
+
 _OPTIONAL_RECORD = (
     "from typing import TypedDict\nfrom pydantic import RootModel, TypeAdapter, JsonValue\n"
     "class Fields(TypedDict, total=False):\n    id: JsonValue\n    status: JsonValue\n"

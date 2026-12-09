@@ -41,7 +41,6 @@ _AUTHORED_EXAMPLES = tuple(
 
 _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("no-invalid-pydantic-bypass", "unchecked-mapping-payloads"): Severity.WARNING,
-    ("no-vague-suppression-description", "missing-runtime-reason"): Severity.WARNING,
     ("prefer-match-none-check", "consumed-lookup-binding"): Severity.WARNING,
     ("prefer-match-value-dispatch", "finite-format-partition"): Severity.WARNING,
     ("prefer-nominal-id-types", "established-string-domain"): Severity.WARNING,
@@ -82,7 +81,6 @@ _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("prefer-required-constructor-parameters", "defaulted-choice"): Severity.WARNING,
     ("prefer-required-constructor-parameters", "nullable-constructed-fallback"): Severity.WARNING,
     ("prefer-pydantic-model-assertion", "identity-fields"): Severity.WARNING,
-    ("named-record-at-boundaries", "abstract-declaration-with-fixed-implementation"): Severity.WARNING,
 }
 
 _RENAMED_RULES = {

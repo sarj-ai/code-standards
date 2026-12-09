@@ -26,7 +26,7 @@ def test_retirement_day_is_inclusive() -> None:
     path = Path("backfill.py")
     assert NoExpiredEntryPoint(today=date(2026, 12, 8)).check(path, _SOURCE) == []
     [finding] = NoExpiredEntryPoint(today=date(2026, 12, 9)).check(path, _SOURCE)
-    assert (finding.line, finding.code, finding.severity) == (2, "SARJ721", Severity.WARNING)
+    assert (finding.line, finding.code, finding.severity) == (2, "SARJ721", Severity.ERROR)
     assert "expired after 2026-12-08 UTC" in finding.message
     documentation = NoExpiredEntryPoint.documentation
     assert documentation is not None

@@ -14,15 +14,26 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
+from sarj_python_lint.rules._local_source import unshadowed_import_namespace
+from sarj_python_lint.rules._test_composition import direct_nodes
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
+    from sarj_python_lint.rules._test_composition import Function
 
 
 _PYDANTIC = frozenset({"pydantic", "pydantic.root_model", "pydantic.type_adapter", "pydantic.types"})
 _TYPING = frozenset({"typing", "typing_extensions"})
+_DECODERS = frozenset({"json.load", "json.loads", "tomllib.load", "tomllib.loads"})
+_PARSER_MESSAGE = "Replace this open JSON parser with a named model declaring the consumed fields."
+_ALIAS_MESSAGE = (
+    "This alias declares an open JSON or TOML value by hand. Parse the fields this module reads with a named "
+    "Pydantic model and declare Pydantic as a dependency when needed."
+)
 
 
 @final
@@ -38,7 +49,8 @@ class NoGenericJsonParser(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Reports import-proven TypeAdapter construction and RootModel bases containing JsonValue, Json, Any or object, including module-local explicit type aliases. Inline RootModel validation is checked only for the optional open record described below; ordinary inline JSON plumbing remains unchanged. Tests remain in scope; generated files are excluded.",
-            "A direct stable total=False TypedDict whose nonempty field set is entirely JsonValue, Any or object also leaves every value open. Required, mixed/domain-valued, inherited, decorated and configured records remain allowed, as do ordinary annotations and arbitrary-JSON model fields. Imported aliases and recursive arbitrary unions without a canonical open type are not inferred.",
+            "A direct stable total=False TypedDict whose nonempty field set is entirely JsonValue, Any or object also leaves every value open. Required, mixed/domain-valued, inherited, decorated and configured records remain allowed, as do ordinary annotations and arbitrary-JSON model fields.",
+            "Also reports stable module-local recursive unions used in an import-resolved JSON or TOML decoder's return contract. Direct calls, callable bindings, functools.partial and local loader wrappers with a proven decoder default are recognized. The alias must recurse through a string-keyed mapping. Generic aliases used independently of decoding, imported aliases and unresolved decoder configurations abstain.",
             "Generic schema infrastructure may need a reasoned local suppression. No model or complete request schema is synthesized automatically.",
         ),
         examples={
@@ -62,37 +74,153 @@ class NoGenericJsonParser(Rule):
                 expected_count=0,
                 public=True,
             ),
+            "recursive-decoder-alias": RuleExample(
+                scenario="decoder-record",
+                title="A decoder annotation declares arbitrary JSON without named fields",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "scripts/environment.py": """
+import json
+from collections.abc import Callable
+
+
+type JsonValue = str | list[JsonValue] | dict[str, JsonValue] | None
+decode: Callable[[str], JsonValue] = json.loads
+
+
+def environment_name(source: str) -> str:
+    raw = decode(source)
+    if not isinstance(raw, dict) or not isinstance(name := raw.get("name"), str):
+        raise ValueError("Selected environment requires a name")
+    return name
+"""
+                },
+                focus_path="scripts/environment.py",
+                expected_count=1,
+                public=True,
+            ),
+            "declarative-decoder-record": RuleExample(
+                scenario="decoder-record",
+                title="A named model validates the environment's fields",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "scripts/environment.py": """# /// script
+# dependencies = ["pydantic>=2"]
+# ///
+from pydantic import BaseModel
+
+
+class Environment(BaseModel):
+    name: str
+
+
+def environment_name(source: str) -> str:
+    return Environment.model_validate_json(source).name
+"""
+                },
+                focus_path="scripts/environment.py",
+                expected_count=0,
+                public=True,
+            ),
         },
     )
     description = documentation.summary
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
-        if (
-            context.generated
-            or context.tree is None
-            or not any(name in context.symbol_source for name in ("TypeAdapter", "RootModel"))
-        ):
+        if context.generated or context.tree is None:
             return []
-        imports = context.imports
-        aliases = {
-            statement.name.id: statement.value
-            for statement in context.tree.body
-            if isinstance(statement, ast.TypeAlias)
-        }
-        candidates = _open_parser_nodes(context, imports, aliases)
+        candidates: dict[ast.expr, str] = {}
+        if any(name in context.symbol_source for name in ("TypeAdapter", "RootModel")):
+            aliases = {
+                statement.name.id: statement.value
+                for statement in context.tree.body
+                if isinstance(statement, ast.TypeAlias)
+            }
+            candidates.update(dict.fromkeys(_open_parser_nodes(context, context.imports, aliases), _PARSER_MESSAGE))
+        candidates.update(dict.fromkeys(_recursive_decoder_aliases(context), _ALIAS_MESSAGE))
         return [
             Diagnostic(
                 context.path,
                 node.lineno,
                 node.col_offset + 1,
                 self.code,
-                "Replace this open JSON parser with a named model declaring the consumed fields.",
+                message,
                 severity=Severity.WARNING,
             )
-            for node in candidates
+            for node, message in sorted(candidates.items(), key=lambda item: (item[0].lineno, item[0].col_offset))
             if not context.suppressions.is_suppressed(node.lineno, self.code)
         ]
+
+
+def _recursive_decoder_aliases(context: PythonFileContext) -> Iterator[ast.Name]:
+    if not any(module in context.symbol_source for module in ("json", "tomllib")):
+        return
+    facts = AnnotationOrigins(context)
+    if not context.annotation_semantics.aliases or facts.provenance.wildcard or facts.provenance.dynamic_namespace:
+        return
+    declarations: set[ast.Name] = set()
+    for annotation in _decoded_annotations(facts):
+        if (parsed := context.annotation_semantics.parse(annotation)) is None:
+            continue
+        for node in ast.walk(parsed):
+            if (
+                isinstance(node, ast.Name)
+                and isinstance(binding := facts.binding(node.id, annotation), ast.Name)
+                and facts.recursive_json_alias(node, annotation)
+            ):
+                declarations.add(binding)
+    yield from declarations
+
+
+def _decoded_annotations(facts: AnnotationOrigins) -> Iterator[ast.expr]:
+    for node in facts.context.nodes(ast.AnnAssign):
+        if node.value is not None and _decoder_binding(node.value, facts):
+            yield node.annotation
+    for function in facts.context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
+        if function.returns is not None and any(
+            isinstance(node, ast.Call)
+            and (_decoder_symbol(node.func, facts) or _default_decoder(node, function, facts))
+            for node in direct_nodes(function)
+        ):
+            yield function.returns
+
+
+def _decoder_binding(value: ast.expr, facts: AnnotationOrigins) -> bool:
+    match value:
+        case ast.Call(func=func, args=[decoder, *_]) if facts.qualified(func, value) == "functools.partial":
+            return _decoder_symbol(decoder, facts)
+        case ast.Call(func=func):
+            return _decoder_symbol(func, facts)
+        case _:
+            return _decoder_symbol(value, facts)
+
+
+def _decoder_symbol(node: ast.expr, facts: AnnotationOrigins) -> bool:
+    return _known_decoder(facts.qualified(node, node), facts)
+
+
+def _known_decoder(qualified: str | None, facts: AnnotationOrigins) -> bool:
+    return (
+        qualified is not None
+        and qualified in _DECODERS
+        and unshadowed_import_namespace(
+            facts.context.path, qualified.partition(".")[0], facts=facts.context.session.first_party
+        )
+    )
+
+
+def _default_decoder(call: ast.Call, function: Function, facts: AnnotationOrigins) -> bool:
+    match call.func:
+        case ast.Attribute(value=ast.Name() as receiver, attr="load" | "loads" as method):
+            binding = facts.binding(receiver.id, receiver)
+        case _:
+            return False
+    for parameter, default in zip(function.args.kwonlyargs, function.args.kw_defaults, strict=True):
+        if parameter is binding and default is not None:
+            reference = ast.Attribute(value=default, attr=method, ctx=ast.Load())
+            return _known_decoder(facts.qualified(reference, default), facts)
+    return False
 
 
 def _open_parser_nodes(

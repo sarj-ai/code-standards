@@ -45,7 +45,7 @@ def validate(code: int) -> None:
 )
 def test_runtime_values_reach_failure_results(source: str) -> None:
     (finding,) = NoFormattedErrorReturn().check(Path("app/service.py"), source)
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
     assert finding.fixes == ()
 
 

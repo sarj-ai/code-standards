@@ -12,6 +12,16 @@ if TYPE_CHECKING:
 
 
 _MAX_ALIAS_DEPTH = 32
+_MAPPING_ANNOTATIONS = frozenset(
+    {
+        "typing.Dict",
+        "typing.Mapping",
+        "typing.MutableMapping",
+        "collections.abc.Mapping",
+        "collections.abc.MutableMapping",
+        "collections.UserDict",
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,6 +39,7 @@ class AnnotationOrigins:
             for node in context.nodes(ast.Import, ast.ImportFrom)
         }
         self._import_names = frozenset(name for index in self.imports.values() for name in index.bindings)
+        self._recursive_json_cache: dict[ast.expr, bool] = {}
 
     def alias_value(self, node: ast.Name, at: ast.AST) -> ast.expr | None:
         value = self.context.annotation_semantics.aliases.get(node.id)
@@ -41,6 +52,69 @@ class AnnotationOrigins:
         if isinstance(parent, ast.TypeAlias | ast.AnnAssign) and parent.value is value:
             return value
         return None
+
+    def recursive_json_alias(self, node: ast.Name, at: ast.AST) -> bool:
+        if (value := self.alias_value(node, at)) is None:
+            return False
+        if value not in self._recursive_json_cache:
+            self._recursive_json_cache[value] = self._has_recursive_union(node.id, value)
+        return self._recursive_json_cache[value]
+
+    def _has_recursive_union(self, name: str, value: ast.expr) -> bool:
+        pending = [(value, value)]
+        expanded = {name}
+        union = False
+        recursive = False
+        parse = self.context.annotation_semantics.parse
+        while pending:
+            expression, at = pending.pop()
+            parsed = parse(expression) if isinstance(expression, ast.Constant) else expression
+            if (members := self._union_members(parsed, at)) is not None:
+                union = True
+                pending.extend((member, at) for member in members)
+            elif isinstance(parsed, ast.Name) and parsed.id not in expanded:
+                expanded.add(parsed.id)
+                if (inner := self._alias_member(parsed, at)) is not None:
+                    pending.append((inner, inner))
+            elif isinstance(parsed, ast.Subscript):
+                recursive |= self._self_keyed_mapping(parsed, name, at)
+            if union and recursive:
+                return True
+        return False
+
+    def _union_members(self, node: ast.expr | None, at: ast.expr) -> list[ast.expr] | None:
+        match node:
+            case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+                return [left, right]
+            case ast.Subscript(value=origin, slice=ast.Tuple(elts=members)) if self.qualified(origin, at) in {
+                "typing.Union",
+                "typing_extensions.Union",
+            }:
+                return members
+            case _:
+                return None
+
+    def _alias_member(self, node: ast.Name, at: ast.expr) -> ast.expr | None:
+        if (value := self.alias_value(node, at)) is not None:
+            return value
+        match self.binding(node.id, at):
+            case ast.ClassDef(bases=[ast.Subscript() as base], keywords=[], decorator_list=[], body=[ast.Pass()]):
+                return base
+            case _:
+                return None
+
+    def _self_keyed_mapping(self, node: ast.Subscript, alias: str, at: ast.AST) -> bool:
+        match node.slice:
+            case ast.Tuple(elts=[key, value]):
+                member = self.context.annotation_semantics.parse(value)
+                return (
+                    (self.builtin(node.value, "dict", at) or self.qualified(node.value, at) in _MAPPING_ANNOTATIONS)
+                    and self.builtin(key, "str", at)
+                    and isinstance(member, ast.Name)
+                    and member.id == alias
+                )
+            case _:
+                return False
 
     def resolve_annotation(self, node: ast.expr, *, at: ast.expr | None = None) -> ResolvedAnnotation | None:
         current = node

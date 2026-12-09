@@ -92,7 +92,7 @@ class NoKeyedAccessorHelper(ProjectRule):
     id = "no-keyed-accessor-helper"
     code = "SARJ794"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Declare the record a keyed accessor helper validates field by field.",
         rationale=(
             "Keyed helpers that test an open mapping's value repeat the same parsing at every use. "
@@ -170,7 +170,7 @@ class NoKeyedAccessorHelper(ProjectRule):
                         function.col_offset + 1,
                         self.code,
                         message,
-                        severity=Severity.WARNING,
+                        severity=Severity.ERROR,
                     )
                 )
         return findings

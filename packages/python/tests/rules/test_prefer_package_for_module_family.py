@@ -43,9 +43,7 @@ def test_reports_every_connected_sibling_at_line_one(project: Path) -> None:
     paths = _write_modules(project, _FAMILY)
     findings = analyze([_RULE], paths)
     assert {finding.path for finding in findings} == set(paths)
-    assert all(
-        (finding.line, finding.code, finding.severity) == (1, "SARJ722", Severity.WARNING) for finding in findings
-    )
+    assert all((finding.line, finding.code, finding.severity) == (1, "SARJ722", Severity.ERROR) for finding in findings)
     assert all(all(path.name in finding.message for path in paths) for finding in findings)
     assert all("`order_syncs/`" in finding.message and not finding.fixes for finding in findings)
     documentation = PreferPackageForModuleFamily.documentation
