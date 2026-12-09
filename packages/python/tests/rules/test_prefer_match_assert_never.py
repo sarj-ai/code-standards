@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rules.prefer_match_assert_never import PreferMatchAssertNever
 
 
@@ -739,6 +740,28 @@ def test_warns_when_exhaustiveness_argument_check_is_suppressed(comment: str) ->
     assert len(findings) == 1
     assert findings[0].severity.value == "warning"
     assert findings[0].line == 2
+
+
+@pytest.mark.parametrize(
+    "directive",
+    [
+        "# type: ignore[arg-type]",
+        "# pyright: ignore[reportArgumentType]",
+        "# type: ignore[arg-type]  # Retain for the deployed type checker.",
+    ],
+)
+def test_exhaustive_dispatch_reports_and_preserves_argument_ignore(directive: str) -> None:
+    documentation = PreferMatchAssertNever.documentation
+    assert documentation is not None
+    example = documentation.examples["exhaustiveness-suppression"]
+    source = example.focus_source.replace("# type: ignore[arg-type]", directive)
+    path = Path(example.focus_path)
+    [finding] = _check(source, str(path))
+    assert (finding.code, finding.severity.value) == ("SARJ032", "warning")
+    rule_ids = [PreferMatchAssertNever.id]
+    fixed = fix_source(path, source, rule_ids=rule_ids)
+    assert fixed == source
+    assert fix_source(path, fixed, rule_ids=rule_ids) == fixed
 
 
 @pytest.mark.parametrize(

@@ -110,15 +110,15 @@ class NoUnnecessaryDocstring(ProjectRule):
             "second maintenance surface that agents expand and maintainers must review."
         ),
         remediation=(
-            "Delete the docstring. If author-controlled code is unclear without it, clarify names, types, and structure "
-            "or extract a small named helper. Keep a genuinely hidden invariant as one concise local comment. When "
+            "Delete empty docstrings and name restatements. Review factual docstrings and move hidden invariants to "
+            "concise local comments where appropriate. Clarify author-controlled names, types, and structure. When "
             "external tooling consumes __doc__, use an exact SARJ420 suppression that names the consumer."
         ),
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.SAFE,
         limitations=(
-            "Safe fixes delete standalone module docstrings with no detected consumer, dynamic namespace access or frame/metadata observation. Legal notices, adjacent string expressions, trailing comments and same-line code prevent deletion. A docstring-only module may become empty.",
-            "Function fixes require a second native error-level exact-name-restatement finding on an unescaped private nested synchronous nongenerator function. All references must be direct calls; public callable APIs, classes, behavioral function prose, escapes and metadata consumers remain review-only. Known frame and metadata capabilities, their import aliases and metadata field access prevent fixes.",
+            "Safe fixes delete standalone module docstrings that are empty or repeat the module filename stem as ordered words, with an optional final period. Prose with extra words, multiple sentences, numbers, identifiers or links requires review. Legal notices, adjacent strings, comments on deleted lines, same-line code and metadata observation prevent deletion. A following comment also prevents deletion when it would become a file header.",
+            "Function fixes cover empty or exact name-only docstrings on unescaped private nested synchronous nongenerator functions. Name restatements also require a native error-level redundant-docstring finding. All references must be direct calls. Public callable APIs, classes, behavioral prose, escapes and metadata consumers require review.",
             "Containing callables must also be ordinary synchronous nongenerators with proven inert execution; unknown callouts, properties, overloads, reachable frame-exporting exceptions, and helper references crossing additional function, class, lambda, or comprehension scopes prevent fixes.",
             (
                 "Generated files, doctests, syntax-required function stub bodies, schema classes, framework decorators, explicit "
@@ -165,9 +165,9 @@ class NoUnnecessaryDocstring(ProjectRule):
             ),
             "module-docstring-autofix": RuleExample(
                 scenario="module-docstring-autofix",
-                title="Unconsumed top-of-file prose is deleted",
+                title="A standalone module name restatement can be deleted",
                 outcome=ExampleOutcome.MATCH,
-                files={"app/service.py": '"""Service entry points.\n\nCoordinates requests.\n"""\nVALUE = 1\n'},
+                files={"app/service.py": '"""Service."""\nVALUE = 1\n'},
                 fixed_files={"app/service.py": "VALUE = 1\n"},
                 focus_path="app/service.py",
                 expected_count=1,
@@ -183,7 +183,7 @@ class NoUnnecessaryDocstring(ProjectRule):
                 public=True,
             ),
             "safe-private-autofix-subset": RuleExample(
-                title="Unescaped private helper keeps its behavioral contract",
+                title="An unescaped private helper can drop a name restatement",
                 outcome=ExampleOutcome.MATCH,
                 files={
                     "app/service.py": "def outer(value):\n"

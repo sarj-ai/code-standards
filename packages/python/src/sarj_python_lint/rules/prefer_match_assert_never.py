@@ -87,17 +87,17 @@ class PreferMatchAssertNever(ProjectRule):
             "handle missing variants instead of suppressing assert_never's argument check."
         ),
         category=RuleCategory.CORRECTNESS,
-        autofix=AutofixPolicy.SAFE,
+        autofix=AutofixPolicy.NONE,
         limitations=(
-            "Safe fixes remove only an exact single argument-type ignore from an existing terminal assert_never call after every member of a canonical local StrEnum is already handled by terminating identity branches. Missing members, other suppressions, reasons, aliases, guarded branches and dynamic domains remain manual.",
+            "Argument-type ignores on assert_never require manual review, including when local branches already handle every enum member. Their comments can affect type checking and carry context reviewers need.",
             "The no-op error requires a parameter annotated with a local enum. The defaulting check handles match and if/elif dispatch on names and one-level attributes, including enums resolved through direct first-party imports or one re-export.",
             "The defaulting check requires a direct standard enum base and distinct literal string or integer members. It skips guarded arms, generated files, and dynamic or unresolved enum domains.",
             "The defaulting check skips a local whose only bindings are assignments of a proper enum subset in the immediately preceding match.",
             "Independently warns on import-proven assert_never calls with a trailing blanket or argument-type ignore; module-wide disables are not analyzed.",
         ),
         examples={
-            "safe-exhaustive-ignore-removal": RuleExample(
-                title="Remove an already unnecessary exhaustiveness suppression",
+            "exhaustiveness-suppression": RuleExample(
+                title="An already exhaustive dispatch still reports its argument-type ignore",
                 outcome=ExampleOutcome.MATCH,
                 files={
                     "app/dispatch.py": "from enum import StrEnum\nfrom typing import assert_never\n"
@@ -109,14 +109,6 @@ class PreferMatchAssertNever(ProjectRule):
                 },
                 focus_path="app/dispatch.py",
                 expected_count=1,
-                fixed_files={
-                    "app/dispatch.py": "from enum import StrEnum\nfrom typing import assert_never\n"
-                    "class Status(StrEnum):\n    READY = 'ready'\n    DONE = 'done'\n"
-                    "def label(status: Status) -> str:\n"
-                    "    if status is Status.READY:\n        return 'Ready'\n"
-                    "    if status is Status.DONE:\n        return 'Done'\n"
-                    "    assert_never(status)  \n"
-                },
             ),
             "silent-closed-set-wildcard": RuleExample(
                 title="Closed-set match silently ignores a variant",
