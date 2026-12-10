@@ -66,7 +66,7 @@ _ERROR_FIRST_APPROVALS: Final = frozenset(
         "iac:no-hardcoded-deployment-location",
         "iac:no-unused-module-outputs",
         "text:cloudbuild-contract",
-        "text:concise-shell-prose",
+        "text:no-shell-comments",
         "python:no-interpreter-source-arguments",
         "python:prefer-typed-cli",
         "python:no-blanket-suppression",

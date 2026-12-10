@@ -533,3 +533,24 @@ def test_eslint_config_without_directives_keeps_existing_key_migration(
 
     expected = () if key == expected_key else (retired_suppressions.Rewrite(target, source.replace(key, expected_key)),)
     assert retired_suppressions.plan((target,)) == expected
+
+
+def test_shell_prose_retirement_preserves_live_directives_and_literal_text(tmp_path: Path) -> None:
+    path = tmp_path / "service.BASH"
+    literal = (
+        "printf '%s\\n' '# sarj-noqa: SARJ317 -- String data.'\r\n"
+        "cat <<'HELP'\r\n"
+        "# sarj-noqa: SARJ317 -- Heredoc data.\r\n"
+        "HELP\r\n"
+    )
+    source = (
+        "# SARJ-noqa: sarj317 -- Remove this old exception.\r\n"
+        "echo café # sarj-noqa: SARJ317, SARJ304 -- Keep the current exception.\r\n" + literal
+    )
+    path.write_text(source, encoding="utf-8", newline="")
+
+    findings = list(doctor.check_retired_rules(tmp_path, (path,)))
+    assert [finding.where for finding in findings] == ["service.BASH: SARJ317 x2"]
+    expected = "echo café # sarj-noqa: SARJ304 -- Keep the current exception.\r\n" + literal
+    assert retired_suppressions.plan((path,)) == (retired_suppressions.Rewrite(path, expected),)
+    assert doctor.retired_rule_counts(path, expected) == {}

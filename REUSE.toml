@@ -220,7 +220,7 @@ SPDX-FileCopyrightText = ["2026 sarj-ai"]
 SPDX-License-Identifier = "MIT"
 
 [[annotations]]
-path = "packages/standards/tests/text_rules/test_concise_shell_prose.py"
+path = "packages/standards/tests/text_rules/test_no_shell_comments.py"
 precedence = "override"
 SPDX-FileCopyrightText = ["2026 sarj-ai"]
 SPDX-License-Identifier = "MIT"

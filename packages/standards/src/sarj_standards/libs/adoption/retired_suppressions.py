@@ -10,6 +10,13 @@ import tokenize
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, Final, Literal, assert_never
 
+from sarj_standards.libs.linting.shell_ast import (
+    SHELL_SCRIPT_SUFFIXES,
+    ShellParseError,
+    ShellSyntaxError,
+    parse_shell,
+    shell_comments,
+)
 from sarj_standards.libs.repository import ledger
 
 from .configs import LEGACY_ESLINT_SUPPRESSIONS, OXLINT_SUPPRESSIONS, TYPESCRIPT_SOURCE_SUFFIXES
@@ -19,13 +26,14 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
 
 
-_CODE_SOURCE_SUFFIXES: Final = frozenset({".hcl", ".py", ".pyi", ".tf", ".tfvars"})
+_CODE_SOURCE_SUFFIXES: Final = frozenset({".hcl", ".py", ".pyi", ".tf", ".tfvars", *SHELL_SCRIPT_SUFFIXES})
 _SOURCE_SUFFIXES: Final = frozenset({*TYPESCRIPT_SOURCE_SUFFIXES, *_CODE_SOURCE_SUFFIXES})
 _LINT_DIRECTIVE: Final = re.compile(
     r"(?P<intro>(?://|/\*)\s*(?:eslint|oxlint)-(?:disable(?:-next-line|-line)?|enable)\s+)"
     r"(?P<body>.*?)(?P<close>\s*\*/)?$"
 )
 _CODE_DIRECTIVE: Final = re.compile(r"(?P<intro>(?:#|//)\s*sarj-noqa:\s*)(?P<body>.*?)$")
+_SHELL_CODE_DIRECTIVE: Final = re.compile(_CODE_DIRECTIVE.pattern, re.IGNORECASE)
 _REASON: Final = re.compile(r"(?P<rules>.*?)(?P<reason>\s+(?:--|[–—])\s+.*)?$")
 _LINT_SEGMENT = r"[A-Za-z0-9][A-Za-z0-9_-]*"
 _LINT_RULE_ID: Final = re.compile(rf"^(?:{_LINT_SEGMENT}|@?{_LINT_SEGMENT}(?:/{_LINT_SEGMENT})+)$")
@@ -138,11 +146,27 @@ def plan(files: Iterable[Path]) -> tuple[Rewrite, ...]:
         elif path.name == _RATCHET_SUPPRESSIONS:
             migrated = _rewrite_ratchet_suppressions(original, codes)
         else:
-            targets = code_targets if path.suffix.lower() in _CODE_SOURCE_SUFFIXES else lint_targets
-            migrated = _rewrite_lint_config_keys(path, rewrite_directives(path, original, targets), lint)
+            migrated = _rewrite_source_references(
+                path, original, lint=lint, lint_targets=lint_targets, code_targets=code_targets
+            )
         if migrated != original:
             rewrites.append(Rewrite(path, migrated))
     return tuple(rewrites)
+
+
+def _rewrite_source_references(
+    path: Path,
+    text: str,
+    *,
+    lint: dict[str, str | None],
+    lint_targets: Mapping[str, tuple[str, ...]],
+    code_targets: Mapping[str, tuple[str, ...]],
+) -> str:
+    suffix = path.suffix.lower()
+    if suffix in SHELL_SCRIPT_SUFFIXES and not _has_shell_retired_code(text, code_targets):
+        return text
+    targets = code_targets if suffix in _CODE_SOURCE_SUFFIXES else lint_targets
+    return _rewrite_lint_config_keys(path, rewrite_directives(path, text, targets), lint)
 
 
 def retired_lint_targets() -> dict[str, tuple[str, ...]]:
@@ -162,11 +186,24 @@ def reference_counts(path: Path, text: str, *, retired: tuple[ledger.Retired, ..
     if "sarj-doctor-ignore-retired-rules" in text:
         return {}
     retired = ledger.load().retired if retired is None else retired
-    if not any(entry.id in text for entry in retired):
+    shell = path.suffix.lower() in SHELL_SCRIPT_SUFFIXES
+    searchable = text.upper() if shell else text
+    if not any(entry.id in searchable for entry in retired):
         return {}
-    entries = {entry.id: entry for entry in retired}
-    counts: dict[str, int] = {}
     spans = _comment_spans(path, text)
+    counts = _comment_reference_counts(path, text, spans, retired)
+    if not shell:
+        for line in _mask_spans(text, spans).splitlines():
+            if _looks_like_ambiguous_reference(line):
+                _add_pattern_hits(counts, retired, line)
+    return counts
+
+
+def _comment_reference_counts(
+    path: Path, text: str, spans: tuple[_CommentSpan, ...], retired: tuple[ledger.Retired, ...]
+) -> dict[str, int]:
+    entries = {entry.id for entry in retired}
+    counts: dict[str, int] = {}
     for span in spans:
         comment = text[span.start : span.end]
         directive = _classify_directive(path, comment)
@@ -181,12 +218,12 @@ def reference_counts(path: Path, text: str, *, retired: tuple[ledger.Retired, ..
                 pass
             case _:
                 assert_never(directive)
-
-    for line in _mask_spans(text, spans).splitlines():
-        if not _looks_like_ambiguous_reference(line):
-            continue
-        _add_pattern_hits(counts, retired, line)
     return counts
+
+
+def _has_shell_retired_code(text: str, codes: Iterable[str]) -> bool:
+    uppercase = text.upper()
+    return any(code in uppercase for code in codes)
 
 
 def _add_pattern_hits(counts: dict[str, int], retired: tuple[ledger.Retired, ...], text: str) -> None:
@@ -331,7 +368,7 @@ def _suppression_count(value: object) -> int | None:
 
 
 def rewrite_directives(path: Path, text: str, targets: Mapping[str, tuple[str, ...]]) -> str:
-    if "sarj-noqa:" not in text and "eslint-" not in text and "oxlint-" not in text:
+    if "sarj-noqa:" not in text.lower() and "eslint-" not in text and "oxlint-" not in text:
         return text
     rewritten = text
     for span in reversed(_comment_spans(path, text)):
@@ -544,8 +581,10 @@ def _is_jsx_comment_wrapper(path: Path, text: str, span: _CommentSpan, comment: 
 
 
 def _classify_directive(path: Path, comment: str) -> _Directive:
-    code = path.suffix.lower() in _CODE_SOURCE_SUFFIXES
-    pattern = _CODE_DIRECTIVE if code else _LINT_DIRECTIVE
+    suffix = path.suffix.lower()
+    code = suffix in _CODE_SOURCE_SUFFIXES
+    shell = suffix in SHELL_SCRIPT_SUFFIXES
+    pattern = _SHELL_CODE_DIRECTIVE if shell else _CODE_DIRECTIVE if code else _LINT_DIRECTIVE
     markers = ("sarj-noqa",) if code else ("eslint-", "oxlint-")
     valid = _SARJ_CODE.fullmatch if code else _LINT_RULE_ID.fullmatch
     match = pattern.fullmatch(comment)
@@ -555,7 +594,8 @@ def _classify_directive(path: Path, comment: str) -> _Directive:
     reason_match = _REASON.fullmatch(match.group("body"))
     if reason_match is None:
         return _AmbiguousDirective()
-    tokens = _comma_delimited_tokens(reason_match.group("rules"), valid)
+    rules = reason_match.group("rules")
+    tokens = _comma_delimited_tokens(rules.upper() if shell else rules, valid)
     if tokens is None:
         return _AmbiguousDirective()
     return _ValidDirective(tokens, match, reason_match.group("reason") or "")
@@ -574,7 +614,25 @@ def _comment_spans(path: Path, text: str) -> tuple[_CommentSpan, ...]:
         return _python_comment_spans(text)
     if suffix in {".hcl", ".tf", ".tfvars"}:
         return _hcl_comment_spans(text)
+    if suffix in SHELL_SCRIPT_SUFFIXES:
+        return _shell_comment_spans(text)
     return _javascript_comment_spans(text)
+
+
+def _shell_comment_spans(text: str) -> tuple[_CommentSpan, ...]:
+    try:
+        tree = parse_shell(text)
+    except ShellParseError, ShellSyntaxError:
+        return ()
+    offsets = _line_offsets(text)
+    lines = text.split("\n")
+    spans: list[_CommentSpan] = []
+    for comment in shell_comments(tree):
+        index = comment.position.line - 1
+        physical_line = lines[index].removesuffix("\r")
+        before_hash = physical_line.encode()[: comment.position.column - 1].decode()
+        spans.append(_CommentSpan(offsets[index] + len(before_hash), offsets[index] + len(physical_line)))
+    return tuple(sorted(spans, key=lambda span: span.start))
 
 
 def _hcl_comment_spans(text: str) -> tuple[_CommentSpan, ...]:

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "629ff59524fa493c61aa83fd01a5a79190a8df01c4d1525308cd7db430b18fbb",
-  "cliSha256": "0a664a4b06ce2745fc10a55f39905df468ef8ad60298df5083056b2062e0bb7e",
+  "catalogSha256": "e003435de62c401986181ac6416fbfd5e54a99cae3680f76eba9b5ed422fd871",
+  "cliSha256": "7a5c42b50b161aa3cee47dc09cc6daf12f50a901e8bc0c2d95aae0f8fab73166",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -33956,71 +33956,6 @@
       ],
       "optionsSchemaSource": null
     },
-    "text:concise-shell-prose": {
-      "examples": [
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app.sh",
-              "source": "cat > settings.ini << 'DATA'\n[service]\nname = 'worker'\nmode = 'safe'\nregion = 'west'\nDATA\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app.sh",
-          "id": "configuration-data",
-          "outcome": "accept",
-          "scenarioId": "help",
-          "title": "Configuration heredocs are data"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app.sh",
-              "source": "if [[ ${1:-} == --help ]]; then\n  cat << 'DOC'\nUsage: app\nConfigure the account.\nPrepare the workspace.\nRead the deployment runbook.\nDOC\nfi\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app.sh",
-          "id": "help-runbook",
-          "outcome": "reject",
-          "scenarioId": "help",
-          "title": "A help branch is not a runbook"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app.sh",
-              "source": "# First explanation.\n# More explanation.\n# Yet more explanation.\nrun\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app.sh",
-          "id": "long-comments",
-          "outcome": "reject",
-          "scenarioId": "comments",
-          "title": "An ordinary comment wall is rejected"
-        },
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app.sh",
-              "source": "# The remote token expires before this lock can be retried.\nrun\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app.sh",
-          "id": "short-constraint",
-          "outcome": "accept",
-          "scenarioId": "comments",
-          "title": "A concise hidden constraint remains local"
-        }
-      ],
-      "optionsSchemaSource": null
-    },
     "text:config-comment-wall": {
       "examples": [
         {
@@ -34513,6 +34448,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Only unrelated generated files are collapsed"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:no-shell-comments": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app.sh",
+              "source": "# Prepare credentials before contacting the service.\n# This uses the deployment account.\nrun\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app.sh",
+          "id": "shell-comment-block",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A shell comment block carries setup intent"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app.sh",
+              "source": "#!/usr/bin/env bash\n# SPDX-License-Identifier: MIT\nprepare_deployment_credentials\nprintf '%s\\n' 'Usage: app # uses the deployment account'\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app.sh",
+          "id": "shell-function-and-help",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A function name and help output carry the intent"
         }
       ],
       "optionsSchemaSource": null

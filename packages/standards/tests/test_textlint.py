@@ -1621,7 +1621,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "baseline-gate-regeneration-command",
         "commented-out-config",
         "cloudbuild-contract",
-        "concise-shell-prose",
+        "no-shell-comments",
         "config-comment-wall",
         "declarative-deployment-boundary",
         "ephemeral-execution-artifact",
@@ -1768,7 +1768,7 @@ def test_ignores_unsupported_commented_config_dialects(tmp_path: Path, filename:
     path = tmp_path / filename
     path.write_text("# timeout = 30\n# retries = 2\ntimeout = 10\n")
 
-    assert _codes(path) == []
+    assert [code for code in _codes(path) if code != "SARJ325"] == []
 
 
 @pytest.mark.parametrize(
@@ -2070,7 +2070,7 @@ def test_config_wall_ignores_narrated_shell_phases(tmp_path: Path) -> None:
         "# Install system packages\napt-get install curl\n"
     )
 
-    assert _codes(path) == []
+    assert [code for code in _codes(path) if code != "SARJ325"] == []
 
 
 @pytest.mark.parametrize("separator", ["\n", "---\n"], ids=["blank-line", "yaml-document"])
