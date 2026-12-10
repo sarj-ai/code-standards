@@ -4,14 +4,16 @@ import type { RuleDocumentation } from "../documentation.js";
 
 export const REQUIRE_CAMELCASE_PROPERTIES_DOCUMENTATION = {
   defaultLevel: "error",
-  summary: "Require unquoted lower snake_case TypeScript properties and dot access to use camelCase.",
-  rationale: "Unquoted snake_case property syntax makes external wire naming indistinguishable from application-domain naming and lets inconsistent contracts spread through typed code.",
-  remediation: "Rename application properties to camelCase. At an external wire boundary, make the exception explicit with a quoted key and bracket access.",
+  summary: "Require camelCase properties and member access outside recognizable external contracts.",
+  rationale: "Keep application naming consistent while preserving the exact spelling that a wire format or third-party API requires.",
+  remediation: "Rename application properties to camelCase. Use a declared contract type at a wire boundary. When the rule cannot see the contract, use an exact `eslint-disable-next-line @sarj/require-camelcase-properties -- reason` suppression at the boundary.",
   category: "style",
   autofix: "safe",
+  requiresTypeInformation: false,
   limitations: [
-    "Quoted string keys and bracket access are treated as explicit external-wire boundaries.",
-    "Computed, numeric, symbol, private, generated, and PascalCase property names are excluded. External-library ownership is not inferred: preserve its spelling using quoted keys and bracket access, or an exact local suppression.",
+    "The rule recognizes generated-path imports and package-shaped type imports on annotations, assertions, and satisfies expressions. It also recognizes directly returned literals with explicit contract types. The rule uses only the current file and leaves inferred return types and unresolved module aliases for local suppression.",
+    "Other recognized boundaries include React DayPicker class maps, object arguments to native URLSearchParams, and literal JSON payloads in native fetch request bodies.",
+    "The rule checks lower snake_case identifier keys and dot access. It skips computed, numeric, symbol, private, and PascalCase property names, along with generated files and bundles bearing the Oxlint upstream generator banner.",
     "Automatic renaming is limited to an unused private interface or object type alias without heritage, exports, collisions, polymorphic this, computed/indexed keys, merged declarations, or eval. Runtime objects, referenced types and protocol boundaries remain manual.",
   ],
   examples: [
@@ -26,12 +28,23 @@ export const REQUIRE_CAMELCASE_PROPERTIES_DOCUMENTATION = {
     },
     {
       id: "snake-case-application-shape",
-      title: "Do not use unquoted wire casing as application property syntax",
+      title: "Use application casing on an application return type",
       outcome: "match",
       files: [{ path: "src/calls-date-range.ts", source: "export function range(): { date_from: string; date_to: string } { return { dateFrom: '', dateTo: '' }; }" }],
       focusPath: "src/calls-date-range.ts",
       expectedCount: 2,
       public: true,
+    },
+    {
+      id: "typed-wire-boundary",
+      title: "Preserve an imported wire type's field spelling",
+      outcome: "no-match",
+      files: [
+        { path: "src/generated/contracts.ts", source: "export interface Account { user_id: string }" },
+        { path: "src/adapter.ts", source: "import type { Account } from './generated/contracts.js';\nexport function toUser(account: Account) { return { userId: account.user_id }; }" },
+      ],
+      focusPath: "src/adapter.ts",
+      expectedCount: 0,
     },
     {
       id: "safe-autofix",
