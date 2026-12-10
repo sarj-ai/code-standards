@@ -81,6 +81,7 @@ def _type_parameter_reference(node: ast.AST, context: PythonFileContext) -> bool
 _COMMENT_CODES = frozenset({"SARJ016", "SARJ089"})
 _JWT_POSITIONAL_PREFIX_ARGUMENTS = 3
 _STREAM_MIN_BODY_LENGTH = 3
+_GUARD_LINE_LENGTH = 100
 _CONSTANT_TRUE_DEPTH_LIMIT = 32
 _INERT_DEFAULT_NODE_LIMIT: Final = 128
 _MAX_FIX_PASSES: Final = 256
@@ -561,6 +562,44 @@ def _none_guard_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
             case _:
                 pass
     return _walrus_fix(source, diagnostic)
+
+
+def _guard_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
+    for kept, joined in _statement_pairs(source.context):
+        match kept, joined:
+            case ast.If(test=first), ast.If(test=second, body=body) if _at(joined, diagnostic):
+                pass
+            case _:
+                continue
+        match body:
+            case [ast.Return(value=ast.Constant(value=bool()))]:
+                return []
+            case _:
+                pass
+        header = source.lines[kept.lineno - 1].rstrip("\r\n")
+        condition = " or ".join(_guard_operand(source, test) for test in (first, second))
+        if (
+            any(
+                isinstance(test, ast.NamedExpr | ast.IfExp | ast.Lambda | ast.Yield | ast.YieldFrom)
+                for test in (first, second)
+            )
+            or not kept.lineno == first.lineno == first.end_lineno
+            or second.lineno != second.end_lineno
+            or len(header) - len(source.segment(first)) + len(condition) > _GUARD_LINE_LENGTH
+            or (statement_span := source.full_statement(joined)) is None
+        ):
+            return []
+        return [source.replace(first, condition), TextEdit(*statement_span, "")]
+    return []
+
+
+def _guard_operand(source: _Source, test: ast.expr) -> str:
+    text = source.segment(test)
+    match test:
+        case ast.BoolOp(op=ast.And()):
+            return f"({text})"
+        case _:
+            return text
 
 
 def _stream_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
@@ -1596,6 +1635,7 @@ _BUILDERS: Final[dict[str, Callable[[_Source, Diagnostic], list[TextEdit]]]] = {
     "SARJ531": _alias_fix,
     "SARJ567": _native_fix,
     "SARJ592": _native_fix,
+    "SARJ615": _guard_fix,
     "SARJ607": _native_fix,
     "SARJ530": _native_fix,
     "SARJ645": _native_fix,
