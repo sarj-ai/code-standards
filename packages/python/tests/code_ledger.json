@@ -471,5 +471,6 @@
   "SARJ710": "no-singleton-store-call-in-loop",
   "SARJ701": "prefer-email-field-type",
   "SARJ702": "prefer-digest-field-type",
-  "SARJ703": "no-all-string-record"
+  "SARJ703": "no-all-string-record",
+  "SARJ795": "no-duplicate-enum-subset"
 }

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from weakref import WeakKeyDictionary
 
-from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics
+from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, module_rebindings
 from sarj_python_lint.rules._ast_index import nodes
 from sarj_python_lint.rules._ast_names import (
     expression_root as _subscripted_attribute_root,
@@ -72,10 +72,30 @@ def _module_statement_bindings(tree: ast.Module) -> frozenset[str]:
     return names
 
 
+def _implicit_alias(tree: ast.Module, name: str) -> ast.expr | None:
+    if name in module_rebindings(tree):
+        return None
+    for statement in tree.body:
+        match statement:
+            case ast.Assign(
+                targets=[ast.Name(id=bound)], value=ast.Subscript() | ast.BinOp(op=ast.BitOr()) as value
+            ) if bound == name:
+                return value
+            case _:
+                pass
+    return None
+
+
 @dataclass(frozen=True)
 class DeclaredClass:
     unit: SourceUnit
     declaration: ast.ClassDef
+
+
+@dataclass(frozen=True)
+class DeclaredAnnotation:
+    unit: SourceUnit
+    expression: ast.expr
 
 
 def _class_metadata_annotation(annotation: ast.expr, semantics: AnnotationSemantics) -> bool:
@@ -135,6 +155,16 @@ class DeclaredContracts:
             return None
         declaration = self._stable_declaration(source, summary.symbol.name)
         return DeclaredClass(source, declaration) if declaration is not None else None
+
+    def alias_value(self, expression: ast.expr, unit: SourceUnit | None = None) -> DeclaredAnnotation | None:
+        owner = unit or self.unit
+        symbol = self.project.resolve(owner, expression) if owner is not None else None
+        provider = self.project.source_unit(symbol.module) if symbol is not None else None
+        if owner is None or symbol is None or provider is None or provider.tree is None:
+            return None
+        value = self.semantics_for(provider).aliases.get(symbol.name) or _implicit_alias(provider.tree, symbol.name)
+        allowed = provider.path == owner.path or self._lookup_allowed(expression, owner, None)
+        return DeclaredAnnotation(provider, value) if value is not None and allowed else None
 
     def _lookup_allowed(self, expression: ast.expr, owner: SourceUnit, at: ast.AST | None) -> bool:
         root = expression

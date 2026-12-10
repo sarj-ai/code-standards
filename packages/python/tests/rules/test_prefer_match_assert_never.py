@@ -1,4 +1,5 @@
 from pathlib import Path
+from textwrap import indent
 from typing import TYPE_CHECKING
 
 import pytest
@@ -813,3 +814,166 @@ assert_never(value)  # type: ignore[reportArgumentType]
     findings = _check(source)
 
     assert [finding.severity.value for finding in findings] == ["error", "warning"]
+
+
+_UNION_PREAMBLE = """
+from typing import Annotated, assert_never
+
+from pydantic import BaseModel, Field
+
+class Created(BaseModel):
+    kind: str = "created"
+
+class Deleted(BaseModel):
+    kind: str = "deleted"
+
+class Renamed(BaseModel):
+    kind: str = "renamed"
+
+class Event(BaseModel): ...
+
+type Change = Created | Deleted | Renamed
+"""
+
+_UNION_DISPATCH = """
+    match {subject}:
+        case Created(kind=kind):
+            return kind
+        case Deleted() as deleted:
+            return deleted.kind
+        case _:
+            {fallthrough}
+"""
+
+
+def _union_source(signature: str, subject: str = "change", fallthrough: str = "return 'other'") -> str:
+    dispatch = _UNION_DISPATCH.format(subject=subject, fallthrough=fallthrough)
+    return f"{_UNION_PREAMBLE}\n{signature}{indent(dispatch, '    ' if '    def ' in signature else '')}"
+
+
+@pytest.mark.parametrize(
+    ("signature", "subject"),
+    [
+        ("def label(change: Change):", "change"),
+        ("def label(change: Created | Deleted | Renamed | None):", "change"),
+        ("def label(change: Annotated[Change, Field(discriminator='kind')]):", "change"),
+        ("class Record(BaseModel):\n    change: Change\n\ndef label(record: Record):", "record.change"),
+        ("class Record(BaseModel):\n    change: Change\n\n    def label(self):", "self.change"),
+    ],
+    ids=["parameter", "optional", "annotated", "parameter-field", "self-field"],
+)
+def test_flags_defaulting_class_union_match(signature: str, subject: str) -> None:
+    [finding] = _check(_union_source(signature, subject))
+
+    assert finding.severity.value == "error"
+    assert finding.message == "Union dispatch routes `Renamed` through the catch-all. Add an explicit arm for it."
+    assert "case _:" in _union_source(signature, subject).splitlines()[finding.line - 1]
+
+
+def test_lists_four_missing_union_members() -> None:
+    members = "".join(f"class Extra{index}(BaseModel): ...\n" for index in range(5))
+    source = _union_source(f"{members}\ndef label(change: Change | Extra0 | Extra1 | Extra2 | Extra3 | Extra4):")
+
+    [finding] = _check(source)
+
+    assert "`Extra0`, `Extra1`, `Extra2`, `Extra3` and 2 more through the catch-all. Group them" in finding.message
+
+
+@pytest.mark.parametrize("alias", ["type Change = Annotated[{union}, Field(discriminator='kind')]", "Change = {union}"])
+def test_class_union_alias_imported_from_another_module(tmp_path: Path, alias: str) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "dispatch"\nversion = "1.0.0"\n', encoding="utf-8")
+    changes = _UNION_PREAMBLE.replace("type Change = Created | Deleted | Renamed", "")
+    (tmp_path / "changes.py").write_text(changes, encoding="utf-8")
+    declaration = alias.format(union="Created | Deleted | Renamed")
+    (tmp_path / "aliases.py").write_text(
+        f"from typing import Annotated\nfrom pydantic import Field\nfrom changes import Created, Deleted, Renamed\n{declaration}\n",
+        encoding="utf-8",
+    )
+    source = "from aliases import Change\nfrom changes import Created, Deleted\n\ndef label(change: Change):"
+    source += _UNION_DISPATCH.format(subject="change", fallthrough="return 'other'")
+    path = tmp_path / "dispatch.py"
+    path.write_text(source, encoding="utf-8")
+
+    [finding] = analyze([PreferMatchAssertNever.id], [path], jobs=1)
+
+    assert finding.line == 10
+    assert "`Renamed`" in finding.message
+
+    (tmp_path / "aliases.py").write_text(
+        "from changes import Created\nChange = Created\nChange = str\n", encoding="utf-8"
+    )
+
+    assert analyze([PreferMatchAssertNever.id], [path], jobs=1) == []
+
+
+@pytest.mark.parametrize(
+    ("signature", "fallthrough"),
+    [
+        ("def label(change: Change):", "raise ValueError(change)"),
+        ("def label(change: Change):", "assert_never(change)"),
+        ("def label(change: Created | Deleted):", "return 'other'"),
+        ("def label(change: Change | str):", "return 'other'"),
+        ("def label(change: Change | Unknown):", "return 'other'"),
+        ("def label(change: Change | list[Event]):", "return 'other'"),
+        ("def label(change: Deleted | Renamed | Event):", "return 'other'"),
+        ("def label(change: Change):\n    change = refine(change)", "return 'other'"),
+        ("def label(change: Change):\n    if isinstance(change, Renamed): return ''", "return 'other'"),
+        ("def label(change):", "return 'other'"),
+        ("class Record(BaseModel):\n    def label(self):", "return 'other'"),
+    ],
+    ids=[
+        "raises",
+        "assert-never",
+        "exhaustive",
+        "builtin-member",
+        "unresolved-member",
+        "parameterised-member",
+        "pattern-outside-union",
+        "rebound",
+        "narrowed",
+        "unannotated",
+        "undeclared-field",
+    ],
+)
+def test_allows_unproven_or_rejecting_class_union_match(signature: str, fallthrough: str) -> None:
+    subject = "self.change" if "self" in signature else "change"
+
+    assert _check(_union_source(signature, subject, fallthrough)) == []
+
+
+@pytest.mark.parametrize(
+    "arms",
+    [
+        "case Created():\n            return 'created'",
+        "case Created() | Deleted() if ready():\n            return 'known'",
+        "case Created() | Deleted() | 'text':\n            return 'known'",
+    ],
+    ids=["single-class", "guarded", "value-pattern"],
+)
+def test_allows_class_union_match_outside_the_proven_shape(arms: str) -> None:
+    source = f"""{_UNION_PREAMBLE}
+def label(change: Change):
+    match change:
+        {arms}
+        case _:
+            return 'other'
+"""
+
+    assert _check(source) == []
+
+
+def test_base_class_arm_covers_derived_union_members() -> None:
+    source = f"""{_UNION_PREAMBLE}
+class Moved(Renamed): ...
+
+def label(change: Change | Moved):
+    match change:
+        case Created() | Deleted():
+            return 'known'
+        case Renamed():
+            return 'renamed'
+        case _:
+            return 'other'
+"""
+
+    assert _check(source) == []

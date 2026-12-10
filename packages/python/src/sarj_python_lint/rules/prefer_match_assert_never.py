@@ -18,9 +18,10 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._declared_contracts import DeclaredContracts, written_attribute_roots
-from sarj_python_lint.rules._enum_declarations import class_enum_members, stdlib_enum_base
+from sarj_python_lint.rules._declared_contracts import DeclaredAnnotation, DeclaredContracts
+from sarj_python_lint.rules._enum_declarations import class_enum_members, closed_enum_class, stdlib_enum_base
 from sarj_python_lint.rules._finite_literal_dispatch import rejecting_body
+from sarj_python_lint.rules._project_index import SymbolRef
 from sarj_python_lint.rules._suite_flow import previous_statements
 from sarj_python_lint.rules._suppression_comments import scan_comments_or_none
 
@@ -34,6 +35,8 @@ if TYPE_CHECKING:
 
 
 _MIN_ARMS = 2
+_MAX_ALIAS_DEPTH = 8
+_MAX_LISTED_MEMBERS = 4
 
 _ENUM_BASES = frozenset({"Enum", "StrEnum", "IntEnum", "ReprEnum"})
 _ARGUMENT_IGNORE = re.compile(r"^(?:type|pyright):\s*ignore\b(?:\[([^\]]*)\])?")
@@ -75,13 +78,14 @@ class PreferMatchAssertNever(ProjectRule):
     id: str = "prefer-match-assert-never"
     code: str = "SARJ032"
     documentation = RuleDocumentation(
-        summary="Typed enum dispatch must not silently ignore unhandled members.",
+        summary="Typed enum and class-union dispatch must not silently ignore unhandled members.",
         rationale=(
-            "A wildcard or else branch can hide missing enum members and let newly added members inherit default behavior. "
+            "A wildcard or else branch can hide missing enum members or union variants and let newly added ones inherit "
+            "default behavior. "
             "Suppressing the argument-type error at assert_never also disables its static exhaustiveness guarantee."
         ),
         remediation=(
-            "Handle enum members explicitly and group those that share a default. "
+            "Handle enum members and union variant classes explicitly and group those that share a default. "
             "For an exhausted type, bind the catch-all value and pass it to `typing.assert_never`; "
             "raise an explicit exception when static exhaustiveness is unavailable. Narrow the accepted type or "
             "handle missing variants instead of suppressing assert_never's argument check."
@@ -93,6 +97,8 @@ class PreferMatchAssertNever(ProjectRule):
             "The no-op error requires a parameter annotated with a local enum. The defaulting check handles match and if/elif dispatch on names and one-level attributes, including enums resolved through direct first-party imports or one re-export.",
             "The defaulting check requires a direct standard enum base and distinct literal string or integer members. It skips guarded arms, generated files, and dynamic or unresolved enum domains.",
             "The defaulting check skips a local whose only bindings are assignments of a proper enum subset in the immediately preceding match.",
+            "The class-union defaulting check requires an unguarded match whose arms are only class patterns or `case None`, ending in a catch-all, on a parameter that is never rebound or on a one-level attribute of `self` or of an annotated parameter. The declared annotation must resolve through unions, Optional, Annotated, and single-binding module aliases, including first-party imported ones, to first-party class declarations only.",
+            "The class-union defaulting check skips unresolved, third-party, builtin, or parameterised union members, pattern classes outside the union, dispatch naming fewer than two members, variants whose base class has an arm, dispatch nested in a match on the same subject, and variants named by an earlier isinstance check on the subject in the same function.",
             "Independently warns on import-proven assert_never calls with a trailing blanket or argument-type ignore; module-wide disables are not analyzed.",
         ),
         examples={
@@ -142,6 +148,28 @@ class PreferMatchAssertNever(ProjectRule):
                 expected_count=0,
                 public=True,
             ),
+            "defaulting-union-wildcard": RuleExample(
+                scenario="explicit-union-default",
+                title="A class-union wildcard classifies every unnamed variant",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "suite_result.py": 'from typing import Annotated, Literal\n\nfrom pydantic import BaseModel, Field\n\nclass LegacyFailure(BaseModel, frozen=True):\n    kind: Literal["legacy"] = "legacy"\n    phase: str\n\nclass DispatchFailure(BaseModel, frozen=True):\n    kind: Literal["dispatch"] = "dispatch"\n\nclass TimeoutFailure(BaseModel, frozen=True):\n    kind: Literal["timeout"] = "timeout"\n\nclass VerificationFailure(BaseModel, frozen=True):\n    kind: Literal["verification"] = "verification"\n\ntype FailureCause = Annotated[\n    LegacyFailure | DispatchFailure | TimeoutFailure | VerificationFailure, Field(discriminator="kind")\n]\n\nclass SuiteFailure(BaseModel, frozen=True):\n    cause: FailureCause\n\n    @property\n    def failure_phase(self) -> str:\n        match self.cause:\n            case LegacyFailure(phase=phase):\n                return phase\n            case DispatchFailure():\n                return "dispatch"\n            case TimeoutFailure():\n                return "timeout"\n            case _:\n                return "verification"\n'
+                },
+                focus_path="suite_result.py",
+                expected_count=1,
+                public=True,
+            ),
+            "explicit-union-default": RuleExample(
+                scenario="explicit-union-default",
+                title="Name every union variant and reject the rest",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "suite_result.py": 'from typing import Annotated, Literal, assert_never\n\nfrom pydantic import BaseModel, Field\n\nclass LegacyFailure(BaseModel, frozen=True):\n    kind: Literal["legacy"] = "legacy"\n    phase: str\n\nclass DispatchFailure(BaseModel, frozen=True):\n    kind: Literal["dispatch"] = "dispatch"\n\nclass TimeoutFailure(BaseModel, frozen=True):\n    kind: Literal["timeout"] = "timeout"\n\nclass VerificationFailure(BaseModel, frozen=True):\n    kind: Literal["verification"] = "verification"\n\ntype FailureCause = Annotated[\n    LegacyFailure | DispatchFailure | TimeoutFailure | VerificationFailure, Field(discriminator="kind")\n]\n\nclass SuiteFailure(BaseModel, frozen=True):\n    cause: FailureCause\n\n    @property\n    def failure_phase(self) -> str:\n        match self.cause:\n            case LegacyFailure(phase=phase):\n                return phase\n            case DispatchFailure():\n                return "dispatch"\n            case TimeoutFailure():\n                return "timeout"\n            case VerificationFailure():\n                return "verification"\n            case _ as unreachable:\n                assert_never(unreachable)\n'
+                },
+                focus_path="suite_result.py",
+                expected_count=0,
+                public=True,
+            ),
             "explicit-closed-set-failure": RuleExample(
                 title="Closed-set match rejects an unhandled variant",
                 outcome=ExampleOutcome.NO_MATCH,
@@ -174,7 +202,8 @@ class PreferMatchAssertNever(ProjectRule):
             return DeclaredContracts(context)
 
         def closed_enum(expression: ast.expr) -> _EnumDomain | None:
-            return _closed_enum(expression, contracts())
+            found = closed_enum_class(expression, contracts())
+            return _EnumDomain(found.declared.declaration, found.members) if found is not None else None
 
         diags = _suppressed_exhaustiveness_calls(context, self.code)
         consumed_elifs: set[int] = set()
@@ -183,7 +212,10 @@ class PreferMatchAssertNever(ProjectRule):
                 continue
             finding = _silent_dispatch_error(
                 node, context, local_enums, local_enum, consumed_elifs=consumed_elifs, code=self.code
-            ) or _defaulting_error(node, context, closed_enum, self.code)
+            ) or (
+                _defaulting_error(node, context, closed_enum, self.code)
+                or _union_defaulting_error(node, context, contracts, self.code)
+            )
             if finding is not None:
                 diags.append(finding)
         diags.sort(key=lambda d: (d.line, d.col))
@@ -504,6 +536,153 @@ def _defaulting_error(
     )
 
 
+def _union_defaulting_error(
+    node: ast.Match | ast.If, context: PythonFileContext, contracts: Callable[[], DeclaredContracts], code: str
+) -> Diagnostic | None:
+    if not isinstance(node, ast.Match):
+        return None
+    last = node.cases[-1]
+    if not _is_catch_all(last.pattern) or any(case.guard is not None for case in node.cases):
+        return None
+    patterns = list(chain.from_iterable(_pattern_classes(case.pattern) for case in node.cases[:-1]))
+    if len(patterns) < _MIN_ARMS or None in patterns:
+        return None
+    missing = _unnamed_union_members(node, patterns, context, contracts())
+    if not missing or rejecting_body(last.body, node, context) is not False:
+        return None
+    members = ", ".join(f"`{name}`" for name in missing[:_MAX_LISTED_MEMBERS])
+    if len(missing) > _MAX_LISTED_MEMBERS:
+        members += f" and {len(missing) - _MAX_LISTED_MEMBERS} more"
+    remedy = "Add an explicit arm for it." if len(missing) == 1 else "Group them in an explicit arm."
+    return Diagnostic(
+        path=context.path,
+        line=last.pattern.lineno,
+        col=last.pattern.col_offset + 1,
+        code=code,
+        severity=Severity.ERROR,
+        message=f"Union dispatch routes {members} through the catch-all. {remedy}",
+    )
+
+
+def _pattern_classes(pattern: ast.pattern) -> Iterator[ast.expr | None]:
+    match pattern:
+        case ast.MatchClass(cls=cls):
+            yield cls
+        case ast.MatchAs(pattern=ast.pattern() as inner):
+            yield from _pattern_classes(inner)
+        case ast.MatchOr(patterns=subpatterns):
+            for subpattern in subpatterns:
+                yield from _pattern_classes(subpattern)
+        case ast.MatchSingleton(value=None):
+            pass
+        case _:
+            yield None
+
+
+def _unnamed_union_members(
+    node: ast.Match, patterns: list[ast.expr | None], context: PythonFileContext, contracts: DeclaredContracts
+) -> list[str]:
+    if (declared := _subject_annotation(node.subject, context, contracts)) is None:
+        return []
+    members = _union_classes(declared, contracts)
+    named = {_class_symbol(pattern, contracts) for pattern in patterns if pattern is not None}
+    if None in members or len(named) < _MIN_ARMS or not named <= members:
+        return []
+    missing = {
+        member
+        for member in members - named
+        if member is not None and named.isdisjoint(contracts.project.ancestors(member))
+    }
+    return [] if _narrowed_earlier(node, missing, context, contracts) else sorted(member.name for member in missing)
+
+
+def _narrowed_earlier(
+    node: ast.Match, missing: set[SymbolRef], context: PythonFileContext, contracts: DeclaredContracts
+) -> bool:
+    scope = context.static_resource_provenance.scope
+    return any(
+        earlier.lineno < node.lineno and scope(earlier) is scope(node) and _narrows(earlier, node, missing, contracts)
+        for earlier in context.nodes(ast.Match, ast.Call)
+    )
+
+
+def _narrows(
+    earlier: ast.Match | ast.Call, node: ast.Match, missing: set[SymbolRef], contracts: DeclaredContracts
+) -> bool:
+    subject = ast.dump(node.subject)
+    match earlier:
+        case ast.Match(subject=value, end_lineno=end):
+            return end is not None and end >= node.lineno and ast.dump(value) == subject
+        case ast.Call(func=ast.Name(id="isinstance"), args=[value, classes]) if ast.dump(value) == subject:
+            references = (
+                reference for reference in ast.walk(classes) if isinstance(reference, ast.Name | ast.Attribute)
+            )
+            return not missing.isdisjoint(_class_symbol(reference, contracts) for reference in references)
+        case _:
+            return False
+
+
+def _subject_annotation(
+    subject: ast.expr, context: PythonFileContext, contracts: DeclaredContracts
+) -> DeclaredAnnotation | None:
+    match subject:
+        case ast.Name() as root:
+            field = None
+        case ast.Attribute(value=ast.Name() as root, attr=field):
+            pass
+        case _:
+            return None
+    scope = context.static_resource_provenance.scope(root)
+    if contracts.unit is None or not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef):
+        return None
+    match context.runtime_bindings.lookup(scope, root.id):
+        case [ast.arg(annotation=annotation) as parameter]:
+            pass
+        case _:
+            return None
+    if field is None:
+        return DeclaredAnnotation(contracts.unit, annotation) if annotation is not None else None
+    owner = contracts.annotation(annotation) if annotation is not None else _receiver_class(parameter, scope, contracts)
+    declaration = contracts.model_fields(owner, inherited=True).get(field) if owner is not None else None
+    return DeclaredAnnotation(owner.unit, declaration.annotation) if owner and declaration else None
+
+
+def _receiver_class(
+    parameter: ast.arg, scope: ast.FunctionDef | ast.AsyncFunctionDef, contracts: DeclaredContracts
+) -> DeclaredClass | None:
+    owner = contracts.context.parents.get(scope)
+    receiver = next(iter((*scope.args.posonlyargs, *scope.args.args)), None)
+    if not isinstance(owner, ast.ClassDef) or parameter is not receiver or parameter.arg != "self":
+        return None
+    declared = contracts.class_type(ast.Name(id=owner.name, ctx=ast.Load()))
+    return declared if declared is not None and declared.declaration is owner else None
+
+
+def _union_classes(declared: DeclaredAnnotation, contracts: DeclaredContracts, depth: int = 0) -> set[SymbolRef | None]:
+    unit = declared.unit
+    members: set[SymbolRef | None] = set()
+    for member in contracts.semantics_for(unit).transparent_members(declared.expression):
+        match member, contracts.alias_value(member, unit):
+            case ast.Constant(value=None), _:
+                pass
+            case _, None:
+                members.add(_class_symbol(member, contracts, unit))
+            case _, alias if depth < _MAX_ALIAS_DEPTH:
+                members |= _union_classes(alias, contracts, depth + 1)
+            case _:
+                members.add(None)
+    return members
+
+
+def _class_symbol(
+    expression: ast.expr, contracts: DeclaredContracts, unit: SourceUnit | None = None
+) -> SymbolRef | None:
+    declared = contracts.class_type(expression, unit)
+    if declared is None or declared.unit.module is None:
+        return None
+    return SymbolRef(declared.unit.module, declared.declaration.name)
+
+
 def _assigns_enum_subset(
     node: ast.stmt, subject: ast.expr, coverage: _EnumCoverage, context: PythonFileContext, lookup: _EnumLookup
 ) -> bool:
@@ -542,76 +721,6 @@ def _starts_elif_chain(node: ast.If, context: PythonFileContext) -> bool:
             return False
     parent = context.parents.get(node)
     return not (isinstance(parent, ast.If) and parent.orelse == [node] and parent.col_offset == node.col_offset)
-
-
-def _closed_enum(expression: ast.expr, contracts: DeclaredContracts) -> _EnumDomain | None:
-    context = contracts.context
-    match expression:
-        case (ast.Name() as root) | ast.Attribute(value=ast.Name() as root):
-            pass
-        case _:
-            return None
-    unit = contracts.unit
-    if unit is None or context.has_wildcard_import:
-        return None
-    symbol = contracts.project.resolve(unit, expression)
-    if symbol is None or (provider := contracts.project.source_unit(symbol.module)) is None:
-        return None
-    binding = context.static_resource_provenance.runtime_binding(root.id, root)
-    parent = context.parents.get(binding) if binding is not None else None
-    if isinstance(binding, ast.alias) and parent is not None:
-        parent = context.parents.get(parent)
-    if parent is not context.tree:
-        return None
-    declared = contracts.class_type(expression) or _reexported_class(contracts, provider, symbol.name)
-    if declared is None or (tree := declared.unit.tree) is None:
-        return None
-    enum = declared.declaration
-    if enum.name in written_attribute_roots(tree) or len(enum.bases) != 1:
-        return None
-    base = stdlib_enum_base(enum.bases[0], contracts.imports_for(declared.unit))
-    if base not in {"Enum", "StrEnum", "IntEnum"}:
-        return None
-    members = _literal_members(enum, base)
-    return _EnumDomain(enum, members) if members else None
-
-
-def _reexported_class(contracts: DeclaredContracts, provider: SourceUnit, name: str) -> DeclaredClass | None:
-    context = PythonFileContext(provider.path, provider.source, contracts.context.session)
-    if context.tree is None or context.has_wildcard_import:
-        return None
-    match context.binding_inventory.bindings.get(context.tree, {}).get(name, ()):
-        case [ast.alias() as binding]:
-            statement = context.parents.get(binding)
-            if isinstance(statement, ast.ImportFrom) and context.parents.get(statement) is context.tree:
-                return contracts.class_type(ast.Name(id=name, ctx=ast.Load()), provider)
-        case _:
-            pass
-    return None
-
-
-def _literal_members(declaration: ast.ClassDef, base: str) -> frozenset[str]:
-    members: set[str] = set()
-    values: set[str | int] = set()
-    for statement in declaration.body:
-        match statement:
-            case (
-                ast.Assign(targets=[ast.Name(id=name)], value=ast.Constant(value=str() | int() as value))
-                | ast.AnnAssign(target=ast.Name(id=name), value=ast.Constant(value=str() | int() as value))
-            ):
-                if name.startswith("_") or name in members or value in values:
-                    return frozenset()
-                if (base == "StrEnum" and not isinstance(value, str)) or (
-                    base == "IntEnum" and not isinstance(value, int)
-                ):
-                    return frozenset()
-                members.add(name)
-                values.add(value)
-            case ast.Expr(value=ast.Constant(value=str())) | ast.AnnAssign(target=ast.Name(), value=None):
-                continue
-            case _:
-                return frozenset()
-    return frozenset(members)
 
 
 def _enum_comparison(test: ast.expr, lookup: _EnumLookup) -> _EnumComparison | None:

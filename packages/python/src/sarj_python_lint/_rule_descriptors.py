@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-duplicate-enum-subset"),
+        module="sarj_python_lint.rules.no_duplicate_enum_subset",
+        class_name="NoDuplicateEnumSubset",
+        code="SARJ795",
+        description="Declare each named subset of an enum once.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-expired-entry-point"),
         module="sarj_python_lint.rules.no_expired_entry_point",
         class_name="NoExpiredEntryPoint",
@@ -1992,7 +2001,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.prefer_match_assert_never",
         class_name="PreferMatchAssertNever",
         code="SARJ032",
-        description="Typed enum dispatch must not silently ignore unhandled members.",
+        description="Typed enum and class-union dispatch must not silently ignore unhandled members.",
         aliases=(),
         enabled_by_default=True,
     ),

@@ -4954,6 +4954,12 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/python/no-duplicate-enum-subset",
+      "family": "python",
+      "ruleId": "no-duplicate-enum-subset",
+      "state": "pending"
+    },
+    {
       "task": "rule-audit/python/prefer-digest-field-type",
       "family": "python",
       "ruleId": "prefer-digest-field-type",

@@ -87,6 +87,7 @@
       "no-dual-shape-model-field-reader",
       "no-dunder-all",
       "no-duplicate-dunder-all-entry",
+      "no-duplicate-enum-subset",
       "no-duplicate-field-validator-body",
       "no-duplicate-type-alias",
       "no-dynamic-builtins",
@@ -991,7 +992,8 @@
       "SARJ786",
       "SARJ787",
       "SARJ788",
-      "SARJ794"
+      "SARJ794",
+      "SARJ795"
     ],
     "sql": [
       "SARJ101",

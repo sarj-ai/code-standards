@@ -260,6 +260,7 @@ from sarj_python_lint.rules.no_custom_control_flow_exception import NoCustomCont
 from sarj_python_lint.rules.no_defaulted_environment_setting import NoDefaultedEnvironmentSetting
 from sarj_python_lint.rules.no_dict_literal_from_dict import NoDictLiteralFromDict
 from sarj_python_lint.rules.no_discarded_tagged_outcome import NoDiscardedTaggedOutcome
+from sarj_python_lint.rules.no_duplicate_enum_subset import NoDuplicateEnumSubset
 from sarj_python_lint.rules.no_duplicate_field_validator_body import NoDuplicateFieldValidatorBody
 from sarj_python_lint.rules.no_duplicate_type_alias import NoDuplicateTypeAlias
 from sarj_python_lint.rules.no_dynamic_builtins import NoDynamicBuiltins
@@ -396,6 +397,7 @@ from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOr
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoDuplicateEnumSubset.id: NoDuplicateEnumSubset,
         NoExpiredEntryPoint.id: NoExpiredEntryPoint,
         RequireEntryPointLifecycle.id: RequireEntryPointLifecycle,
         PreferPackageForModuleFamily.id: PreferPackageForModuleFamily,

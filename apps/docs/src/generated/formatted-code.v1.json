@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "702930dffc3a411f518e096d0b2e049d9df197171b47b48fc44ed5ef52daa5be",
-  "cliSha256": "9e37e160f7c34a5a953778e43cd1b526881ce3b0f01fb6f91ad7d8e54c5ad68f",
+  "catalogSha256": "d7a12ba5c64ae80303008d931d0f3d46787e966a2296147e6a249c9d899b4d17",
+  "cliSha256": "fb70999b5e91619f207c335bb00aff8f1b386503cb6df0d338bd750073433445",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -17733,6 +17733,57 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-duplicate-enum-subset": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/call_store.py",
+              "source": "from enum import StrEnum\n\n\nclass CallStatus(StrEnum):\n    QUEUED = \"queued\"\n    DIALING = \"dialing\"\n    COMPLETED = \"completed\"\n    FAILED = \"failed\"\n    TIMEOUT = \"timeout\"\n\n\nTERMINAL_STATUSES = frozenset(\n    {CallStatus.COMPLETED, CallStatus.FAILED, CallStatus.TIMEOUT}\n)\n"
+            },
+            {
+              "path": "app/failure_canary.py",
+              "source": "from app.call_store import TERMINAL_STATUSES, CallStatus\n\n\ndef finished(status: CallStatus) -> bool:\n    return status in TERMINAL_STATUSES\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/failure_canary.py",
+          "id": "imported-terminal-statuses",
+          "outcome": "accept",
+          "scenarioId": "terminal-call-statuses",
+          "title": "The consumer imports the terminal statuses"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/call_store.py",
+              "source": "from enum import StrEnum\n\n\nclass CallStatus(StrEnum):\n    QUEUED = \"queued\"\n    DIALING = \"dialing\"\n    COMPLETED = \"completed\"\n    FAILED = \"failed\"\n    TIMEOUT = \"timeout\"\n\n\nTERMINAL_STATUSES = frozenset(\n    {CallStatus.COMPLETED, CallStatus.FAILED, CallStatus.TIMEOUT}\n)\n"
+            },
+            {
+              "path": "app/failure_canary.py",
+              "source": "from app.call_store import CallStatus\n\n_TERMINAL = frozenset({CallStatus.COMPLETED, CallStatus.FAILED, CallStatus.TIMEOUT})\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/failure_canary.py",
+          "id": "repeated-terminal-statuses",
+          "outcome": "reject",
+          "scenarioId": "terminal-call-statuses",
+          "title": "A consumer repeats the terminal statuses declared beside the enum"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-duplicate-field-validator-body": {
       "examples": [
         {
@@ -25304,6 +25355,21 @@
           "title": "An enum wildcard hides the members that share a default"
         },
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "suite_result.py",
+              "source": "from typing import Annotated, Literal\n\nfrom pydantic import BaseModel, Field\n\n\nclass LegacyFailure(BaseModel, frozen=True):\n    kind: Literal[\"legacy\"] = \"legacy\"\n    phase: str\n\n\nclass DispatchFailure(BaseModel, frozen=True):\n    kind: Literal[\"dispatch\"] = \"dispatch\"\n\n\nclass TimeoutFailure(BaseModel, frozen=True):\n    kind: Literal[\"timeout\"] = \"timeout\"\n\n\nclass VerificationFailure(BaseModel, frozen=True):\n    kind: Literal[\"verification\"] = \"verification\"\n\n\ntype FailureCause = Annotated[\n    LegacyFailure | DispatchFailure | TimeoutFailure | VerificationFailure,\n    Field(discriminator=\"kind\"),\n]\n\n\nclass SuiteFailure(BaseModel, frozen=True):\n    cause: FailureCause\n\n    @property\n    def failure_phase(self) -> str:\n        match self.cause:\n            case LegacyFailure(phase=phase):\n                return phase\n            case DispatchFailure():\n                return \"dispatch\"\n            case TimeoutFailure():\n                return \"timeout\"\n            case _:\n                return \"verification\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "suite_result.py",
+          "id": "defaulting-union-wildcard",
+          "outcome": "reject",
+          "scenarioId": "explicit-union-default",
+          "title": "A class-union wildcard classifies every unnamed variant"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -25332,6 +25398,21 @@
           "outcome": "accept",
           "scenarioId": "explicit-enum-default",
           "title": "Group enum members that share a default"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "suite_result.py",
+              "source": "from typing import Annotated, Literal, assert_never\n\nfrom pydantic import BaseModel, Field\n\n\nclass LegacyFailure(BaseModel, frozen=True):\n    kind: Literal[\"legacy\"] = \"legacy\"\n    phase: str\n\n\nclass DispatchFailure(BaseModel, frozen=True):\n    kind: Literal[\"dispatch\"] = \"dispatch\"\n\n\nclass TimeoutFailure(BaseModel, frozen=True):\n    kind: Literal[\"timeout\"] = \"timeout\"\n\n\nclass VerificationFailure(BaseModel, frozen=True):\n    kind: Literal[\"verification\"] = \"verification\"\n\n\ntype FailureCause = Annotated[\n    LegacyFailure | DispatchFailure | TimeoutFailure | VerificationFailure,\n    Field(discriminator=\"kind\"),\n]\n\n\nclass SuiteFailure(BaseModel, frozen=True):\n    cause: FailureCause\n\n    @property\n    def failure_phase(self) -> str:\n        match self.cause:\n            case LegacyFailure(phase=phase):\n                return phase\n            case DispatchFailure():\n                return \"dispatch\"\n            case TimeoutFailure():\n                return \"timeout\"\n            case VerificationFailure():\n                return \"verification\"\n            case _ as unreachable:\n                assert_never(unreachable)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "suite_result.py",
+          "id": "explicit-union-default",
+          "outcome": "accept",
+          "scenarioId": "explicit-union-default",
+          "title": "Name every union variant and reject the rest"
         },
         {
           "expectedCount": 1,
