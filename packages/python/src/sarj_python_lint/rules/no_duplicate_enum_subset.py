@@ -66,7 +66,7 @@ class NoDuplicateEnumSubset(ProjectRule):
     id = "no-duplicate-enum-subset"
     code = "SARJ795"
     documentation = RuleDocumentation(
-        default_level=Severity.ERROR,
+        default_level=Severity.WARNING,
         summary="Declare each named subset of an enum once.",
         rationale="Two constants that list the same enum members drift when a member is added: one copy is updated, the other keeps the old set, and nothing forces a decision about the new member.",
         remediation="Keep one declaration beside the enum and import it. Better, classify members with an exhaustive `match` function or property on the enum so a new member fails type checking.",
@@ -149,7 +149,7 @@ def _repeats(copies: list[_Subset]) -> Iterator[Diagnostic]:
                 copy.col,
                 NoDuplicateEnumSubset.code,
                 f"Constant `{copy.name}` repeats `{other.module}.{other.name}`: the same `{enum.name}` members. {advice}",
-                severity=Severity.ERROR,
+                severity=Severity.WARNING,
             )
 
 
