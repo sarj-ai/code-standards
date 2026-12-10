@@ -76,7 +76,7 @@ class NoShellComments(Rule):
                 title="A function name and help output carry the intent",
                 outcome=ExpectedOutcome.NO_MATCH,
                 files={
-                    "app.sh": "#!/usr/bin/env bash\n# SPDX-License-Identifier: MIT\nprepare_deployment_credentials\nprintf '%s\\n' 'Usage: app # uses the deployment account'\n"
+                    "app.sh": "#!/usr/bin/env bash\n# Licensed under the MIT License.\nprepare_deployment_credentials\nprintf '%s\\n' 'Usage: app # uses the deployment account'\n"
                 },
                 focus_path="app.sh",
                 expected_count=0,

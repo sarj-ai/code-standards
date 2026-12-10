@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "e003435de62c401986181ac6416fbfd5e54a99cae3680f76eba9b5ed422fd871",
+  "catalogSha256": "bb599fbeadc8c354d5f93eee0dae068be678bf53d8c4f21a7e84e7a00cfb0b72",
   "cliSha256": "7a5c42b50b161aa3cee47dc09cc6daf12f50a901e8bc0c2d95aae0f8fab73166",
   "formatterVersions": {
     "prettier": "3.10.1",
@@ -34474,7 +34474,7 @@
           "files": [
             {
               "path": "app.sh",
-              "source": "#!/usr/bin/env bash\n# SPDX-License-Identifier: MIT\nprepare_deployment_credentials\nprintf '%s\\n' 'Usage: app # uses the deployment account'\n"
+              "source": "#!/usr/bin/env bash\n# Licensed under the MIT License.\nprepare_deployment_credentials\nprintf '%s\\n' 'Usage: app # uses the deployment account'\n"
             }
           ],
           "fixedFiles": [],

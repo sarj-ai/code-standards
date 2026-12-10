@@ -57,7 +57,7 @@ def test_shell_quotation_errors_block_cli_and_preserve_accepted_warning_debt(
     manifest_path.write_text(replace(manifest, diagnostic_baseline=baseline_path.name).render())
     subprocess.run(("git", "add", "."), cwd=tmp_path, check=True)
     subprocess.run(("git", "commit", "-qm", "accepted warning debt"), cwd=tmp_path, check=True)
-    (tmp_path / "case.sh").write_text(source + "# unrelated changed line\n")
+    (tmp_path / "case.sh").write_text(f"{source}true\n")
     subprocess.run(("git", "add", "case.sh"), cwd=tmp_path, check=True)
     selection = ["--staged"] if staged else ["case.sh"]
     assert main(["--root", str(tmp_path), "check", *selection]) == 0
