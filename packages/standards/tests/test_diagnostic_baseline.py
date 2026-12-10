@@ -135,6 +135,15 @@ def test_baseline_fix_limits_edits_and_pruning(baselined_fix_workspace: Path) ->
     assert baseline.load(ledger) == expected
 
 
+def test_check_fix_applies_only_the_selected_rule_outside_accepted_files(baselined_fix_workspace: Path) -> None:
+    root = baselined_fix_workspace
+    selector = "python:numeric-literal-separators"
+    assert cli_main(["--root", str(root), "check", "--fix", "--rule", selector, "batch"]) == 0
+    assert (root / "batch/new.py").read_text(encoding="utf-8") == "# ========\nvalue = 10_000_000\n"
+    assert (root / "batch/covered.py").read_text(encoding="utf-8") == _COVERED_SOURCE
+    assert cli_main(["--root", str(root), "check", "--fix", "--rule", "python:no-dynamic-builtins", "batch"]) == 2
+
+
 def test_baseline_fix_refuses_a_rule_without_a_safe_fix(baselined_fix_workspace: Path) -> None:
     root = baselined_fix_workspace
     ledger = root / "diagnostic-baseline.json"
