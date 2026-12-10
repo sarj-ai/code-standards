@@ -472,5 +472,6 @@
   "SARJ701": "prefer-email-field-type",
   "SARJ702": "prefer-digest-field-type",
   "SARJ703": "no-all-string-record",
-  "SARJ795": "no-duplicate-enum-subset"
+  "SARJ795": "no-duplicate-enum-subset",
+  "SARJ796": "no-state-dependent-nullable"
 }

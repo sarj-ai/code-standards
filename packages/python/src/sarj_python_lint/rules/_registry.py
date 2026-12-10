@@ -316,6 +316,7 @@ from sarj_python_lint.rules.no_shallow_record_type_guard import NoShallowRecordT
 from sarj_python_lint.rules.no_shared_mutable_default import NoSharedMutableDefault
 from sarj_python_lint.rules.no_singleton_store_call_in_loop import NoSingletonStoreCallInLoop
 from sarj_python_lint.rules.no_slash_collection_root_under_prefix import NoSlashCollectionRootUnderPrefix
+from sarj_python_lint.rules.no_state_dependent_nullable import NoStateDependentNullable
 from sarj_python_lint.rules.no_swallowed_exception import NoSwallowedException
 from sarj_python_lint.rules.no_sys_path_mutation import NoSysPathMutation
 from sarj_python_lint.rules.no_type_checking_only_model_annotation import NoTypeCheckingOnlyModelAnnotation
@@ -397,6 +398,7 @@ from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOr
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoStateDependentNullable.id: NoStateDependentNullable,
         NoDuplicateEnumSubset.id: NoDuplicateEnumSubset,
         NoExpiredEntryPoint.id: NoExpiredEntryPoint,
         RequireEntryPointLifecycle.id: RequireEntryPointLifecycle,

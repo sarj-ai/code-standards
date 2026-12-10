@@ -185,6 +185,7 @@
       "no-shared-mutable-default",
       "no-singleton-store-call-in-loop",
       "no-slash-collection-root-under-prefix",
+      "no-state-dependent-nullable",
       "no-statically-truthy-assertion",
       "no-string-concat-in-loop",
       "no-swallowed-asyncio-cancellation",
@@ -993,7 +994,8 @@
       "SARJ787",
       "SARJ788",
       "SARJ794",
-      "SARJ795"
+      "SARJ795",
+      "SARJ796"
     ],
     "sql": [
       "SARJ101",

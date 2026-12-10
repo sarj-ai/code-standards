@@ -4960,6 +4960,12 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/python/no-state-dependent-nullable",
+      "family": "python",
+      "ruleId": "no-state-dependent-nullable",
+      "state": "pending"
+    },
+    {
       "task": "rule-audit/python/prefer-digest-field-type",
       "family": "python",
       "ruleId": "prefer-digest-field-type",

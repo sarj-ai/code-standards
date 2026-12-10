@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-state-dependent-nullable"),
+        module="sarj_python_lint.rules.no_state_dependent_nullable",
+        class_name="NoStateDependentNullable",
+        code="SARJ796",
+        description="Give a field that exists only in some states its own state type.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-duplicate-enum-subset"),
         module="sarj_python_lint.rules.no_duplicate_enum_subset",
         class_name="NoDuplicateEnumSubset",
