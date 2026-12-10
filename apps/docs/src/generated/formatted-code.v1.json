@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "bb599fbeadc8c354d5f93eee0dae068be678bf53d8c4f21a7e84e7a00cfb0b72",
+  "catalogSha256": "702930dffc3a411f518e096d0b2e049d9df197171b47b48fc44ed5ef52daa5be",
   "cliSha256": "9e37e160f7c34a5a953778e43cd1b526881ce3b0f01fb6f91ad7d8e54c5ad68f",
   "formatterVersions": {
     "prettier": "3.10.1",
@@ -15566,7 +15566,12 @@
               "source": "def select(closed, messages):\n    if closed:\n        return None\n    if not messages:\n        return None\n    return messages[0]\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "app/service.py",
+              "source": "def select(closed, messages):\n    if closed or not messages:\n        return None\n    return messages[0]\n"
+            }
+          ],
           "focusPath": "app/service.py",
           "id": "repeated-guard-exit",
           "outcome": "reject",
