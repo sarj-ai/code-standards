@@ -36,10 +36,11 @@ class MergeConvergingAdjacentGuards(Rule):
         rationale="Back-to-back guards that run the same exiting body are one decision split across branches; each copy must be kept in sync without changing behavior.",
         remediation="Join the conditions with `or` in their original order under one guard.",
         category=RuleCategory.MAINTAINABILITY,
-        autofix=AutofixPolicy.NONE,
+        autofix=AutofixPolicy.SAFE,
         limitations=(
             "Only sibling if statements without else branches whose bodies are AST-identical and end in return, raise, continue or break are compared; elif chains belong to Ruff SIM114.",
             "Guards with comments anywhere in the run and generated sources are excluded.",
+            "The safe fix joins one-line conditions when the joined header fits 100 columns, parenthesizing each `and` operand. It leaves a lone boolean return, which Ruff would then flag as SIM103 or SIM110, and assignment, conditional, lambda and yield expressions.",
         ),
         examples={
             "repeated-guard-exit": RuleExample(
@@ -48,6 +49,7 @@ class MergeConvergingAdjacentGuards(Rule):
                 files={"app/service.py": _BAD},
                 focus_path="app/service.py",
                 expected_count=1,
+                fixed_files={"app/service.py": _GOOD},
                 public=True,
             ),
             "one-guard": RuleExample(
