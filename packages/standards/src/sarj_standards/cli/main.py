@@ -1137,12 +1137,6 @@ def cmd_library_policy(args: _Args, *, selected_paths: Iterable[str] | None = No
 
 def cmd_check(args: _Args) -> int:
     root = _resolve_dest(args.dest)
-    if args.fix and args.selected_rules:
-        print(
-            "error: --fix applies the complete configured rule set; omit --rule or run check without --fix",
-            file=sys.stderr,
-        )
-        return 2
     if args.fix and _validate_analysis_output(args, root):
         return 2
     scope = _CheckScope(repository_wide=not args.files)
@@ -1161,7 +1155,7 @@ def cmd_check(args: _Args) -> int:
         args.files = []
         scope.repository_wide = True
     if args.selected_rules:
-        return _check_selected_rules(args, root, scope)
+        return _apply_check_fixes(args, root, scope) or _check_selected_rules(args, root, scope)
     preparation_status = _prepare_check_inputs(args, root, scope)
     if preparation_status is not None:
         return preparation_status
@@ -1178,6 +1172,10 @@ def _prepare_check_inputs(args: _Args, root: Path, scope: _CheckScope) -> int | 
         if health_status:
             return health_status
         args.files = [path for path in args.files if runner.accepts_hook_path(Path(path), root=root)]
+    return _apply_check_fixes(args, root, scope)
+
+
+def _apply_check_fixes(args: _Args, root: Path, scope: _CheckScope) -> int | None:
     if args.fix:
         result = _apply_safe_fixes(root, args.files, args=args, scoped=args.staged or scope.pull_request_scoped)
         if result.status > 1:
@@ -2487,6 +2485,7 @@ def _apply_safe_fixes(
             default_scope=not files and not scoped,
             format_only_paths=format_only_paths,
             staged=args.staged,
+            rules=frozenset(map(str, args.selected_rules)),
         )
     except (OSError, SyntaxError, UnicodeError, ValueError) as exc:
         print(f"error: cannot apply safe fixes: {exc}", file=sys.stderr)
