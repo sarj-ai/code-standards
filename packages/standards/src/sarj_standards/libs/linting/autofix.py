@@ -99,6 +99,7 @@ def run(
     default_scope: bool = False,
     format_only_paths: frozenset[str] = frozenset(),
     staged: bool = False,
+    rules: frozenset[str] = frozenset(),
 ) -> FixResult:
     from sarj_standards.libs.adoption import lifecycle  # ruff: ignore[import-outside-top-level] -- third-party execution is needed only for explicit fix operations.
 
@@ -110,6 +111,8 @@ def run(
     targets = tuple(Path(path) for path in selected)
     transaction.validate_targets(root, targets)
     originals = {path: path.read_bytes() for path in targets}
+    if rules:
+        policy = _only_rules(policy, selection.native, rules)
     fix_paths(
         root,
         tuple(path for path in selection.native if policy.relative(path) not in format_only_paths),
@@ -117,12 +120,16 @@ def run(
         staged=staged,
         terraform=adopted is None or "terraform" in adopted.enabled_capabilities,
     )
-    commands = [
-        _with_local_oxlint(command, root)
-        for command in lifecycle.selected_format_commands(
-            root, selected, trusted=trusted, typescript=typescript, format_only_paths=format_only_paths
-        )
-    ]
+    commands = (
+        []
+        if rules
+        else [
+            _with_local_oxlint(command, root)
+            for command in lifecycle.selected_format_commands(
+                root, selected, trusted=trusted, typescript=typescript, format_only_paths=format_only_paths
+            )
+        ]
+    )
     status = 0
     for command in commands:
         result = (
@@ -133,6 +140,19 @@ def run(
         if result > 1:
             break
     return FixResult(status, tuple(path for path, original in originals.items() if path.read_bytes() != original))
+
+
+def _only_rules(policy: Policy, paths: Sequence[str], rules: frozenset[str]) -> Policy:
+    grouped = runner.group_paths([str(policy.root / path) for path in paths], policy=policy)
+    native = frozenset(
+        f"{engine.source.removeprefix('sarj-').removesuffix('-lint')}:{name}"
+        for engine in _engines(grouped, policy.root)
+        for name in engine.codes
+    )
+    if missing := sorted(rules - native):
+        msg = f"{', '.join(missing)} has no native SAFE autofix for the selected paths"
+        raise ValueError(msg)
+    return replace(policy, excluded_rules=policy.excluded_rules | (native - rules))
 
 
 def _historical_paths(root: Path, paths: Sequence[str]) -> frozenset[str]:
