@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "d237c5776b1e56b72de85a8763bbd42f04d353ec1643ad3e5b112bccb82361bb",
-  "cliSha256": "36dad2b18143852e95ec72ba46d92aeb14738888848be703ecf94ec36e9d946b",
+  "catalogSha256": "629ff59524fa493c61aa83fd01a5a79190a8df01c4d1525308cd7db430b18fbb",
+  "cliSha256": "0a664a4b06ce2745fc10a55f39905df468ef8ad60298df5083056b2062e0bb7e",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -13243,7 +13243,7 @@
           "id": "snake-case-application-shape",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "Do not use unquoted wire casing as application property syntax"
+          "title": "Use application casing on an application return type"
         }
       ],
       "optionsSchemaSource": null

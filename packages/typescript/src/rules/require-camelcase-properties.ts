@@ -1,8 +1,5 @@
 /**
- * @fileoverview require-camelcase-properties — application property syntax is camelCase unless a wire key is explicitly quoted.
- *
- * Port of the 18.x `require-camelcase-properties` rule. The rule is
- * untyped, so the port covers all of it.
+ * @fileoverview require-camelcase-properties — keep application keys camelCase at visible wire boundaries.
  */
 
 import type { Fixer } from "@oxlint/plugins";
@@ -11,10 +8,12 @@ import { defineRule, type ESTree, type Node } from "../types.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import { isUnusedPrivateBinding } from "../utils/unused-private-binding.js";
+import { isWireProperty } from "../utils/is-wire-property.js";
 
 const NAME = "require-camelcase-properties";
 
 const SNAKE_CASE_RE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/u;
+const UPSTREAM_BUNDLE_HEADER = "/*! Generated for Oxlint by Sarj. Modified: rule selection, compatibility adapters, bundling and minification.";
 
 interface PropertyNode {
   readonly computed?: boolean;
@@ -34,21 +33,20 @@ export default defineRule({
     type: "suggestion",
     fixable: "code",
     docs: {
-      description: "Require unquoted lower snake_case TypeScript properties and dot access to use camelCase.",
+      description: "Require camelCase properties and member access outside recognizable external contracts.",
       url: docsUrl(NAME),
     },
     schema: [],
     defaultOptions: [],
     messages: {
       requireCamelcaseProperty:
-        "Unquoted property `{{name}}` must use camelCase. Quote wire-format keys and use bracket access at external boundaries.",
+        "Property `{{name}}` must use camelCase outside an external contract.",
     },
   },
   createOnce(context) {
     function checkPropertyNode(node: PropertyNode): void {
-      if (node.computed === true || node.key.type !== "Identifier") return;
       const key = node.key;
-      if (!SNAKE_CASE_RE.test(key.name)) return;
+      if (node.computed === true || key.type !== "Identifier" || !SNAKE_CASE_RE.test(key.name) || isWireProperty(context.sourceCode, key)) return;
       const replacement = privateTypePropertyName(key);
       context.report({
         node: key,
@@ -85,14 +83,13 @@ export default defineRule({
 
     return {
       before() {
-        if (isGeneratedFile({ filename: context.filename, cwd: context.cwd }, context.sourceCode.text)) return false;
+        const text = context.sourceCode.text;
+        if (text.startsWith(UPSTREAM_BUNDLE_HEADER) || isGeneratedFile({ filename: context.filename, cwd: context.cwd }, text)) return false;
         return undefined;
       },
       AccessorProperty: checkProperty,
       MemberExpression(node: ESTree.MemberExpression): void {
-        if (!node.computed && node.property.type === "Identifier") {
-          checkPropertyNode({ key: node.property });
-        }
+        checkPropertyNode({ key: node.property, computed: node.computed });
       },
       MethodDefinition: checkProperty,
       Property: checkProperty,
