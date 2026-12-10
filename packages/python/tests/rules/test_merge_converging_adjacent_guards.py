@@ -5,6 +5,7 @@ from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint._autofix import fix_source
 from sarj_python_lint.rules.merge_converging_adjacent_guards import MergeConvergingAdjacentGuards
 
 
@@ -49,3 +50,43 @@ def test_three_guards_emit_one_finding() -> None:
 
 def test_documented_examples() -> None:
     verify_native_rule(MergeConvergingAdjacentGuards, analyze)
+
+
+_RULE_IDS = ["merge-converging-adjacent-guards"]
+
+
+@pytest.mark.parametrize(
+    ("source", "fixed"),
+    [
+        (_BASE, "def select(a, b):\n    if a or b:\n        return None\n    return a\n"),
+        (
+            _BASE.replace("    return a\n", "    if a is b:\n        return None\n    return a\n"),
+            "def select(a, b):\n    if a or b or a is b:\n        return None\n    return a\n",
+        ),
+        (
+            "for a, b in items:\n    if a and b:\n        continue\n    if (not b):\n        continue\n    use(a)\n",
+            "for a, b in items:\n    if (a and b) or not b:\n        continue\n    use(a)\n",
+        ),
+    ],
+    ids=["pair", "run", "loop"],
+)
+def test_fix_joins_conditions_in_order(source: str, fixed: str) -> None:
+    path = Path("app/service.py")
+    assert fix_source(path, source, rule_ids=_RULE_IDS) == fixed
+    assert MergeConvergingAdjacentGuards().check(path, fixed) == []
+    assert fix_source(path, fixed, rule_ids=_RULE_IDS) == fixed
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        _BASE.replace("return None", "return True"),
+        _BASE.replace("if b:", "if (b := a):"),
+        _BASE.replace("if a:", "if a if b else b:"),
+        _BASE.replace("if b:", "if (\n        b\n        and a\n    ):"),
+        _BASE.replace("if b:", f"if {'b' * 95}:"),
+    ],
+    ids=["boolean-return", "assignment-expression", "conditional-expression", "multiline", "long-header"],
+)
+def test_fix_abstains(source: str) -> None:
+    assert fix_source(Path("app/service.py"), source, rule_ids=_RULE_IDS) == source
