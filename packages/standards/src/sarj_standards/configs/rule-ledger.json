@@ -651,7 +651,6 @@
       "baseline-gate-regeneration-command",
       "cloudbuild-contract",
       "commented-out-config",
-      "concise-shell-prose",
       "config-comment-wall",
       "declarative-deployment-boundary",
       "ephemeral-execution-artifact",
@@ -661,6 +660,7 @@
       "large-shell-program",
       "no-bare-python-script-launch",
       "no-collapsed-secrets-baseline",
+      "no-shell-comments",
       "no-unsafe-command-argument-interpolation",
       "no-wildcard-secret-read-permission",
       "repeated-instruction-text",
@@ -1075,14 +1075,14 @@
       "SARJ311",
       "SARJ315",
       "SARJ316",
-      "SARJ317",
       "SARJ318",
       "SARJ319",
       "SARJ320",
       "SARJ321",
       "SARJ322",
       "SARJ323",
-      "SARJ324"
+      "SARJ324",
+      "SARJ325"
     ]
   },
   "retired": [
@@ -1514,6 +1514,13 @@
       "note": "Delete SARJ303 suppressions and baseline keys; immutable GitHub Action pinning is no longer a Standards policy. There is no replacement."
     },
     {
+      "id": "SARJ317",
+      "kind": "code",
+      "status": "removed",
+      "replacement": null,
+      "note": "Remove this code from existing suppressions. Review shell comments under SARJ325 before granting any new exception."
+    },
+    {
       "id": "SARJ405",
       "kind": "code",
       "status": "removed",
@@ -1645,6 +1652,13 @@
       "status": "renamed",
       "replacement": "redundant-class-docstring",
       "note": "Replace sarj-class-docstring-restates-name with sarj-redundant-class-docstring before upgrading."
+    },
+    {
+      "id": "concise-shell-prose",
+      "kind": "text",
+      "status": "removed",
+      "replacement": null,
+      "note": "Remove this selector and its baseline entries. Review shell comment blocks under no-shell-comments (SARJ325) and put user instructions in help output."
     },
     {
       "id": "conditional-assertion-in-test",

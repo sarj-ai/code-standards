@@ -5,12 +5,14 @@ from pathlib import Path
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- catches bounded runner timeout, never executes here.
 from typing import TYPE_CHECKING
 
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt
+
 from sarj_standards.libs.json_boundary import parse_json_result
 from sarj_standards.libs.result import Failure, Success
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Iterator, Mapping
 
     from pydantic import JsonValue
 
@@ -31,6 +33,43 @@ class ShellParseError(RuntimeError):
 
 class ShellSyntaxError(ValueError):  # sarj-noqa: SARJ542 -- Preserve native shell parser rejection.
     pass
+
+
+SHELL_SCRIPT_SUFFIXES = frozenset({".sh", ".bash"})
+
+
+class _CommentPosition(BaseModel):
+    model_config = ConfigDict(strict=True, frozen=True, hide_input_in_errors=True)
+
+    line: PositiveInt = Field(alias="Line")
+    column: PositiveInt = Field(alias="Col")
+
+
+class ShellComment(BaseModel):
+    model_config = ConfigDict(strict=True, frozen=True, hide_input_in_errors=True)
+
+    position: _CommentPosition = Field(alias="Hash")
+    text: str = Field(default="", alias="Text")
+
+
+def shell_comments(tree: Mapping[str, JsonValue]) -> Iterator[ShellComment]:
+    for value in tree.values():
+        yield from _shell_comments(value)
+
+
+def _shell_comments(value: JsonValue) -> Iterator[ShellComment]:
+    match value:
+        case {"Hash": _}:
+            yield ShellComment.model_validate(value)
+        case dict():
+            for key, child in value.items():
+                if key != "Hdoc":
+                    yield from _shell_comments(child)
+        case list():
+            for child in value:
+                yield from _shell_comments(child)
+        case _:
+            return
 
 
 def checked_executable() -> Path:

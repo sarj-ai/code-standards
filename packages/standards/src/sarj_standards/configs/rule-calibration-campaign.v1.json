@@ -1730,12 +1730,12 @@
       "outcome": "Warn when AGENTS.md, CLAUDE.md or SKILL.md exceeds 1,000 whitespace-separated words. The message carries the exact count, so a baselined finding stops matching when the count changes. No autofix; promotion to error is a separate change."
     },
     {
-      "task": "rule-audit/text/concise-shell-prose",
+      "task": "rule-audit/text/no-shell-comments",
       "family": "text",
-      "ruleId": "concise-shell-prose",
+      "ruleId": "no-shell-comments",
       "state": "pending",
-      "evidence": "Paired native shell AST cases cover comments, literal help output, quoted hashes, configuration heredocs, redirects, shadowed commands, directives, malformed syntax and exact justified exceptions. A frozen 51-case multi-owner corpus has 24 true-positive and 27 true-negative cases, with no false positives, missed expectations or duplicate anchors. The maintained 66-script inventory has no retained findings after one comment-only adoption; its minified program is unchanged. Broader field calibration remains pending.",
-      "outcome": "Apply the explicitly user-requested blocking prose policy: two nonempty comment lines and 40 words, or three nonempty help lines and 40 words. Preserve required data, machine directives, legal notices and exact-code justified contracts. Parser failures propagate; prose-budget findings never delete observable help or unproved commentary automatically."
+      "evidence": "Native shell AST fixtures cover blocks, trailing comments, justified directives, legal notices, quoted hashes, and heredocs. Four read-only snapshots covered 442 scripts with 814 findings and zero parse failures. A deterministic 20-finding sample had zero false positives. All 125 former comment locations in the largest snapshot fall within reported blocks, and the two former help findings are excluded. Broader calibration remains pending.",
+      "outcome": "Apply the owner-approved error policy to shell comment blocks. Keep tool directives, legal headers, and executable help output. Retire SARJ317 and migrate its suppressions and baseline entries without extending old exemptions to SARJ325."
     },
     {
       "task": "rule-audit/text/config-comment-wall",

@@ -190,6 +190,7 @@ _CONFIG_TARGETS: Final = MappingProxyType(
 )
 
 _REFERENCE_SUFFIXES: Final = (
+    ".bash",
     ".cjs",
     ".cts",
     ".hcl",
@@ -200,6 +201,7 @@ _REFERENCE_SUFFIXES: Final = (
     ".mts",
     ".py",
     ".pyi",
+    ".sh",
     ".toml",
     ".ts",
     ".tsx",
