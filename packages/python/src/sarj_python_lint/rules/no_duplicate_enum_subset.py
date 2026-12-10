@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from collections import defaultdict
+from dataclasses import replace
 from typing import TYPE_CHECKING, Final, NamedTuple, final, override
 from weakref import WeakKeyDictionary
 
@@ -110,8 +111,10 @@ class NoDuplicateEnumSubset(ProjectRule):
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         project = context.session.project or ProjectIndexSet.single(context.path, context.source)
-        unit = project.unit(context.path)
-        return [] if unit is None else list(_project_findings(project, context.session).get(unit.path, ()))
+        if (unit := project.unit(context.path)) is None:
+            return []
+        findings = _project_findings(project, context.session).get(unit.path, ())
+        return [replace(finding, path=context.path) for finding in findings]
 
 
 def _project_findings(project: ProjectIndexSet, session: AnalysisSession) -> Mapping[Path, tuple[Diagnostic, ...]]:
