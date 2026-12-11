@@ -9,6 +9,7 @@ from pathlib import Path
 import stat
 import sys
 import tempfile
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Annotated
 
 from sarj_rule_contracts import NewlinePolicy, RuleId, fix_file, iter_source_files
@@ -23,10 +24,13 @@ from sarj_iac_lint.rules import REGISTRY
 from sarj_iac_lint.rules.conditional_resource_presence import ConditionalResourcePresence
 from sarj_iac_lint.rules.no_environment_conditional import NoEnvironmentConditional
 from sarj_iac_lint.rules.no_hardcoded_deployment_location import NoHardcodedDeploymentLocation
+from sarj_iac_lint.rules.no_literal_key_option_bag import NoLiteralKeyOptionBag
 from sarj_iac_lint.rules.no_plaintext_secret_env import NoPlaintextSecretEnv
 from sarj_iac_lint.rules.no_string_absence_sentinel import NoStringAbsenceSentinel
 from sarj_iac_lint.rules.no_terraform_comments import NoTerraformComments
 from sarj_iac_lint.rules.no_terraform_guard_blocks import NoTerraformGuardBlocks, guard_blocks
+from sarj_iac_lint.rules.prefer_write_only_secret import PreferWriteOnlySecret
+from sarj_iac_lint.rules.require_precise_variable_type import RequirePreciseVariableType
 from sarj_iac_lint.rules.unstable_sorted_instance_identity import UnstableSortedInstanceIdentity
 from sarj_iac_lint.terraform import TerraformSession, is_terraform, is_terraform_override, terraform_blocks
 
@@ -59,6 +63,19 @@ SKIP_DIR_NAMES = frozenset(
 _SCANNED_SUFFIXES = frozenset({".tf", ".hcl", ".tfvars", ".yaml", ".yml", ".json"})
 
 _MAX_FILE_BYTES = 500_000
+_SESSION_RULES = MappingProxyType(
+    {
+        ConditionalResourcePresence.id: ConditionalResourcePresence,
+        NoEnvironmentConditional.id: NoEnvironmentConditional,
+        NoHardcodedDeploymentLocation.id: NoHardcodedDeploymentLocation,
+        NoLiteralKeyOptionBag.id: NoLiteralKeyOptionBag,
+        NoPlaintextSecretEnv.id: NoPlaintextSecretEnv,
+        NoStringAbsenceSentinel.id: NoStringAbsenceSentinel,
+        PreferWriteOnlySecret.id: PreferWriteOnlySecret,
+        RequirePreciseVariableType.id: RequirePreciseVariableType,
+        UnstableSortedInstanceIdentity.id: UnstableSortedInstanceIdentity,
+    }
+)
 
 
 def _expand_paths(paths: list[Path]) -> list[Path]:
@@ -111,18 +128,8 @@ def _check(
                 rules.append(NoTerraformGuardBlocks(guard_contracts))
             elif name == NoTerraformComments.id:
                 rules.append(NoTerraformComments(module_summaries=module_summaries))
-            elif name == NoEnvironmentConditional.id:
-                rules.append(NoEnvironmentConditional(session=session))
-            elif name == NoHardcodedDeploymentLocation.id:
-                rules.append(NoHardcodedDeploymentLocation(session=session))
-            elif name == ConditionalResourcePresence.id:
-                rules.append(ConditionalResourcePresence(session=session))
-            elif name == NoPlaintextSecretEnv.id:
-                rules.append(NoPlaintextSecretEnv(session=session))
-            elif name == UnstableSortedInstanceIdentity.id:
-                rules.append(UnstableSortedInstanceIdentity(session=session))
-            elif name == NoStringAbsenceSentinel.id:
-                rules.append(NoStringAbsenceSentinel(session=session))
+            elif (session_rule := _SESSION_RULES.get(name)) is not None:
+                rules.append(session_rule(session=session))
             else:
                 rules.append(REGISTRY[RuleId(name)]())
         diags: list[Diagnostic] = []
