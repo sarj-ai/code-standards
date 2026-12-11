@@ -1482,6 +1482,8 @@ def _project_module_name(resolved: Path, root: Path) -> str | None:
     parts = relative.parts[1:] if relative.parts[0] == "src" else relative.parts
     if not parts:
         return None
+    if relative.parts[0] != "src" and (project / "__init__.py").is_file() and project.name.isidentifier():
+        parts = (project.name, *parts)
     suffix = parts[:-1] if parts[-1] == "__init__.py" else (*parts[:-1], Path(parts[-1]).stem)
     return ".".join(suffix) or None
 

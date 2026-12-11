@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, final, override
+from typing import TYPE_CHECKING, Literal, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -18,6 +18,7 @@ from sarj_python_lint.rules._ast_names import root_name as _root_name
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
 from sarj_python_lint.rules._generic_payload import plain_parameters, record_parameters, specialized, uses_parameters
 from sarj_python_lint.rules._imports import TYPING_SOURCES
+from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._resource_provenance import import_name_for_binding
 
 
@@ -33,6 +34,16 @@ type _Discard = ast.Expr | ast.Assign | ast.AnnAssign
 type _Tag = str | bool
 _MAX_DEPTH = 16
 _MIN_VARIANTS = 2
+_SAFE_METHOD_DECORATORS = frozenset(
+    {
+        "abc.abstractmethod",
+        "typing.override",
+        "typing_extensions.override",
+        "typing.final",
+        "typing_extensions.final",
+    }
+)
+_RECEIVER_WRAPPERS = frozenset({"Annotated", "ClassVar", "Final"})
 _BASE = """from typing import Literal
 from pydantic import BaseModel
 class Accepted(BaseModel):
@@ -60,12 +71,27 @@ type Result[T, E] = Annotated[Success[T] | Error[E], Field(discriminator='kind')
 def save(name: str, allowed: bool) -> Result[str, Denied]:
     return Success[str](value=name) if allowed else Error[Denied](error=Denied(name=name))
 """
+_METHOD_BASE = """from typing import Annotated, Literal, Protocol
+from pydantic import BaseModel, Field
+class Ok[T](BaseModel):
+    status: Literal['ok'] = 'ok'
+    data: T
+class Err[E](BaseModel):
+    status: Literal['error'] = 'error'
+    error: E
+class StoreError(BaseModel):
+    code: str
+type Result[T, E] = Annotated[Ok[T] | Err[E], Field(discriminator='status')]
+class ChannelStore(Protocol):
+    async def upsert(self, channel_id: str) -> Result[None, StoreError]: ...
+"""
 
 
 @dataclass(frozen=True)
 class _FunctionSource:
     context: PythonFileContext
     function: _Function
+    owner_class: ast.ClassDef | None = None
 
 
 @dataclass(frozen=True)
@@ -95,8 +121,8 @@ class NoDiscardedTaggedOutcome(ProjectRule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Blocking review policy for standalone synchronous calls and directly awaited async calls to stable source-visible module functions. The return must resolve to at least two direct Pydantic, dataclass or required TypedDict variants sharing a string or Boolean Literal discriminator with disjoint values. No name such as Result or Error establishes proof.",
-            "Module-local and prepared-project absolute imports, quoted bare aliases and PEP 604 returns, unquoted typing.Union and Annotated, and bounded type aliases are supported. Simple same-module callable assignment aliases are followed only through unique, earlier bindings with no escapes or mutations. Ordinary PEP 695 function parameters and explicitly specialized records/aliases are supported when tags and variant identities are independent of payload parameters. Parameter-dependent variants/tags, bounded/defaulted/variadic parameters, incorrect arity, quoted typing-wrapper combinations, unknown receivers, decorated functions, re-exports, optional/scalar branches, inheritance, dynamic namespaces, rebound or escaped callable identities, generator functions and unsupported annotations abstain.",
+            "Blocking review policy for standalone synchronous calls and directly awaited async calls to stable source-visible module functions, and warning-level review for method calls on annotated receivers (self.<attr>, parameters, annotated locals, or self) whose type resolves through the project index to a first-party class or Protocol. The return must resolve to at least two direct Pydantic, dataclass or required TypedDict variants sharing a string or Boolean Literal discriminator with disjoint values. No name such as Result or Error establishes proof.",
+            "Module-local and prepared-project absolute imports, quoted bare aliases and PEP 604 returns, unquoted typing.Union and Annotated, and bounded type aliases are supported. Simple same-module callable assignment aliases are followed only through unique, earlier bindings with no escapes or mutations. Method checks accept undecorated methods as well as @abstractmethod, @override and @final, and exclude test paths. Ordinary PEP 695 function parameters and explicitly specialized records/aliases are supported when tags and variant identities are independent of payload parameters. Parameter-dependent variants/tags, bounded/defaulted/variadic parameters, incorrect arity, quoted typing-wrapper combinations, unresolved or third-party receivers, arbitrarily decorated functions or methods, re-exports, optional/scalar branches, dynamic namespaces, rebound or escaped callable identities, generator functions and unsupported annotations abstain.",
             "Named assignments, returned, passed or conditionally consumed results are preserved. A direct assignment to the single underscore target is an explicit discard and is reviewed. An unawaited async call belongs to coroutine checks. Direct class-body execution, generated sources and opaque providers are excluded. Assignment aliases of imported functions, callbacks, factories and forward alias declarations remain outside the proof. This rule identifies discarding; it does not prove that an assignment handles every variant or infer expected failure from a record name.",
             "String or Boolean Literal tags must be direct instance fields on every variant and retain their original class-scope binding. Existing Boolean wire discriminators remain valid; the analyzer does not rename tags or impose Success/Error class names. Quoted field tags remain outside the proof; quoted module return annotations retain their source declaration anchor. Dynamic fields, optional TypedDict fields, other tag types, computed Literal values and multi-field discriminator hierarchies are not inferred. A discriminator does not prove JSON serialization for arbitrary payloads. No automatic rewrite changes call behavior or error handling.",
         ),
@@ -159,6 +185,42 @@ class NoDiscardedTaggedOutcome(ProjectRule):
                 expected_count=0,
                 public=True,
             ),
+            "discarded-method-outcome": RuleExample(
+                scenario="method-outcome-consumption",
+                title="A tagged outcome returned by a method on an annotated receiver is discarded",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "app/worker.py": _METHOD_BASE
+                    + "class Worker:\n"
+                    + "    def __init__(self, store: ChannelStore) -> None:\n"
+                    + "        self._store: ChannelStore = store\n"
+                    + "    async def sync(self, channel_id: str) -> None:\n"
+                    + "        await self._store.upsert(channel_id)\n"
+                },
+                focus_path="app/worker.py",
+                expected_count=1,
+                public=True,
+            ),
+            "handled-method-outcome": RuleExample(
+                scenario="method-outcome-consumption",
+                title="The caller matches the method outcome variants",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/worker.py": _METHOD_BASE
+                    + "class Worker:\n"
+                    + "    def __init__(self, store: ChannelStore) -> None:\n"
+                    + "        self._store: ChannelStore = store\n"
+                    + "    async def sync(self, channel_id: str) -> Result[None, StoreError]:\n"
+                    + "        match await self._store.upsert(channel_id):\n"
+                    + "            case Ok() as ok_result:\n"
+                    + "                return ok_result\n"
+                    + "            case Err() as err_result:\n"
+                    + "                return err_result\n"
+                },
+                focus_path="app/worker.py",
+                expected_count=0,
+                public=True,
+            ),
         },
     )
     description = documentation.summary
@@ -168,20 +230,23 @@ class NoDiscardedTaggedOutcome(ProjectRule):
         if context.generated or context.tree is None:
             return []
         analysis = _OutcomeCalls(context)
-        return [
-            Diagnostic(
-                context.path,
-                statement.lineno,
-                statement.col_offset + 1,
-                self.code,
-                "This call returns a tagged outcome that is discarded; use or forward it and handle its variants explicitly.",
-                severity=Severity.ERROR,
-            )
-            for statement in context.nodes(ast.Expr, ast.Assign, ast.AnnAssign)
-            if _direct_discard(statement)
-            and not context.suppressions.is_suppressed(statement.lineno, self.code)
-            and analysis.discarded(statement)
-        ]
+        findings: list[Diagnostic] = []
+        for statement in context.nodes(ast.Expr, ast.Assign, ast.AnnAssign):
+            if not _direct_discard(statement) or context.suppressions.is_suppressed(statement.lineno, self.code):
+                continue
+            severity = analysis.discarded_severity(statement)
+            if severity is not None:
+                findings.append(
+                    Diagnostic(
+                        context.path,
+                        statement.lineno,
+                        statement.col_offset + 1,
+                        self.code,
+                        "This call returns a tagged outcome that is discarded; use or forward it and handle its variants explicitly.",
+                        severity=severity,
+                    )
+                )
+        return sorted(findings, key=lambda finding: (finding.line, finding.col))
 
 
 def _direct_discard(statement: _Discard) -> bool:
@@ -201,30 +266,141 @@ class _OutcomeCalls:
         self.outcomes: dict[_Function, bool] = {}
         self.generator_owners: dict[Path, set[ast.AST | None]] = {}
 
-    def discarded(self, statement: _Discard) -> bool:
+    def discarded_severity(self, statement: _Discard) -> Literal[Severity.ERROR, Severity.WARNING] | None:
         value = statement.value
         awaited = isinstance(value, ast.Await)
         call = value.value if isinstance(value, ast.Await) else value
         if not isinstance(call, ast.Call) or isinstance(
             self.context.static_resource_provenance.scope(call), ast.ClassDef
         ):
-            return False
+            return None
         source = self._function_source(call.func)
-        if source is None or isinstance(source.function, ast.AsyncFunctionDef) != awaited:
+        if source is not None:
+            return Severity.ERROR if self._is_discarded_source(source, awaited=awaited) else None
+        if is_test_path(self.context.path) or is_test_support_path(self.context.path):
+            return None
+        method_source = self._method_source(call.func)
+        if method_source is not None and self._is_discarded_source(method_source, awaited=awaited):
+            return Severity.WARNING
+        return None
+
+    def _is_discarded_source(self, source: _FunctionSource, *, awaited: bool) -> bool:
+        if isinstance(source.function, ast.AsyncFunctionDef) != awaited:
             return False
         function = source.function
         if function not in self.outcomes:
-            parameters = plain_parameters(function.type_params)
+            parameters = _combined_type_parameters(function, source.owner_class)
+            identity_ok = source.owner_class is not None or _callable_identity(source.context, function)
             members = (
                 self._members(_Reference(source.context, function.returns, function, parameters), frozenset())
                 if function.returns is not None
                 and parameters is not None
-                and _callable_identity(source.context, function)
+                and identity_ok
                 and self._non_generator(source)
                 else None
             )
             self.outcomes[function] = members is not None and self._tagged(members)
         return self.outcomes[function]
+
+    def _method_source(self, expression: ast.expr) -> _FunctionSource | None:
+        provenance = self.context.static_resource_provenance
+        if provenance.dynamic_namespace or provenance.wildcard or not isinstance(expression, ast.Attribute):
+            return None
+        if (target_class := self._receiver_class(expression.value)) is None:
+            return None
+        owner_ctx, class_def = target_class
+        return self._lookup_method(owner_ctx, class_def, expression.attr, frozenset())
+
+    def _receiver_class(self, receiver: ast.expr) -> tuple[PythonFileContext, ast.ClassDef] | None:
+        match receiver:
+            case ast.Name(id="self"):
+                enclosing = _enclosing_class(receiver, self.context)
+                return (self.context, enclosing) if enclosing is not None else None
+            case ast.Attribute(value=ast.Name(id="self"), attr=attr_name):
+                if (enclosing := _enclosing_class(receiver, self.context)) is None:
+                    return None
+                annotation = _class_attribute_annotation(enclosing, attr_name)
+                return self._resolve_class_annotation(annotation, enclosing) if annotation is not None else None
+            case ast.Name(id=var_name):
+                annotation = _variable_annotation(var_name, receiver, self.context)
+                return self._resolve_class_annotation(annotation, receiver) if annotation is not None else None
+            case _:
+                return None
+
+    def _resolve_class_annotation(
+        self, annotation: ast.expr, anchor: ast.AST
+    ) -> tuple[PythonFileContext, ast.ClassDef] | None:
+        node = self.context.annotation_semantics.parse(annotation)
+        if node is None:
+            return None
+        node = _unwrap_receiver_annotation(node, self.context, anchor)
+        head = node.value if isinstance(node, ast.Subscript) else node
+        return self._resolve_class_expr(self.context, head, anchor)
+
+    def _resolve_class_expr(
+        self, owner: PythonFileContext, expression: ast.expr, anchor: ast.AST
+    ) -> tuple[PythonFileContext, ast.ClassDef] | None:
+        if not isinstance(expression, ast.Name | ast.Attribute):
+            return None
+        if isinstance(expression, ast.Name) and owner.tree is not None:
+            binding = _reference_binding(owner, expression, anchor)
+            if isinstance(binding, ast.ClassDef) and owner.parents.get(binding) is owner.tree:
+                return (owner, binding) if self._stable(owner, binding.name) else None
+        if (unit := self.contracts.project.unit(owner.path)) is None:
+            return None
+        summary = self.contracts.project.class_for(unit, expression)
+        provider = (
+            self._provider(self.contracts.project.source_unit(summary.symbol.module)) if summary is not None else None
+        )
+        if (
+            provider is None
+            or provider.tree is None
+            or summary is None
+            or not self._stable(provider, summary.symbol.name)
+        ):
+            return None
+        declaration = next(
+            (
+                node
+                for node in provider.tree.body
+                if isinstance(node, ast.ClassDef) and node.name == summary.symbol.name
+            ),
+            None,
+        )
+        return (provider, declaration) if declaration is not None else None
+
+    def _lookup_method(
+        self,
+        owner: PythonFileContext,
+        class_def: ast.ClassDef,
+        method_name: str,
+        seen: frozenset[tuple[Path, str]],
+    ) -> _FunctionSource | None:
+        key = (owner.path, class_def.name)
+        if key in seen or len(seen) >= _MAX_DEPTH:
+            return None
+        methods = [
+            node
+            for node in class_def.body
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name == method_name
+        ]
+        if len(methods) == 1:
+            method = methods[0]
+            if not _method_decorators_safe(method, owner):
+                return None
+            return _FunctionSource(owner, method, class_def)
+        if len(methods) > 1:
+            return None
+        next_seen = seen | {key}
+        for base in class_def.bases:
+            base_head = base.value if isinstance(base, ast.Subscript) else base
+            resolved_base = self._resolve_class_expr(owner, base_head, class_def)
+            if resolved_base is None:
+                continue
+            found = self._lookup_method(resolved_base[0], resolved_base[1], method_name, next_seen)
+            if found is not None:
+                return found
+        return None
 
     def _non_generator(self, source: _FunctionSource) -> bool:
         owner = source.context
@@ -438,8 +614,7 @@ class _OutcomeCalls:
             or _reference_binding(owner, head, reference.anchor or expression) is None
         ):
             return None
-        unit = self.contracts.project.unit(owner.path)
-        if unit is None:
+        if (unit := self.contracts.project.unit(owner.path)) is None:
             return None
         summary = self.contracts.project.class_for(unit, head)
         provider = (
@@ -653,4 +828,79 @@ def _disjoint(domains: list[frozenset[_Tag]]) -> bool:
         if not seen.isdisjoint(domain):
             return False
         seen.update(domain)
+    return True
+
+
+def _combined_type_parameters(function: _Function, owner_class: ast.ClassDef | None) -> frozenset[str] | None:
+    if (fn_params := plain_parameters(function.type_params)) is None:
+        return None
+    if owner_class is None:
+        return fn_params
+    class_params = plain_parameters(owner_class.type_params)
+    return None if class_params is None else fn_params | class_params
+
+
+def _enclosing_class(node: ast.AST, context: PythonFileContext) -> ast.ClassDef | None:
+    current = context.parents.get(node)
+    while current is not None:
+        if isinstance(current, ast.ClassDef):
+            return current
+        current = context.parents.get(current)
+    return None
+
+
+def _class_attribute_annotation(class_def: ast.ClassDef, attr_name: str) -> ast.expr | None:
+    matches: list[ast.expr] = []
+    for stmt in class_def.body:
+        if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name) and stmt.target.id == attr_name:
+            matches.append(stmt.annotation)
+        elif isinstance(stmt, ast.FunctionDef) and stmt.name == "__init__":
+            matches.extend(
+                node.annotation
+                for node in ast.walk(stmt)
+                if isinstance(node, ast.AnnAssign)
+                and isinstance(node.target, ast.Attribute)
+                and isinstance(node.target.value, ast.Name)
+                and node.target.value.id == "self"
+                and node.target.attr == attr_name
+            )
+    return matches[0] if len(matches) == 1 else None
+
+
+def _variable_annotation(name: str, anchor: ast.Name, context: PythonFileContext) -> ast.expr | None:
+    match context.static_resource_provenance.runtime_binding(name, anchor):
+        case ast.arg(annotation=annotation):
+            return annotation
+        case ast.Name() as binding if name not in context.binding_inventory.mutated:
+            parent = context.parents.get(binding)
+            if isinstance(parent, ast.AnnAssign) and parent.target is binding:
+                return parent.annotation
+        case _:
+            pass
+    return None
+
+
+def _unwrap_receiver_annotation(node: ast.expr, context: PythonFileContext, anchor: ast.AST) -> ast.expr:
+    current = node
+    for _ in range(_MAX_DEPTH):
+        if not isinstance(current, ast.Subscript):
+            break
+        qualified = _typing_reference(context, current.value, anchor)
+        symbol = qualified.rpartition(".")[2] if qualified is not None else None
+        if symbol not in _RECEIVER_WRAPPERS:
+            break
+        if symbol == "Annotated" and isinstance(current.slice, ast.Tuple) and current.slice.elts:
+            current = current.slice.elts[0]
+        elif symbol in {"ClassVar", "Final"}:
+            current = current.slice
+        else:
+            break
+    return current
+
+
+def _method_decorators_safe(method: _Function, owner: PythonFileContext) -> bool:
+    for decorator in method.decorator_list:
+        target = decorator.func if isinstance(decorator, ast.Call) else decorator
+        if owner.module_imports.resolved_qualified_name(target) not in _SAFE_METHOD_DECORATORS:
+            return False
     return True

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "8ac6ef8653649ea912517cc3967e36d838f6658413d7eb0fa82af80736b689cf",
-  "cliSha256": "c76131bd6d4cbafb3d20f129a0fa678cee6dcb1c7d867b53f8b7e4c3d12c0e37",
+  "catalogSha256": "d3cee689c7b20e0c64b89dad488217f631a9fc6b079044c5ef01902551013f23",
+  "cliSha256": "eb2d987c4f9df42bd03e342fd10728a89fa14207166e91e7373514f857f1abdb",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -18242,6 +18242,21 @@
           "expectedCount": 1,
           "files": [
             {
+              "path": "app/worker.py",
+              "source": "from typing import Annotated, Literal, Protocol\nfrom pydantic import BaseModel, Field\n\n\nclass Ok[T](BaseModel):\n    status: Literal[\"ok\"] = \"ok\"\n    data: T\n\n\nclass Err[E](BaseModel):\n    status: Literal[\"error\"] = \"error\"\n    error: E\n\n\nclass StoreError(BaseModel):\n    code: str\n\n\ntype Result[T, E] = Annotated[Ok[T] | Err[E], Field(discriminator=\"status\")]\n\n\nclass ChannelStore(Protocol):\n    async def upsert(self, channel_id: str) -> Result[None, StoreError]: ...\n\n\nclass Worker:\n    def __init__(self, store: ChannelStore) -> None:\n        self._store: ChannelStore = store\n\n    async def sync(self, channel_id: str) -> None:\n        await self._store.upsert(channel_id)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/worker.py",
+          "id": "discarded-method-outcome",
+          "outcome": "reject",
+          "scenarioId": "method-outcome-consumption",
+          "title": "A tagged outcome returned by a method on an annotated receiver is discarded"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
               "path": "app/outcomes.py",
               "source": "from typing import Literal\nfrom pydantic import BaseModel\n\n\nclass Accepted(BaseModel):\n    kind: Literal[\"accepted\"]\n    value: str\n\n\nclass Rejected(BaseModel):\n    kind: Literal[\"rejected\"]\n    reason: str\n\n\ntype Outcome = Accepted | Rejected\n\n\ndef check(value: str) -> Outcome:\n    return Accepted(kind=\"accepted\", value=value)\n\n\ncheck(\"value\")\n"
             }
@@ -18297,6 +18312,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The caller forwards the outcome"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/worker.py",
+              "source": "from typing import Annotated, Literal, Protocol\nfrom pydantic import BaseModel, Field\n\n\nclass Ok[T](BaseModel):\n    status: Literal[\"ok\"] = \"ok\"\n    data: T\n\n\nclass Err[E](BaseModel):\n    status: Literal[\"error\"] = \"error\"\n    error: E\n\n\nclass StoreError(BaseModel):\n    code: str\n\n\ntype Result[T, E] = Annotated[Ok[T] | Err[E], Field(discriminator=\"status\")]\n\n\nclass ChannelStore(Protocol):\n    async def upsert(self, channel_id: str) -> Result[None, StoreError]: ...\n\n\nclass Worker:\n    def __init__(self, store: ChannelStore) -> None:\n        self._store: ChannelStore = store\n\n    async def sync(self, channel_id: str) -> Result[None, StoreError]:\n        match await self._store.upsert(channel_id):\n            case Ok() as ok_result:\n                return ok_result\n            case Err() as err_result:\n                return err_result\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/worker.py",
+          "id": "handled-method-outcome",
+          "outcome": "accept",
+          "scenarioId": "method-outcome-consumption",
+          "title": "The caller matches the method outcome variants"
         }
       ],
       "optionsSchemaSource": null
@@ -32304,6 +32334,36 @@
     },
     "python:stable-retry-idempotency-key": {
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/transfers.py",
+              "source": "import httpx\nfrom tenacity import RetryCallState, retry, stop_after_attempt\n\n\ndef safe_to_resend(state: RetryCallState) -> bool:\n    error = state.outcome.exception() if state.outcome else None\n    if state.kwargs.get(\"method\") == \"GET\":\n        return isinstance(error, (httpx.TimeoutException, httpx.NetworkError))\n    return isinstance(\n        error, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)\n    )\n\n\nclass TransferClient:\n    def __init__(self, http_client: httpx.AsyncClient) -> None:\n        self._http = http_client\n\n    @retry(stop=stop_after_attempt(3), retry=safe_to_resend)\n    async def _request(\n        self, *, method: str, endpoint: str, payload: dict[str, object]\n    ) -> httpx.Response:\n        return await self._http.request(method, endpoint, json=payload)\n\n    async def create_transfer(self, payload: dict[str, object]) -> httpx.Response:\n        return await self._request(\n            method=\"POST\", endpoint=\"/transfers\", payload=payload\n        )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/transfers.py",
+          "id": "read-only-retry-predicate",
+          "outcome": "accept",
+          "scenarioId": "unkeyed-write-retry",
+          "title": "The retry predicate limits post-send retries to GET and unsent failures"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/transfers.py",
+              "source": "import httpx\nfrom tenacity import retry, retry_if_exception_type, stop_after_attempt\n\n\nclass TransferClient:\n    def __init__(self, http_client: httpx.AsyncClient) -> None:\n        self._http = http_client\n\n    @retry(\n        stop=stop_after_attempt(3),\n        retry=retry_if_exception_type((httpx.TimeoutException, httpx.NetworkError)),\n    )\n    async def _request(\n        self, *, method: str, endpoint: str, payload: dict[str, object]\n    ) -> httpx.Response:\n        return await self._http.request(method, endpoint, json=payload)\n\n    async def create_transfer(self, payload: dict[str, object]) -> httpx.Response:\n        return await self._request(\n            method=\"POST\", endpoint=\"/transfers\", payload=payload\n        )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/transfers.py",
+          "id": "unkeyed-retried-post",
+          "outcome": "reject",
+          "scenarioId": "unkeyed-write-retry",
+          "title": "A broad retry policy wraps a POST without an idempotency key"
+        },
         {
           "expectedCount": 0,
           "files": [

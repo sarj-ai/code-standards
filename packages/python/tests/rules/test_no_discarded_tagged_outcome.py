@@ -639,3 +639,143 @@ def test_imported_plain_generic_producer(tmp_path: Path, declaration: str, call:
 )
 def test_alias_target_source_order(source: str, expected: int) -> None:
     assert len(_check(source)) == expected
+
+
+def test_discarded_method_outcome_on_annotated_receivers_reports_warning(tmp_path: Path) -> None:
+    package = tmp_path / "app"
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text("[project]\nname='outcomes'\nversion='0.0.0'\n", encoding="utf-8")
+    models = package / "models.py"
+    models.write_text(
+        "from typing import Annotated, Literal\n"
+        "from pydantic import BaseModel, Field\n"
+        "class Ok[T](BaseModel):\n"
+        "    status: Literal['ok'] = 'ok'\n"
+        "    data: T\n"
+        "class Err[E](BaseModel):\n"
+        "    status: Literal['error'] = 'error'\n"
+        "    error: E\n"
+        "class ApiError(BaseModel):\n"
+        "    code: str\n"
+        "type Result[T, E] = Annotated[Ok[T] | Err[E], Field(discriminator='status')]\n",
+        encoding="utf-8",
+    )
+    stores = package / "stores.py"
+    stores.write_text(
+        "from abc import ABC, abstractmethod\n"
+        "from typing import Protocol\n"
+        "from app.models import ApiError, Result\n"
+        "class JobQueue(ABC):\n"
+        "    @abstractmethod\n"
+        "    async def complete(self, job_id: str) -> Result[None, ApiError]: ...\n"
+        "class ChannelStore(Protocol):\n"
+        "    async def upsert(self, channel_id: str) -> Result[None, ApiError]: ...\n",
+        encoding="utf-8",
+    )
+    worker = package / "worker.py"
+    worker.write_text(
+        "from app.models import ApiError, Err, Ok, Result\n"
+        "from app.stores import ChannelStore, JobQueue\n"
+        "class Worker:\n"
+        "    def __init__(self, queue: JobQueue, store: ChannelStore) -> None:\n"
+        "        self._queue: JobQueue = queue\n"
+        "        self._store: ChannelStore = store\n"
+        "    async def finish(self, job_id: str, channel_id: str) -> None:\n"
+        "        await self._queue.complete(job_id)\n"
+        "        await self._store.upsert(channel_id)\n"
+        "    async def handled(self, channel_id: str) -> Result[None, ApiError]:\n"
+        "        match await self._store.upsert(channel_id):\n"
+        "            case Ok() as ok_res:\n"
+        "                return ok_res\n"
+        "            case Err() as err_res:\n"
+        "                return err_res\n"
+        "async def run_param(store: ChannelStore, cid: str) -> None:\n"
+        "    await store.upsert(cid)\n"
+        "async def run_local(raw: object, cid: str) -> None:\n"
+        "    store: ChannelStore = raw  # type: ignore[assignment]\n"
+        "    await store.upsert(cid)\n",
+        encoding="utf-8",
+    )
+
+    findings = analyze([NoDiscardedTaggedOutcome.id], [models, stores, worker])
+
+    assert [(item.path, item.line, item.severity) for item in findings] == [
+        (worker, 8, Severity.WARNING),
+        (worker, 9, Severity.WARNING),
+        (worker, 17, Severity.WARNING),
+        (worker, 20, Severity.WARNING),
+    ]
+
+
+def test_method_outcome_abstentions_and_test_path_exclusion() -> None:
+    source = (
+        "from typing import Literal\n"
+        "from pydantic import BaseModel\n"
+        "class Ok(BaseModel):\n"
+        "    kind: Literal['ok'] = 'ok'\n"
+        "class Err(BaseModel):\n"
+        "    kind: Literal['err'] = 'err'\n"
+        "type Outcome = Ok | Err\n"
+        "class Store:\n"
+        "    @custom_wrap\n"
+        "    def decorated(self) -> Outcome:\n"
+        "        return Ok()\n"
+        "    def plain(self) -> Outcome:\n"
+        "        return Ok()\n"
+        "def caller(untyped, store: Store) -> None:\n"
+        "    untyped.plain()\n"
+        "    store.decorated()\n"
+    )
+    assert _check(source) == []
+    assert (
+        NoDiscardedTaggedOutcome().check(
+            Path("tests/test_worker.py"),
+            source + "def setup(store: Store) -> None:\n    store.plain()\n",
+        )
+        == []
+    )
+
+
+def test_flat_layout_package_with_pyproject_and_init_resolves_method_outcome(tmp_path: Path) -> None:
+    (tmp_path / ".git").mkdir()
+    pkg = tmp_path / "python" / "shared"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("", encoding="utf-8")
+    (pkg / "pyproject.toml").write_text('[project]\nname = "shared"\nversion = "0.1.0"\n', encoding="utf-8")
+    models = pkg / "models.py"
+    models.write_text(
+        "from typing import Annotated, Literal\n"
+        "from pydantic import BaseModel, Field\n"
+        "class Ok[T](BaseModel):\n"
+        "    status: Literal['ok'] = 'ok'\n"
+        "    data: T\n"
+        "class Err[E](BaseModel):\n"
+        "    status: Literal['error'] = 'error'\n"
+        "    error: E\n"
+        "type Result[T, E] = Annotated[Ok[T] | Err[E], Field(discriminator='status')]\n",
+        encoding="utf-8",
+    )
+    store = pkg / "store.py"
+    store.write_text(
+        "from abc import ABC, abstractmethod\n"
+        "from shared.models import Result\n"
+        "class Store(ABC):\n"
+        "    @abstractmethod\n"
+        "    async def upsert(self) -> Result[None, str]: ...\n",
+        encoding="utf-8",
+    )
+    worker = pkg / "worker.py"
+    worker.write_text(
+        "from shared.store import Store\n"
+        "class Worker:\n"
+        "    def __init__(self, store: Store) -> None:\n"
+        "        self._store: Store = store\n"
+        "    async def run(self) -> None:\n"
+        "        await self._store.upsert()\n",
+        encoding="utf-8",
+    )
+
+    findings = analyze([NoDiscardedTaggedOutcome.id], [models, store, worker])
+
+    assert [(item.path, item.line, item.severity) for item in findings] == [(worker, 6, Severity.WARNING)]

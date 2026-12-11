@@ -615,7 +615,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.stable_retry_idempotency_key",
         class_name="StableRetryIdempotencyKey",
         code="SARJ625",
-        description="Reuse the same idempotency key when retrying an HTTPX write.",
+        description="Retry only idempotent HTTP writes or unsent failures, and reuse any idempotency key across attempts.",
         aliases=(),
         enabled_by_default=True,
     ),
