@@ -396,6 +396,7 @@ from sarj_python_lint.rules.redundant_test_constructor_forwarder import Redundan
 from sarj_python_lint.rules.require_entry_point_lifecycle import RequireEntryPointLifecycle
 from sarj_python_lint.rules.require_exp_on_jwt_decode import RequireExpOnJwtDecode
 from sarj_python_lint.rules.require_explicit_frozen_settings_model import RequireExplicitFrozenSettingsModel
+from sarj_python_lint.rules.require_explicit_pydantic_model_config import RequireExplicitPydanticModelConfig
 from sarj_python_lint.rules.require_hidden_settings_input import RequireHiddenSettingsInput
 from sarj_python_lint.rules.require_none_default_in_override_settings import RequireNoneDefaultInOverrideSettings
 from sarj_python_lint.rules.require_oauth_callback_error_params import RequireOauthCallbackErrorParams
@@ -415,6 +416,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        RequireExplicitPydanticModelConfig.id: RequireExplicitPydanticModelConfig,
         NoFutureAnnotationsPy314.id: NoFutureAnnotationsPy314,
         PreferModelValidateJson.id: PreferModelValidateJson,
         PreferDataclassSlots.id: PreferDataclassSlots,

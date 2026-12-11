@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "0edecc8ed818a0fd814d35ef3f2d0e40bc263ddf259bf10d47e8d4de79217de3",
+  "catalogSha256": "60e94f4f54207108d5091a1f5447aec9bdfa6f7ababefe162947d95bbe48cf07",
   "cliSha256": "c2002eab37d40530b744bc0d725bab24d5841e7686c5b117bccb829631f9b455",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -31804,6 +31804,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A pool checkout alone does not retain a lock"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:require-explicit-pydantic-model-config": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/orders.py",
+              "source": "from pydantic import BaseModel, ConfigDict\n\n\nclass CustomerOrder(BaseModel):\n    model_config = ConfigDict(frozen=True, extra=\"forbid\")\n    order_id: str\n    total_cents: int\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/orders.py",
+          "id": "model-with-explicit-config",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A domain BaseModel declares frozen=True and extra='forbid'"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/orders.py",
+              "source": "from pydantic import BaseModel\n\n\nclass CustomerOrder(BaseModel):\n    order_id: str\n    total_cents: int\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/orders.py",
+          "id": "model-without-config",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A domain BaseModel leaves frozen and extra implicit"
         }
       ],
       "optionsSchemaSource": null

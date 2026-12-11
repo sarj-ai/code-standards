@@ -490,5 +490,6 @@
   "SARJ709": "no-unused-suppression",
   "SARJ712": "prefer-dataclass-slots",
   "SARJ713": "prefer-model-validate-json",
-  "SARJ714": "no-future-annotations-py314"
+  "SARJ714": "no-future-annotations-py314",
+  "SARJ715": "require-explicit-pydantic-model-config"
 }
