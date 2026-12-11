@@ -119,6 +119,7 @@ from sarj_python_lint.rules.no_unique_violation_message_match import (
 )
 from sarj_python_lint.rules.no_unnecessary_docstring import NoUnnecessaryDocstring
 from sarj_python_lint.rules.no_unused_copy_result import NoUnusedCopyResult
+from sarj_python_lint.rules.no_unused_suppression import NoUnusedSuppression
 from sarj_python_lint.rules.no_unused_underscored_keyword_parameter import NoUnusedUnderscoredKeywordParameter
 from sarj_python_lint.rules.no_unused_value_marker import NoUnusedValueMarker
 from sarj_python_lint.rules.no_vague_suppression_description import (
@@ -413,6 +414,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
         PreferOpenaiSdkClient.id: PreferOpenaiSdkClient,
         NoCallTimeCredentialCheck.id: NoCallTimeCredentialCheck,
+        NoUnusedSuppression.id: NoUnusedSuppression,
         NoEmptyNominalId.id: NoEmptyNominalId,
         NoPermissivePydanticInputConfig.id: NoPermissivePydanticInputConfig,
         NoMissingMoneyAsZero.id: NoMissingMoneyAsZero,

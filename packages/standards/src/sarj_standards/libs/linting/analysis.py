@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 import os
 from pathlib import Path
+import re
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- report bounded immutable Git provenance failures.
 import time
 from typing import TYPE_CHECKING, ClassVar, Literal, NamedTuple, Protocol, final, override, runtime_checkable
@@ -69,6 +70,21 @@ _EXCEPTION_PROPAGATION_FINGERPRINT_ANCHOR = (
     "exception propagate while preserving intentional boundary contracts."
 )
 _AGENT_INSTRUCTION_BUDGET_FINGERPRINT_ANCHOR = "Keep agent instructions within 1,000 words."
+_LINE_REFERENCE = re.compile(r"(?<=\bline )\d+|(?<=\.py:)\d+")
+_LINE_REFERENCE_RULES = frozenset(
+    {
+        ("sarj-python-lint", "duplicate-module-helper"),
+        ("sarj-python-lint", "duplicate-pytest-fixture-params"),
+        ("sarj-python-lint", "no-duplicate-dunder-all-entry"),
+        ("sarj-python-lint", "no-empty-string-absence-default"),
+        ("sarj-python-lint", "no-provably-dead-mock-configuration"),
+        ("sarj-python-lint", "no-repeated-structured-string-literal"),
+        ("sarj-python-lint", "no-repeated-test-body"),
+        ("sarj-python-lint", "stepdown"),
+        ("sarj-sql-lint", "combine-alter-table"),
+        ("sarj-sql-lint", "mixed-migration-phases"),
+    }
+)
 _IAC_PROJECT_RULES = frozenset({"no-unused-module-outputs", "no-unused-module-inputs", "no-dead-environment-input"})
 
 
@@ -343,7 +359,15 @@ def _fingerprint_anchor(diagnostic: Diagnostic) -> str:
         return _AGENT_INSTRUCTION_BUDGET_FINGERPRINT_ANCHOR
     if diagnostic.source == "sarj-python-lint" and diagnostic.rule_id == "no-empty-string-absence-default":
         return diagnostic.message.partition(" and is checked for absence at ")[0]
+    if (diagnostic.source, diagnostic.rule_id) in _LINE_REFERENCE_RULES:
+        return _LINE_REFERENCE.sub("N", diagnostic.message)
     return diagnostic.message
+
+
+def legacy_fingerprint(diagnostic: Diagnostic) -> str | None:
+    if (diagnostic.source, diagnostic.rule_id) not in _LINE_REFERENCE_RULES:
+        return None
+    return diagnostic_fingerprint(diagnostic, anchor=diagnostic.message)
 
 
 def _diagnostic_key(diagnostic: Diagnostic) -> _DiagnosticKey:

@@ -26,6 +26,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-unused-suppression"),
+        module="sarj_python_lint.rules.no_unused_suppression",
+        class_name="NoUnusedSuppression",
+        code="SARJ709",
+        description="Delete sarj-noqa codes that suppress nothing on their line.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-empty-nominal-id"),
         module="sarj_python_lint.rules.no_empty_nominal_id",
         class_name="NoEmptyNominalId",

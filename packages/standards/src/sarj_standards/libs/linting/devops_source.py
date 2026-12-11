@@ -59,6 +59,7 @@ SUPPORTED: Final = frozenset({"actionlint", "hadolint", "terraform", "tflint", "
 _ACTION_FORMAT: Final = "{{json .}}"
 _CONFIGS: Final = Path(__file__).resolve().parents[2] / "configs"
 _GOOGLE_PLUGIN: Final = re.compile(r"ruleset.google \(0\.41\.0\)")
+_TFLINT_WARNING_RULES: Final = frozenset({"terraform_documented_outputs", "terraform_documented_variables"})
 _MISSING_TERRAFORM_INPUTS: Final = frozenset(
     {"Missing required provider", "Module not installed", "Required plugins are not installed"}
 )
@@ -345,7 +346,7 @@ def parse_tflint(payload: str, root: Path, *, cwd: Path | None = None) -> tuple[
     for item in _records(report.get("issues")):
         rule, region = _table(item.get("rule")), _table(item.get("range"))
         point = _table(region.get("start"))
-        if rule.get("severity") not in {"error", "warning", "notice"}:
+        if rule.get("severity") not in {"error", "warning", "info"}:
             message = "TFLint reported an unknown severity"
             raise ValueError(message)
         diagnostics.append(
@@ -359,6 +360,7 @@ def parse_tflint(payload: str, root: Path, *, cwd: Path | None = None) -> tuple[
                 line=_integer(point, "line"),
                 column=_integer(point, "column"),
                 byte_column=True,
+                severity=Severity.WARNING if rule.get("name") in _TFLINT_WARNING_RULES else Severity.ERROR,
             )
         )
     return tuple(diagnostics)
@@ -640,6 +642,7 @@ def _diagnostic(
     line: int,
     column: int,
     byte_column: bool = False,
+    severity: Severity = Severity.ERROR,
 ) -> Diagnostic:
     path = _contained(root, filename)
     document = documents.get(path)
@@ -651,7 +654,7 @@ def _diagnostic(
         message = "Tool reported a position outside its source document"
         raise ValueError(message)
     return Diagnostic(
-        rule, message, Severity.ERROR, source, Location(path.relative_to(root).as_posix(), position=point), rule_id=rule
+        rule, message, severity, source, Location(path.relative_to(root).as_posix(), position=point), rule_id=rule
     )
 
 

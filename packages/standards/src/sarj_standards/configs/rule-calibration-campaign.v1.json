@@ -314,6 +314,14 @@
       "outcome": "Stage at warning without autofix; promote only after a larger labelled sample."
     },
     {
+      "task": "rule-audit/python/no-unused-suppression",
+      "family": "python",
+      "ruleId": "no-unused-suppression",
+      "state": "pending",
+      "evidence": "A Phase 1 audit stripped every sarj-noqa comment from one consumer and found most production codes suppressed nothing. At that revision the rule reports all 35 recorded stale SARJ528 codes and all 15 recorded stale SARJ006 codes, and none of the 12 recorded suppression negatives. On five consumer heads it reports 114, 39, 13, 0 and 0 codes; stripping each of the 114 codes in the first consumer and rerunning the named rule found none that fired on its line.",
+      "outcome": "Ship SARJ709 at WARNING without autofix. A code is judged only when its rule ran in the full default rule set; protected codes, codes of other engines, retired codes and codes whose rule the repository excludes at that path are skipped."
+    },
+    {
       "task": "rule-audit/python/no-wide-interface",
       "family": "python",
       "ruleId": "no-wide-interface",
