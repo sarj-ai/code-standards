@@ -1834,14 +1834,14 @@
       "count": 1
     },
     {
-      "fingerprint": "70c03fdbe42059341578bc1df574939e1547c9810b63ec11cfd5db04fc459a23",
+      "fingerprint": "b65e2f87e2bf4e419ecb1112ec3a784f3ba7cf33be8367637e2024d9a4da4ee8",
       "source": "sarj-python-lint",
       "ruleId": "no-empty-string-absence-default",
       "path": "packages/standards/src/sarj_standards/cli/main.py",
       "count": 1
     },
     {
-      "fingerprint": "0f143b028d1d6f8b309329aae660e9ece783a655e3bbdf767dea48060ef039dc",
+      "fingerprint": "7bc636ea1ee20b21139187649a250e97870d42033e40589b8d3505b71a3dbde2",
       "source": "sarj-python-lint",
       "ruleId": "no-empty-string-absence-default",
       "path": "packages/standards/src/sarj_standards/libs/release/rollout.py",
@@ -11358,20 +11358,6 @@
       "source": "sarj-python-lint",
       "ruleId": "require-pydantic-for-mapping-shape",
       "path": "packages/standards/tests/test_smoke.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "bf226dedc59f4074a4bbd0a301ff2be2f29342e70e0ffb6f69fd244b64c911c8",
-      "source": "sarj-python-lint",
-      "ruleId": "no-empty-string-absence-default",
-      "path": "packages/standards/src/sarj_standards/cli/main.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "7e6ed5e06f79ab61a24aa8aba413b5abefae1c3b5d30d245217e5c2f788660fc",
-      "source": "sarj-python-lint",
-      "ruleId": "no-empty-string-absence-default",
-      "path": "packages/standards/src/sarj_standards/libs/release/rollout.py",
       "count": 1
     }
   ]

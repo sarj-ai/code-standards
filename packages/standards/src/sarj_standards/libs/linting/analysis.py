@@ -341,6 +341,8 @@ def _fingerprint_anchor(diagnostic: Diagnostic) -> str:
         return _EXCEPTION_PROPAGATION_FINGERPRINT_ANCHOR
     if diagnostic.source == "sarj-text-lint" and diagnostic.rule_id == "agent-instruction-budget":
         return _AGENT_INSTRUCTION_BUDGET_FINGERPRINT_ANCHOR
+    if diagnostic.source == "sarj-python-lint" and diagnostic.rule_id == "no-empty-string-absence-default":
+        return diagnostic.message.partition(" and is checked for absence at ")[0]
     return diagnostic.message
 
 
