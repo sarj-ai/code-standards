@@ -424,9 +424,11 @@
       "no-unused-module-inputs",
       "no-unused-module-outputs",
       "redundant-depends-on",
+      "require-cloud-sql-encrypted-connections",
       "require-computed-pod-template-annotations",
       "require-deletion-protection",
       "require-helm-chart-version",
+      "require-https-proxy-tls-policy",
       "require-load-balancing-scheme",
       "require-prevent-destroy-on-irreplaceable",
       "unstable-sorted-instance-identity",
@@ -1103,6 +1105,8 @@
       "SARJ238",
       "SARJ239",
       "SARJ240",
+      "SARJ241",
+      "SARJ242",
       "SARJ243"
     ],
     "text": [

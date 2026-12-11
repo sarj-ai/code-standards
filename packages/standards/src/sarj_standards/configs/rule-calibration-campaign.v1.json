@@ -868,12 +868,28 @@
       "outcome": "Retain SARJ210 at ERROR for terraform_data resources carrying lifecycle assertions; preserve ordinary replacement triggers. Identify each real invariant and its owner before reviewed migration, without mechanically moving it into another prohibited guard. The bounded native-HCL fix removes only a literal-true assertion with literal error text while retaining the resource and address. Protected contracts, override modules and substantive conditions are refused. No general resource-deletion or safeguard-relocation autofix is established."
     },
     {
+      "task": "rule-audit/iac/require-cloud-sql-encrypted-connections",
+      "family": "iac",
+      "ruleId": "require-cloud-sql-encrypted-connections",
+      "state": "pending",
+      "evidence": "Ten merged consumer fixes hardened Cloud SQL instances; the rule reports the three whose pre-fix file had a missing ssl_mode or a literal public IPv4 and nothing in the current five-consumer corpus (all ten instances set ssl_mode).",
+      "outcome": "Stage at warning without autofix; backup retention, connector enforcement and variable-driven exposure stay out of scope."
+    },
+    {
       "task": "rule-audit/iac/require-deletion-protection",
       "family": "iac",
       "ruleId": "require-deletion-protection",
       "state": "complete",
       "evidence": "Three independent reviews found the safety objective useful but the error implementation provider-inaccurate: it accepted unsupported cross-provider attribute spellings, treated lifecycle.prevent_destroy as equivalent to provider protection, reported documented safe defaults as missing, and classified dynamic module inputs as proven unsafe. The pinned corpus had two actionable unguarded Cloud SQL child databases and one advisory variable-driven GKE guard. One hundred nineteen focused cases pass after repair. Additional strict-policy campaign (2026-10-13): pass 29 of 30 is bounded-error. Curated resources with absent or literal-disabled guards block. Dynamic guards and nonliteral/provider-policy alternatives remain WARNING. Reproducible final calibration, judge and performance evidence is recorded in packages/python/benchmarks/error-promotion-third-30-passes.json.",
       "outcome": "Promote the default to ERROR under the explicitly requested strict policy. Curated resources with absent or literal-disabled guards block. Dynamic guards and nonliteral/provider-policy alternatives remain WARNING. Preserve reasoned exact exceptions; no autofix."
+    },
+    {
+      "task": "rule-audit/iac/require-https-proxy-tls-policy",
+      "family": "iac",
+      "ruleId": "require-https-proxy-tls-policy",
+      "state": "pending",
+      "evidence": "Two merged consumer fixes attached SSL policies to four HTTPS proxies that accepted TLS 1.0; the rule reports all four pre-fix proxies and nothing in the current five-consumer corpus (all eleven proxies set ssl_policy).",
+      "outcome": "Stage at warning without autofix; the policy's own minimum TLS version is not checked."
     },
     {
       "task": "rule-audit/iac/require-prevent-destroy-on-irreplaceable",
