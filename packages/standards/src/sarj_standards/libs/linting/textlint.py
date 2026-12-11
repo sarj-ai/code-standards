@@ -151,7 +151,7 @@ class _ClaudePermissions(BaseModel):
 
 
 class _ClaudeSettings(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
 
     permissions: _ClaudePermissions = Field(default_factory=_ClaudePermissions)
 

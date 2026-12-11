@@ -41,7 +41,7 @@ class RequireExplicitFrozenSettingsModel(Rule):
     id = "require-explicit-frozen-settings-model"
     code = "SARJ684"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Pydantic Config and Settings classes must set frozen explicitly in model_config.",
         rationale=(
             "Configuration is read at startup and shared. A mutable model lets any caller change a value that other "
@@ -117,7 +117,7 @@ class RequireExplicitFrozenSettingsModel(Rule):
                     node.col_offset + 1,
                     self.code,
                     _MESSAGE.format(name=node.name),
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return findings

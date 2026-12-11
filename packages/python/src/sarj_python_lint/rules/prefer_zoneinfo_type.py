@@ -80,7 +80,7 @@ class PreferZoneinfoType(Rule):
     id = "prefer-zoneinfo-type"
     code = "SARJ761"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="A string is checked as a timezone by constructing and discarding ZoneInfo.",
         rationale=(
             "Building a `ZoneInfo` only to throw it away keeps the timezone as a `str`, so every reader parses it "
@@ -160,7 +160,7 @@ class PreferZoneinfoType(Rule):
                     line=call.lineno,
                     col=call.col_offset + 1,
                     code=self.code,
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                     message=(
                         f"`{ast.unparse(value)}` is checked as a timezone and kept as a string; type it "
                         "`zoneinfo.ZoneInfo` so Pydantic validates and serialises it, and delete this check."

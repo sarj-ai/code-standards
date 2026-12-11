@@ -68,7 +68,7 @@ class NoOptionalStatusEnumField(Rule):
     id = "no-optional-status-enum-field"
     code = "SARJ682"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="A status or state field typed as an enum must not be optional or default to None.",
         rationale=(
             "None next to a closed set of statuses is an undeclared extra state that every consumer must remember to "
@@ -138,7 +138,7 @@ class NoOptionalStatusEnumField(Rule):
                     field.col_offset + 1,
                     self.code,
                     _MESSAGE.format(name=name),
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return sorted(findings, key=lambda item: item.line)

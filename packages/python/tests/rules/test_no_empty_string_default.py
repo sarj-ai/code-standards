@@ -38,7 +38,7 @@ def test_reports(body: str) -> None:
     source = _HEAD + body
     found = NoEmptyStringDefault().check(_PATH, source)
     assert len(found) == 1
-    assert found[0].severity is Severity.WARNING
+    assert found[0].severity is Severity.ERROR
     assert not found[0].fixes
 
 

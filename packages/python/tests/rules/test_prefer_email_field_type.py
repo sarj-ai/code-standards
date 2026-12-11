@@ -29,7 +29,7 @@ def test_bare_email_annotations_in_models(field: str, expected: int) -> None:
         f"from pydantic import BaseModel, EmailStr\ntype ProviderEmail = str\nclass Contact(BaseModel):\n    {field}\n"
     )
     assert [item.severity for item in PreferEmailFieldType().check(Path("app/models.py"), source)] == [
-        Severity.WARNING
+        Severity.ERROR
     ] * expected
 
 
