@@ -13,7 +13,6 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._fastapi_access import SecurityResolver
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -51,12 +50,14 @@ class FastapiRouteDeclaresSecurity(ProjectRule):
         summary="Declare each FastAPI route access decision, including inherited router dependencies.",
         rationale=(
             "A route without a visible access declaration makes reviewers infer its policy from unrelated code. "
-            "A Security dependency records the decision at the route or an effective router ancestor. "
+            "A Security dependency, or a Depends on a function that declares one or a FastAPI security scheme, "
+            "records the decision at the route or an effective router ancestor. "
             "This contract does not establish the strength of the check or replace middleware review."
         ),
         remediation=(
-            "Wrap the dependency that authenticates or authorizes callers in `Security(...)`, in the decorator's "
-            "`dependencies=`, on the router, or as an `Annotated` parameter. For a route that is public on purpose, "
+            "Declare the dependency that authenticates or authorizes callers in the decorator's `dependencies=`, on "
+            "the router, or as an `Annotated` parameter, wrapped in `Security(...)` or as a `Depends` on a function "
+            "that takes a `Security(...)` or security-scheme parameter. For a route that is public on purpose, "
             "declare a no-op marker dependency such as `Security(public_route)`."
         ),
         category=RuleCategory.SECURITY,
@@ -68,7 +69,10 @@ class FastapiRouteDeclaresSecurity(ProjectRule):
             ),
             (
                 "Follows statically resolved include_router edges and module-level imported routers in the prepared "
-                "project. Factory-returned routers, middleware, add_api_route and websockets are not modeled. "
+                "project. A `Depends` counts only when its target resolves to a function that declares `Security` or "
+                "a FastAPI security scheme itself or through one more such function; factory calls do not resolve. "
+                "Factory-returned routers, routers passed as function parameters, middleware, add_api_route and "
+                "websockets are not modeled. "
                 "Router ancestry is bounded to eight hops and 4096 visited receivers per route. "
                 "Route-copy timing and arbitrary runtime mutation are not modeled. "
                 "Ambiguous unpacking and mount cycles abstain; this warning is an explicit declaration contract, "
@@ -105,6 +109,17 @@ class FastapiRouteDeclaresSecurity(ProjectRule):
                 ),
                 outcome=ExampleOutcome.NO_MATCH,
                 public=True,
+            ),
+            "depends-on-security-function": _example(
+                title="A `Depends` target that declares a `Security` parameter",
+                source=(
+                    "from fastapi import APIRouter, Depends, Security\n"
+                    "router = APIRouter()\n"
+                    "def require_user(token: Token = Security(bearer)) -> User: ...\n"
+                    "@router.get('/items', dependencies=[Depends(require_user)])\n"
+                    "def items() -> Items: ...\n"
+                ),
+                outcome=ExampleOutcome.NO_MATCH,
             ),
             "parameter-security": _example(
                 title="An `Annotated` parameter declares a `Security` dependency",
@@ -199,7 +214,7 @@ def _routes_without_security(
             by_decorator.setdefault(id(route.decorator), []).append(route)
     if not by_decorator:
         return []
-    resolver = SecurityResolver(context, mutated=graph.mutations(context))
+    resolver = graph.resolver(context)
     if resolver.parameters_declare_security(function):
         return []
     return [
