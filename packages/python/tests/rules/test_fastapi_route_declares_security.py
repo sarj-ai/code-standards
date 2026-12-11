@@ -109,6 +109,49 @@ _CASES = (
         ExpectedOutcome.MATCH,
     ),
     EvaluationCase(
+        "depends-beyond-two-functions",
+        Language.PYTHON,
+        _ROUTER
+        + "def require_user(scope: Scope = Security(read_scope)) -> User: ...\n"
+        + "def require_member(user: User = Depends(require_user)) -> User: ...\n"
+        + "def require_admin(user: User = Depends(require_member)) -> User: ...\n"
+        + "@router.get('/items', dependencies=[Depends(require_admin)])\ndef items(): ...\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "depends-on-function-without-security",
+        Language.PYTHON,
+        _ROUTER
+        + "def require_key(key: str = Header()) -> None: ...\n"
+        + "@router.get('/items', dependencies=[Depends(require_key)])\ndef items(): ...\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "depends-on-non-scheme-security-class",
+        Language.PYTHON,
+        "from fastapi.security import OAuth2PasswordRequestForm\n"
+        + _ROUTER
+        + "@router.post('/token')\ndef token(form: OAuth2PasswordRequestForm = Depends(OAuth2PasswordRequestForm)): ...\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "depends-on-rebound-security-function",
+        Language.PYTHON,
+        _ROUTER
+        + "def require_user(scope: Scope = Security(read_scope)) -> User: ...\n"
+        + "if relaxed:\n    require_user = allow_all\n"
+        + "@router.get('/items', dependencies=[Depends(require_user)])\ndef items(): ...\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "depends-on-security-factory-call",
+        Language.PYTHON,
+        _ROUTER
+        + "def require_permission(permission: Permission) -> Guard: ...\n"
+        + "@router.get('/items', dependencies=[Depends(require_permission(Permission.READ))])\ndef items(): ...\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
         "decorator-security",
         Language.PYTHON,
         _ROUTER + "@router.get('/items', dependencies=[Security(require_user)])\ndef items(): ...\n",
@@ -188,6 +231,37 @@ _CASES = (
         "explicit-public-marker",
         Language.PYTHON,
         _ROUTER + "@router.get('/health', dependencies=[Security(public_route)])\ndef health(): ...\n",
+    ),
+    EvaluationCase(
+        "depends-on-security-function",
+        Language.PYTHON,
+        _ANNOTATED
+        + "def require_user(scope: Annotated[Scope, Security(read_scope)]) -> User: ...\n"
+        + "@router.get('/items', dependencies=[Depends(require_user)])\ndef items(): ...\n",
+    ),
+    EvaluationCase(
+        "depends-on-scheme-parameter",
+        Language.PYTHON,
+        "from fastapi.security import HTTPBearer\n"
+        + _ROUTER
+        + "bearer = HTTPBearer()\ndef require_user(credentials: Credentials = Depends(bearer)) -> User: ...\n"
+        + "@router.get('/items')\ndef items(user: User = Depends(require_user)): ...\n",
+    ),
+    EvaluationCase(
+        "depends-through-one-more-dependency",
+        Language.PYTHON,
+        _ANNOTATED
+        + "def require_user(scope: Scope = Security(read_scope)) -> User: ...\n"
+        + "def require_admin(user: User = Depends(require_user)) -> User: ...\n"
+        + "CurrentAdmin = Annotated[User, Depends(require_admin)]\n"
+        + "@router.get('/items')\ndef items(admin: CurrentAdmin): ...\n",
+    ),
+    EvaluationCase(
+        "router-depends-on-security-function",
+        Language.PYTHON,
+        "from fastapi import APIRouter, Depends, Security\n"
+        "def require_user(scope: Scope = Security(read_scope)) -> User: ...\n"
+        "router = APIRouter(dependencies=[Depends(require_user)])\n@router.get('/items')\ndef items(): ...\n",
     ),
     EvaluationCase("plain-function", Language.PYTHON, "def items(): ...\n"),
     EvaluationCase(
@@ -450,3 +524,25 @@ def test_annotation_alias_reuse_is_not_dependency_list_mutation() -> None:
     source += "Users = list[CurrentUser]\n@router.get('/items')\ndef items(user: CurrentUser): ...\n"
 
     assert _check(source) == []
+
+
+@pytest.mark.parametrize("guarded", [True, False])
+def test_imported_dependency_aliases_follow_the_dependency_function(tmp_path: Path, *, guarded: bool) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname="access-fixture"\nversion="0.0.0"\n')
+    scheme = "Depends(header)" if guarded else "Header()"
+    (tmp_path / "deps.py").write_text(
+        "from typing import Annotated\nfrom fastapi import Depends, Header\nfrom fastapi.security import APIKeyHeader\n"
+        "header = APIKeyHeader(name='X-Key')\n"
+        f"def require_key(key: Annotated[str, {scheme}]) -> str: ...\n"
+        "def require_admin(key: str = Depends(require_key)) -> str: ...\n"
+        "RequireAdmin = Annotated[str, Depends(require_admin)]\n"
+    )
+    (tmp_path / "routes.py").write_text(
+        _ROUTER + "from deps import RequireAdmin, require_key\n"
+        "@router.get('/items')\ndef items(admin: RequireAdmin): ...\n"
+        "@router.get('/other', dependencies=[Depends(require_key)])\ndef other(): ...\n"
+    )
+
+    findings = analyze([FastapiRouteDeclaresSecurity.id], [tmp_path])
+
+    assert len(findings) == (0 if guarded else 2)

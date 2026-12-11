@@ -18,6 +18,21 @@ if TYPE_CHECKING:
 _MAX_ALIAS_DEPTH = 8
 _MAX_MOUNT_NODES = 4096
 _ROUTER_METHODS = HTTP_METHODS | {"include_router"}
+_DEPENDENCY_HOPS = 2
+_SECURITY_SCHEMES = frozenset(
+    {
+        "APIKeyCookie",
+        "APIKeyHeader",
+        "APIKeyQuery",
+        "HTTPBasic",
+        "HTTPBearer",
+        "HTTPDigest",
+        "OAuth2",
+        "OAuth2AuthorizationCodeBearer",
+        "OAuth2PasswordBearer",
+        "OpenIdConnect",
+    }
+)
 
 
 class FastapiAccessFacts:
@@ -57,6 +72,19 @@ class _MountEvaluation:
     known: dict[tuple[Path, str], bool] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class _Definition:
+    context: PythonFileContext
+    binding: ast.AST
+
+
+@dataclass(frozen=True)
+class _ImportTarget:
+    context: PythonFileContext
+    name: ast.Name
+    at: ast.stmt
+
+
 class FastapiAccessGraph:
     def __init__(self, contexts: tuple[PythonFileContext, ...], project: ProjectIndexSet | None) -> None:
         contexts = tuple(sorted(contexts, key=lambda context: context.path))
@@ -71,9 +99,8 @@ class FastapiAccessGraph:
                 (context.path.resolve(), f"{key.scope}:{key.name}") for key in context.fastapi.unpacked_receivers
             )
             for receiver, dependency in context.fastapi.access_dependencies.items():
-                self.defaults[context.path.resolve(), receiver] = dependency is not None and SecurityResolver(
-                    context,
-                    mutated=self.mutations(context),
+                self.defaults[context.path.resolve(), receiver] = dependency is not None and self.resolver(
+                    context
                 ).declares(dependency)
         for context in contexts:
             self._read_mounts(context)
@@ -88,7 +115,41 @@ class FastapiAccessGraph:
     ) -> tuple[Path, str] | None:
         if (identity := context.fastapi.receiver_identity(expression)) is not None:
             return context.path.resolve(), identity
-        if self.project is None or len(seen) >= _MAX_ALIAS_DEPTH:
+        if len(seen) >= _MAX_ALIAS_DEPTH:
+            return None
+        target = self._import_target(context, expression, expression if at is None else at, annotation=False)
+        if target is None or (key := (target.context.path, target.name.id)) in seen:
+            return None
+        return self._receiver(target.context, target.name, seen | {key}, at=target.at)
+
+    def resolver(self, context: PythonFileContext) -> SecurityResolver:
+        return SecurityResolver(context, self, hops=_DEPENDENCY_HOPS)
+
+    def definition(
+        self, context: PythonFileContext, expression: ast.expr, at: ast.AST, *, annotation: bool, depth: int = 0
+    ) -> _Definition | None:
+        match expression:
+            case ast.Name(id=name):
+                provenance = context.static_resource_provenance
+                binding = provenance.binding(name, at) if annotation else provenance.runtime_binding(name, at)
+            case _:
+                binding = None
+        match binding:
+            case None | ast.alias():
+                pass
+            case _:
+                return _Definition(context, binding)
+        target = (
+            None if depth >= _MAX_ALIAS_DEPTH else self._import_target(context, expression, at, annotation=annotation)
+        )
+        if target is None:
+            return None
+        return self.definition(target.context, target.name, target.at, annotation=False, depth=depth + 1)
+
+    def _import_target(
+        self, context: PythonFileContext, expression: ast.expr, at: ast.AST, *, annotation: bool
+    ) -> _ImportTarget | None:
+        if self.project is None:
             return None
         root = expression
         while isinstance(root, ast.Attribute):
@@ -99,13 +160,15 @@ class FastapiAccessGraph:
             or provenance.dynamic_namespace
             or provenance.wildcard
             or root.id in provenance.mutated
-            or not isinstance(provenance.runtime_binding(root.id, expression if at is None else at), ast.alias)
+            or not isinstance(
+                provenance.binding(root.id, at) if annotation else provenance.runtime_binding(root.id, at), ast.alias
+            )
         ):
             return None
         unit = self.project.unit(context.path)
         symbol = None if unit is None else self.project.resolve(unit, expression)
         target = None if symbol is None else self.project.source_unit(symbol.module)
-        if symbol is None or target is None or (key := (target.path, symbol.name)) in seen:
+        if symbol is None or target is None:
             return None
         target_context = self.contexts.get(target.path)
         if target_context is None:
@@ -115,9 +178,7 @@ class FastapiAccessGraph:
             self.contexts[target.path] = target_context
         if target.tree is None or not target.tree.body:
             return None
-        return self._receiver(
-            target_context, ast.Name(id=symbol.name, ctx=ast.Load()), seen | {key}, at=target.tree.body[0]
-        )
+        return _ImportTarget(target_context, ast.Name(id=symbol.name, ctx=ast.Load()), target.tree.body[0])
 
     def _read_mounts(self, context: PythonFileContext) -> None:
         for call in context.nodes(ast.Call):
@@ -129,9 +190,7 @@ class FastapiAccessGraph:
             if parent is None or child is None:
                 continue
             dependency = _keyword(call, "dependencies")
-            declared = dependency is not None and SecurityResolver(context, mutated=self.mutations(context)).declares(
-                dependency
-            )
+            declared = dependency is not None and self.resolver(context).declares(dependency)
             self.mounts.setdefault(child, []).append(
                 _Mount(parent, declared, any(keyword.arg is None for keyword in call.keywords))
             )
@@ -254,10 +313,12 @@ def _alias_graph(context: PythonFileContext) -> dict[ast.AST, set[ast.AST]]:
 
 
 class SecurityResolver:
-    def __init__(self, context: PythonFileContext, *, mutated: frozenset[ast.AST]) -> None:
+    def __init__(self, context: PythonFileContext, graph: FastapiAccessGraph, *, hops: int) -> None:
         self._context = context
         self._index = context.fastapi
-        self._mutated = mutated
+        self._graph = graph
+        self._mutated = graph.mutations(context)
+        self._hops = hops
 
     def route_declares_security(self, route: Route) -> bool:
         return any(
@@ -287,13 +348,7 @@ class SecurityResolver:
                     return False
                 return self._annotation_declares(parsed, at, depth + 1)
             case ast.Name() if at is not None:
-                binding = self._context.static_resource_provenance.binding(annotation.id, at)
-                if binding is None:
-                    return False
-                value = self._bound_value(binding)
-                if value is not None:
-                    return self._annotation_declares(value, value, depth + 1)
-                return isinstance(binding, ast.alias) and self._index.is_imported_security_alias(annotation)
+                return self._alias_declares(annotation, at, depth)
             case ast.Subscript() if self._import_name(annotation.value, at, annotation=True) in {
                 "typing.Annotated",
                 "typing_extensions.Annotated",
@@ -304,12 +359,63 @@ class SecurityResolver:
                 pass
         return False
 
+    def _alias_declares(self, annotation: ast.Name, at: ast.AST, depth: int) -> bool:
+        binding = self._context.static_resource_provenance.binding(annotation.id, at)
+        value = None if binding is None else self._bound_value(binding)
+        if value is not None:
+            return self._annotation_declares(value, value, depth + 1)
+        match binding:
+            case ast.alias():
+                return self._index.is_imported_security_alias(annotation) or self._imported_declares(
+                    annotation, at, depth
+                )
+            case _:
+                return False
+
+    def _imported_declares(self, annotation: ast.Name, at: ast.AST, depth: int) -> bool:
+        match self._graph.definition(self._context, annotation, at, annotation=True):
+            case _Definition(context=context, binding=ast.Name() as binding):
+                return SecurityResolver(context, self._graph, hops=self._hops).binding_declares(binding, depth + 1)
+            case _:
+                return False
+
     def _is_security(self, node: ast.expr, at: ast.AST | None, *, annotation: bool) -> bool:
-        return isinstance(node, ast.Call) and self._import_name(node.func, at, annotation=annotation) in {
-            "fastapi.Security",
-            "fastapi.param_functions.Security",
-            "fastapi.params.Security",
-        }
+        if not isinstance(node, ast.Call):
+            return False
+        match self._import_name(node.func, at, annotation=annotation):
+            case "fastapi.Security" | "fastapi.param_functions.Security" | "fastapi.params.Security":
+                return True
+            case "fastapi.Depends" | "fastapi.param_functions.Depends" | "fastapi.params.Depends" if at is not None:
+                dependency = node.args[0] if node.args else _keyword(node, "dependency")
+                return dependency is not None and self._guards(dependency, at, annotation=annotation)
+            case _:
+                return False
+
+    def _guards(self, dependency: ast.expr, at: ast.AST, *, annotation: bool) -> bool:
+        if self._is_scheme(dependency, at, annotation=annotation):
+            return True
+        found = self._graph.definition(self._context, dependency, at, annotation=annotation)
+        return found is not None and SecurityResolver(found.context, self._graph, hops=self._hops - 1).binding_declares(
+            found.binding, 0
+        )
+
+    def binding_declares(self, binding: ast.AST, depth: int) -> bool:
+        match binding:
+            case ast.FunctionDef() | ast.AsyncFunctionDef():
+                return self._hops >= 0 and self.parameters_declare_security(binding)
+            case ast.Name():
+                value = self._bound_value(binding)
+                return value is not None and (
+                    self._is_scheme(value, value, annotation=False) or self._annotation_declares(value, value, depth)
+                )
+            case _:
+                return False
+
+    def _is_scheme(self, node: ast.expr, at: ast.AST, *, annotation: bool) -> bool:
+        if not isinstance(node, ast.Call):
+            return False
+        name = self._import_name(node.func, at, annotation=annotation) or ""
+        return name.startswith("fastapi.security.") and name.rpartition(".")[2] in _SECURITY_SCHEMES
 
     def _import_name(self, expression: ast.expr, at: ast.AST | None, *, annotation: bool) -> str | None:
         root = expression
