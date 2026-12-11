@@ -40,6 +40,7 @@ import noCredentialInBrowserStorage from "./rules/no-credential-in-browser-stora
 import noDangerouslyAllowSvg from "./rules/no-dangerously-allow-svg.js";
 import noDeclarationCommentWall from "./rules/no-declaration-comment-wall.js";
 import noDefaultOnNullableOverride from "./rules/no-default-on-nullable-override.js";
+import noDefaultRetryOnPostClient from "./rules/no-default-retry-on-post-client.js";
 import noDeleteFromObjectCopy from "./rules/no-delete-from-object-copy.js";
 import noDetachedGlobalFetch from "./rules/no-detached-global-fetch.js";
 import noDiscardedTaggedOutcome from "./rules/no-discarded-tagged-outcome.js";
@@ -231,6 +232,7 @@ import requireUseFormDefaultValues from "./rules/require-use-form-default-values
 import requireUseServerInActionsFile from "./rules/require-use-server-in-actions-file.js";
 import requireZodFormValidation from "./rules/require-zod-form-validation.js";
 import routeDeclaresAccess from "./rules/route-declares-access.js";
+import scheduleBeforeEnterPhase from "./rules/schedule-before-enter-phase.js";
 import soleExportMatchesFilename from "./rules/sole-export-matches-filename.js";
 import sourceCoupledTest from "./rules/source-coupled-test.js";
 import stepdown from "./rules/stepdown.js";
@@ -273,6 +275,7 @@ const RULES = {
   "no-dangerously-allow-svg": noDangerouslyAllowSvg,
   "no-declaration-comment-wall": noDeclarationCommentWall,
   "no-default-on-nullable-override": noDefaultOnNullableOverride,
+  "no-default-retry-on-post-client": noDefaultRetryOnPostClient,
   "no-delete-from-object-copy": noDeleteFromObjectCopy,
   "no-detached-global-fetch": noDetachedGlobalFetch,
   "no-discarded-tagged-outcome": noDiscardedTaggedOutcome,
@@ -464,6 +467,7 @@ const RULES = {
   "require-use-server-in-actions-file": requireUseServerInActionsFile,
   "require-zod-form-validation": requireZodFormValidation,
   "route-declares-access": routeDeclaresAccess,
+  "schedule-before-enter-phase": scheduleBeforeEnterPhase,
   "sole-export-matches-filename": soleExportMatchesFilename,
   "source-coupled-test": sourceCoupledTest,
   "stepdown": stepdown,

@@ -162,7 +162,9 @@
     "@sarj/no-hardcoded-model-render-condition": { "level": "warn" },
     "@sarj/no-one-sided-normalized-comparison": { "level": "warn" },
     "@sarj/no-placeholder-analytics-id": { "level": "warn" },
-    "@sarj/require-analytics-position-context": { "level": "warn" }
+    "@sarj/require-analytics-position-context": { "level": "warn" },
+    "@sarj/schedule-before-enter-phase": { "level": "warn" },
+    "@sarj/no-default-retry-on-post-client": { "level": "warn" }
   },
   "later": {
     "@sarj/zustand-require-selector": "port ashStack's zustand/require-selector into @sarj, detecting stores from the zustand create() call"
