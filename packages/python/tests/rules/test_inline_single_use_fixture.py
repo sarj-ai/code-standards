@@ -84,9 +84,9 @@ def test_labeled_cases(case: EvaluationCase) -> None:
     assert len(findings) == (1 if case.expected is ExpectedOutcome.MATCH else 0)
 
 
-def test_reports_the_fixture_definition_as_a_warning() -> None:
+def test_reports_the_fixture_definition_as_an_error() -> None:
     [finding] = InlineSingleUseFixture().check(Path("tests/orders_test.py"), _BASE)
-    assert (finding.line, finding.col, finding.severity) == (4, 1, Severity.WARNING)
+    assert (finding.line, finding.col, finding.severity) == (4, 1, Severity.ERROR)
 
 
 @pytest.mark.parametrize("path", ["tests/conftest.py", "testing/test_orders.py", "tests/orders.py"])
