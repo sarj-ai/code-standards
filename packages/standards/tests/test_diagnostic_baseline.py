@@ -854,6 +854,75 @@ def test_policy_analysis_keeps_a_changed_baselined_finding_active(git_root: Path
     assert changed.diagnostics[0].fingerprint == raw.diagnostics[0].fingerprint
 
 
+_GUARDED_VARIABLES = (
+    'variable "replicas" {\n  type = number\n  validation {\n    condition     = var.replicas > 0\n'
+    '    error_message = "Require a positive replica count."\n  }\n}\n\nvariable "name" {\n  type = %s\n}\n'
+)
+
+
+@pytest.mark.parametrize(
+    ("path", "rule", "before", "after", "expected"),
+    [
+        ("app.py", "python:excessive-commentary", "# old note\nvalue = 1\n", "# old note\nvalue = 2\n", []),
+        (
+            "app.py",
+            "python:excessive-commentary",
+            "# old note\nvalue = 1\n",
+            "# old note\nvalue = 1\n\n# new note\nother = 2\n",
+            [3],
+        ),
+        (
+            "tests/test_app.py",
+            "python:excessive-commentary",
+            "# one\n# two\ndef test_app():\n    assert True\n",
+            "# one\n# two\n# three\ndef test_app():\n    assert True\n",
+            [0],
+        ),
+        ("main.tf", "iac:no-terraform-guard-blocks", _GUARDED_VARIABLES % "string", _GUARDED_VARIABLES % "any", []),
+    ],
+    ids=("old-untouched", "new-touched", "new-untouched", "old-terraform-guard"),
+)
+@pytest.mark.parametrize("staged", [True, False], ids=("staged", "committed"))
+def test_changed_files_report_only_findings_new_against_the_base(
+    git_root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    path: str,
+    rule: str,
+    before: str,
+    after: str,
+    expected: list[int],
+    staged: bool,
+) -> None:
+    (git_root / "tests").mkdir()
+    for name, source in (("other.py", "# accepted\n"), (path, before)):
+        (git_root / name).write_text(source, encoding="utf-8")
+    standards = api.Standards(git_root)
+    accepted = standards.analyze(["other.py"], mode=api.AnalysisMode.RAW, rules=["python:excessive-commentary"])
+    (git_root / "diagnostic-baseline.json").write_text(_policy_baseline(accepted.diagnostics), encoding="utf-8")
+    (git_root / MANIFEST_NAME).write_text(_manifest("diagnostic-baseline.json").render(), encoding="utf-8")
+    subprocess.run(("git", "add", "."), cwd=git_root, check=True)
+    subprocess.run(("git", "commit", "-qm", "base"), cwd=git_root, check=True)
+    base = subprocess.check_output(("git", "rev-parse", "HEAD"), cwd=git_root, text=True).strip()
+    (git_root / path).write_text(after, encoding="utf-8")
+    subprocess.run(("git", "add", path), cwd=git_root, check=True)
+    if not staged:
+        subprocess.run(("git", "commit", "-qm", "head"), cwd=git_root, check=True)
+        monkeypatch.setenv("SARJ_STANDARDS_BASE", base)
+
+    report = standards.analyze([path], staged=staged, rules=[rule])
+
+    assert report.issues == ()
+    assert [_start_line(item) for item in report.diagnostics] == expected
+
+
+def _start_line(diagnostic: Diagnostic) -> int:
+    location = diagnostic.location
+    position = location.region.start if location.region is not None else location.position
+    assert position is not None
+    return position.line
+
+
 def test_full_external_scan_requires_only_changed_shell_formatting(
     git_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

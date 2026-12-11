@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
@@ -85,6 +86,7 @@ if TYPE_CHECKING:
 _INVALID_EXIT = 2
 _INTERRUPTED_EXIT = 130
 _NO_UPSTREAM_RULES = UpstreamRules()
+_REVISION_ANALYZERS = frozenset({"sarj-python-lint", "sarj-sql-lint", "sarj-iac-lint", "sarj-text-lint"})
 _EXTERNAL_ENGINE_CAPABILITIES: Mapping[RuleEngine, str] = MappingProxyType(
     {RuleEngine.OXLINT: "typescript", RuleEngine.CHECKOV: "checkov", RuleEngine.ZIZMOR: "zizmor"}
 )
@@ -417,6 +419,20 @@ class Standards:
             prepared = _prepared_reports(self.root, adopted, prepared_devops, prepared_targets, trust=normalized_trust)
             return (*native.tools, *prepared)
 
+        def base_analysis(files: frozenset[str]) -> AnalysisReport | None:
+            blobs = diagnostic_baseline.base_sources(self.root, sorted(files), staged=staged)
+            if not blobs:
+                return None
+            return analyze_paths(
+                sorted(blobs),
+                root=self.root,
+                policy=selection_policy,
+                rule_selection=rule_selection,
+                use_guard_contracts=normalized_mode in {AnalysisMode.POLICY, AnalysisMode.OBSERVE},
+                module_summaries=adopted is not None and adopted.terraform_module_summaries,
+                revision={(self.root / path).resolve(): raw for path, raw in blobs.items()},
+            )
+
         coverage = _selection_coverage(
             self.root, selected, active_selected, selected_groups, rule_selection, upstream_rules=upstream_rules
         )
@@ -436,6 +452,7 @@ class Standards:
                         baseline_budget.counts,
                         changed_scope=changed_scope,
                         provenance=baseline_budget.provenance,
+                        base_analysis=base_analysis,
                     ),
                     coverage,
                 ),
@@ -504,7 +521,11 @@ class Standards:
         return _validated_initial_import(
             _with_coverage(
                 _without_baselined_diagnostics(
-                    combined, baseline_budget.counts, changed_scope=changed_scope, provenance=baseline_budget.provenance
+                    combined,
+                    baseline_budget.counts,
+                    changed_scope=changed_scope,
+                    provenance=baseline_budget.provenance,
+                    base_analysis=base_analysis,
                 ),
                 coverage,
             ),
@@ -906,11 +927,17 @@ def _without_baselined_diagnostics(
     *,
     changed_scope: diagnostic_baseline.ChangedLineScope | None = None,
     provenance: diagnostic_baseline.Provenance | None = None,
+    base_analysis: Callable[[frozenset[str]], AnalysisReport | None] | None = None,
 ) -> AnalysisReport:
     if not counts:
         return report
     remaining = counts.copy()
     compatibility = ComplexityBaselineResolver(report.root, provenance) if provenance is not None else None
+    existing = (
+        _base_findings(report, counts, changed_scope, base_analysis)
+        if base_analysis is not None and isinstance(changed_scope, diagnostic_baseline.KnownChangedLines)
+        else Counter[str]()
+    )
 
     def active(diagnostic: Diagnostic) -> bool:
         if not diagnostic_baseline.is_baselineable(diagnostic):
@@ -918,12 +945,15 @@ def _without_baselined_diagnostics(
         if diagnostic_baseline.touches_changed_lines(diagnostic, changed_scope):
             return True
         fingerprint = diagnostic.fingerprint
+        at_base = fingerprint is not None and existing[fingerprint] > 0
+        if fingerprint is not None and at_base:
+            existing[fingerprint] -= 1
         budget = 0 if fingerprint is None else remaining.get(fingerprint, 0)
         if budget < 1 and compatibility is not None:
             fingerprint = compatibility.resolve(diagnostic)
             budget = 0 if fingerprint is None else remaining.get(fingerprint, 0)
         if budget < 1 or fingerprint is None:
-            return True
+            return not at_base
         remaining[fingerprint] = budget - 1
         return False
 
@@ -941,6 +971,38 @@ def _without_baselined_diagnostics(
     if compatibility is not None and compatibility.issues:
         tools = (*tools, ToolReport("sarj-standards", Completion.FAILED, issues=tuple(compatibility.issues)))
     return report_from_tools(report.root, tools, coverage=report.coverage)
+
+
+def _base_findings(
+    report: AnalysisReport,
+    counts: Mapping[str, int],
+    changed_scope: diagnostic_baseline.KnownChangedLines,
+    base_analysis: Callable[[frozenset[str]], AnalysisReport | None],
+) -> Counter[str]:
+    untouched = _native_findings(
+        report,
+        lambda item: (
+            item.location.path in changed_scope.paths
+            and diagnostic_baseline.is_baselineable(item)
+            and not diagnostic_baseline.touches_changed_lines(item, changed_scope)
+        ),
+    )
+    paths = frozenset(path for (path, fingerprint), count in untouched.items() if count > counts.get(fingerprint, 0))
+    base = base_analysis(paths) if paths else None
+    if base is None or base.completion is not Completion.COMPLETE:
+        return Counter()
+    found = _native_findings(base, lambda item: item.location.path in paths)
+    return Counter({fingerprint: count for (_, fingerprint), count in found.items()})
+
+
+def _native_findings(report: AnalysisReport, selected: Callable[[Diagnostic], bool]) -> Counter[tuple[str, str]]:
+    return Counter(
+        (item.location.path, item.fingerprint)
+        for tool in report.tools
+        if tool.name in _REVISION_ANALYZERS
+        for item in tool.diagnostics
+        if item.fingerprint is not None and selected(item)
+    )
 
 
 def _with_coverage(report: AnalysisReport, coverage: Sequence[CoverageNotice]) -> AnalysisReport:
