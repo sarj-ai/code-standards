@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "591f734c54e073c03a326bcf0c0a637629845560d3f85a0dca65808c1efa9eed",
+  "catalogSha256": "8a49dbd2b03382de9c675a38079b55bb0dbcb18352e4c0528e68d66cd078a5c4",
   "cliSha256": "4b486512ddb0f9a4061b134a9cab22500d57b83b1bea1213f97f4b08540c6e25",
   "formatterVersions": {
     "prettier": "3.10.1",
@@ -490,6 +490,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Comment explaining an infrastructure constraint"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:no-constant-count": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  count = 1\n  name  = \"api\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "constant-count",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "count = 1 is constant"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name = \"api\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "single-object",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A single object needs no count"
         }
       ],
       "optionsSchemaSource": null
@@ -1489,6 +1524,21 @@
           "title": "An API key is injected as a plain value"
         },
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"grafana_admin_password\" {\n  sensitive = true\n}\nresource \"google_compute_instance\" \"vm\" {\n  metadata = {\n    enable-oslogin         = \"TRUE\"\n    grafana-admin-password = var.grafana_admin_password\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "plain-vm-metadata-password",
+          "outcome": "reject",
+          "scenarioId": "vm-metadata",
+          "title": "A VM metadata key carries a password"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -1517,6 +1567,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "An API key is read from Secret Manager"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_compute_instance\" \"vm\" {\n  metadata = {\n    grafana-admin-password-secret-id = google_secret_manager_secret.grafana.secret_id\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "vm-metadata-secret-id",
+          "outcome": "accept",
+          "scenarioId": "vm-metadata",
+          "title": "A VM metadata key names the secret to read at boot"
         }
       ],
       "optionsSchemaSource": null
@@ -2401,6 +2466,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:prefer-terraform-data": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"null_resource\" \"build\" {\n  triggers = { image = var.image }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "null-resource",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "null_resource needs an extra provider"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"terraform_data\" \"build\" {\n  triggers_replace = [var.image]\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "terraform-data",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "terraform_data is built into Terraform"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:prefer-write-only-secret": {
       "examples": [
         {
@@ -2472,6 +2572,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Keep an ordering that no argument expresses"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:require-bounded-terraform-version": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "terraform {\n  required_version = \">= 1.9\"\n  backend \"gcs\" {}\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "floor-only",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A floor accepts every future release"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "terraform {\n  required_version = \"~> 1.16\"\n  backend \"gcs\" {}\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "pessimistic",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A pessimistic constraint pins the series"
         }
       ],
       "optionsSchemaSource": null

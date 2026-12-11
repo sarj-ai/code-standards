@@ -11,6 +11,14 @@
       "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
     },
     {
+      "task": "rule-audit/iac/no-constant-count",
+      "family": "iac",
+      "ruleId": "no-constant-count",
+      "state": "pending",
+      "evidence": "Phase 1 recorded 1 literal count = 1 family and 3 count negatives (count mirroring a conditional resource, numbered fungible instances). At the recorded revisions SARJ248 reports the positive and none of the negatives. Consumer heads: 36, 0, 0, 0 and 0 findings.",
+      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+    },
+    {
       "task": "rule-audit/iac/no-ignored-declared-attribute",
       "family": "iac",
       "ruleId": "no-ignored-declared-attribute",
@@ -32,7 +40,7 @@
       "ruleId": "no-project-privileged-role-for-service-account",
       "state": "pending",
       "evidence": "Seven merged consumer fixes narrowed project-wide token-creator or object-admin grants to service accounts; SARJ212/213 caught none. The rule reports all five single-file pre-fix shapes and nothing in the current five-consumer corpus.",
-      "outcome": "Stage at warning without autofix; promote to error after the warning release if no false positive appears."
+      "outcome": "Promoted to ERROR by owner decision (2026-12-11); no current consumer findings, regression guard without autofix."
     },
     {
       "task": "rule-audit/iac/no-string-absence-sentinel",
@@ -922,6 +930,14 @@
       "outcome": "Retain SARJ210 at ERROR for terraform_data resources carrying lifecycle assertions; preserve ordinary replacement triggers. Identify each real invariant and its owner before reviewed migration, without mechanically moving it into another prohibited guard. The bounded native-HCL fix removes only a literal-true assertion with literal error text while retaining the resource and address. Protected contracts, override modules and substantive conditions are refused. No general resource-deletion or safeguard-relocation autofix is established."
     },
     {
+      "task": "rule-audit/iac/prefer-terraform-data",
+      "family": "iac",
+      "ruleId": "prefer-terraform-data",
+      "state": "pending",
+      "evidence": "Phase 1 recorded 4 null_resource positives and 2 terraform_data negatives. At the recorded revisions SARJ247 reports all 4 and neither negative. Consumer heads: 3, 1, 0, 0 and 0 findings.",
+      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+    },
+    {
       "task": "rule-audit/iac/prefer-write-only-secret",
       "family": "iac",
       "ruleId": "prefer-write-only-secret",
@@ -930,12 +946,20 @@
       "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
     },
     {
+      "task": "rule-audit/iac/require-bounded-terraform-version",
+      "family": "iac",
+      "ruleId": "require-bounded-terraform-version",
+      "state": "pending",
+      "evidence": "Phase 1 recorded 4 floor-only required_version families (one per consumer with Terraform). At the recorded revisions SARJ249 reports all 4 in root modules and no recorded negative. Consumer heads: 9, 7, 5, 3 and 0 findings.",
+      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+    },
+    {
       "task": "rule-audit/iac/require-cloud-sql-encrypted-connections",
       "family": "iac",
       "ruleId": "require-cloud-sql-encrypted-connections",
       "state": "pending",
       "evidence": "Ten merged consumer fixes hardened Cloud SQL instances; the rule reports the three whose pre-fix file had a missing ssl_mode or a literal public IPv4 and nothing in the current five-consumer corpus (all ten instances set ssl_mode).",
-      "outcome": "Stage at warning without autofix; backup retention, connector enforcement and variable-driven exposure stay out of scope."
+      "outcome": "Promoted to ERROR by owner decision (2026-12-11); no current consumer findings, regression guard without autofix."
     },
     {
       "task": "rule-audit/iac/require-deletion-protection",
@@ -951,7 +975,7 @@
       "ruleId": "require-https-proxy-tls-policy",
       "state": "pending",
       "evidence": "Two merged consumer fixes attached SSL policies to four HTTPS proxies that accepted TLS 1.0; the rule reports all four pre-fix proxies and nothing in the current five-consumer corpus (all eleven proxies set ssl_policy).",
-      "outcome": "Stage at warning without autofix; the policy's own minimum TLS version is not checked."
+      "outcome": "Promoted to ERROR by owner decision (2026-12-11); no current consumer findings, regression guard without autofix."
     },
     {
       "task": "rule-audit/iac/require-precise-variable-type",
