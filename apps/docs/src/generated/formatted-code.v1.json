@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "10b4c6f208457f280e087c88f8b6297ddbdba126956dc2de004b03bc92310210",
-  "cliSha256": "41e1cc441b92e50cea5dd71a02181effddbde9da7f4748cbca029ac35eb9cd88",
+  "catalogSha256": "40fc605bece1ff00f37e29380d0350966bd65ed72358bfb238d3522ba8daaa6d",
+  "cliSha256": "18a2bdb0a50af8129bb49621a98d5e9fd84ac9784b34d569d7ee9e7c57cd2faf",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -6005,6 +6005,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-inverted-type-predicate": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/guards.ts",
+              "source": "import { z } from \"zod\";\nconst DefinitionSchema = z.object({ content: z.string() });\ntype Definition = z.infer<typeof DefinitionSchema>;\nexport function isDefinition(value: unknown): value is Definition {\n  return DefinitionSchema.safeParse(value).success;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/guards.ts",
+          "id": "checked-predicate",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Return the parse result"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/guards.ts",
+              "source": "import { z } from \"zod\";\nconst DefinitionSchema = z.object({ content: z.string() });\ntype Definition = z.infer<typeof DefinitionSchema>;\nexport function isDefinition(value: unknown): value is Definition {\n  const definition = DefinitionSchema.safeParse(value);\n  if (!definition.success) return true;\n  return definition.data.content.length > 0;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/guards.ts",
+          "id": "inverted-predicate",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not accept a value the schema rejected"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-json-stringify-error": {
       "examples": [
         {
@@ -8080,6 +8115,49 @@
           "outcome": "accept",
           "scenarioId": "module-identity",
           "title": "Preserve an unrelated builder in a directory named zod"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-renamed-default-import": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/main.ts",
+              "source": "import serializeState from \"./serialize\";\nexport const text = serializeState(\"ready\");\n"
+            },
+            {
+              "path": "src/serialize.ts",
+              "source": "export default function serializeState(state: string): string {\n  return state;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/main.ts",
+          "id": "declared-name",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Import under the declared name"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/main.ts",
+              "source": "import serializeState from \"./serialize\";\nexport const text = serializeState(\"ready\");\n"
+            },
+            {
+              "path": "src/serialize.ts",
+              "source": "export default function serializesState(state: string): string {\n  return state;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/main.ts",
+          "id": "renamed-default",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not rename a named default export"
         }
       ],
       "optionsSchemaSource": null
@@ -12750,6 +12828,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Reuse a named enum schema"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:prefer-strict-request-schema": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/router.ts",
+              "source": "import { z } from \"zod\";\nconst ArchiveSchema = z.strictObject({ mode: z.enum([\"audit\", \"apply\"]) });\nconst BackfillQuerySchema = z.strictObject({\n  dryRun: z.enum([\"true\", \"false\"]).optional(),\n});\nexport const routes = [\n  {\n    path: \"/archive\",\n    request: { body: { content: { \"application/json\": { schema: ArchiveSchema } } } },\n  },\n  { path: \"/backfill\", request: { query: BackfillQuerySchema } },\n];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/router.ts",
+          "id": "strict-requests",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Reject unknown request keys"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/router.ts",
+              "source": "import { z } from \"zod\";\nconst ArchiveSchema = z.strictObject({ mode: z.enum([\"audit\", \"apply\"]) });\nconst BackfillQuerySchema = z.object({ dryRun: z.enum([\"true\", \"false\"]).optional() });\nexport const routes = [\n  {\n    path: \"/archive\",\n    request: { body: { content: { \"application/json\": { schema: ArchiveSchema } } } },\n  },\n  { path: \"/backfill\", request: { query: BackfillQuerySchema } },\n];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/router.ts",
+          "id": "strip-request",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not strip a request key in a strict module"
         }
       ],
       "optionsSchemaSource": null

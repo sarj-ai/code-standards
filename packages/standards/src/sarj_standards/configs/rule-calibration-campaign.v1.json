@@ -5084,6 +5084,24 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/typescript/no-inverted-type-predicate",
+      "family": "typescript",
+      "ruleId": "no-inverted-type-predicate",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-renamed-default-import",
+      "family": "typescript",
+      "ruleId": "no-renamed-default-import",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/prefer-strict-request-schema",
+      "family": "typescript",
+      "ruleId": "prefer-strict-request-schema",
+      "state": "pending"
+    },
+    {
       "task": "rule-audit/typescript/no-default-retry-on-post-client",
       "family": "typescript",
       "ruleId": "no-default-retry-on-post-client",

@@ -6,46 +6,111 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { stableConstInitializer } from "../utils/stable-value-binding.js";
 import { getPropertyName, staticString } from "../utils/static-string.js";
+import { importBinding } from "./_import-binding.js";
+import { type RelativeModule, relativeModule, relativeModulePath } from "./_relative-module.js";
 import { typeShapesZodImport } from "./_type-shapes-zod-import.js";
 
 const NAME = "prefer-zod-discriminated-union";
 const SUMMARY = "Declare shared literal discriminators on Zod object unions.";
+const MAX_DEPTH = 8;
+/** Zod 4 methods that keep an object's shape visible to `z.discriminatedUnion`. */
+const SHAPE_PRESERVING: ReadonlySet<string> = new Set(["transform", "refine", "superRefine", "check", "describe", "meta"]);
 
 type Tag = string | number | boolean;
-type Fields = ReadonlyMap<string, Node>;
 
-function factory(node: Node, source: SourceCode, owner: TsVariable): string | null {
+/** Where a schema expression was written: Zod recognition and const resolution differ between the linted file and an imported module. */
+interface Scope {
+  readonly isZod: (node: Node) => boolean;
+  readonly resolve: (identifier: Node & { type: "Identifier" }) => Located | undefined;
+}
+
+interface Located {
+  readonly node: Node;
+  readonly scope: Scope;
+}
+
+type Fields = ReadonlyMap<string, Located>;
+
+function lintedFileScope(source: SourceCode, owner: TsVariable, filename: string): Scope {
+  const scope: Scope = {
+    isZod: (node) => typeShapesZodImport(unwrapExpression(node), source) === owner,
+    resolve: (identifier) => {
+      const initializer = stableConstInitializer(source, identifier)?.value;
+      if (initializer !== undefined) return { node: initializer, scope };
+      const binding = importBinding(source, identifier);
+      const path = binding === null ? null : relativeModulePath(filename, binding.source);
+      return path === null || binding === null ? undefined : exportedValue(path, binding.imported, 0);
+    },
+  };
+  return scope;
+}
+
+function localValue(module: RelativeModule, name: string, depth: number): Located | undefined {
+  const initializer = module.constants.get(name);
+  if (initializer !== undefined) return { node: initializer, scope: moduleScope(module, depth) };
+  const imported = module.imports.get(name);
+  return imported === undefined ? undefined : exportedValue(imported.path, imported.imported, depth + 1);
+}
+
+function moduleScope(module: RelativeModule, depth: number): Scope {
+  const scope: Scope = {
+    isZod: (node) => {
+      const value = unwrapExpression(node);
+      return value.type === "Identifier" && module.zodNames.has(value.name);
+    },
+    resolve: (identifier) => localValue(module, identifier.name, depth),
+  };
+  return scope;
+}
+
+function exportedValue(path: string, name: string, depth: number): Located | undefined {
+  const module = depth > MAX_DEPTH ? null : relativeModule(path);
+  const local = module?.exports.get(name);
+  if (module === null || module === undefined || local === undefined) return undefined;
+  return typeof local === "string" ? localValue(module, local, depth) : exportedValue(local.path, local.imported, depth + 1);
+}
+
+function zodFactory(node: Node, scope: Scope): string | null {
   const value = unwrapExpression(node);
   if (value.type !== "CallExpression" || value.optional) return null;
   const callee = unwrapExpression(value.callee);
-  return callee.type === "MemberExpression" && !callee.optional &&
-    typeShapesZodImport(unwrapExpression(callee.object), source) === owner ? getPropertyName(callee) : null;
+  return callee.type === "MemberExpression" && !callee.optional && scope.isZod(unwrapExpression(callee.object)) ? getPropertyName(callee) : null;
 }
 
-function objectFields(node: Node, source: SourceCode, owner: TsVariable): Fields | undefined {
+/** The shape of an object schema, also through a const, a relative import, a refinement or a `.transform(...)` pipe. */
+function objectFields(node: Node, scope: Scope, depth = 0): Fields | undefined {
   const value = unwrapExpression(node);
-  const call = value.type === "Identifier" ? stableConstInitializer(source, value)?.value : value;
-  if (call?.type !== "CallExpression" || call.arguments.length !== 1 ||
-    !["object", "strictObject", "looseObject"].includes(factory(call, source, owner) ?? "")) return undefined;
-  const argument = call.arguments[0];
+  if (depth > MAX_DEPTH) return undefined;
+  if (value.type === "Identifier") {
+    const located = scope.resolve(value);
+    return located === undefined ? undefined : objectFields(located.node, located.scope, depth + 1);
+  }
+  if (value.type !== "CallExpression" || value.arguments.length === 0 || value.optional) return undefined;
+  const callee = unwrapExpression(value.callee);
+  if (callee.type === "MemberExpression" && !callee.optional && SHAPE_PRESERVING.has(getPropertyName(callee) ?? "") && !scope.isZod(callee.object))
+    return objectFields(callee.object, scope, depth + 1);
+  if (!["object", "strictObject", "looseObject"].includes(zodFactory(value, scope) ?? "")) return undefined;
+  const argument = value.arguments[0];
   const shape = argument === undefined ? null : unwrapExpression(argument);
   if (shape?.type !== "ObjectExpression" || shape.properties.length === 0) return undefined;
-  const fields = new Map<string, Node>();
+  const fields = new Map<string, Located>();
   for (const property of shape.properties) {
     if (property.type !== "Property" || property.kind !== "init" || property.method) return undefined;
     const name = getPropertyName(property);
     if (name === null || fields.has(name)) return undefined;
-    fields.set(name, property.value);
+    fields.set(name, { node: property.value, scope });
   }
   return fields;
 }
 
-function tagValues(node: Node | undefined, source: SourceCode, owner: TsVariable): readonly Tag[] | undefined {
-  if (node?.type !== "CallExpression" || node.arguments.length !== 1 || factory(node, source, owner) !== "literal")
-    return undefined;
+function tagValues(field: Located | undefined): readonly Tag[] | undefined {
+  const node = field === undefined ? undefined : unwrapExpression(field.node);
+  if (node?.type !== "CallExpression" || node.arguments.length !== 1 || field === undefined) return undefined;
+  const factory = zodFactory(node, field.scope);
   const input = node.arguments[0];
-  if (input === undefined) return undefined;
+  if ((factory !== "literal" && factory !== "enum") || input === undefined) return undefined;
   const value = unwrapExpression(input);
+  if (factory === "enum" && value.type !== "ArrayExpression") return undefined;
   const elements = value.type === "ArrayExpression" ? value.elements : [value];
   const tags: Tag[] = [];
   for (const element of elements) {
@@ -62,13 +127,13 @@ function staticTag(node: Node): Tag | undefined {
   return staticString(value) ?? undefined;
 }
 
-function commonTag(variants: readonly Fields[], source: SourceCode, owner: TsVariable): string | undefined {
+function commonTag(variants: readonly Fields[]): string | undefined {
   const [first] = variants;
   if (first === undefined) return undefined;
   for (const key of first.keys()) {
     const seen = new Set<Tag>();
     const disjoint = variants.every(variant => {
-      const tags = tagValues(variant.get(key), source, owner);
+      const tags = tagValues(variant.get(key));
       if (tags === undefined || tags.some(tag => seen.has(tag))) return false;
       for (const tag of tags) seen.add(tag);
       return true;
@@ -101,13 +166,14 @@ export default defineRule({
         const alternatives = input === undefined ? null : unwrapExpression(input);
         if (owner === undefined || alternatives?.type !== "ArrayExpression" || alternatives.elements.length < 2 || node.optional || callee.optional)
           return;
+        const scope = lintedFileScope(source, owner, context.filename);
         const variants: Fields[] = [];
         for (const element of alternatives.elements) {
-          const fields = element === null ? undefined : objectFields(element, source, owner);
+          const fields = element === null ? undefined : objectFields(element, scope);
           if (fields === undefined) return;
           variants.push(fields);
         }
-        const tag = commonTag(variants, source, owner);
+        const tag = commonTag(variants);
         if (tag !== undefined) context.report({ node, messageId: "reuseTag", data: { tag } });
       },
     };

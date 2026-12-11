@@ -15,7 +15,7 @@ import { forEachAstChild, forEachOwnAstChild, isErasedExpression, outerExpressio
 import { docsUrl } from "../utils/docs-url.js";
 import { nativeFetchReference } from "../utils/native-fetch-reference.js";
 import { isGeneratedFile, isScriptFile, isTestFile } from "../utils/paths.js";
-import { stableFunctionDeclaration } from "../utils/stable-value-binding.js";
+import { enclosingFunction, stableFunctionDeclaration } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 
 const NAME = "prefer-schema-for-api-payload";
@@ -159,6 +159,31 @@ function returnsAssertedResponseJson(call: ESTree.CallExpression, context: Conte
   const parent = parentOf(returned);
   return (parent?.type === "ReturnStatement" || parent?.type === "ArrowFunctionExpression" && parent.body === returned) &&
     isResponseSource(callee.object, context, "typed-return");
+}
+
+const OPEN_TYPES: ReadonlySet<string> = new Set(["TSUnknownKeyword", "TSAnyKeyword", "TSVoidKeyword"]);
+
+/** `(await response.json()) as T`, or a bare `response.json()` returned as the enclosing function's type parameter. */
+function returnsCastResponseJson(call: ESTree.CallExpression, context: Context): boolean {
+  const callee = unwrap(call.callee);
+  if (call.typeArguments != null || call.arguments.length !== 0 || callee?.type !== "MemberExpression" || getPropertyName(callee) !== "json") return false;
+  let returned: Node = call;
+  let asserted = false;
+  for (let parent = parentOf(returned); parent !== null && (isErasedExpression(parent) || parent.type === "AwaitExpression"); parent = parentOf(returned)) {
+    if ((parent.type === "TSAsExpression" || parent.type === "TSTypeAssertion") && !OPEN_TYPES.has(parent.typeAnnotation.type)) asserted = true;
+    returned = parent;
+  }
+  const parent = parentOf(returned);
+  const owner = parent?.type === "ReturnStatement" ? enclosingFunction(parent) : parent?.type === "ArrowFunctionExpression" && parent.body === returned ? parent : null;
+  return owner !== null && (asserted || returnsTypeParameter(owner)) && isResponseSource(callee.object, context, "typed-return");
+}
+
+/** The declared return type is `T` or `Promise<T>` for one of the function's own type parameters. */
+function returnsTypeParameter(fn: ESTree.Function | ESTree.ArrowFunctionExpression): boolean {
+  const names = new Set(fn.typeParameters?.params.map((parameter) => parameter.name.name));
+  let type = fn.returnType?.typeAnnotation;
+  if (type?.type === "TSTypeReference" && type.typeName.type === "Identifier" && type.typeName.name === "Promise") type = type.typeArguments?.params[0];
+  return type?.type === "TSTypeReference" && type.typeName.type === "Identifier" && names.has(type.typeName.name);
 }
 
 /** Filesystem readers whose result is repo-local text, not a peer's payload. */
@@ -510,6 +535,8 @@ export default defineRule({
         "Review property access on parsed JSON without a recognized validation boundary. For external payloads, validate before reading fields; validator implementations need manual review, not a recursive schema rewrite.",
       assertedResponseReturn:
         "The type argument on response.json() does not validate the HTTP body. Decode the body with a runtime schema before returning the typed payload.",
+      assertedResponseCast:
+        "A type assertion on response.json() does not validate the HTTP body. Take a schema and return `schema.parse(await response.json())` instead.",
     },
   },
   createOnce(context) {
@@ -687,6 +714,7 @@ export default defineRule({
       },
       CallExpression(node) {
         if (returnsAssertedResponseJson(node, context)) context.report({ node, messageId: "assertedResponseReturn" });
+        if (returnsCastResponseJson(node, context)) context.report({ node, messageId: "assertedResponseCast" });
         if (node.callee.type !== "Identifier" || !GUARD_NAME_RE.test(node.callee.name) && !isGuardTestPosition(node)) return;
         const scope = context.sourceCode.getScope(node);
         for (const arg of node.arguments) {

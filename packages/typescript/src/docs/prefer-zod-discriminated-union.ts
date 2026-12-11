@@ -10,7 +10,7 @@ export const PREFER_ZOD_DISCRIMINATED_UNION_DOCUMENTATION = {
   category: "maintainability",
   autofix: "none",
   limitations: [
-    "Requires an import-resolved Zod union containing plain object schemas that all carry the same required property with distinct literal values. Resolves direct local const schemas, without schema factories or mutations.",
+    "Requires an import-resolved Zod union containing object schemas that all carry the same required property with pairwise distinct `z.literal` or `z.enum([...])` values. Resolves local const schemas, consts exported from relatively imported modules, refinements and `.transform(...)` pipes, without schema factories, annotations-only shapes or mutations.",
     "Options, spreads, duplicate, optional or unproven tags and non-object alternatives are outside the check. Review custom error presentation when replacing a union.",
   ],
   examples: [
