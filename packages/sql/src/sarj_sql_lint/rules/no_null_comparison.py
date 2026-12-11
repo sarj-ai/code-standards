@@ -253,7 +253,7 @@ def _exclusion_null(node: exp.Expr) -> exp.Null | None:
 def _null_operand(node: exp.Expr | None) -> exp.Null | None:
     from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- imported only for parsed candidates.
 
-    while isinstance(node, exp.Paren):
+    while isinstance(node, (exp.Paren, exp.Pos)):
         node = _child(node, "this")
     return node if isinstance(node, exp.Null) else None
 
