@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "ef1340dc3a951ea22c7f764cb2d16884dc00b5c92e8f165800a1bd61fda009fe",
-  "cliSha256": "7dd793115438a53f510f6a71186c4ba27995cd3e8eb9683f822e863483a9883b",
+  "catalogSha256": "8decc5a010ffcb5de03243a31dd5a9126393506864c70f63744f71505370e841",
+  "cliSha256": "1e712ffb2fe8f36384316d48795247abdf92ae455c771c4dca3db4a7888e1098",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -1342,6 +1342,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "A specific role stays scoped"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:no-project-privileged-role-for-service-account": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals { runtime_roles = [\"roles/cloudsql.client\", \"roles/iam.serviceAccountTokenCreator\"] }\nresource \"google_project_iam_member\" \"runtime\" {\n  for_each = toset(local.runtime_roles)\n  role     = each.value\n  member   = \"serviceAccount:${google_service_account.runtime.email}\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "project-token-creator",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A service account can impersonate every project service account"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_service_account_iam_member\" \"runtime_self\" {\n  service_account_id = google_service_account.runtime.name\n  role               = \"roles/iam.serviceAccountTokenCreator\"\n  member             = \"serviceAccount:${google_service_account.runtime.email}\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "self-token-creator",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A service account signs only as itself"
         }
       ],
       "optionsSchemaSource": null
