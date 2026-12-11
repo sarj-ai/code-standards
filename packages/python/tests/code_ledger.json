@@ -474,5 +474,6 @@
   "SARJ703": "no-all-string-record",
   "SARJ795": "no-duplicate-enum-subset",
   "SARJ796": "no-state-dependent-nullable",
-  "SARJ695": "prefer-explicit-state-union"
+  "SARJ695": "prefer-explicit-state-union",
+  "SARJ696": "no-bool-coupled-nullable-slot"
 }
