@@ -19,6 +19,7 @@ from sarj_python_lint.rules._state_machine_ast import (
     is_skipped_stateful_class,
     scope_expressions,
     scope_statements,
+    self_is_not_none,
     self_writes,
     statement_blocks,
 )
@@ -283,7 +284,7 @@ def _or_guard_evidence(body: list[ast.stmt], slots: frozenset[str], activity: _S
     for expr in scope_expressions(body):
         match expr:
             case ast.BoolOp(op=ast.Or(), values=terms):
-                tested = list(dict.fromkeys(attr for term in terms if (attr := _self_is_not_none(term, live_slots))))
+                tested = list(dict.fromkeys(attr for term in terms if (attr := self_is_not_none(term, live_slots))))
                 if len(tested) >= _MIN_SLOTS:
                     yield _Evidence(expr, tested[0], tested[1])
             case _:
@@ -297,8 +298,8 @@ def _elif_guard_evidence(body: list[ast.stmt], slots: frozenset[str], activity: 
     for statement in scope_statements(body):
         match statement:
             case ast.If(test=first_test, orelse=[ast.If(test=second_test)]):
-                first = _self_is_not_none(first_test, active_slots)
-                second = _self_is_not_none(second_test, active_slots)
+                first = self_is_not_none(first_test, active_slots)
+                second = self_is_not_none(second_test, active_slots)
                 if (
                     first is not None
                     and second is not None
@@ -308,16 +309,3 @@ def _elif_guard_evidence(body: list[ast.stmt], slots: frozenset[str], activity: 
                     yield _Evidence(statement, first, second)
             case _:
                 pass
-
-
-def _self_is_not_none(node: ast.expr, slots: frozenset[str]) -> str | None:
-    match node:
-        case ast.Compare(
-            left=ast.Attribute(value=ast.Name(id="self"), attr=attr)
-            | ast.NamedExpr(value=ast.Attribute(value=ast.Name(id="self"), attr=attr)),
-            ops=[ast.IsNot()],
-            comparators=[ast.Constant(value=None)],
-        ) if attr in slots:
-            return attr
-        case _:
-            return None
