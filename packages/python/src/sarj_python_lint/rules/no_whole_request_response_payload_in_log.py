@@ -84,6 +84,8 @@ def _reference_tokens(value: ast.expr) -> tuple[str, ...]:
 
 
 def _is_safe_transform(value: ast.expr) -> bool:
+    if _is_bounded_view(value):
+        return True
     if not isinstance(value, ast.Call):
         return False
     function = value.func
@@ -97,6 +99,19 @@ def _is_safe_transform(value: ast.expr) -> bool:
         and function.attr in _SERIALIZERS
         and any(keyword.arg in {"include", "exclude"} for keyword in value.keywords)
     )
+
+
+def _is_bounded_view(value: ast.expr) -> bool:
+    match value:
+        case (
+            ast.Subscript(slice=ast.Slice(upper=ast.expr()))
+            | ast.Call(func=ast.Attribute(attr="keys"), args=[], keywords=[])
+        ):
+            return True
+        case ast.Call(func=ast.Name(id="list"), args=[inner], keywords=[]):
+            return _is_bounded_view(inner)
+        case _:
+            return False
 
 
 def _is_secret_reference(value: ast.expr) -> bool:
@@ -118,7 +133,7 @@ class NoWholeRequestResponsePayloadInLog(Rule):
     id: str = "no-whole-request-response-payload-in-log"
     code: str = "SARJ436"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Whole request or response payloads passed to logging calls require review.",
         rationale=(
             "Request and response bodies often contain personal, financial, or echoed authentication data, while "
@@ -133,6 +148,7 @@ class NoWholeRequestResponsePayloadInLog(Rule):
         limitations=(
             "Detection follows direct request/response body, content, data, JSON, payload, and text references through stable same-block aliases, interpolation, and immutable literal logging mappings.",
             "Generic request or response objects, unrelated body/payload values, explicitly sanitized summaries, mutated or branch-dependent aliases, dynamic containers, and interprocedural flows are excluded.",
+            "Slices with an upper bound and key-name listings such as `list(body.keys())` are treated as bounded summaries, even when the bound is computed; open-ended slices such as `body[-500:]` still report.",
         ),
         examples={
             "response-payload-logged": RuleExample(
@@ -406,5 +422,5 @@ def _diagnostic(path: Path, value: ast.expr) -> Diagnostic:
             "Whole request or response payload may expose sensitive data to log readers — log explicit metadata "
             "or a sanitized summary instead."
         ),
-        severity=Severity.WARNING,
+        severity=Severity.ERROR,
     )

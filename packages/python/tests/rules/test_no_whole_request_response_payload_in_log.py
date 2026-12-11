@@ -45,12 +45,14 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
         "logger.info('order', truncated_response_payload=truncated_response_payload)",
         "logger.info('order', not_sanitized_response_body=body)",
         "logger.info(response_body)",
+        "logger.info('order', response_body=sorted(response_body.values()))",
+        "logger.info('order', response_body=list(response_body))",
     ],
 )
-def test_warns_on_whole_request_response_payloads(source: str) -> None:
+def test_reports_whole_request_response_payloads(source: str) -> None:
     [diagnostic] = _check(source)
     assert diagnostic.code == "SARJ436"
-    assert diagnostic.severity is Severity.WARNING
+    assert diagnostic.severity is Severity.ERROR
 
 
 @pytest.mark.parametrize(
@@ -74,6 +76,11 @@ def test_warns_on_whole_request_response_payloads(source: str) -> None:
         "logger.info('event', payload=event.payload)",
         "logger.info('schema', schema_json=schema_json)",
         "logger.info('config', config_json=config_json)",
+        "logger.info('refused', body=response.text[:LIMIT])",
+        "logger.info('done', raw_response=response.text[:2000] + '...')",
+        "body = response.text[1:500]\nlogger.info('refused', content=body)",
+        "logger.info('done', response_body_keys=list(response_body.keys()))",
+        "logger.info('done', response_body=response_body.keys())",
     ],
 )
 def test_allows_non_payload_objects_and_derived_metadata(source: str) -> None:
@@ -100,10 +107,12 @@ def test_secret_named_payload_is_owned_by_secret_rule() -> None:
     assert _check("logger.info(f'{secret_response_body}')") == []
 
 
-@pytest.mark.parametrize("selection", ["[:]", "[key]", "['details']", "['password']", "['not_sanitized']"])
+@pytest.mark.parametrize(
+    "selection", ["[:]", "[-500:]", "[::2]", "[key]", "['details']", "['password']", "['not_sanitized']"]
+)
 def test_unproven_or_whole_payload_selections_still_require_review(selection: str) -> None:
     [finding] = _check(f"logger.info(request.payload{selection})")
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
 
 
 @pytest.mark.parametrize(
@@ -117,10 +126,10 @@ def test_unproven_or_whole_payload_selections_still_require_review(selection: st
     ],
     ids=["keyword-alias", "alias-chain", "extra-map", "expanded-map", "whole-event-map"],
 )
-def test_warns_on_stable_local_payload_aliases(source: str) -> None:
+def test_reports_stable_local_payload_aliases(source: str) -> None:
     [diagnostic] = _check(source)
     assert diagnostic.code == "SARJ436"
-    assert diagnostic.severity is Severity.WARNING
+    assert diagnostic.severity is Severity.ERROR
 
 
 @pytest.mark.parametrize(
