@@ -486,5 +486,6 @@
   "SARJ798": "validator-returns-witness",
   "SARJ799": "acquire-before-try",
   "SARJ595": "no-call-time-credential-check",
-  "SARJ596": "prefer-openai-sdk-client"
+  "SARJ596": "prefer-openai-sdk-client",
+  "SARJ709": "no-unused-suppression"
 }

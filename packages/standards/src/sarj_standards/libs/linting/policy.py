@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+import re
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Self
 
@@ -35,6 +36,9 @@ _SOURCE_ENGINES: Final[Mapping[str, str]] = MappingProxyType(
         oxlint_ids.SOURCE: oxlint_ids.SOURCE,
     }
 )
+
+
+_UNUSED_SUPPRESSION: Final = re.compile(r"`# sarj-noqa: (SARJ\d+)`")
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,6 +107,8 @@ class Policy:
             if diagnostic.rule_id is not None
             else {f"{engine}:{diagnostic.code}"}
         )
+        if diagnostic.rule_id == "no-unused-suppression" and (named := _UNUSED_SUPPRESSION.match(diagnostic.message)):
+            selectors |= {f"{engine}:{named[1]}"}
         if not selectors.isdisjoint(self.excluded_rules):
             return False
         relative = diagnostic.location.path

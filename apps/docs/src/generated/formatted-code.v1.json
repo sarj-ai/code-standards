@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "801f9c923354372a65d0362a8e07994e73b22383671e36e4d0c3ef21c605b37e",
-  "cliSha256": "4b486512ddb0f9a4061b134a9cab22500d57b83b1bea1213f97f4b08540c6e25",
+  "catalogSha256": "d7af87cf6cc915ce04640f290ea3a5838268979a666516c8fab40fe6625ea116",
+  "cliSha256": "10b0894e703d65ffcc783a2f594e898e94111655736490433c0b0864662fbb11",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -24661,6 +24661,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Return the replacement to its caller"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-unused-suppression": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/payload.py",
+              "source": "def first(values: dict[str, int]) -> int | None:\n    return values.get(\"a\")  # sarj-noqa: SARJ521 -- the vendor payload has no schema\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/payload.py",
+          "id": "unused-code",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The named rule reports nothing on the line"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/payload.py",
+              "source": "def first(values: dict) -> object:\n    return values.get(\"a\")  # sarj-noqa: SARJ521 -- the vendor payload has no schema\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/payload.py",
+          "id": "used-code",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The comment suppresses the named rule's finding"
         }
       ],
       "optionsSchemaSource": null
