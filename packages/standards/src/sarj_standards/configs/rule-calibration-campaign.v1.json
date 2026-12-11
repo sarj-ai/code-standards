@@ -4960,6 +4960,12 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/python/no-boolean-state-soup",
+      "family": "python",
+      "ruleId": "no-boolean-state-soup",
+      "state": "pending"
+    },
+    {
       "task": "rule-audit/python/no-duplicate-enum-subset",
       "family": "python",
       "ruleId": "no-duplicate-enum-subset",

@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-boolean-state-soup"),
+        module="sarj_python_lint.rules.no_boolean_state_soup",
+        class_name="NoBooleanStateSoup",
+        code="SARJ697",
+        description="Collapse correlated mutable lifecycle booleans into an explicit state enum or union.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-bool-coupled-nullable-slot"),
         module="sarj_python_lint.rules.no_bool_coupled_nullable_slot",
         class_name="NoBoolCoupledNullableSlot",
