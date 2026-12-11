@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from sarj_iac_lint.rules.canonical_terraform_declarations import CanonicalTerraformDeclarations
 from sarj_iac_lint.rules.conditional_resource_presence import ConditionalResourcePresence
 from sarj_iac_lint.rules.expression_complexity import ExpressionComplexity
+from sarj_iac_lint.rules.no_authoritative_iam import NoAuthoritativeIam
 from sarj_iac_lint.rules.no_boolean_enable_variable import NoBooleanEnableVariable
 from sarj_iac_lint.rules.no_cloud_armor_capture_group import NoCloudArmorCaptureGroup
 from sarj_iac_lint.rules.no_comment_cruft import NoCommentCruft
@@ -14,9 +15,11 @@ from sarj_iac_lint.rules.no_dead_environment_input import NoDeadEnvironmentInput
 from sarj_iac_lint.rules.no_duplicate_deployment_literal import NoDuplicateDeploymentLiteral
 from sarj_iac_lint.rules.no_environment_conditional import NoEnvironmentConditional
 from sarj_iac_lint.rules.no_hardcoded_deployment_location import NoHardcodedDeploymentLocation
+from sarj_iac_lint.rules.no_ignored_declared_attribute import NoIgnoredDeclaredAttribute
 from sarj_iac_lint.rules.no_ignored_rendered_file import NoIgnoredRenderedFile
 from sarj_iac_lint.rules.no_increase_over_log_metric import NoIncreaseOverLogMetric
 from sarj_iac_lint.rules.no_literal_identity_in_allowlist import NoLiteralIdentityInAllowlist
+from sarj_iac_lint.rules.no_literal_key_option_bag import NoLiteralKeyOptionBag
 from sarj_iac_lint.rules.no_literal_secret_version import NoLiteralSecretVersion
 from sarj_iac_lint.rules.no_managed_service_account_key import NoManagedServiceAccountKey
 from sarj_iac_lint.rules.no_mocked_terraform_test_oracle import NoMockedTerraformTestOracle
@@ -35,6 +38,7 @@ from sarj_iac_lint.rules.no_terraform_data_condition import NoTerraformDataCondi
 from sarj_iac_lint.rules.no_terraform_guard_blocks import NoTerraformGuardBlocks
 from sarj_iac_lint.rules.no_unused_module_inputs import NoUnusedModuleInputs
 from sarj_iac_lint.rules.no_unused_module_outputs import NoUnusedModuleOutputs
+from sarj_iac_lint.rules.prefer_write_only_secret import PreferWriteOnlySecret
 from sarj_iac_lint.rules.redundant_depends_on import RedundantDependsOn
 from sarj_iac_lint.rules.require_cloud_sql_encrypted_connections import RequireCloudSqlEncryptedConnections
 from sarj_iac_lint.rules.require_computed_pod_template_annotations import RequireComputedPodTemplateAnnotations
@@ -42,6 +46,7 @@ from sarj_iac_lint.rules.require_deletion_protection import RequireDeletionProte
 from sarj_iac_lint.rules.require_helm_chart_version import RequireHelmChartVersion
 from sarj_iac_lint.rules.require_https_proxy_tls_policy import RequireHttpsProxyTlsPolicy
 from sarj_iac_lint.rules.require_load_balancing_scheme import RequireLoadBalancingScheme
+from sarj_iac_lint.rules.require_precise_variable_type import RequirePreciseVariableType
 from sarj_iac_lint.rules.require_prevent_destroy import RequirePreventDestroyOnIrreplaceable
 from sarj_iac_lint.rules.unstable_sorted_instance_identity import UnstableSortedInstanceIdentity
 from sarj_iac_lint.rules.workload_identity_display_name_length import WorkloadIdentityDisplayNameLength
@@ -55,6 +60,11 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoAuthoritativeIam.id: NoAuthoritativeIam,
+        NoIgnoredDeclaredAttribute.id: NoIgnoredDeclaredAttribute,
+        NoLiteralKeyOptionBag.id: NoLiteralKeyOptionBag,
+        PreferWriteOnlySecret.id: PreferWriteOnlySecret,
+        RequirePreciseVariableType.id: RequirePreciseVariableType,
         NoStringAbsenceSentinel.id: NoStringAbsenceSentinel,
         NoProjectPrivilegedRoleForServiceAccount.id: NoProjectPrivilegedRoleForServiceAccount,
         NoContainerRunAsNonRootOverride.id: NoContainerRunAsNonRootOverride,
