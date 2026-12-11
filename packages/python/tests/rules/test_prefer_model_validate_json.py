@@ -1,0 +1,149 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import pytest
+from sarj_rule_contracts.examples import verify_native_rule
+
+from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.autofix import fix_source
+from sarj_python_lint.rule_base import Severity
+from sarj_python_lint.rules.prefer_model_validate_json import PreferModelValidateJson
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+_RULE = PreferModelValidateJson.id
+
+
+@pytest.fixture
+def module(tmp_path: Path) -> Path:
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'fixture'\nversion = '0.1.0'\n", encoding="utf-8")
+    return tmp_path / "parser.py"
+
+
+def test_documented_examples() -> None:
+    verify_native_rule(PreferModelValidateJson, analyze)
+
+
+@pytest.mark.parametrize(
+    ("source", "expected_fixed"),
+    [
+        (
+            (
+                "import json\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+                "def parse(raw: str) -> Item:\n    return Item.model_validate(json.loads(raw))\n"
+            ),
+            (
+                "import json\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+                "def parse(raw: str) -> Item:\n    return Item.model_validate_json(raw)\n"
+            ),
+        ),
+        (
+            (
+                "from json import loads\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+                "def parse(raw: str) -> Item:\n    return Item.model_validate(loads(raw), strict=True)\n"
+            ),
+            (
+                "from json import loads\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+                "def parse(raw: str) -> Item:\n    return Item.model_validate_json(raw, strict=True)\n"
+            ),
+        ),
+        (
+            (
+                "import json\nfrom pydantic import TypeAdapter\n\nADAPTER = TypeAdapter(list[int])\n\n"
+                "def parse(raw: str) -> list[int]:\n    return ADAPTER.validate_python(json.loads(raw))\n"
+            ),
+            (
+                "import json\nfrom pydantic import TypeAdapter\n\nADAPTER = TypeAdapter(list[int])\n\n"
+                "def parse(raw: str) -> list[int]:\n    return ADAPTER.validate_json(raw)\n"
+            ),
+        ),
+        (
+            (
+                "import orjson\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+                "def parse(raw: bytes) -> Item:\n    return Item.model_validate(orjson.loads(raw))\n"
+            ),
+            (
+                "import orjson\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+                "def parse(raw: bytes) -> Item:\n    return Item.model_validate_json(raw)\n"
+            ),
+        ),
+        (
+            (
+                "import json\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+                "def parse(raw: str) -> Item | None:\n    try:\n        return Item.model_validate(json.loads(raw))\n"
+                "    except ValueError:\n        return None\n"
+            ),
+            (
+                "import json\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+                "def parse(raw: str) -> Item | None:\n    try:\n        return Item.model_validate_json(raw)\n"
+                "    except ValueError:\n        return None\n"
+            ),
+        ),
+    ],
+)
+def test_reports_and_fixes_direct_json_loads_validation(module: Path, source: str, expected_fixed: str) -> None:
+    module.write_text(source, encoding="utf-8")
+    findings = analyze([_RULE], [module])
+    assert len(findings) == 1
+    assert findings[0].code == "SARJ713"
+    assert findings[0].severity == Severity.WARNING
+    fixed = fix_source(module, source, rule_ids=[_RULE])
+    assert fixed == expected_fixed
+    module.write_text(fixed, encoding="utf-8")
+    assert analyze([_RULE], [module]) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        (
+            "import json\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+            "def parse(raw: str) -> Item:\n    return Item.model_validate_json(raw)\n"
+        ),
+        (
+            "import tomllib\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+            "def parse(raw: str) -> Item:\n    return Item.model_validate(tomllib.loads(raw))\n"
+        ),
+        (
+            "import hcl2\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+            "def parse(raw: str) -> Item:\n    return Item.model_validate(hcl2.loads(raw))\n"
+        ),
+        (
+            "import json\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+            "def parse(raw: str) -> Item:\n"
+            "    return Item.model_validate(json.loads(raw, object_pairs_hook=dict))\n"
+        ),
+        (
+            "import json\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+            "def parse(raw: str) -> Item:\n"
+            "    return Item.model_validate(json.loads(raw), from_attributes=True)\n"
+        ),
+        (
+            "import json\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+            "def parse(raw: str) -> Item | None:\n    try:\n        return Item.model_validate(json.loads(raw))\n"
+            "    except json.JSONDecodeError:\n        return None\n"
+        ),
+        (
+            "from json import JSONDecodeError, loads\nfrom pydantic import BaseModel\n\n"
+            "class Item(BaseModel):\n    x: int\n\n"
+            "def parse(raw: str) -> Item | None:\n    try:\n        return Item.model_validate(loads(raw))\n"
+            "    except (JSONDecodeError, TypeError):\n        return None\n"
+        ),
+        (
+            "import json\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+            "def parse(raw: str) -> Item:\n    return Item.model_validate(json.loads(raw))  # sarj-noqa: SARJ713\n"
+        ),
+        (
+            "# Code generated by tool. Do not edit.\nimport json\nfrom pydantic import BaseModel\n\n"
+            "class Item(BaseModel):\n    x: int\n\n"
+            "def parse(raw: str) -> Item:\n    return Item.model_validate(json.loads(raw))\n"
+        ),
+    ],
+)
+def test_skips_non_json_custom_hooks_and_json_decode_error_handlers(module: Path, source: str) -> None:
+    module.write_text(source, encoding="utf-8")
+    assert analyze([_RULE], [module]) == []

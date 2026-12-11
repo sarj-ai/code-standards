@@ -5,7 +5,7 @@ import rawThirdPartyCatalog from "../generated/third-party-rules.v1.json" with {
 import { siteHref } from "./site.ts";
 
 export const THIRD_PARTY_PROFILES = ["application", "standard"] as const;
-export const THIRD_PARTY_PAGE_SIZE = 32;
+export const THIRD_PARTY_PAGE_SIZE = 28;
 export type ThirdPartyProfile = ThirdPartyRuleProfile["name"];
 export type ThirdPartyLevel = ThirdPartyContext["level"];
 export type ThirdPartyAutofix = ThirdPartyRule["autofix"];

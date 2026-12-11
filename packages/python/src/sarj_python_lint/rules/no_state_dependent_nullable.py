@@ -14,7 +14,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_names import is_none
-from sarj_python_lint.rules._declared_contracts import DeclaredContracts
+from sarj_python_lint.rules._declared_contracts import DeclaredClass, DeclaredContracts
 from sarj_python_lint.rules._enum_declarations import class_enum_members, stdlib_enum_base
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._state_machine_ast import scope_expressions, scope_statements, statement_blocks
@@ -31,7 +31,13 @@ _TYPING = frozenset({"typing", "typing_extensions"})
 _ENUM_BASES = frozenset({"Enum", "StrEnum", "IntEnum"})
 _MIN_LITERAL_STATES = 2
 _ENUM = "from enum import StrEnum\n\nclass Status(StrEnum):\n    PENDING = 'pending'\n    READY = 'ready'\n\n"
-_ROW = "from dataclasses import dataclass\n\n@dataclass(frozen=True)\nclass Report:\n    status: Status\n    url: str | None\n\n"
+_ROW = (
+    "from typing import Self\n\nfrom pydantic import BaseModel, model_validator\n\n"
+    "class Report(BaseModel):\n    status: Status\n    url: str | None = None\n\n"
+    "    @model_validator(mode='after')\n    def check_url(self) -> Self:\n"
+    "        if (self.status is Status.READY) != (self.url is not None):\n"
+    "            raise ValueError('only a ready report has a URL')\n        return self\n\n"
+)
 _MATCH = (
     _ENUM + _ROW + "def link(report: Report) -> str:\n    if report.status is not Status.READY or report.url is None:\n"
     "        raise ValueError('not ready')\n    return report.url\n"
@@ -119,7 +125,7 @@ class NoStateDependentNullable(ProjectRule):
         category=RuleCategory.ARCHITECTURE,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "The guard compares `receiver.state` with `is`, `is not`, `==`, `!=`, `in` or `not in` against members of one first-party enum with a direct standard enum base, resolved through imports, or against members of a `Literal[...]` state attribute on `self`. The receiver is a name or an attribute chain on a name, compared by its spelling, and must not be rebound inside the guarded block.",
+            "A raising `or`-chain that rejects the wrong state or a missing field is often one function's precondition on two independent requirements, so it is reported only when the receiver's class, from its annotation or a `not isinstance(...)` term in the same chain, itself tests both fields in one `if` or `assert`. The guard compares `receiver.state` with `is`, `is not`, `==`, `!=`, `in` or `not in` against members of one first-party enum with a direct standard enum base, resolved through imports, or against members of a `Literal[...]` state attribute on `self`. The receiver is a name or an attribute chain on a name, compared by its spelling, and must not be rebound inside the guarded block.",
             "Six shapes are reported: four raising/asserting guards on any receiver (`or`-chain with negative state and `is None`, `and`-chain with positive state and `is None`, nested `if field is None: raise` or `assert field is not None` inside a positive `if`/`match` on state), plus two stateful-class shapes on `self` when `self.<state>` is mutated across methods: a positive conjunction combining `self.<state>` with `self.<payload> is not None`, and a phase transition that resets `self.<payload>` to `None` (or `''`) for one state while another transition populates it for a different state.",
             "A None check on a non-`self` receiver that returns, continues or falls back to a default is not reported, because a filter cannot be told apart from a broken invariant. Immutable config attributes on `self` that are never mutated after `__init__`, Pydantic validator methods, tests and generated files are skipped.",
         ),
@@ -224,7 +230,54 @@ def _chain(statement: ast.If, contracts: DeclaredContracts) -> Iterator[_Finding
         terms = _terms(statement.test, operator)
         states = [state for term in terms if (state := _state_test(term, contracts, positive=positive))]
         for state in states if len(terms) > 1 else ():
-            yield from _sibling_checks(terms, state, is_none=True)
+            yield from _chain_findings(terms, state, contracts, positive=positive)
+
+
+def _chain_findings(
+    terms: list[ast.expr], state: _State, contracts: DeclaredContracts, *, positive: bool
+) -> Iterator[_Finding]:
+    for finding in _sibling_checks(terms, state, is_none=True):
+        if positive or _tied(terms, state, finding, contracts):
+            yield finding
+
+
+def _tied(terms: list[ast.expr], state: _State, finding: _Finding, contracts: DeclaredContracts) -> bool:
+    match finding.node:
+        case ast.Compare(
+            left=ast.Attribute(value=receiver, attr=field)
+            | ast.NamedExpr(value=ast.Attribute(value=receiver, attr=field))
+        ):
+            pass
+        case _:
+            return False
+    model = _narrowed_class(terms, state.receiver, contracts) or (
+        contracts.value(receiver) if isinstance(receiver, ast.Name) else None
+    )
+    return model is not None and _tests_together(model.declaration, {state.field, field})
+
+
+def _tests_together(cls: ast.ClassDef, fields: set[str]) -> bool:
+    return any(fields <= _self_fields(node.test) for node in ast.walk(cls) if isinstance(node, ast.If | ast.Assert))
+
+
+def _narrowed_class(terms: list[ast.expr], receiver: str, contracts: DeclaredContracts) -> DeclaredClass | None:
+    for term in terms:
+        match term:
+            case ast.UnaryOp(
+                op=ast.Not(), operand=ast.Call(func=ast.Name(id="isinstance"), args=[subject, ast.Name() as owner])
+            ) if ast.unparse(subject) == receiver:
+                return contracts.class_type(owner)
+            case _:
+                pass
+    return None
+
+
+def _self_fields(test: ast.expr) -> set[str]:
+    return {
+        node.attr
+        for node in ast.walk(test)
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "self"
+    }
 
 
 def _presence(body: list[ast.stmt], state: _State) -> Iterator[_Finding]:
