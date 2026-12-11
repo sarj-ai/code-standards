@@ -55,6 +55,9 @@ class CheckKind(StrEnum):
     CI = "ci"
 
 
+_SARIF_CHECK_KINDS: Final = frozenset({CheckKind.PYTHON, CheckKind.JAVASCRIPT})
+
+
 _JOB_NAMES: Final[dict[CheckKind, str]] = {
     CheckKind.STATIC: "standards static analysis",
     CheckKind.DOCS: "documentation build",
@@ -317,7 +320,7 @@ def _member_path(member: ZipInfo, kind: CheckKind) -> PurePosixPath:
 
 def _verify_results(bundle: ZipFile, paths: tuple[PurePosixPath, ...], proof: AnalysisProof) -> None:
     sarif_paths = [path for path in paths if path.suffix == ".sarif"]
-    if bool(sarif_paths) != (proof.kind in {CheckKind.PYTHON, CheckKind.JAVASCRIPT}):
+    if bool(sarif_paths) != (proof.kind in _SARIF_CHECK_KINDS):
         msg = "reviewed CodeQL proof requires its SARIF results"
         raise ValueError(msg)  # sarj-noqa: SARJ542 -- Artifact members must match the source-qualified workflow proof.
     for path in sarif_paths:
@@ -339,7 +342,7 @@ def _verify_results(bundle: ZipFile, paths: tuple[PurePosixPath, ...], proof: An
 def _allowed_member(path: PurePosixPath, kind: CheckKind) -> bool:
     if str(path) == "proof.json":
         return True
-    if kind in {CheckKind.PYTHON, CheckKind.JAVASCRIPT}:
+    if kind in _SARIF_CHECK_KINDS:
         return len(path.parts) == 1 and path.suffix == ".sarif"
     if kind != CheckKind.WHEELS:
         return False

@@ -118,7 +118,7 @@ class NoStateDependentNullable(ProjectRule):
     id = "no-state-dependent-nullable"
     code = "SARJ796"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Give a field that exists only in some states its own state type.",
         rationale="Code that branches on a status enum or phase attribute and then raises, checks `is not None` alongside the phase, or resets a sibling field on phase transition shows that the field only exists in specific states. Keeping it nullable on one flat object hides that invariant from the type checker, so every reader repeats the check or forgets it.",
         remediation="Model one type per state and put the field, non-nullable, only on the states that have it: frozen dataclasses joined by a union for in-process state, Pydantic models joined by `Field(discriminator=...)` for validated rows, built once where the row is read. A write input that must be in one state gets its own input type.",
@@ -172,7 +172,7 @@ class NoStateDependentNullable(ProjectRule):
                 finding.node.col_offset + 1,
                 self.code,
                 finding.message,
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
             )
             for finding in sorted(found.values(), key=lambda item: (item.node.lineno, item.node.col_offset))
             if not context.suppressions.is_suppressed(finding.node.lineno, self.code)

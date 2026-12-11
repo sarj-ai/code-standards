@@ -39,6 +39,7 @@ class _Kind(StrEnum):
 
 
 _PRIMITIVES = frozenset({_Kind.NONE, _Kind.BOOL, _Kind.INT, _Kind.FLOAT, _Kind.COMPLEX, _Kind.STR, _Kind.BYTES})
+_SINGLETONS = frozenset({_Kind.NONE, _Kind.BOOL})
 _CONTAINERS = frozenset({_Kind.LIST, _Kind.TUPLE, _Kind.SET, _Kind.DICT})
 _STRING_METHODS: Final[Mapping[str, Callable[[str], str]]] = {
     "strip": str.strip,
@@ -325,7 +326,7 @@ class _Analysis:
         second = self._expression(node.comparators[0], environment)
         operator = node.ops[0]
         if isinstance(operator, ast.Is | ast.IsNot):
-            if first.kind not in {_Kind.NONE, _Kind.BOOL} or second.kind not in {_Kind.NONE, _Kind.BOOL}:
+            if first.kind not in _SINGLETONS or second.kind not in _SINGLETONS:
                 raise _UnsafeError
             if not first.known or not second.known:
                 raise _UnsafeError

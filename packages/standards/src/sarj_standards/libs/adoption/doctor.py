@@ -15,7 +15,7 @@ import tomllib
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, NamedTuple
 
-from pydantic import BaseModel, Field, StrictBool, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 from repo_standards.core.parser import load_manifest as load_repository_manifest
 import yaml
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
@@ -2124,6 +2124,7 @@ _MANAGED_TSCONFIGS: Final = frozenset({"@sarj/tsconfig/base.json", "@sarj/tsconf
 
 
 class _TsConfig(BaseModel):
+    model_config = ConfigDict(frozen=True)
     compiler_options: _CompilerOptions = Field(default_factory=_CompilerOptions, alias="compilerOptions")
 
 
