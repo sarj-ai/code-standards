@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "dcac58a65ebe3ccfa5c649d4482c3753f36d8957195c55e0d55000ac5143f850",
-  "cliSha256": "0c2f340e8d6986c484730134617a8a366bde293c5bf539ed429a8b7662217b9d",
+  "catalogSha256": "7502f6c300bdf5229cbc1704262a99d46610f81250f29f84e5749fcd6f7476dd",
+  "cliSha256": "5f9218360cb9ecfe3acd7f5a4a991b1f079c8caef10ef88515bc4953f2447ab2",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -12651,6 +12651,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Nullish filtering narrows the result"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:prefer-react-state-machine": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/voice-panel.tsx",
+              "source": "import { useState } from \"react\";\nexport function VoicePanel() {\n  const [isConnecting, setIsConnecting] = useState(false);\n  const [isConnected, setIsConnected] = useState(false);\n  const [details, setDetails] = useState<string | null>(null);\n  const connect = async () => {\n    setIsConnecting(true);\n    setDetails(\"token\");\n    setIsConnected(true);\n    setIsConnecting(false);\n  };\n  const disconnect = () => {\n    setIsConnected(false);\n    setDetails(null);\n  };\n  return (\n    <button onClick={isConnected ? disconnect : connect}>\n      {isConnecting ? \"...\" : (details ?? \"idle\")}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/voice-panel.tsx",
+          "id": "coupled-connection-hooks",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Separate boolean and nullable hooks encode an implicit connection state machine"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/voice-panel.tsx",
+              "source": "import { useState } from \"react\";\ntype ConnectionState =\n  { kind: \"idle\" } | { kind: \"connecting\" } | { kind: \"connected\"; details: string };\nexport function VoicePanel() {\n  const [state, setState] = useState<ConnectionState>({ kind: \"idle\" });\n  const connect = () => {\n    setState({ kind: \"connecting\" });\n    setState({ kind: \"connected\", details: \"token\" });\n  };\n  const disconnect = () => {\n    setState({ kind: \"idle\" });\n  };\n  return (\n    <button onClick={state.kind === \"connected\" ? disconnect : connect}>\n      {state.kind === \"connected\" ? state.details : state.kind}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/voice-panel.tsx",
+          "id": "discriminated-connection-state",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "One discriminated union makes impossible connection states unrepresentable"
         }
       ],
       "optionsSchemaSource": null

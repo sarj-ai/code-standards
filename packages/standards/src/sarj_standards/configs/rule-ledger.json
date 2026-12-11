@@ -628,6 +628,7 @@
       "prefer-nominal-id-types",
       "prefer-non-nullable-collection",
       "prefer-nullish-filter-predicate",
+      "prefer-react-state-machine",
       "prefer-readonly-record-fields",
       "prefer-required-constructor-parameters",
       "prefer-required-prerequisite",

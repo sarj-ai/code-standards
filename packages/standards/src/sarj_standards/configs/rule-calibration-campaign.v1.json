@@ -5398,6 +5398,12 @@
       "family": "python",
       "ruleId": "no-future-annotations-py314",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/prefer-react-state-machine",
+      "family": "typescript",
+      "ruleId": "prefer-react-state-machine",
+      "state": "pending"
     }
   ]
 }
