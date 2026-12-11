@@ -1,0 +1,507 @@
+from __future__ import annotations
+
+import ast
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Final, final, override
+
+from sarj_python_lint._fixes import python_source_hash
+from sarj_python_lint.rule_base import (
+    AutofixPolicy,
+    Diagnostic,
+    ExampleOutcome,
+    Fix,
+    ProjectRule,
+    RuleCategory,
+    RuleDocumentation,
+    RuleExample,
+    Severity,
+    TextEdit,
+)
+from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
+from sarj_python_lint.rules._annotation_semantics import module_rebindings, scope_bound_names
+from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_names import terminal_name
+from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from sarj_python_lint._file_context import PythonFileContext
+
+
+_NON_SLOT_ANNOTATIONS: Final = frozenset(
+    {
+        "dataclasses.InitVar",
+        "dataclasses.KW_ONLY",
+        "typing.ClassVar",
+        "typing_extensions.ClassVar",
+    }
+)
+_FINAL_DECORATORS: Final = frozenset({"typing.final", "typing_extensions.final"})
+_CACHED_PROPERTY_DECORATORS: Final = frozenset({"functools.cached_property"})
+_CUSTOM_ATTR_DUNDERS: Final = frozenset(
+    {
+        "__delattr__",
+        "__getattr__",
+        "__getattribute__",
+        "__getstate__",
+        "__setattr__",
+        "__setstate__",
+    }
+)
+_REFLECTIVE_NAMES: Final = frozenset({"delattr", "setattr", "vars"})
+_REFLECTIVE_ATTRS: Final = frozenset({"__delattr__", "__dict__", "__setattr__"})
+_OBJECT_SETATTR_ARITY: Final = 3
+
+_BAD_EXAMPLE = """\
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class _Scheduled:
+    token: str
+    deadline: float
+"""
+
+_GOOD_EXAMPLE = """\
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class _Scheduled:
+    token: str
+    deadline: float
+"""
+
+
+@dataclass(frozen=True, slots=True)
+class _ParsedDecorators:
+    dataclass_decorator: ast.expr
+    is_final: bool
+
+
+@final
+class PreferDataclassSlots(ProjectRule):
+    id = "prefer-dataclass-slots"
+    code = "SARJ712"
+    documentation = RuleDocumentation(
+        default_level=Severity.WARNING,
+        summary="Declare slots=True on compatible dataclasses to forbid dynamic attributes and cut per-instance memory.",
+        rationale=(
+            "Without `slots=True`, every dataclass instance allocates a mutable `__dict__`. That increases memory "
+            "overhead and allows misspelled or ad-hoc attribute assignments to attach undeclared state at runtime."
+        ),
+        remediation=(
+            "Add `slots=True` to `@dataclass(...)`, or pass `slots=False` explicitly when a `__dict__` is required."
+        ),
+        category=RuleCategory.CORRECTNESS,
+        autofix=AutofixPolicy.SAFE,
+        limitations=(
+            (
+                "Checks module-level `dataclasses.dataclass` classes with no base classes, no extra decorators "
+                "beyond `@final`, and no explicit `slots` or `weakref_slot` keyword."
+            ),
+            (
+                "Skips classes that define `__slots__`, use `@cached_property`, define custom attribute or pickle "
+                "dunders, write undeclared attributes on `self`, reference `__dict__`/`vars`/`setattr`/`delattr`/"
+                "`super`, appear in modules that import or reference `weakref`, or may be subclassed in the project."
+            ),
+            (
+                "Safe autofixes are emitted for private (`_Name`) or `@final` dataclasses with single-line "
+                "decorators in modules without reflective attribute access (`__dict__`, `vars`, `setattr`, `delattr`) "
+                "or `weakref`."
+            ),
+            "Tests, test-support modules, and generated files are excluded.",
+        ),
+        examples={
+            "dataclass-without-slots": RuleExample(
+                title="A compatible dataclass omits slots=True",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/states.py": _BAD_EXAMPLE},
+                focus_path="app/states.py",
+                expected_count=1,
+                public=True,
+                fixed_files={"app/states.py": _GOOD_EXAMPLE},
+            ),
+            "dataclass-with-slots": RuleExample(
+                title="A slotted dataclass forbids dynamic attributes",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/states.py": _GOOD_EXAMPLE},
+                focus_path="app/states.py",
+                expected_count=0,
+                public=True,
+            ),
+        },
+    )
+    description = documentation.summary
+
+    @override
+    def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        if (
+            "dataclass" not in context.symbol_source
+            or context.generated
+            or is_test_path(context.path)
+            or is_test_support_path(context.path)
+        ):
+            return []
+        tree = context.tree
+        if tree is None or context.has_wildcard_import or _module_uses_weakref(tree):
+            return []
+        candidates = [
+            node for node in tree.body if isinstance(node, ast.ClassDef) and not node.bases and not node.keywords
+        ]
+        if not candidates:
+            return []
+        return self._findings(context, tree, candidates)
+
+    def _findings(
+        self,
+        context: PythonFileContext,
+        tree: ast.Module,
+        candidates: Sequence[ast.ClassDef],
+    ) -> list[Diagnostic]:
+        origins = AnnotationOrigins(context)
+        rebound = module_rebindings(tree)
+        module_clean = not _module_has_reflective_access(tree)
+        local_bases = _local_base_names(tree)
+        findings: list[Diagnostic] = []
+        for node in candidates:
+            if node.name in rebound or (parsed := _parse_decorators(node, origins)) is None:
+                continue
+            decorator = parsed.dataclass_decorator
+            if (
+                _is_suppressed(context, self.code, node.lineno, decorator.lineno)
+                or not _is_slots_compatible(node, context, origins)
+                or node.name in local_bases
+                or _is_subclassed_in_project(context, node.name)
+            ):
+                continue
+            fixes = (
+                _build_fix(decorator, context)
+                if module_clean and (node.name.startswith("_") or parsed.is_final)
+                else ()
+            )
+            findings.append(
+                Diagnostic(
+                    context.path,
+                    node.lineno,
+                    node.col_offset + 1,
+                    self.code,
+                    (
+                        f"Add `slots=True` to dataclass `{node.name}` to prevent dynamic attributes "
+                        "and reduce per-instance memory."
+                    ),
+                    severity=Severity.WARNING,
+                    fixes=fixes,
+                )
+            )
+        return findings
+
+
+def _is_subclassed_in_project(context: PythonFileContext, class_name: str) -> bool:
+    if (project := context.session.project) is None or (unit := project.unit(context.path)) is None:
+        return False
+    if unit.module is None or project.source_unit(unit.module) is not unit:
+        return False
+    return project.may_be_subclassed(unit, class_name)
+
+
+def _is_suppressed(context: PythonFileContext, code: str, class_line: int, decorator_line: int) -> bool:
+    return context.suppressions.is_suppressed(class_line, code) or context.suppressions.is_suppressed(
+        decorator_line, code
+    )
+
+
+def _local_base_names(tree: ast.Module) -> frozenset[str]:
+    names: set[str] = set()
+    for node in walk_ast(tree):
+        match node:
+            case ast.ClassDef(bases=bases):
+                for base in bases:
+                    match base:
+                        case ast.Subscript(value=target):
+                            pass
+                        case _:
+                            target = base
+                    if (name := terminal_name(target)) is not None:
+                        names.add(name)
+            case _:
+                pass
+    return frozenset(names)
+
+
+def _parse_decorators(node: ast.ClassDef, origins: AnnotationOrigins) -> _ParsedDecorators | None:
+    dc_decorator: ast.expr | None = None
+    is_final = False
+    for decorator in node.decorator_list:
+        match decorator:
+            case ast.Call(func=target):
+                is_call = True
+            case _:
+                target = decorator
+                is_call = False
+        qualified = origins.qualified(target, node)
+        if qualified == "dataclasses.dataclass":
+            if dc_decorator is not None or not _dataclass_call_omits_slots(decorator):
+                return None
+            dc_decorator = decorator
+        elif qualified in _FINAL_DECORATORS and not is_call:
+            is_final = True
+        else:
+            return None
+    if dc_decorator is None:
+        return None
+    return _ParsedDecorators(dataclass_decorator=dc_decorator, is_final=is_final)
+
+
+def _dataclass_call_omits_slots(decorator: ast.expr) -> bool:
+    match decorator:
+        case ast.Call(args=args, keywords=keywords):
+            return (
+                not args
+                and all(kw.arg is not None for kw in keywords)
+                and not any(kw.arg in {"slots", "weakref_slot"} for kw in keywords)
+            )
+        case _:
+            return True
+
+
+def _is_slots_compatible(node: ast.ClassDef, context: PythonFileContext, origins: AnnotationOrigins) -> bool:
+    bound = scope_bound_names(node.body)
+    if "__slots__" in bound or not _CUSTOM_ATTR_DUNDERS.isdisjoint(bound):
+        return False
+    writable = _declared_slot_fields(node, context) | _property_setter_names(node)
+    for statement in node.body:
+        match statement:
+            case ast.FunctionDef() | ast.AsyncFunctionDef():
+                if _has_cached_property(statement, origins) or not _method_body_compatible(statement, writable):
+                    return False
+            case _:
+                if not _class_statement_compatible(statement):
+                    return False
+    return True
+
+
+def _declared_slot_fields(node: ast.ClassDef, context: PythonFileContext) -> frozenset[str]:
+    names: set[str] = set()
+    for statement in node.body:
+        match statement:
+            case ast.AnnAssign(target=ast.Name(id=field_name), annotation=raw_annotation):
+                annotation = context.annotation_semantics.resolve_alias(raw_annotation)
+                if annotation is not None and _resolved_annotation_name(annotation, context) in _NON_SLOT_ANNOTATIONS:
+                    continue
+                names.add(field_name)
+            case _:
+                pass
+    return frozenset(names)
+
+
+def _property_setter_names(node: ast.ClassDef) -> frozenset[str]:
+    names: set[str] = set()
+    for statement in node.body:
+        match statement:
+            case ast.FunctionDef(name=name, decorator_list=decorators):
+                if any(isinstance(decorator, ast.Attribute) and decorator.attr == "setter" for decorator in decorators):
+                    names.add(name)
+            case _:
+                pass
+    return frozenset(names)
+
+
+def _has_cached_property(method: ast.FunctionDef | ast.AsyncFunctionDef, origins: AnnotationOrigins) -> bool:
+    for decorator in method.decorator_list:
+        match decorator:
+            case ast.Call(func=target):
+                pass
+            case _:
+                target = decorator
+        if (
+            origins.qualified(target, method) in _CACHED_PROPERTY_DECORATORS
+            or terminal_name(target) == "cached_property"
+        ):
+            return True
+    return False
+
+
+def _class_statement_compatible(statement: ast.stmt) -> bool:
+    return all(not _is_forbidden_node(child) for child in walk_ast(statement))
+
+
+def _method_body_compatible(method: ast.FunctionDef | ast.AsyncFunctionDef, writable: frozenset[str]) -> bool:
+    receiver = (
+        method.args.posonlyargs[0].arg
+        if method.args.posonlyargs
+        else (method.args.args[0].arg if method.args.args else None)
+    )
+    allowed_setattr_calls: set[int] = set()
+    for child in walk_ast(method):
+        match child:
+            case ast.Call() as call if _is_safe_object_setattr(call, receiver, writable):
+                allowed_setattr_calls.add(id(call))
+                allowed_setattr_calls.add(id(call.func))
+            case _:
+                pass
+    for child in walk_ast(method):
+        if id(child) in allowed_setattr_calls:
+            continue
+        if (
+            _is_forbidden_node(child)
+            or _is_super_call(child)
+            or _is_undeclared_receiver_write(child, receiver, writable)
+        ):
+            return False
+    return True
+
+
+def _is_super_call(node: ast.AST) -> bool:
+    match node:
+        case ast.Call(func=ast.Name(id="super")):
+            return True
+        case _:
+            return False
+
+
+def _is_undeclared_receiver_write(node: ast.AST, receiver: str | None, writable: frozenset[str]) -> bool:
+    if receiver is None:
+        return False
+    match node:
+        case ast.Attribute(value=ast.Name(id=target), attr=attr, ctx=(ast.Store() | ast.Del())):
+            return target == receiver and attr not in writable
+        case _:
+            return False
+
+
+def _is_safe_object_setattr(node: ast.Call, receiver: str | None, writable: frozenset[str]) -> bool:
+    if receiver is None or len(node.args) != _OBJECT_SETATTR_ARITY or node.keywords:
+        return False
+    match node.func, node.args:
+        case (
+            ast.Attribute(value=ast.Name(id="object"), attr="__setattr__"),
+            [ast.Name(id=target), ast.Constant(value=str() as attr_name), _],
+        ):
+            return target == receiver and attr_name in writable
+        case _:
+            return False
+
+
+def _is_forbidden_node(node: ast.AST) -> bool:
+    match node:
+        case ast.Attribute(attr=name) if name in _REFLECTIVE_ATTRS:
+            return True
+        case ast.Name(id=name, ctx=ast.Load()) if name in _REFLECTIVE_NAMES:
+            return True
+        case ast.Constant(value=str() as name) if name in _REFLECTIVE_ATTRS:
+            return True
+        case _:
+            return False
+
+
+def _module_uses_weakref(tree: ast.Module) -> bool:
+    for node in walk_ast(tree):
+        match node:
+            case ast.Import(names=aliases) if any(
+                alias.name == "weakref" or alias.name.startswith("weakref.") for alias in aliases
+            ):
+                return True
+            case ast.ImportFrom(module=module) if module is not None and (
+                module == "weakref" or module.startswith("weakref.")
+            ):
+                return True
+            case _:
+                pass
+    return False
+
+
+def _module_has_reflective_access(tree: ast.Module) -> bool:
+    for node in walk_ast(tree):
+        match node:
+            case ast.Attribute(attr=name) if name in _REFLECTIVE_ATTRS:
+                return True
+            case ast.Name(id=name, ctx=ast.Load()) if name in _REFLECTIVE_NAMES:
+                return True
+            case ast.ImportFrom(module="builtins", level=0, names=aliases) if any(
+                alias.name in _REFLECTIVE_NAMES or alias.name == "*" for alias in aliases
+            ):
+                return True
+            case ast.Constant(value=str() as name) if name in _REFLECTIVE_ATTRS:
+                return True
+            case _:
+                pass
+    return False
+
+
+def _resolved_annotation_name(expression: ast.expr, context: PythonFileContext) -> str | None:
+    match expression:
+        case ast.Subscript(value=base):
+            pass
+        case _:
+            base = expression
+    origins = context.module_imports
+    match base:
+        case ast.Name(id=name) if origins.builtin_is_unshadowed(name):
+            return f"builtins.{name}"
+        case _:
+            return origins.resolved_qualified_name(base)
+
+
+def _build_fix(decorator: ast.expr, context: PythonFileContext) -> tuple[Fix, ...]:
+    if decorator.end_lineno is None or decorator.end_col_offset is None:
+        return ()
+    match decorator:
+        case ast.Call():
+            edit = _call_decorator_edit(decorator, context.source)
+        case _:
+            edit = TextEdit(
+                decorator.end_lineno,
+                decorator.end_col_offset + 1,
+                decorator.end_lineno,
+                decorator.end_col_offset + 1,
+                "(slots=True)",
+            )
+    if edit is None:
+        return ()
+    return (Fix("Add slots=True to dataclass", AutofixPolicy.SAFE, python_source_hash(context.source), (edit,)),)
+
+
+def _call_decorator_edit(decorator: ast.Call, source: str) -> TextEdit | None:
+    if decorator.end_lineno is None or decorator.end_col_offset is None or decorator.lineno != decorator.end_lineno:
+        return None
+    lines = source.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    if decorator.lineno - 1 >= len(lines):
+        return None
+    line_text = lines[decorator.lineno - 1]
+    if decorator.end_col_offset > len(line_text) or line_text[decorator.end_col_offset - 1] != ")":
+        return None
+    if not decorator.keywords:
+        func_end = decorator.func.end_col_offset
+        if func_end is None or line_text[func_end : decorator.end_col_offset].strip() != "()":
+            return None
+        return TextEdit(
+            decorator.end_lineno,
+            decorator.end_col_offset,
+            decorator.end_lineno,
+            decorator.end_col_offset,
+            "slots=True",
+        )
+    last_kw = decorator.keywords[-1]
+    if last_kw.end_lineno != decorator.end_lineno or last_kw.end_col_offset is None:
+        return None
+    between = line_text[last_kw.end_col_offset : decorator.end_col_offset - 1]
+    if "#" in between:
+        return None
+    if "," in between:
+        return TextEdit(
+            decorator.end_lineno,
+            decorator.end_col_offset,
+            decorator.end_lineno,
+            decorator.end_col_offset,
+            " slots=True",
+        )
+    return TextEdit(
+        decorator.end_lineno,
+        last_kw.end_col_offset + 1,
+        decorator.end_lineno,
+        last_kw.end_col_offset + 1,
+        ", slots=True",
+    )

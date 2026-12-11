@@ -1,0 +1,103 @@
+from pathlib import Path
+
+import pytest
+from sarj_rule_contracts.examples import verify_native_rule
+
+from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rules.no_call_time_credential_check import NoCallTimeCredentialCheck
+
+
+def test_documented_examples() -> None:
+    verify_native_rule(NoCallTimeCredentialCheck, analyze)
+
+
+def _lines(root: Path, source: str) -> list[int]:
+    (root / "pyproject.toml").write_text('[project]\nname = "example"\n', encoding="utf-8")
+    path = root / "app" / "service.py"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(source, encoding="utf-8")
+    return [item.line for item in analyze([NoCallTimeCredentialCheck.id], [path])]
+
+
+@pytest.mark.parametrize(
+    "check",
+    [
+        "    api_key = self._settings.groq_api_key\n    if not api_key:\n        raise RuntimeError('missing')\n",
+        "    if self._settings.posthog.API_KEY is None:\n        return None\n",
+        "    if AGENT_SETTINGS.alapi.api_key == None:\n        raise ValueError('missing')\n",
+        "    if not (key := ELEVENLABS_SETTINGS.relay_token):\n        return None\n",
+        "    if not settings.slack.signing_secret:\n        raise ValueError('missing')\n",
+    ],
+    ids=["local", "is-none", "eq-none", "walrus", "secret"],
+)
+def test_reports_a_call_time_check(tmp_path: Path, check: str) -> None:
+    source = f"def send(self, settings):\n{check}    return self._http.post(settings)\n"
+    assert _lines(tmp_path, source) == [3 if check.startswith("    api_key") else 2]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def f(self):\n    if not self._settings.groq_api_key:\n        log()\n    return 1\n",
+        "def f(self):\n    if self._settings.groq_api_key:\n        raise ValueError\n",
+        "def f(self):\n    if not self._settings.groq_base_url:\n        raise ValueError\n",
+        "def f(token):\n    if not token.refresh_token:\n        raise ValueError\n",
+        "def f(self):\n    if not self.relay_secret:\n        raise ValueError\n",
+        "def f(gateway):\n    if not gateway.api_key:\n        raise ValueError\n",
+        "if not settings.groq_api_key:\n    raise ValueError\n",
+        "def f(self):\n    if not self._settings.api_key:\n        raise ValueError\n    return Client(api_key=self._settings.api_key)\n",
+        (
+            "def f(settings):\n    if not settings.x.api_key:\n        raise ValueError\n"
+            "    key = settings.x.api_key.get_secret_value()\n    client = openai.LLM(api_key=key)\n    return client\n"
+        ),
+        (
+            "def f(settings):\n    if not settings.posthog.api_key:\n        return\n"
+            "    _Holder.instance = Posthog(project_api_key=settings.posthog.api_key.get_secret_value())\n"
+        ),
+        (
+            "class LLM:\n    @classmethod\n    def build(cls, settings):\n        if not settings.api_key:\n            raise ValueError\n"
+            "        return cls(api_key=settings.api_key)\n"
+        ),
+        (
+            "from pydantic_settings import BaseSettings\nclass Base(BaseSettings):\n    pass\nclass Settings(Base):\n"
+            "    @property\n    def required_key(self):\n        if self.zoho_settings.api_key is None:\n            raise ValueError\n"
+            "        return self.zoho_settings.api_key\n"
+        ),
+        (
+            "from pydantic import BaseModel, field_validator as check\ndef f():\n    pass\n@check('x')\ndef validate(cls, settings):\n"
+            "    if not settings.groq_api_key:\n        raise ValueError\n    return settings\n"
+        ),
+    ],
+    ids=[
+        "no-exit",
+        "presence",
+        "not-a-secret",
+        "no-settings-segment",
+        "self-attribute",
+        "plain-parameter",
+        "module-level",
+        "returned-client",
+        "returned-local-client",
+        "stored-client",
+        "cls-factory",
+        "settings-class",
+        "validator",
+    ],
+)
+def test_accepts(tmp_path: Path, source: str) -> None:
+    assert _lines(tmp_path, source) == []
+
+
+def test_reports_a_client_that_is_only_used(tmp_path: Path) -> None:
+    source = (
+        "async def f(self, text):\n    api_key = self._settings.elevenlabs_api_key\n    if not api_key:\n        raise ValueError\n"
+        "    client = AsyncElevenLabs(api_key=api_key.get_secret_value())\n    return await client.convert(text)\n"
+    )
+    assert _lines(tmp_path, source) == [3]
+
+
+def test_test_modules_are_ignored(tmp_path: Path) -> None:
+    path = tmp_path / "tests" / "test_service.py"
+    path.parent.mkdir()
+    path.write_text("def test_f(settings):\n    if not settings.api_key:\n        raise ValueError\n", encoding="utf-8")
+    assert analyze([NoCallTimeCredentialCheck.id], [path]) == []

@@ -27,7 +27,7 @@ class NoProjectPrivilegedRoleForServiceAccount(Rule):
     id = "no-project-privileged-role-for-service-account"
     code = "SARJ235"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary=(
             "Grant service accounts token-creator or storage-admin roles on the resource they need, "
             "not on the whole project."
@@ -102,7 +102,7 @@ class NoProjectPrivilegedRoleForServiceAccount(Rule):
                 self.code,
                 f"Project IAM grants {', '.join(grant.roles)} to a service account without a condition; grant it on "
                 "the service account or bucket it needs",
-                severity=DefaultLevel.WARNING,
+                severity=DefaultLevel.ERROR,
             )
             for grant in unconditioned_service_account_grants(source, _PRIVILEGED_ROLES)
         ]
