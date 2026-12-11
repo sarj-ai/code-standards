@@ -24,6 +24,7 @@ from sarj_iac_lint.rules.conditional_resource_presence import ConditionalResourc
 from sarj_iac_lint.rules.no_environment_conditional import NoEnvironmentConditional
 from sarj_iac_lint.rules.no_hardcoded_deployment_location import NoHardcodedDeploymentLocation
 from sarj_iac_lint.rules.no_plaintext_secret_env import NoPlaintextSecretEnv
+from sarj_iac_lint.rules.no_string_absence_sentinel import NoStringAbsenceSentinel
 from sarj_iac_lint.rules.no_terraform_comments import NoTerraformComments
 from sarj_iac_lint.rules.no_terraform_guard_blocks import NoTerraformGuardBlocks, guard_blocks
 from sarj_iac_lint.rules.unstable_sorted_instance_identity import UnstableSortedInstanceIdentity
@@ -120,6 +121,8 @@ def _check(
                 rules.append(NoPlaintextSecretEnv(session=session))
             elif name == UnstableSortedInstanceIdentity.id:
                 rules.append(UnstableSortedInstanceIdentity(session=session))
+            elif name == NoStringAbsenceSentinel.id:
+                rules.append(NoStringAbsenceSentinel(session=session))
             else:
                 rules.append(REGISTRY[RuleId(name)]())
         diags: list[Diagnostic] = []

@@ -2,7 +2,15 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, final, override
 
-from sarj_iac_lint._hcl import ParsedDocument, document_result
+from sarj_iac_lint._hcl import (
+    ParsedDocument,
+    call_arguments,
+    comma_parts,
+    document_result,
+    literal_string,
+    strip_outer_parentheses,
+    tokens,
+)
 from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
@@ -25,6 +33,8 @@ if TYPE_CHECKING:
 
 
 _RESOURCE_LABEL_COUNT = 2
+_OPENERS = frozenset("([{")
+_CLOSERS = frozenset(")]}")
 
 
 @final
@@ -57,6 +67,7 @@ class NoTerraformGuardBlocks(Rule):
             "Retained contracted variable validations still emit unsuppressible, non-baselineable migration warnings. A prohibited block is detectable even when no safe replacement for its substantive invariant has been established.",
             "Reports variable validation, resource/data/ephemeral lifecycle preconditions and postconditions, output preconditions, and top-level check blocks in .tf files.",
             "Ordinary conditional expressions, count, for_each, provider condition blocks, prevent_destroy and deletion protection are allowed.",
+            "A variable validation whose condition only checks that variable against a closed set (contains over string literals, or == literals joined by ||) or a format (can of regex with a literal pattern, cidrnetmask or cidrhost) is allowed; Terraform has no other construct that closes a string input.",
             "Comments, strings, heredoc payloads, provider blocks with similar names and Terraform test assertions are not guard blocks.",
             "Covers .tf and .tf.json variable validation blocks, including cross-variable conditions. Other HCL dialects are excluded. Native Terraform validation remains a separate required control.",
             "A check block receives one diagnostic even when it contains multiple assertions or nested data sources.",
@@ -70,6 +81,28 @@ class NoTerraformGuardBlocks(Rule):
                 },
                 focus_path="main.tf",
                 expected_count=1,
+                public=True,
+            ),
+            "open-string-validation": RuleExample(
+                scenario="string-input",
+                title="Move a validation that does not close the input's set of values",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "main.tf": 'variable "sweep" {\n  type = string\n  validation {\n    condition = var.sweep != "delete"\n    error_message = "Deletion is not supported."\n  }\n}\n'
+                },
+                focus_path="main.tf",
+                expected_count=1,
+                public=True,
+            ),
+            "closed-set-validation": RuleExample(
+                scenario="string-input",
+                title="Close a string input with a membership validation",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "main.tf": 'variable "sweep" {\n  type = string\n  validation {\n    condition = contains(["off", "report", "delete"], var.sweep)\n    error_message = "Use off, report or delete."\n  }\n}\n'
+                },
+                focus_path="main.tf",
+                expected_count=0,
                 public=True,
             ),
             "resource-precondition": RuleExample(
@@ -180,7 +213,7 @@ class NoTerraformGuardBlocks(Rule):
         return tuple(
             guard
             for owner in parsed.root.blocks
-            for guard in owned_guards(owner)
+            for guard in banned_guards(owner)
             if not self.contracts.accepts(path, owner, guard)
         )
 
@@ -196,7 +229,11 @@ def guard_blocks(path: Path, source: str) -> tuple[Block, ...]:
             owners = parsed.root.blocks if isinstance(parsed, ParsedDocument) else ()
     except ValueError:
         return ()
-    return tuple(guard for owner in owners for guard in owned_guards(owner))
+    return tuple(guard for owner in owners for guard in banned_guards(owner))
+
+
+def banned_guards(owner: Block) -> Iterator[Block]:
+    return (guard for guard in owned_guards(owner) if not _closes_input(owner, guard))
 
 
 def owned_guards(owner: Block) -> Iterator[Block]:
@@ -235,6 +272,66 @@ def _retained_validations(path: Path, source: str, contracts: GuardContracts, co
         )
         for owner in parsed.root.blocks
         if owner.type == "variable"
-        for block in owned_guards(owner)
+        for block in banned_guards(owner)
         if contracts.accepts(path, owner, block)
     ]
+
+
+def _closes_input(owner: Block, guard: Block) -> bool:
+    condition = guard.attribute("condition")
+    if guard.type != "validation" or condition is None:
+        return False
+    subject = f"var.{owner.labels[0]}"
+    try:
+        parts = strip_outer_parentheses(tokens(condition.value))
+    except ValueError:
+        return False
+    if not parts:
+        return False
+    match parts[0], call_arguments(parts):
+        case "contains", (items, (value,)):
+            return value == subject and _literal_list(strip_outer_parentheses(items))
+        case "can", (checked,):
+            inner = strip_outer_parentheses(checked)
+            return _format_check(inner[0], call_arguments(inner), subject)
+        case _:
+            return all(_equals_literal(strip_outer_parentheses(term), subject) for term in _disjuncts(parts))
+
+
+def _literal_list(items: tuple[str, ...]) -> bool:
+    return (
+        items[:1] == ("[",)
+        and items[-1:] == ("]",)
+        and all(len(item) == 1 and literal_string(item[0]) is not None for item in comma_parts(items[1:-1]))
+    )
+
+
+def _format_check(function: str, args: tuple[tuple[str, ...], ...] | None, subject: str) -> bool:
+    match function, args:
+        case "cidrnetmask", ((value,),):
+            return value == subject
+        case "cidrhost", ((value,), (number,)):
+            return value == subject and number.isdigit()
+        case "regex", ((pattern,), (value,)):
+            return value == subject and literal_string(pattern) is not None
+        case _:
+            return False
+
+
+def _disjuncts(parts: tuple[str, ...]) -> list[tuple[str, ...]]:
+    terms: list[tuple[str, ...]] = []
+    start, depth = 0, 0
+    for index, part in enumerate(parts):
+        depth += (part in _OPENERS) - (part in _CLOSERS)
+        if part == "||" and depth == 0:
+            terms.append(parts[start:index])
+            start = index + 1
+    return [*terms, parts[start:]]
+
+
+def _equals_literal(term: tuple[str, ...], subject: str) -> bool:
+    match term:
+        case (left, "==", right) if subject in {left, right}:
+            return literal_string(right if left == subject else left) is not None
+        case _:
+            return False

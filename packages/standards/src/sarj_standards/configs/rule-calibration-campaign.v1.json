@@ -11,6 +11,14 @@
       "outcome": "Stage at warning without autofix; promote to error after the warning release if no false positive appears."
     },
     {
+      "task": "rule-audit/iac/no-string-absence-sentinel",
+      "family": "iac",
+      "ruleId": "no-string-absence-sentinel",
+      "state": "pending",
+      "evidence": "Phase 1 recorded 45 Terraform positives where an empty or constant string stands for an absent value and 30 lookalike negatives. At the recorded consumer revisions SARJ245 reports 21 positives at their declaration and none of the 30 negatives (provider pass-through, null defaults, guard-block readers); a merged fix that exported null instead of a string fallback is reported before and silent after. Misses are setters in another module, coalesce over a variable without an empty default, and non-string fallbacks. Consumer heads: platform 36, ai 26, banking 11, automations 0, bulbul-agent 0. A blind reader labelled a seeded sample true in platform 19/20, ai 18/20 and banking 8/11; the false positives are an empty default whose only callers pass non-empty values and string fallbacks consumed by a count-matched backend.",
+      "outcome": "Introduce SARJ245 at WARNING without autofix; independent precision labels decide a separate error promotion."
+    },
+    {
       "task": "rule-audit/iac/no-unused-module-inputs",
       "family": "iac",
       "ruleId": "no-unused-module-inputs",

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "7958df6e30eac173d31903e519300685cf32ee211b52428d328437504749ceb6",
-  "cliSha256": "be983fad76c73a6f40eacb54cd78a6d97c6c1e4cf8feda5dc22469297859aef3",
+  "catalogSha256": "685d3a96d2b0d2bab5a4b3897e8c1ba6155434ad41b32dd1df7576b76ca592e8",
+  "cliSha256": "9adbd362c2783969d62eadf05427e7c46d3dcd1b9f4b54f047848ea96cb401ec",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -1791,6 +1791,71 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:no-string-absence-sentinel": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"uptime_host\" {\n  type    = string\n  default = \"\"\n}\nresource \"example_check\" \"uptime\" {\n  count = var.uptime_host != \"\" ? 1 : 0\n  host  = var.uptime_host\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "empty-string-gate",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Report an empty-string default that gates a resource"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"uptime_host\" {\n  type    = string\n  default = null\n}\nresource \"example_check\" \"uptime\" {\n  count = var.uptime_host != null ? 1 : 0\n  host  = var.uptime_host\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "null-absence",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use null for the absent value and test it"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "outputs.tf",
+              "source": "output \"policy_self_link\" {\n  value = one(example_policy.edge[*].self_link)\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "outputs.tf",
+          "id": "null-output",
+          "outcome": "accept",
+          "scenarioId": "counted-output",
+          "title": "Export a counted resource attribute as null when the instance is absent"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "outputs.tf",
+              "source": "output \"policy_self_link\" {\n  value = try(example_policy.edge[0].self_link, \"\")\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "outputs.tf",
+          "id": "string-fallback-output",
+          "outcome": "reject",
+          "scenarioId": "counted-output",
+          "title": "Report a string fallback for a counted resource attribute"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:no-terraform-comments": {
       "examples": [
         {
@@ -1984,6 +2049,21 @@
           "title": "Keep deployment assertions outside infrastructure declarations"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"sweep\" {\n  type = string\n  validation {\n    condition     = contains([\"off\", \"report\", \"delete\"], var.sweep)\n    error_message = \"Use off, report or delete.\"\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "closed-set-validation",
+          "outcome": "accept",
+          "scenarioId": "string-input",
+          "title": "Close a string input with a membership validation"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -2012,6 +2092,21 @@
           "outcome": "accept",
           "scenarioId": "data-lifecycle",
           "title": "Read the selected image without an embedded policy block"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"sweep\" {\n  type = string\n  validation {\n    condition     = var.sweep != \"delete\"\n    error_message = \"Deletion is not supported.\"\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "open-string-validation",
+          "outcome": "reject",
+          "scenarioId": "string-input",
+          "title": "Move a validation that does not close the input's set of values"
         },
         {
           "expectedCount": 0,
