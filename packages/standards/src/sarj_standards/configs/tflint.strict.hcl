@@ -12,6 +12,14 @@ rule "terraform_json_syntax" {
   enabled = false
 }
 
+rule "terraform_documented_outputs" {
+  enabled = true
+}
+
+rule "terraform_documented_variables" {
+  enabled = true
+}
+
 plugin "google" {
   enabled = true
   version = "0.41.0"

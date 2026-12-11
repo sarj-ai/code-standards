@@ -119,6 +119,7 @@ from sarj_python_lint.rules.no_unique_violation_message_match import (
 )
 from sarj_python_lint.rules.no_unnecessary_docstring import NoUnnecessaryDocstring
 from sarj_python_lint.rules.no_unused_copy_result import NoUnusedCopyResult
+from sarj_python_lint.rules.no_unused_suppression import NoUnusedSuppression
 from sarj_python_lint.rules.no_unused_underscored_keyword_parameter import NoUnusedUnderscoredKeywordParameter
 from sarj_python_lint.rules.no_unused_value_marker import NoUnusedValueMarker
 from sarj_python_lint.rules.no_vague_suppression_description import (
@@ -343,6 +344,7 @@ from sarj_python_lint.rules.numeric_literal_separators import NumericLiteralSepa
 from sarj_python_lint.rules.prefer_application_model_joins import PreferApplicationModelJoins
 from sarj_python_lint.rules.prefer_bulk_upsert import PreferBulkUpsert
 from sarj_python_lint.rules.prefer_coordinated_state_owner import PreferCoordinatedStateOwner
+from sarj_python_lint.rules.prefer_dataclass_slots import PreferDataclassSlots
 from sarj_python_lint.rules.prefer_decimal_money import PreferDecimalMoney
 from sarj_python_lint.rules.prefer_defaultdict import PreferDefaultdict
 from sarj_python_lint.rules.prefer_digest_field_type import PreferDigestFieldType
@@ -358,6 +360,7 @@ from sarj_python_lint.rules.prefer_frozen_dataclass import PreferFrozenDataclass
 from sarj_python_lint.rules.prefer_grouped_settings import PreferGroupedSettings
 from sarj_python_lint.rules.prefer_itertools_batched import PreferItertoolsBatched
 from sarj_python_lint.rules.prefer_match_none_check import PreferMatchNoneCheck
+from sarj_python_lint.rules.prefer_model_validate_json import PreferModelValidateJson
 from sarj_python_lint.rules.prefer_named_literal_alias import PreferNamedLiteralAlias
 from sarj_python_lint.rules.prefer_named_sql_parameters import PreferNamedSqlParameters
 from sarj_python_lint.rules.prefer_next_over_search_loop import PreferNextOverSearchLoop
@@ -411,8 +414,11 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        PreferModelValidateJson.id: PreferModelValidateJson,
+        PreferDataclassSlots.id: PreferDataclassSlots,
         PreferOpenaiSdkClient.id: PreferOpenaiSdkClient,
         NoCallTimeCredentialCheck.id: NoCallTimeCredentialCheck,
+        NoUnusedSuppression.id: NoUnusedSuppression,
         NoEmptyNominalId.id: NoEmptyNominalId,
         NoPermissivePydanticInputConfig.id: NoPermissivePydanticInputConfig,
         NoMissingMoneyAsZero.id: NoMissingMoneyAsZero,

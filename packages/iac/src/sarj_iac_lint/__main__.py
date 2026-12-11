@@ -30,6 +30,7 @@ from sarj_iac_lint.rules.no_string_absence_sentinel import NoStringAbsenceSentin
 from sarj_iac_lint.rules.no_terraform_comments import NoTerraformComments
 from sarj_iac_lint.rules.no_terraform_guard_blocks import NoTerraformGuardBlocks, guard_blocks
 from sarj_iac_lint.rules.prefer_write_only_secret import PreferWriteOnlySecret
+from sarj_iac_lint.rules.require_bounded_terraform_version import RequireBoundedTerraformVersion
 from sarj_iac_lint.rules.require_precise_variable_type import RequirePreciseVariableType
 from sarj_iac_lint.rules.unstable_sorted_instance_identity import UnstableSortedInstanceIdentity
 from sarj_iac_lint.terraform import TerraformSession, is_terraform, is_terraform_override, terraform_blocks
@@ -72,6 +73,7 @@ _SESSION_RULES = MappingProxyType(
         NoPlaintextSecretEnv.id: NoPlaintextSecretEnv,
         NoStringAbsenceSentinel.id: NoStringAbsenceSentinel,
         PreferWriteOnlySecret.id: PreferWriteOnlySecret,
+        RequireBoundedTerraformVersion.id: RequireBoundedTerraformVersion,
         RequirePreciseVariableType.id: RequirePreciseVariableType,
         UnstableSortedInstanceIdentity.id: UnstableSortedInstanceIdentity,
     }

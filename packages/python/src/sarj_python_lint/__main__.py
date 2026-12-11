@@ -21,7 +21,14 @@ from sarj_python_lint._filesystem import atomic_write_text
 from sarj_python_lint._prepared_sources import PreparedSourceInputs
 from sarj_python_lint._source import read_python_source
 from sarj_python_lint.json_boundary import is_object_mapping, parse_json
-from sarj_python_lint.rule_base import Diagnostic, DiagnosticSubject, ProjectRule, Rule, Severity
+from sarj_python_lint.rule_base import (
+    Diagnostic,
+    DiagnosticSubject,
+    ProjectRule,
+    Rule,
+    Severity,
+    recorded_suppressions,
+)
 from sarj_python_lint.suppression_policy import PROTECTED_SUPPRESSION_CODES
 
 
@@ -53,6 +60,7 @@ def __getattr__(name: str) -> object:
     raise AttributeError(msg)
 
 
+_UNUSED_SUPPRESSION = RuleId("no-unused-suppression")
 SKIP_DIR_NAMES = frozenset(
     {
         "node_modules",
@@ -126,7 +134,15 @@ def _check(
     rule_names: Sequence[str], paths: list[Path], *, jobs: int = 1, sources: SourceCatalog | None = None
 ) -> list[Diagnostic]:
     with analysis():
-        return _check_retained(rule_names, paths, jobs=jobs, sources=sources)
+        selected = _canonical_rule_ids(rule_names)
+        if _UNUSED_SUPPRESSION not in selected:
+            return _check_retained(selected, paths, jobs=jobs, sources=sources)
+        from sarj_python_lint.rules import DEFAULT_REGISTRY  # ruff: ignore[import-outside-top-level] -- only unused-suppression judgement needs the default rule set.
+
+        diags = _check_retained([*selected, *DEFAULT_REGISTRY], paths, jobs=jobs, sources=sources)
+    registry = _rule_registry()
+    codes = frozenset(registry[rule_id].code for rule_id in selected)
+    return [diagnostic for diagnostic in diags if diagnostic.code in codes]
 
 
 def _check_retained(
@@ -271,12 +287,24 @@ def check_context(rules: list[Rule], context: PythonFileContext) -> list[Diagnos
     if rules and context.tree is None:
         msg = f"selected Python source could not be parsed: {context.path}"
         raise ValueError(msg)
-    raw = [diagnostic for rule in rules for diagnostic in rule.check_context(context)]
-    return deduplicate_diagnostics(
-        [diagnostic for diagnostic in raw if not context.suppressions.is_suppressed(diagnostic.line, diagnostic.code)],
-        source=context.source,
-        context=context,
-    )
+    judges = [rule for rule in rules if rule.id == _UNUSED_SUPPRESSION]
+    with recorded_suppressions() as uses:
+        raw = [diagnostic for rule in rules if rule not in judges for diagnostic in rule.check_context(context)]
+        kept = [diagnostic for diagnostic in raw if not context.suppressions.is_suppressed(diagnostic.line, diagnostic.code)]
+    for judge in judges:
+        kept.extend(_unused_suppressions(judge, rules, context, uses))
+    return deduplicate_diagnostics(kept, source=context.source, context=context)
+
+
+def _unused_suppressions(
+    judge: Rule, rules: list[Rule], context: PythonFileContext, uses: set[tuple[int, str]]
+) -> list[Diagnostic]:
+    from sarj_python_lint.rules.no_unused_suppression import NoUnusedSuppression  # ruff: ignore[import-outside-top-level] -- only unused-suppression judgement needs the comment scanner.
+
+    if not isinstance(judge, NoUnusedSuppression):
+        return []
+    judge.judge(uses, frozenset(rule.code for rule in rules))
+    return [item for item in judge.check_context(context) if not context.suppressions.is_suppressed(item.line, item.code)]
 
 
 def analyze(

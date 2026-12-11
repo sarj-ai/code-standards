@@ -27,7 +27,7 @@ _GIT_SHA1_HEX_CHARS = 40
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
 
     from .models import Diagnostic
 
@@ -474,12 +474,15 @@ def _required_text(entry: dict[str, object], key: str, index: int) -> str:
     return value
 
 
-def within_budget(diagnostics: Iterable[Diagnostic], budget: Budget) -> tuple[Diagnostic, ...]:
+def within_budget(
+    diagnostics: Iterable[Diagnostic], budget: Budget, *, legacy: Callable[[Diagnostic], str | None] | None = None
+) -> tuple[Diagnostic, ...]:
     remaining = budget.counts.copy()
     retained: list[Diagnostic] = []
     for item in diagnostics:
-        fingerprint = item.fingerprint
-        if fingerprint is not None and remaining.get(fingerprint, 0) > 0:
+        candidates = (item.fingerprint, None if legacy is None else legacy(item))
+        fingerprint = next((value for value in candidates if value is not None and remaining.get(value, 0) > 0), None)
+        if fingerprint is not None:
             retained.append(item)
             remaining[fingerprint] -= 1
     return tuple(retained)
