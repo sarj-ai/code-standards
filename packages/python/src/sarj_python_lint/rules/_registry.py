@@ -252,6 +252,7 @@ from sarj_python_lint.rules.nan_hidden_by_builtin_min import NanHiddenByBuiltinM
 from sarj_python_lint.rules.no_all_string_record import NoAllStringRecord
 from sarj_python_lint.rules.no_async_client_in_constructor import NoAsyncClientInConstructor
 from sarj_python_lint.rules.no_bool_coupled_nullable_slot import NoBoolCoupledNullableSlot
+from sarj_python_lint.rules.no_boolean_state_soup import NoBooleanStateSoup
 from sarj_python_lint.rules.no_call_recording_double import NoCallRecordingDouble
 from sarj_python_lint.rules.no_collaborator_factory_parameter import NoCollaboratorFactoryParameter
 from sarj_python_lint.rules.no_conflicting_pydantic_alias_validation import NoConflictingPydanticAliasValidation
@@ -400,6 +401,7 @@ from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOr
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoBooleanStateSoup.id: NoBooleanStateSoup,
         NoBoolCoupledNullableSlot.id: NoBoolCoupledNullableSlot,
         PreferExplicitStateUnion.id: PreferExplicitStateUnion,
         NoStateDependentNullable.id: NoStateDependentNullable,

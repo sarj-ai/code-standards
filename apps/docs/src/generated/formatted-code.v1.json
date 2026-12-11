@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "47f8dc424e5234a613e6cab49140b61f63ae059ce1feb7306a909723cb1c3c8d",
-  "cliSha256": "a004de5e90db5d3b39fc206878465c65a132a5a63df2490b96b6a772eb1b6343",
+  "catalogSha256": "ef1340dc3a951ea22c7f764cb2d16884dc00b5c92e8f165800a1bd61fda009fe",
+  "cliSha256": "7dd793115438a53f510f6a71186c4ba27995cd3e8eb9683f822e863483a9883b",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -16247,6 +16247,41 @@
           "outcome": "accept",
           "scenarioId": "bool-coupled-nullable-slot",
           "title": "Only the reserved state carries a deadline"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-boolean-state-soup": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/playback.py",
+              "source": "class CuePlayback:\n    def __init__(self) -> None:\n        self._started = False\n        self._cancelled = False\n        self._released = False\n\n    def mark_started(self) -> None:\n        if not self._started and not self._cancelled:\n            self._started = True\n\n    def release(self) -> None:\n        if not self._started and not self._released:\n            self._released = True\n\n    def stop(self) -> None:\n        self._cancelled = True\n        self.release()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/playback.py",
+          "id": "correlated-lifecycle-booleans",
+          "outcome": "reject",
+          "scenarioId": "boolean-state-soup",
+          "title": "Three mutable lifecycle booleans are combined across multiple method guards"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/playback.py",
+              "source": "from dataclasses import dataclass, field\nfrom typing import Literal, final\n\n\n@final\n@dataclass(frozen=True, slots=True)\nclass _Queued:\n    kind: Literal[\"queued\"] = field(init=False, default=\"queued\")\n\n\n@final\n@dataclass(frozen=True, slots=True)\nclass _Started:\n    kind: Literal[\"started\"] = field(init=False, default=\"started\")\n\n\n@final\n@dataclass(frozen=True, slots=True)\nclass _Cancelled:\n    kind: Literal[\"cancelled\"] = field(init=False, default=\"cancelled\")\n\n\nclass CuePlayback:\n    def __init__(self) -> None:\n        self._state: _Queued | _Started | _Cancelled = _Queued()\n\n    def mark_started(self) -> None:\n        match self._state:\n            case _Queued():\n                self._state = _Started()\n            case _Started() | _Cancelled():\n                return\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/playback.py",
+          "id": "explicit-state-variants",
+          "outcome": "accept",
+          "scenarioId": "boolean-state-soup",
+          "title": "One state union replaces correlated lifecycle flags"
         }
       ],
       "optionsSchemaSource": null
