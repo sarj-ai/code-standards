@@ -193,7 +193,7 @@ def test_release_tags_dispatches_rollout_from_the_immutable_release_tag() -> Non
     assert len(steps) == 3
     harden = steps[0]
     assert _is_object(harden)
-    assert harden.get("uses") == "step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c"
+    assert harden.get("uses") == "step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab"
     checkout = steps[1]
     assert _is_object(checkout)
     assert checkout["uses"] == "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
