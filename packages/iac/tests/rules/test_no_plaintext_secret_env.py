@@ -188,3 +188,60 @@ def test_runner_resolves_sensitive_variables_in_sibling_file(
     )
     findings = analyze(["no-plaintext-secret-env"], [main])
     assert [(finding.code, finding.line) for finding in findings] == ([("SARJ214", 6)] if sensitive else [])
+
+
+def _instance(metadata: str, resource: str = "google_compute_instance") -> str:
+    return f'resource "{resource}" "vm" {{\n  metadata = {metadata}\n}}\n'
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(_instance("{\n    db-password = var.database_password\n  }"), id="kebab-password"),
+        pytest.param(
+            _instance(
+                "merge({\n    cloudflared-tunnel-token = data.google_secret_manager_secret_version.t.secret_data\n"
+                '  }, var.canary ? { canary = "true" } : {})'
+            ),
+            id="merged-token",
+        ),
+        pytest.param(
+            _instance(
+                "{\n    grafana_admin_password = var.grafana_admin_password\n  }", "google_compute_instance_template"
+            ),
+            id="template-snake-password",
+        ),
+        pytest.param(
+            'variable "slack_webhook_url" {\n  sensitive = true\n}\n'
+            + _instance("{\n    slack-webhook-url = var.slack_webhook_url\n  }"),
+            id="sensitive-variable",
+        ),
+    ],
+)
+def test_reports_plain_secret_instance_metadata(source: str) -> None:
+    assert len(_lines(source)) == 1
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            _instance("{\n    grafana-admin-password-secret-id = google_secret_manager_secret.g.secret_id\n  }"),
+            id="secret-id",
+        ),
+        pytest.param(_instance('{\n    block-project-ssh-keys = "TRUE"\n  }'), id="plain-setting"),
+        pytest.param(_instance("{\n    startup-script = local.startup\n  }"), id="startup-script"),
+        pytest.param(
+            'resource "google_compute_project_metadata" "m" {\n  metadata = {\n    db-password = var.pw\n  }\n}\n',
+            id="other-resource",
+        ),
+        pytest.param(_instance("local.metadata"), id="unresolved-metadata"),
+        pytest.param(
+            'variable "tunnel_token_secret" {\n  type = string\n}\n'
+            + _instance("{\n    tunnel-secret = var.tunnel_token_secret\n  }"),
+            id="declared-non-sensitive-variable",
+        ),
+    ],
+)
+def test_allows_public_instance_metadata(source: str) -> None:
+    assert _lines(source) == []

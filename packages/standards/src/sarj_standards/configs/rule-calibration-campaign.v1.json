@@ -6,9 +6,9 @@
       "task": "rule-audit/iac/no-project-privileged-role-for-service-account",
       "family": "iac",
       "ruleId": "no-project-privileged-role-for-service-account",
-      "state": "pending",
-      "evidence": "Seven merged consumer fixes narrowed project-wide token-creator or object-admin grants to service accounts; SARJ212/213 caught none. The rule reports all five single-file pre-fix shapes and nothing in the current five-consumer corpus.",
-      "outcome": "Stage at warning without autofix; promote to error after the warning release if no false positive appears."
+      "state": "complete",
+      "evidence": "Seven merged consumer fixes narrowed project-wide token-creator or object-admin grants to service accounts; SARJ212/213 caught none. The rule reports all five single-file pre-fix shapes and still nothing in the five-consumer corpus after its warning release.",
+      "outcome": "Enforce SARJ235 at ERROR without autofix."
     },
     {
       "task": "rule-audit/iac/no-string-absence-sentinel",
@@ -901,9 +901,9 @@
       "task": "rule-audit/iac/require-cloud-sql-encrypted-connections",
       "family": "iac",
       "ruleId": "require-cloud-sql-encrypted-connections",
-      "state": "pending",
-      "evidence": "Ten merged consumer fixes hardened Cloud SQL instances; the rule reports the three whose pre-fix file had a missing ssl_mode or a literal public IPv4 and nothing in the current five-consumer corpus (all ten instances set ssl_mode).",
-      "outcome": "Stage at warning without autofix; backup retention, connector enforcement and variable-driven exposure stay out of scope."
+      "state": "complete",
+      "evidence": "Ten merged consumer fixes hardened Cloud SQL instances; the rule reports the three whose pre-fix file had a missing ssl_mode or a literal public IPv4, and still nothing in the five-consumer corpus after its warning release.",
+      "outcome": "Enforce SARJ241 at ERROR without autofix; backup retention, connector enforcement and variable-driven exposure stay out of scope."
     },
     {
       "task": "rule-audit/iac/require-deletion-protection",
@@ -917,9 +917,9 @@
       "task": "rule-audit/iac/require-https-proxy-tls-policy",
       "family": "iac",
       "ruleId": "require-https-proxy-tls-policy",
-      "state": "pending",
-      "evidence": "Two merged consumer fixes attached SSL policies to four HTTPS proxies that accepted TLS 1.0; the rule reports all four pre-fix proxies and nothing in the current five-consumer corpus (all eleven proxies set ssl_policy).",
-      "outcome": "Stage at warning without autofix; the policy's own minimum TLS version is not checked."
+      "state": "complete",
+      "evidence": "Two merged consumer fixes attached SSL policies to four HTTPS proxies that accepted TLS 1.0; the rule reports all four pre-fix proxies and still nothing in the five-consumer corpus after its warning release.",
+      "outcome": "Enforce SARJ242 at ERROR without autofix; the policy's own minimum TLS version is not checked."
     },
     {
       "task": "rule-audit/iac/require-prevent-destroy-on-irreplaceable",
@@ -3346,7 +3346,7 @@
       "family": "iac",
       "ruleId": "no-plaintext-secret-env",
       "state": "pending",
-      "evidence": "Focused cases cover Cloud Run and Kubernetes env blocks with variable, local, literal and interpolated values, non-secret settings, metadata names, empty values, secret references, dynamic names, malformed HCL and non-Terraform files. A scan of one private infrastructure corpus reported 1 finding, reviewed as a true positive (an API key passed as a plain Cloud Run value). 2026-11-15 separate severity review: see packages/standards/benchmarks/warning-severity-review-20261115.json. Recognition and autofix boundaries are preserved; native corpus findings match after severity normalization. Field-calibration completion is not claimed.",
+      "evidence": "Focused cases cover Cloud Run and Kubernetes env blocks with variable, local, literal and interpolated values, non-secret settings, metadata names, empty values, secret references, dynamic names, malformed HCL and non-Terraform files. A scan of one private infrastructure corpus reported 1 finding, reviewed as a true positive (an API key passed as a plain Cloud Run value). 2026-11-15 separate severity review: see packages/standards/benchmarks/warning-severity-review-20261115.json. Recognition and autofix boundaries are preserved; native corpus findings match after severity normalization. Field-calibration completion is not claimed. 2026-12-11 expansion: secret-named keys in Compute Engine instance and template metadata. It reports the pre-fix code of all three merged consumer fixes that moved secrets out of VM metadata; a variable value reports only when the module declares it sensitive. Its two new current findings in five consumers were both blind-labelled true positives.",
       "outcome": "Promote to ERROR under the reviewed source policy. Enforce the existing least-privilege and secret-reference policies within statically resolved Terraform resource blocks. No IAM or secret-reference rewrite is automatic. Broader field calibration retains its existing state."
     },
     {

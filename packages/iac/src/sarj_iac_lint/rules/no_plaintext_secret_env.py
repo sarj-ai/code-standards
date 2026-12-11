@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from itertools import chain
 import re
-from typing import TYPE_CHECKING, final, override
+from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_iac_lint._hcl import (
     call_arguments,
     conditional_branches,
     literal_string,
+    object_members,
     strip_outer_parentheses,
     template_expressions,
     tokens,
@@ -26,7 +27,7 @@ from sarj_iac_lint.rules._literal_policy import balanced_blocks
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
     from pathlib import Path
 
     from sarj_iac_lint._hcl import Block
@@ -37,6 +38,15 @@ _NON_SECRET_LITERAL = re.compile(r"true|false", re.IGNORECASE)
 _SECRET_NAME_REFERENCE = re.compile(r"google_secret_manager_secret\.\w+\.(?:secret_id|name|id)\b")
 _SECRET_NAME = re.compile(r"^(?:[A-Z0-9]+_)*(?:SECRET|TOKEN|PASSWORD|API_KEY|PRIVATE_KEY)$")
 _MAX_METADATA_DEPTH = 32
+_COMPUTE_INSTANCES = frozenset({"google_compute_instance", "google_compute_instance_template"})
+
+
+_SCENARIOS: Final[dict[str, str]] = {
+    "metadata-does-not-exempt-secret": "metadata-composition",
+    "public-metadata-composition": "metadata-composition",
+    "plain-vm-metadata-password": "vm-metadata",
+    "vm-metadata-secret-id": "vm-metadata",
+}
 
 
 @final
@@ -45,25 +55,29 @@ class NoPlaintextSecretEnv(Rule):
     code = "SARJ214"
     documentation = RuleDocumentation(
         default_level=DefaultLevel.ERROR,
-        summary="A secret-named container environment variable should come from a secret reference, not a plain value.",
+        summary=(
+            "A secret-named container environment variable or VM metadata key should come from a secret reference, "
+            "not a plain value."
+        ),
         rationale=(
             "A plain `value` copies the secret into Terraform state, the plan output and the service revision, where "
             "anyone who can read them sees it, and rotating it needs a redeploy."
         ),
         remediation=(
             "Store the secret in Secret Manager and reference it with `value_source { secret_key_ref { ... } }` or "
-            "`value_from { secret_key_ref { ... } }`."
+            "`value_from { secret_key_ref { ... } }`; for VM metadata, pass the secret id and read the secret at boot."
         ),
         category=RuleCategory.SECURITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Only `env` blocks inside Terraform resources in .tf files are checked.",
+            "Only `env` blocks inside Terraform resources and literal `metadata` objects (directly or as `merge` arguments) of compute instances and instance templates in .tf files are checked; metadata keys match the environment name pattern after upper-casing and replacing `-` with `_`.",
             (
                 "Other literal names are reported only when the value directly consumes a same-module variable declared "
                 "`sensitive = true` (bare reference, template interpolation, `urlencode`/`format` argument or conditional "
                 "branch); secrets reached through locals, module outputs or other functions are not recognized."
             ),
             "Empty literal values are not reported.",
+            "A metadata value that is a bare reference to a same-module variable is reported only when that variable is declared `sensitive = true`.",
             "Public Secret Manager names, homogeneous metadata branches, metadata-only templates and format calls are allowed; a metadata reference does not exempt other dynamic values in the same expression.",
         ),
         examples={
@@ -74,11 +88,7 @@ class NoPlaintextSecretEnv(Rule):
                 focus_path="main.tf",
                 expected_count=count,
                 public=True,
-                scenario=(
-                    "metadata-composition"
-                    if example_id in {"metadata-does-not-exempt-secret", "public-metadata-composition"}
-                    else "primary"
-                ),
+                scenario=_SCENARIOS.get(example_id, "primary"),
             )
             for example_id, title, outcome, source, count in (
                 (
@@ -116,6 +126,28 @@ class NoPlaintextSecretEnv(Rule):
                     1,
                 ),
                 (
+                    "plain-vm-metadata-password",
+                    "A VM metadata key carries a password",
+                    ExampleOutcome.MATCH,
+                    (
+                        'resource "google_compute_instance" "vm" {\n  metadata = {\n'
+                        '    enable-oslogin         = "TRUE"\n'
+                        "    grafana-admin-password = var.grafana_admin_password\n  }\n}\n"
+                    ),
+                    1,
+                ),
+                (
+                    "vm-metadata-secret-id",
+                    "A VM metadata key names the secret to read at boot",
+                    ExampleOutcome.NO_MATCH,
+                    (
+                        'resource "google_compute_instance" "vm" {\n  metadata = {\n'
+                        "    grafana-admin-password-secret-id = google_secret_manager_secret.grafana.secret_id\n"
+                        "  }\n}\n"
+                    ),
+                    0,
+                ),
+                (
                     "public-metadata-composition",
                     "A composed secret name contains only public metadata",
                     ExampleOutcome.NO_MATCH,
@@ -141,20 +173,14 @@ class NoPlaintextSecretEnv(Rule):
 
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
-        if path.suffix.lower() != ".tf" or "env" not in source:
+        if path.suffix.lower() != ".tf" or ("env" not in source and "metadata" not in source):
             return []
         try:
             top = balanced_blocks(source)
         except ValueError:
             return []
-        sensitive_names = frozenset(
-            block.labels[0]
-            for block in (self.session.blocks(path) if self.session is not None else top)
-            if block.type == "variable"
-            and len(block.labels) == 1
-            and (sensitive := block.attribute("sensitive")) is not None
-            and sensitive.value.strip() == "true"
-        )
+        variables = _variables(self.session.blocks(path) if self.session is not None else top)
+        sensitive_names = frozenset(name for name, sensitive in variables.items() if sensitive)
         findings: list[Diagnostic] = []
         for env in chain.from_iterable(_env_blocks(resource) for resource in top if resource.type == "resource"):
             name_attribute = env.attribute("name")
@@ -175,7 +201,59 @@ class NoPlaintextSecretEnv(Rule):
                     severity=DefaultLevel.ERROR,
                 )
             )
+        findings.extend(self._metadata_findings(path, top, variables, sensitive_names))
         return findings
+
+    def _metadata_findings(
+        self, path: Path, top: tuple[Block, ...], variables: Mapping[str, bool], sensitive_names: frozenset[str]
+    ) -> list[Diagnostic]:
+        return [
+            Diagnostic(
+                path,
+                metadata.line,
+                metadata.col,
+                self.code,
+                f"Instance metadata key {key} receives a plain value; store it in Secret Manager and pass "
+                "the secret id instead",
+                severity=DefaultLevel.ERROR,
+            )
+            for resource in top
+            if resource.type == "resource"
+            and resource.labels[:1]
+            and resource.labels[0] in _COMPUTE_INSTANCES
+            and (metadata := resource.attribute("metadata")) is not None
+            for key, value in _metadata_members(tokens(metadata.value)).items()
+            if _is_plaintext_metadata(key, value, variables, sensitive_names)
+        ]
+
+
+def _is_plaintext_metadata(
+    key: str, value: tuple[str, ...], variables: Mapping[str, bool], sensitive_names: frozenset[str]
+) -> bool:
+    match strip_outer_parentheses(value):
+        case (reference,) if reference.startswith("var.") and (name := reference.removeprefix("var.")) in variables:
+            return variables[name]
+        case _:
+            return _is_plaintext_secret(key.upper().replace("-", "_"), " ".join(value), sensitive_names)
+
+
+def _variables(blocks: tuple[Block, ...]) -> dict[str, bool]:
+    return {
+        block.labels[0]: (sensitive := block.attribute("sensitive")) is not None and sensitive.value.strip() == "true"
+        for block in blocks
+        if block.type == "variable" and len(block.labels) == 1
+    }
+
+
+def _metadata_members(parts: tuple[str, ...]) -> dict[str, tuple[str, ...]]:
+    parts = strip_outer_parentheses(parts)
+    if parts[:1] == ("merge",) and (arguments := call_arguments(parts)) is not None:
+        return {
+            key: value
+            for argument in arguments
+            for key, value in (object_members(strip_outer_parentheses(argument)) or {}).items()
+        }
+    return object_members(parts) or {}
 
 
 def _env_blocks(block: Block) -> Iterator[Block]:
