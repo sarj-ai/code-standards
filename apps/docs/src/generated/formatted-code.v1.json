@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "3ca3678876369fd7dbaee8e730a0faff33f241ac1becb42ea1b521cfe50da11c",
-  "cliSha256": "2b2297184c479ac3050dfff9c112c39c96e49d01fb32f75232d19b9a003e5a59",
+  "catalogSha256": "47f8dc424e5234a613e6cab49140b61f63ae059ce1feb7306a909723cb1c3c8d",
+  "cliSha256": "a004de5e90db5d3b39fc206878465c65a132a5a63df2490b96b6a772eb1b6343",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -35093,6 +35093,57 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Invoke an external program with quoted arguments"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:workflow-tool-version-matches-mise": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": ".github/workflows/apply.yml",
+              "source": "jobs:\n  apply:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: hashicorp/setup-terraform@v4\n        with:\n          terraform_version: 1.17.0\n"
+            },
+            {
+              "path": ".sarj-standards.toml",
+              "source": "# Repository root.\n"
+            },
+            {
+              "path": "mise.toml",
+              "source": "[tools]\nterraform = \"1.17.2\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/apply.yml",
+          "id": "conflicting-terraform",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The apply workflow installs an older Terraform than the repository pins"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": ".github/workflows/apply.yml",
+              "source": "jobs:\n  apply:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: hashicorp/setup-terraform@v4\n        with:\n          terraform_version: 1.17.2\n"
+            },
+            {
+              "path": ".sarj-standards.toml",
+              "source": "# Repository root.\n"
+            },
+            {
+              "path": "mise.toml",
+              "source": "[tools]\nterraform = \"1.17.2\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/apply.yml",
+          "id": "matching-terraform",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The apply workflow installs the pinned Terraform"
         }
       ],
       "optionsSchemaSource": null

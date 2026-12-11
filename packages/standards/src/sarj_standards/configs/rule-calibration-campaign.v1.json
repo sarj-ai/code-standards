@@ -5032,6 +5032,14 @@
       "state": "pending",
       "evidence": "The native text rule inspected 289 selected files on the pinned platform snapshot and emitted 20 warnings. Both readers classified 16 true, three false and one uncertain. False positives include an early workflow bootstrap and commands that deliberately observe an inherited Python tool environment. The provisioning wrappers and an isolated host launcher abstained.",
       "outcome": "Ship SARJ324 at WARNING. Rejected error promotion at 16/20. A future promotion needs source-proven inherited interpreter selection and bootstrap scope."
+    },
+    {
+      "task": "rule-audit/text/workflow-tool-version-matches-mise",
+      "family": "text",
+      "ruleId": "workflow-tool-version-matches-mise",
+      "state": "pending",
+      "evidence": "Five consumer snapshots (platform 87a78c0, ai 62745d9, banking f7808e5, automations e38fe9e, wiki 5eea7b6) hold 124 setup-action version inputs for tools their root mise file pins. The rule reports three conflicts: a Terraform apply workflow one patch behind the pin its plan job uses, and two Node 22 or 24 jobs under a Node 26 engines floor. Two independent readers labelled all three true. A setup-python conflict that both readers labelled intended (a component image declaring Python 3.11) is why setup-python is out of scope. History: platform#4281 broke CI when 12 setup-uv inputs disagreed with mise.toml.",
+      "outcome": "Ship SARJ326 at WARNING with 3/3 agreed precision. Promotion to error needs a wider sample after a warning release."
     }
   ]
 }
