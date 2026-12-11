@@ -7,11 +7,14 @@ from sarj_iac_lint.rules.canonical_terraform_declarations import CanonicalTerraf
 from sarj_iac_lint.rules.conditional_resource_presence import ConditionalResourcePresence
 from sarj_iac_lint.rules.expression_complexity import ExpressionComplexity
 from sarj_iac_lint.rules.no_boolean_enable_variable import NoBooleanEnableVariable
+from sarj_iac_lint.rules.no_cloud_armor_capture_group import NoCloudArmorCaptureGroup
 from sarj_iac_lint.rules.no_comment_cruft import NoCommentCruft
+from sarj_iac_lint.rules.no_container_run_as_non_root_override import NoContainerRunAsNonRootOverride
 from sarj_iac_lint.rules.no_dead_environment_input import NoDeadEnvironmentInput
 from sarj_iac_lint.rules.no_duplicate_deployment_literal import NoDuplicateDeploymentLiteral
 from sarj_iac_lint.rules.no_environment_conditional import NoEnvironmentConditional
 from sarj_iac_lint.rules.no_hardcoded_deployment_location import NoHardcodedDeploymentLocation
+from sarj_iac_lint.rules.no_ignored_rendered_file import NoIgnoredRenderedFile
 from sarj_iac_lint.rules.no_increase_over_log_metric import NoIncreaseOverLogMetric
 from sarj_iac_lint.rules.no_literal_identity_in_allowlist import NoLiteralIdentityInAllowlist
 from sarj_iac_lint.rules.no_literal_secret_version import NoLiteralSecretVersion
@@ -25,14 +28,20 @@ from sarj_iac_lint.rules.no_project_secret_access_for_service_account import NoP
 from sarj_iac_lint.rules.no_redundant_variable_validation import NoRedundantVariableValidation
 from sarj_iac_lint.rules.no_reserved_serverless_env_name import NoReservedServerlessEnvName
 from sarj_iac_lint.rules.no_restated_comment import NoRestatedComment
+from sarj_iac_lint.rules.no_retest_on_long_promql_lookback import NoRetestOnLongPromqlLookback
 from sarj_iac_lint.rules.no_terraform_comments import NoTerraformComments
 from sarj_iac_lint.rules.no_terraform_data_condition import NoTerraformDataCondition
 from sarj_iac_lint.rules.no_terraform_guard_blocks import NoTerraformGuardBlocks
 from sarj_iac_lint.rules.no_unused_module_inputs import NoUnusedModuleInputs
 from sarj_iac_lint.rules.no_unused_module_outputs import NoUnusedModuleOutputs
+from sarj_iac_lint.rules.redundant_depends_on import RedundantDependsOn
+from sarj_iac_lint.rules.require_computed_pod_template_annotations import RequireComputedPodTemplateAnnotations
 from sarj_iac_lint.rules.require_deletion_protection import RequireDeletionProtection
+from sarj_iac_lint.rules.require_helm_chart_version import RequireHelmChartVersion
+from sarj_iac_lint.rules.require_load_balancing_scheme import RequireLoadBalancingScheme
 from sarj_iac_lint.rules.require_prevent_destroy import RequirePreventDestroyOnIrreplaceable
 from sarj_iac_lint.rules.unstable_sorted_instance_identity import UnstableSortedInstanceIdentity
+from sarj_iac_lint.rules.workload_identity_display_name_length import WorkloadIdentityDisplayNameLength
 
 
 if TYPE_CHECKING:
@@ -44,7 +53,11 @@ if TYPE_CHECKING:
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
         NoProjectPrivilegedRoleForServiceAccount.id: NoProjectPrivilegedRoleForServiceAccount,
+        NoContainerRunAsNonRootOverride.id: NoContainerRunAsNonRootOverride,
+        RequireComputedPodTemplateAnnotations.id: RequireComputedPodTemplateAnnotations,
+        RequireHelmChartVersion.id: RequireHelmChartVersion,
         NoIncreaseOverLogMetric.id: NoIncreaseOverLogMetric,
+        NoRetestOnLongPromqlLookback.id: NoRetestOnLongPromqlLookback,
         NoLiteralSecretVersion.id: NoLiteralSecretVersion,
         NoLiteralIdentityInAllowlist.id: NoLiteralIdentityInAllowlist,
         NoReservedServerlessEnvName.id: NoReservedServerlessEnvName,
@@ -73,5 +86,10 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoManagedServiceAccountKey.id: NoManagedServiceAccountKey,
         NoProjectBasicPrivilege.id: NoProjectBasicPrivilege,
         UnstableSortedInstanceIdentity.id: UnstableSortedInstanceIdentity,
+        RedundantDependsOn.id: RedundantDependsOn,
+        RequireLoadBalancingScheme.id: RequireLoadBalancingScheme,
+        NoIgnoredRenderedFile.id: NoIgnoredRenderedFile,
+        NoCloudArmorCaptureGroup.id: NoCloudArmorCaptureGroup,
+        WorkloadIdentityDisplayNameLength.id: WorkloadIdentityDisplayNameLength,
     }
 )

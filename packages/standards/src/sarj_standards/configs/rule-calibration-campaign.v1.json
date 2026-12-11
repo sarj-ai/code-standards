@@ -4476,6 +4476,14 @@
       "outcome": "Keep SARJ319 at warning for an explicit Bash subshell reset with a proven failing local producer and a plain tee consumer. Preserve intentional status handling through manual remediation."
     },
     {
+      "task": "rule-audit/text/curl-without-fail",
+      "family": "text",
+      "ruleId": "curl-without-fail",
+      "state": "pending",
+      "evidence": "Two merged fixes in 180 days added --fail to a silent curl: a GCE metadata read and a Cloudflare API read. Over 453 shell scripts in five consumer snapshots the rule reports 19 calls: 18 in platform (telephony VM startup metadata reads and release downloads) and 1 in banking. Two independent readers labelled all 19 as defects (agreed precision 100% per consumer). Option arrays, unquoted expansions, --config and responses whose body the script matches or passes to jq abstain.",
+      "outcome": "Ship SARJ327 at warning with no autofix, because adding --fail deliberately changes behaviour. Promotion to error is a separate change after a warning release."
+    },
+    {
       "task": "rule-audit/sql/prefer-timestamp-range-predicate",
       "family": "sql",
       "ruleId": "prefer-timestamp-range-predicate",
@@ -4554,6 +4562,38 @@
       "state": "pending",
       "evidence": "Labeled cases cover string and heredoc queries, dynamic condition blocks, the PromQL metric spelling, interpolated metric names, a metric reached through a local of the same file, and accepted sum_over_time, native counter, mixed and unresolved forms. Consumer corpus: 3 hits across 311 Terraform files, 0 false positives. Private sources and identifying provenance remain local.",
       "outcome": "Introduce SARJ231 at WARNING without autofix. Keep broader field calibration pending."
+    },
+    {
+      "task": "rule-audit/iac/no-container-run-as-non-root-override",
+      "family": "iac",
+      "ruleId": "no-container-run-as-non-root-override",
+      "state": "pending",
+      "evidence": "Two merged fixes followed restricted Pod Security rejecting pods whose container security_context omitted run_as_non_root under a non-root pod; the provider's container expander sends the omitted boolean as false in 2.38.0 and 3.x. Labeled cases cover containers and init containers in deployments, stateful sets and cron jobs, repeated and explicit settings, unresolved and unset pod settings and containers without a security_context. Consumer corpus: 6 findings (platform 3, banking 3), two independent readers labeled 6 of 6 true positives. Private sources and identifying provenance remain local.",
+      "outcome": "Introduce SARJ232 at warning, then promote to error after the warning release (6 of 6 agreed by both readers); adding run_as_non_root can stop an image that runs as root."
+    },
+    {
+      "task": "rule-audit/iac/no-retest-on-long-promql-lookback",
+      "family": "iac",
+      "ruleId": "no-retest-on-long-promql-lookback",
+      "state": "pending",
+      "evidence": "Labeled cases cover a range resolved through a for_each local, a fast evaluation interval, zero and absent duration, a range within 25 hours, and unresolved duration and range references. The detector reports both pre-fix revisions of two merged apply-failure fixes and zero findings across 772 consumer Terraform files, including the two compliant conditions that look back more than 25 hours. Two independent readers agreed on every labelled case. Private sources and identifying provenance remain local.",
+      "outcome": "Introduce SARJ240 at WARNING without autofix as a preventive check. Keep broader field calibration pending, since no live defect exists in the sampled sources."
+    },
+    {
+      "task": "rule-audit/iac/require-computed-pod-template-annotations",
+      "family": "iac",
+      "ruleId": "require-computed-pod-template-annotations",
+      "state": "pending",
+      "evidence": "A kubectl rollout restart on a kubernetes_manifest StatefulSet with pod-template annotations made every later apply fail until the annotation was removed by hand; the fix listed the path in computed_fields on three workloads. Labeled cases cover the three restartable kinds, missing, partial, exact, prefix and unresolved computed_fields, Jobs, unresolved kinds and yamldecode manifests. Consumer corpus: 1 finding (platform), two independent readers labeled it a true positive. Private sources and identifying provenance remain local.",
+      "outcome": "Introduce SARJ233 at warning, then promote to error after the warning release (1 of 1 agreed by both readers); the computed field list replaces provider defaults and is a design choice."
+    },
+    {
+      "task": "rule-audit/iac/require-helm-chart-version",
+      "family": "iac",
+      "ruleId": "require-helm-chart-version",
+      "state": "pending",
+      "evidence": "Labeled cases cover missing and null versions, variable repositories and versions, archive URLs, local charts and null repositories. Consumer corpus: 1 finding (banking) among 18 helm_release resources, two independent readers labeled it a true positive. No incident was traced to it. Private sources and identifying provenance remain local.",
+      "outcome": "Introduce SARJ234 at WARNING without autofix as a preventive check."
     },
     {
       "task": "rule-audit/python/stable-retry-idempotency-key",
@@ -5078,6 +5118,62 @@
       "state": "pending",
       "evidence": "The native text rule inspected 289 selected files on the pinned platform snapshot and emitted 20 warnings. Both readers classified 16 true, three false and one uncertain. False positives include an early workflow bootstrap and commands that deliberately observe an inherited Python tool environment. The provisioning wrappers and an isolated host launcher abstained.",
       "outcome": "Ship SARJ324 at WARNING. Rejected error promotion at 16/20. A future promotion needs source-proven inherited interpreter selection and bootstrap scope."
+    },
+    {
+      "task": "rule-audit/iac/no-cloud-armor-capture-group",
+      "family": "iac",
+      "ruleId": "no-cloud-armor-capture-group",
+      "state": "pending",
+      "evidence": "Two failed applies in two consumers were Cloud Armor Error 400 rejections of capturing groups in matches() patterns. SARJ238 reports both at the parents of their fixing changes and nothing after them. Labeled cases cover named, double-quoted, interpolated and heredoc patterns and accepted non-capturing groups, character classes, escapes and CEL parentheses. Zero findings across 772 consumer Terraform files at the pinned heads. Private sources and identifying provenance remain local.",
+      "outcome": "Introduce SARJ238 at WARNING without autofix; the train promotes it to ERROR after the warning release."
+    },
+    {
+      "task": "rule-audit/iac/no-ignored-rendered-file",
+      "family": "iac",
+      "ruleId": "no-ignored-rendered-file",
+      "state": "pending",
+      "evidence": "Labeled cases cover direct, wrapped, map-key, nested-block, local and ignore-all renders and accepted variable, other-key and other-attribute ignores. Three findings across 772 consumer Terraform files in three consumers; two independent readers labelled all three true positives (a startup-script fix that needed a manual out-of-band rollout among them). Private sources and identifying provenance remain local.",
+      "outcome": "Introduce SARJ237 at WARNING without autofix; agreed precision 3/3 supports promotion to ERROR."
+    },
+    {
+      "task": "rule-audit/iac/redundant-depends-on",
+      "family": "iac",
+      "ruleId": "redundant-depends-on",
+      "state": "pending",
+      "evidence": "Pinned consumers report 42 implied depends_on entries in resource blocks (banking 38, platform 3, ai 1); platform #8275 removed four identical entries by hand. Two independent readers confirmed 29 of 29 sampled findings (all of platform and ai, 25 of banking). On a private corpus copy the safe fix cleared all 42, converged, kept terraform fmt clean, changed no other IaC finding, and left every parsed block identical apart from the removed entries (45 lines).",
+      "outcome": "Stage SARJ243 at warning with a safe fix; 100% agreement-confirmed precision in every consumer supports a separate error promotion."
+    },
+    {
+      "task": "rule-audit/iac/require-load-balancing-scheme",
+      "family": "iac",
+      "ruleId": "require-load-balancing-scheme",
+      "state": "pending",
+      "evidence": "Google provider 8 changed the default load_balancing_scheme of global backend services and forwarding rules from EXTERNAL to EXTERNAL_MANAGED. A consumer's public load balancer was classic only by provider default; SARJ236 reports all nine affected declarations at the parent of the fixing change and none after it. Zero findings across 772 consumer Terraform files at the pinned heads, where every scheme is now explicit. Private sources and identifying provenance remain local.",
+      "outcome": "Introduce SARJ236 at WARNING without autofix as a preventive check before provider-8 upgrades; the train promotes it to ERROR after the warning release."
+    },
+    {
+      "task": "rule-audit/iac/workload-identity-display-name-length",
+      "family": "iac",
+      "ruleId": "workload-identity-display-name-length",
+      "state": "pending",
+      "evidence": "A failed release was an IAM rejection of a 33-character workload identity provider display name; SARJ239 reports it at the parent of the fix and not after. One live finding across 772 consumer Terraform files: a 34-character pool display name whose pool does not exist in its project, so its next apply fails. Two independent readers labelled it a true positive. Private sources and identifying provenance remain local.",
+      "outcome": "Introduce SARJ239 at WARNING without autofix; agreed precision 1/1 supports promotion to ERROR."
+    },
+    {
+      "task": "rule-audit/text/build-image-digest",
+      "family": "text",
+      "ruleId": "build-image-digest",
+      "state": "pending",
+      "evidence": "On five consumer snapshots the rule reported 53 tag-only images (banking 33 Cloud Build steps and 13 Dockerfile bases, ai 1 step and 6 bases); platform pins all 40 step images and every external base by digest. Two independent readers labelled every ai finding and 25 banking findings true with full agreement. Mutable tags caused platform #11750 (cloud-sdk:slim dropped python3 and broke every Bell deploy build) and ai #651.",
+      "outcome": "Ship SARJ331 at WARNING with 100 % agreed precision in ai and banking. Locally built single-name tags are excluded after two platform false positives. No autofix: resolving a digest needs the registry."
+    },
+    {
+      "task": "rule-audit/text/workflow-job-timeout",
+      "family": "text",
+      "ruleId": "workflow-job-timeout",
+      "state": "pending",
+      "evidence": "On five consumer snapshots the rule reported 61 runner jobs without job-level timeout-minutes (platform 14, ai 5, banking 1, automations 30, wiki 11), matching an independent YAML census. Two independent readers labelled a seeded sample of 56 (every finding in four consumers, 25 of 30 in automations) true with full agreement. automations #1400 bounded jobs that had inherited the 360-minute default.",
+      "outcome": "Ship SARJ330 at WARNING with 100 % agreed precision in every consumer. No autofix: the bound depends on each job's normal duration. Promotion to error is a separate change."
     },
     {
       "task": "rule-audit/text/workflow-tool-version-matches-mise",

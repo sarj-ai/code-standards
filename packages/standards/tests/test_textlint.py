@@ -1623,6 +1623,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "cloudbuild-contract",
         "no-shell-comments",
         "config-comment-wall",
+        "curl-without-fail",
         "declarative-deployment-boundary",
         "ephemeral-execution-artifact",
         "exact-config-comment-restatement",
@@ -1639,6 +1640,8 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "test-file-outside-testpaths",
         "workflow-embedded-program",
         "workflow-tool-version-matches-mise",
+        "workflow-job-timeout",
+        "build-image-digest",
     }
 
     for rule_id, meta in textlint.REGISTRY.items():

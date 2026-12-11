@@ -395,11 +395,14 @@
       "conditional-resource-presence",
       "expression-complexity",
       "no-boolean-enable-variable",
+      "no-cloud-armor-capture-group",
       "no-comment-cruft",
+      "no-container-run-as-non-root-override",
       "no-dead-environment-input",
       "no-duplicate-deployment-literal",
       "no-environment-conditional",
       "no-hardcoded-deployment-location",
+      "no-ignored-rendered-file",
       "no-increase-over-log-metric",
       "no-literal-identity-in-allowlist",
       "no-literal-secret-version",
@@ -413,14 +416,20 @@
       "no-redundant-variable-validation",
       "no-reserved-serverless-env-name",
       "no-restated-comment",
+      "no-retest-on-long-promql-lookback",
       "no-terraform-comments",
       "no-terraform-data-condition",
       "no-terraform-guard-blocks",
       "no-unused-module-inputs",
       "no-unused-module-outputs",
+      "redundant-depends-on",
+      "require-computed-pod-template-annotations",
       "require-deletion-protection",
+      "require-helm-chart-version",
+      "require-load-balancing-scheme",
       "require-prevent-destroy-on-irreplaceable",
-      "unstable-sorted-instance-identity"
+      "unstable-sorted-instance-identity",
+      "workload-identity-display-name-length"
     ],
     "oxlint": [
       "directive-no-duplicate-disable",
@@ -660,9 +669,11 @@
     "text": [
       "agent-instruction-budget",
       "baseline-gate-regeneration-command",
+      "build-image-digest",
       "cloudbuild-contract",
       "commented-out-config",
       "config-comment-wall",
+      "curl-without-fail",
       "declarative-deployment-boundary",
       "ephemeral-execution-artifact",
       "exact-config-comment-restatement",
@@ -679,6 +690,7 @@
       "subshell-masked-pipeline-failure",
       "test-file-outside-testpaths",
       "workflow-embedded-program",
+      "workflow-job-timeout",
       "workflow-tool-version-matches-mise"
     ]
   },
@@ -1080,7 +1092,16 @@
       "SARJ229",
       "SARJ230",
       "SARJ231",
-      "SARJ235"
+      "SARJ232",
+      "SARJ233",
+      "SARJ234",
+      "SARJ235",
+      "SARJ236",
+      "SARJ237",
+      "SARJ238",
+      "SARJ239",
+      "SARJ240",
+      "SARJ243"
     ],
     "text": [
       "SARJ300",
@@ -1104,7 +1125,10 @@
       "SARJ323",
       "SARJ324",
       "SARJ325",
-      "SARJ326"
+      "SARJ326",
+      "SARJ327",
+      "SARJ330",
+      "SARJ331"
     ]
   },
   "retired": [

@@ -881,6 +881,29 @@ def test_full_external_scan_requires_only_changed_shell_formatting(
     assert [item.severity for item in staged.diagnostics if item.source == "shfmt"] == [Severity.ERROR]
 
 
+def test_embedded_shell_formatting_requires_only_changed_blocks(
+    git_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    makefile = git_root / "Makefile"
+    makefile.write_text("first:\n\techo  one\n\nsecond:\n\techo  two\n", encoding="utf-8")
+    adopted = replace(_manifest(), disabled_capabilities=tuple(name for name in ALL_CAPABILITIES if name != "shfmt"))
+    (git_root / MANIFEST_NAME).write_text(adopted.render(), encoding="utf-8")
+    subprocess.run(("git", "add", "."), cwd=git_root, check=True)
+    subprocess.run(("git", "commit", "-qm", "base"), cwd=git_root, check=True)
+    base = subprocess.check_output(("git", "rev-parse", "HEAD"), cwd=git_root, text=True).strip()
+    makefile.write_text("first:\n\techo  one\n\nsecond:\n\techo  changed\n", encoding="utf-8")
+    subprocess.run(("git", "commit", "-qam", "head"), cwd=git_root, check=True)
+    monkeypatch.setenv("SARJ_STANDARDS_BASE", base)
+
+    full = api.Standards(git_root).analyze(external=True)
+
+    assert sorted(
+        (item.location.region.start.line, item.severity)
+        for item in full.diagnostics
+        if item.source == "shfmt" and item.location.region is not None
+    ) == [(1, Severity.WARNING), (4, Severity.ERROR)]
+
+
 @pytest.mark.parametrize("staged", [True, False], ids=("staged", "committed"))
 @pytest.mark.parametrize("oversized", [False, True], ids=("scoped", "argv-fallback"))
 def test_changed_line_query_handles_literal_paths_and_oversized_scope(

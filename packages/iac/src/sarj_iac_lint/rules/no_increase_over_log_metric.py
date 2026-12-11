@@ -14,19 +14,17 @@ from sarj_iac_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
-from sarj_iac_lint.rules._literal_policy import balanced_blocks, local_collections
+from sarj_iac_lint.rules._literal_policy import balanced_blocks, expand_locals, local_collections
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator
     from pathlib import Path
 
     from sarj_iac_lint._hcl import Block
 
 _LOG_METRIC_MARKERS = ("logging.googleapis.com/user/", "logging_googleapis_com:user_")
 _INCREASE = re.compile(r"\bincrease\s*\(")
-_LOCAL_REFERENCE = re.compile(r"\$\{\s*local\.(\w+)\s*\}")
-_MAX_LOCAL_EXPANSIONS = 4
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,7 +111,7 @@ class NoIncreaseOverLogMetric(Rule):
                     severity=DefaultLevel.WARNING,
                 )
                 for found in _queries(resource)
-                if _increase_over_log_metric_count(_expand_locals(found.query, locals_by_name))
+                if _increase_over_log_metric_count(expand_locals(found.query, locals_by_name))
             )
         return findings
 
@@ -129,15 +127,6 @@ def _queries(block: Block) -> Iterator[_Query]:
                 yield _Query(attribute.line, attribute.col, attribute.value)
         else:
             yield from _queries(child)
-
-
-def _expand_locals(query: str, local_values: Mapping[str, str]) -> str:
-    for _ in range(_MAX_LOCAL_EXPANSIONS):
-        expanded = _LOCAL_REFERENCE.sub(lambda match: local_values.get(match.group(1), match.group(0)), query)
-        if expanded == query:
-            break
-        query = expanded
-    return query
 
 
 def _increase_over_log_metric_count(query: str) -> int:

@@ -1,2 +1,4 @@
 # Local offline audits use upstream IDs; canonical Standards baselines own triage.
-rules: {}
+rules:
+  self-repository:
+    disable: true

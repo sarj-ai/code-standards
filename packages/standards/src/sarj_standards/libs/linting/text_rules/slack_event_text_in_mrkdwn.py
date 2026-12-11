@@ -28,7 +28,7 @@ _EVENT_GUARD = re.compile(r"github\.event_name\s*(==|!=)\s*'([^']*)'", re.IGNORE
 
 def _example(markup: str) -> dict[str, str]:
     workflow = (
-        "name: Notify\non: pull_request\njobs:\n  notify:\n    runs-on: ubuntu-latest\n    steps:\n"
+        "name: Notify\non: pull_request\njobs:\n  notify:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n"
         "      - id: payload\n        env:\n          TITLE: ${{ github.event.pull_request.title }}\n"
         "        run: bash scripts/slack_payload.sh\n"
         "      - uses: slackapi/slack-github-action@v4\n        with:\n"

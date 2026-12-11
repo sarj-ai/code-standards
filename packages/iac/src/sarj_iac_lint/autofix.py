@@ -20,6 +20,7 @@ from sarj_iac_lint.rule_base import is_suppressed
 from sarj_iac_lint.rules import REGISTRY
 from sarj_iac_lint.rules.no_comment_cruft import is_comment_directive, is_decorative_banner
 from sarj_iac_lint.rules.no_restated_comment import comment_candidates, has_generated_header
+from sarj_iac_lint.rules.redundant_depends_on import depends_on_edits
 
 
 _MAX_FIX_PASSES = 4
@@ -47,6 +48,7 @@ _FIXABLE = frozenset(
         "no-nested-conditional",
         "expression-complexity",
         "conditional-resource-presence",
+        "redundant-depends-on",
     }
 )
 _PRESERVED_COMMENT = re.compile(
@@ -95,6 +97,8 @@ def _fix_once(path: Path, source: str, *, rule_ids: Sequence[str] | None = None)
                 edits.extend(_validation_edits(source, lines, diagnostics))
             case "no-terraform-data-condition":
                 edits.extend(_true_condition_edits(source, lines, diagnostics))
+            case "redundant-depends-on":
+                edits.extend(depends_on_edits(source, diagnostics))
             case _:
                 comment_edits.extend(
                     _comment_edits(source, lines, diagnostics, restated=rule_id == "no-restated-comment")

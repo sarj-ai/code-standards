@@ -854,7 +854,7 @@ def _analysis_changed_scope(
         item.location.path
         for item in report.diagnostics
         if (budget.counts and diagnostic_baseline.is_baselineable(item))
-        or (shell_format and item.source == "shfmt" and item.rule_id == "format")
+        or (item.source == "shfmt" and item.rule_id == "format" and (shell_format or item.location.region is not None))
     )
     scope = diagnostic_baseline.changed_line_scope(root, staged=staged, paths=paths) if paths else None
     if trusted and isinstance(scope, diagnostic_baseline.KnownChangedLines) and scope.paths and budget.counts:
@@ -873,23 +873,24 @@ def _with_shell_format_severity(
     changed_scope: diagnostic_baseline.ChangedLineScope | None,
 ) -> AnalysisReport:
     required = paths is not None or staged
+
+    def changed(item: Diagnostic) -> bool:
+        if item.location.region is not None:
+            return required if changed_scope is None else diagnostic_baseline.touches_changed_lines(item, changed_scope)
+        return required or (
+            changed_scope is not None
+            and (
+                isinstance(changed_scope, diagnostic_baseline.UnavailableChangedLines)
+                or item.location.path in changed_scope.paths
+            )
+        )
+
     tools = tuple(
         replace(
             tool,
             diagnostics=tuple(
                 replace(item, severity=Severity.ERROR)
-                if item.source == "shfmt"
-                and item.rule_id == "format"
-                and (
-                    required
-                    or (
-                        changed_scope is not None
-                        and (
-                            isinstance(changed_scope, diagnostic_baseline.UnavailableChangedLines)
-                            or item.location.path in changed_scope.paths
-                        )
-                    )
-                )
+                if item.source == "shfmt" and item.rule_id == "format" and changed(item)
                 else item
                 for item in tool.diagnostics
             ),
