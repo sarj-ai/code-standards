@@ -28,7 +28,7 @@ from sarj_standards.libs.linting.external import DEFAULT_EXECUTOR, process_reque
 if TYPE_CHECKING:
     from sarj_standards.libs.linting.external import ProcessExecutor
 
-_SHA256 = "5c6be143cb82cbd26bf19beafe716d07ba82385c308a0fdb05d12fa2facb1e72"
+_SHA256 = "d1272563b80323872f085d9ad578614af044b88b99210552be5fe48b6bc83a45"
 _MAX_SOURCE_BYTES = 2 * 1024 * 1024
 _MAX_BATCH_BYTES = 8 * 1024 * 1024
 _MAX_BATCH_FILES = 256
