@@ -234,6 +234,14 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/python/no-missing-money-as-zero",
+      "family": "python",
+      "ruleId": "no-missing-money-as-zero",
+      "state": "pending",
+      "evidence": "A first detector that also counted token and usage names and parse reads whose key presence is tested first scored 9/20 in independent blind labels; every token-cost finding was false because the no-usage case is handled first. Narrowed to money names (amount, balance, fee, price, limit, tax, total, bill, cost) and excluding points, loyalty and count sinks, it reports 2 of 22 none-coalesced positives and 1 of 10 zero-fallback parse positives on the labelled ledger, and 0 of 28 labelled negatives. Current consumer heads: platform 0, banking 8, ai 0, two others 0. The merged daily-limit fix is silent at the banking head.",
+      "outcome": "Ship SARJ707 at WARNING without autofix. Resample the narrowed findings before any promotion."
+    },
+    {
       "task": "rule-audit/python/no-nonlocal-statement",
       "family": "python",
       "ruleId": "no-nonlocal-statement",
@@ -256,6 +264,14 @@
       "state": "pending",
       "evidence": "Platform has 24 with items that enter an imported non-stdlib class; all 24 are clients, sessions or pools and 10 are in methods. Excluding HTTPX, the rule reports 3: two in the reviewed canary runner and one deliberate per-request generated client. Matching by class name found 109 sites, 43 of them factories, and was not adopted. 2026-12-06 promotion sample on platform dev 132ee927: all 3 warnings inspected as true positives (a per-request generated embedder client and the canary runner's generated client and LiveKit API).",
       "outcome": "Promote SARJ634 to ERROR without autofix. Report an imported non-stdlib class constructed and entered by with inside a non-generator method; generators and module-level functions are composition roots and SARJ620 keeps HTTPX."
+    },
+    {
+      "task": "rule-audit/python/no-permissive-pydantic-input-config",
+      "family": "python",
+      "ruleId": "no-permissive-pydantic-input-config",
+      "state": "pending",
+      "evidence": "Replayed on 65 labelled ledger rows: 6 of 31 positives reported (same-module request bodies and tool-argument models, settings with extra allow, use_enum_values) and 0 of 34 labelled negatives (third-party responses, settings with extra ignore, stored drafts and row models, forbid already present). Models used only from other modules are not judged. Current consumer heads: platform 34, banking 29, ai 4, two others 0.",
+      "outcome": "Ship SARJ708 at WARNING without autofix. Independent blind labels scored 38/44; the false findings are SDK-owned wire formats that set extra='ignore' deliberately, a defaulted single-value Literal tag and a model that is never used as a body."
     },
     {
       "task": "rule-audit/python/no-session-advisory-lock-on-pooled-connection",
@@ -4303,7 +4319,7 @@
       "ruleId": "prefer-decimal-money",
       "state": "pending",
       "evidence": "Isolated replay over 115 immutable Python files found 202 warnings, including two generic measurement parameters named amount. The replay covered every labeled monetary location and left 115 sampled near-miss locations quiet. Money advice superseded 58 generic warnings at the same field and preserved the other 271 existing findings. Three alternating baseline/candidate pairs measured cold/warm analysis medians of 10.155/11.170 seconds and 9.738/10.430 seconds, with median peak child RSS of 109,196/109,744 KiB. Wall times varied with shared VM contention. Private source and identifying provenance remain outside the published artifact.",
-      "outcome": "Ship SARJ611 at WARNING with no autofix. Confirm monetary intent before migrating and preserve the agreed serialization format. Integer minor units and domain types remain valid. Broader calibration remains pending."
+      "outcome": "Ship SARJ611 at WARNING with no autofix. Confirm monetary intent before migrating and preserve the agreed serialization format. Integer minor units and domain types remain valid. Broader calibration remains pending. A float money parameter that its function adds, subtracts or compares with another amount is an error: on five consumer heads that tier reports 15 banking sites and none elsewhere; replayed on the labelled ledger it reports 2 of 12 positives and 0 of 6 negatives."
     },
     {
       "task": "rule-audit/python/no-enum-literal-comparison",
@@ -5007,7 +5023,7 @@
       "ruleId": "no-empty-string-absence-default",
       "state": "pending",
       "evidence": "The platform Python corpus at ce1415fc yielded 27 findings in 14 files: a str field defaulting to the empty string that first-party code tests for truthiness or compares with the empty string. A seeded sample of 20 was 15 true. The 5 false ones are text where empty is a real value that a reader merely normalises, and request fields whose truth test only feeds analytics.",
-      "outcome": "Ship SARJ785 at WARNING. Before promotion, skip request models and consumers that only normalise display or wire text."
+      "outcome": "Promote the released warning to error. Independent blind labels of seeded samples scored platform 18/20, banking 3/3 and ai 4/4."
     },
     {
       "task": "rule-audit/python/no-repeated-isinstance-unwrap",

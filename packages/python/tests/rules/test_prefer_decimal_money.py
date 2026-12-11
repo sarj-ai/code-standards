@@ -121,3 +121,16 @@ def test_money_warning_takes_precedence_at_the_field(tmp_path: Path, comment: st
 def test_reports_production_code_only(path: str) -> None:
     findings = PreferDecimalMoney().check(Path(path), _HEADER + "class Quote(BaseModel):\n    amount: float\n")
     assert len(findings) == (1 if path == "app/deals.py" else 0)
+
+
+@pytest.mark.parametrize(
+    ("body", "severity"),
+    [
+        ("    return amount + quote.fees\n", Severity.ERROR),
+        ("    return amount < limits.min_amount\n", Severity.ERROR),
+        ("    return round(amount, 2)\n", Severity.WARNING),
+    ],
+)
+def test_amount_combined_with_another_amount_is_an_error(body: str, severity: Severity) -> None:
+    findings = PreferDecimalMoney().check(Path("app/deals.py"), "def total(amount: float, quote, limits):\n" + body)
+    assert [finding.severity for finding in findings] == [severity]

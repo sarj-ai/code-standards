@@ -293,3 +293,26 @@ def test_reports_fixed_tuples_in_every_annotation_position(source: str) -> None:
 )
 def test_keeps_collections_dunders_inherited_contracts_and_overridden_private_hooks(source: str) -> None:
     assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        (
+            "def seed(seeded: bool) -> tuple[Outcome, VersionId | None]:\n"
+            "    if seeded:\n        return Outcome.SEEDED, VersionId('v')\n    return Outcome.GONE, None\n"
+        ),
+        (
+            "def span(start: int | None) -> tuple[int | None, int | None]:\n"
+            "    if start is None:\n        return None, None\n    end = start + 1\n    return start, end\n"
+        ),
+    ],
+)
+def test_correlated_optional_slots_are_errors(source: str) -> None:
+    findings = _check(source)
+    assert [(finding.severity, "variant" in finding.message) for finding in findings] == [(Severity.ERROR, True)]
+
+
+def test_independent_optional_slots_keep_record_advice() -> None:
+    source = "def load(a: int | None, b: str | None) -> tuple[int | None, str | None]:\n    return a, b\n"
+    assert ["variant" in finding.message for finding in _check(source)] == [False]

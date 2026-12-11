@@ -18,6 +18,7 @@ from sarj_python_lint.rule_base import (
     parse_or_none,
 )
 from sarj_python_lint.rules._ast_names import terminal_name as _leaf_name
+from sarj_python_lint.rules._correlated_slots import correlated_slots
 from sarj_python_lint.rules._inherited_contract import inherited_contract
 
 
@@ -86,6 +87,11 @@ _MSG = (
     "function returns a fixed positional tuple record — return a dataclass or validation model; "
     "use typing.NamedTuple only when tuple protocol compatibility is required."
 )
+_CORRELATED_MSG = (
+    "every return pairs a fixed tag with a None or a set payload, so the tuple admits pairs this function never "
+    "returns — return one variant per outcome carrying its payload (for example `Seeded(version_id) | Gone()`), "
+    "or `tuple[int, int] | None` when the slots are None together; named fields do not fix correlated slots."
+)
 
 
 @final
@@ -109,6 +115,7 @@ class PreferNamedtupleOverTupleReturn(Rule):
             "Provenance-resolved builtin or typing fixed tuple return annotations with at least two slots are reported, including stable local aliases, quoted annotations, Annotated wrappers and optional unions in test helpers and fixtures; variadic tuples remain valid collections.",
             "Existing direct tuple records remain errors; newly resolved typing_extensions providers, local aliases, application types named Unpack and optional-union records start as warnings for adoption review.",
             "Public methods on classes with explicit bases, dunder methods and `@override` methods are excluded as inherited contracts. Private helpers on subclasses remain eligible unless a base class in the same module declares the same name.",
+            "Tuple returns whose Optional slots are None exactly for some literal or enum-member tags at every return, or None together, are errors with variant advice.",
             "Fixed tuples nested in proven container, union, Callable and local-alias type arguments of parameters, returns and annotated variables or fields are warnings. Arguments of other generics (for example array shape parameters) and returns of functions passed as `key=` callables are excluded.",
         ),
         examples={
@@ -203,6 +210,10 @@ def _function_findings(
         return
     if not any(_is_public_record_tuple(member, imports) for member in semantics.transparent_members(node.returns)):
         yield from _nested_findings(node.returns, semantics)
+        return
+    record = _unwrap_return_annotation(node.returns, imports, _TYPING_SOURCES)
+    if isinstance(record, ast.Subscript) and correlated_slots(node, record, semantics):
+        yield _Finding(node, _CORRELATED_MSG, Severity.ERROR)
         return
     legacy = not private_method and _is_public_record_tuple(node.returns, imports, legacy=True)
     yield _Finding(node, _MSG, Severity.ERROR if legacy else Severity.WARNING)

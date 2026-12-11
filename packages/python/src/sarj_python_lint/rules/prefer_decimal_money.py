@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
+from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._declared_contracts import DeclaredClass, DeclaredContracts
 from sarj_python_lint.rules._imports import TYPING_SOURCES
 from sarj_python_lint.rules._paths import is_test_path
@@ -47,6 +48,11 @@ _MONEY_ROLES = frozenset(
 )
 _CURRENCY_SUFFIXES = frozenset({"usd", "sar", "aed", "eur", "gbp", "cents", "halalas"})
 _NON_MONEY_ROLES = frozenset({"count", "rate", "pct", "percent", "ratio", "id", "type"})
+_MESSAGE = "Use Decimal or a money type for this monetary value to avoid binary rounding."
+_COMBINED_MESSAGE = (
+    "This float amount is added to, subtracted from or compared with another amount, so binary rounding reaches "
+    "the total or the check; take `Decimal` (the repository's `Money`/`Amount` type) and keep it end to end."
+)
 
 
 @final
@@ -107,14 +113,15 @@ class PreferDecimalMoney(ProjectRule):
         if not annotations:
             return []
         facts = AnnotationOrigins(context)
+        combined = _combined_parameters(context)
         return [
             Diagnostic(
                 context.path,
                 location.lineno,
                 location.col_offset + 1,
                 self.code,
-                "Use Decimal or a money type for this monetary value to avoid binary rounding.",
-                severity=Severity.WARNING,
+                _COMBINED_MESSAGE if location in combined else _MESSAGE,
+                severity=Severity.ERROR if location in combined else Severity.WARNING,
             )
             for location in annotations
             if not context.suppressions.is_suppressed(location.lineno, self.code)
@@ -162,6 +169,37 @@ def _monetary_model_fields(tree: ast.Module, context: PythonFileContext) -> Iter
         model = DeclaredClass(contracts.unit, declaration)
         if value_model(model, contracts, include_typed_dict=True):
             yield from (field for name, field in contracts.model_fields(model).items() if _monetary_role(name))
+
+
+def _combined_parameters(context: PythonFileContext) -> frozenset[ast.expr]:
+    combined: set[ast.expr] = set()
+    for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
+        if money := _money_parameters(function):
+            combined.update(
+                money[operand.id]
+                for node in ast.walk(function)
+                for operand in _money_operands(node)
+                if isinstance(operand, ast.Name) and operand.id in money
+            )
+    return frozenset(combined)
+
+
+def _money_parameters(function: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[str, ast.expr]:
+    return {
+        argument.arg: argument.annotation
+        for argument in ast.walk(function.args)
+        if isinstance(argument, ast.arg) and argument.annotation is not None and _monetary_role(argument.arg)
+    }
+
+
+def _money_operands(node: ast.AST) -> list[ast.expr]:
+    match node:
+        case ast.BinOp(op=ast.Add() | ast.Sub(), left=left, right=right) | ast.Compare(left=left, comparators=[right]):
+            names = [terminal_name(left), terminal_name(right)]
+        case _:
+            return []
+    distinct = names[0] != names[1]
+    return [left, right] if distinct and all(name is not None and _monetary_role(name) for name in names) else []
 
 
 def _monetary_role(name: str) -> bool:

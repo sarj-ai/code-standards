@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "provenance": {
-    "bundleVersion": "9.363.0",
+    "bundleVersion": "9.366.0",
     "consumerBaseSha": "245c49b80106a00586a4fb690546ad66dd0833b5",
-    "catalogDigest": "4efeb002b52b51562d30996a2603f7288a8071515038d7e0dcb934a52e37d2c2"
+    "catalogDigest": "ff5f4aeec2020db10f7bd0345ad7d6eb90e51bfc0da9f6083ff702a76f406ec3"
   },
   "diagnostics": [
     {
@@ -11358,6 +11358,20 @@
       "source": "sarj-python-lint",
       "ruleId": "require-pydantic-for-mapping-shape",
       "path": "packages/standards/tests/test_smoke.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "bf226dedc59f4074a4bbd0a301ff2be2f29342e70e0ffb6f69fd244b64c911c8",
+      "source": "sarj-python-lint",
+      "ruleId": "no-empty-string-absence-default",
+      "path": "packages/standards/src/sarj_standards/cli/main.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "7e6ed5e06f79ab61a24aa8aba413b5abefae1c3b5d30d245217e5c2f788660fc",
+      "source": "sarj-python-lint",
+      "ruleId": "no-empty-string-absence-default",
+      "path": "packages/standards/src/sarj_standards/libs/release/rollout.py",
       "count": 1
     }
   ]
