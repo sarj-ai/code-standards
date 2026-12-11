@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "provenance": {
-    "bundleVersion": "9.335.0",
+    "bundleVersion": "9.345.0",
     "consumerBaseSha": "245c49b80106a00586a4fb690546ad66dd0833b5",
-    "catalogDigest": "9eccb2fff9063b11bbd07988d05b98b5eed61170e2c9fa4ed9b45cf6278f99f7"
+    "catalogDigest": "d53fae27fcc5f6051d5ebf843c586455c20cc491988e6309002dccb1aa398b83"
   },
   "diagnostics": [
     {
@@ -88,13 +88,6 @@
       "source": "sarj-python-lint",
       "ruleId": "inline-single-use-local",
       "path": "packages/iac/src/sarj_iac_lint/rules/no_plaintext_secret_env.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "aef62bb7ec020d62394f1d1b670f9168ea28d765373301c2b1d8984e0afb3a35",
-      "source": "sarj-python-lint",
-      "ruleId": "inline-single-use-local",
-      "path": "packages/iac/src/sarj_iac_lint/rules/no_project_secret_access_for_service_account.py",
       "count": 1
     },
     {
@@ -7501,13 +7494,6 @@
       "source": "sarj-python-lint",
       "ruleId": "prefer-walrus-awaited-none-guard",
       "path": "packages/iac/src/sarj_iac_lint/rules/no_mocked_terraform_test_oracle.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "fb988e271344602e01c34bcb33abc726ac9d1c9e51cc707234809117a9b97a67",
-      "source": "sarj-python-lint",
-      "ruleId": "prefer-walrus-awaited-none-guard",
-      "path": "packages/iac/src/sarj_iac_lint/rules/no_project_secret_access_for_service_account.py",
       "count": 1
     },
     {

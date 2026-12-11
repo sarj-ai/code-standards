@@ -3,6 +3,14 @@
   "precisionGate": "Review every finding up to 200; above 200, review every major cluster and a deterministic stratified sample of at least 50. Treat ambiguous findings as false positives for error-level rules.",
   "tasks": [
     {
+      "task": "rule-audit/iac/no-project-privileged-role-for-service-account",
+      "family": "iac",
+      "ruleId": "no-project-privileged-role-for-service-account",
+      "state": "pending",
+      "evidence": "Seven merged consumer fixes narrowed project-wide token-creator or object-admin grants to service accounts; SARJ212/213 caught none. The rule reports all five single-file pre-fix shapes and nothing in the current five-consumer corpus.",
+      "outcome": "Stage at warning without autofix; promote to error after the warning release if no false positive appears."
+    },
+    {
       "task": "rule-audit/iac/no-unused-module-inputs",
       "family": "iac",
       "ruleId": "no-unused-module-inputs",
@@ -4960,9 +4968,21 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/python/no-boolean-state-soup",
+      "family": "python",
+      "ruleId": "no-boolean-state-soup",
+      "state": "pending"
+    },
+    {
       "task": "rule-audit/python/no-duplicate-enum-subset",
       "family": "python",
       "ruleId": "no-duplicate-enum-subset",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-imperative-enum-subset-rejection",
+      "family": "python",
+      "ruleId": "no-imperative-enum-subset-rejection",
       "state": "pending"
     },
     {
@@ -5032,6 +5052,14 @@
       "state": "pending",
       "evidence": "The native text rule inspected 289 selected files on the pinned platform snapshot and emitted 20 warnings. Both readers classified 16 true, three false and one uncertain. False positives include an early workflow bootstrap and commands that deliberately observe an inherited Python tool environment. The provisioning wrappers and an isolated host launcher abstained.",
       "outcome": "Ship SARJ324 at WARNING. Rejected error promotion at 16/20. A future promotion needs source-proven inherited interpreter selection and bootstrap scope."
+    },
+    {
+      "task": "rule-audit/text/workflow-tool-version-matches-mise",
+      "family": "text",
+      "ruleId": "workflow-tool-version-matches-mise",
+      "state": "pending",
+      "evidence": "Five consumer snapshots (platform 87a78c0, ai 62745d9, banking f7808e5, automations e38fe9e, wiki 5eea7b6) hold 124 setup-action version inputs for tools their root mise file pins. The rule reports three conflicts: a Terraform apply workflow one patch behind the pin its plan job uses, and two Node 22 or 24 jobs under a Node 26 engines floor. Two independent readers labelled all three true. A setup-python conflict that both readers labelled intended (a component image declaring Python 3.11) is why setup-python is out of scope. History: platform#4281 broke CI when 12 setup-uv inputs disagreed with mise.toml.",
+      "outcome": "Ship SARJ326 at WARNING with 3/3 agreed precision. Promotion to error needs a wider sample after a warning release."
     }
   ]
 }

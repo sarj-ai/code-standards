@@ -65,6 +65,7 @@
       "no-blanket-suppression",
       "no-blob-bytes-response",
       "no-bool-coupled-nullable-slot",
+      "no-boolean-state-soup",
       "no-broad-keyword-capture",
       "no-call-recording-double",
       "no-chained-logger-bind",
@@ -119,6 +120,7 @@
       "no-hidden-constructor-fallback",
       "no-http-exception-in-services",
       "no-http-exception-not-found",
+      "no-imperative-enum-subset-rejection",
       "no-impossible-pydantic-field-bounds",
       "no-injected-dependency-close",
       "no-injected-module-loader",
@@ -350,6 +352,7 @@
       "unused-test-factory-option"
     ],
     "sql": [
+      "clickhouse-single-statement-migration",
       "combine-alter-table",
       "declared-column-bounds",
       "enforce-timestamptz",
@@ -404,6 +407,7 @@
       "no-nested-conditional",
       "no-plaintext-secret-env",
       "no-project-basic-privilege",
+      "no-project-privileged-role-for-service-account",
       "no-project-secret-access-for-service-account",
       "no-redundant-variable-validation",
       "no-reserved-serverless-env-name",
@@ -450,6 +454,7 @@
       "no-dangerously-allow-svg",
       "no-declaration-comment-wall",
       "no-default-on-nullable-override",
+      "no-default-retry-on-post-client",
       "no-delete-from-object-copy",
       "no-detached-global-fetch",
       "no-discarded-tagged-outcome",
@@ -641,6 +646,7 @@
       "require-use-server-in-actions-file",
       "require-zod-form-validation",
       "route-declares-access",
+      "schedule-before-enter-phase",
       "sole-export-matches-filename",
       "source-coupled-test",
       "stepdown",
@@ -671,7 +677,8 @@
       "slack-event-text-in-mrkdwn",
       "subshell-masked-pipeline-failure",
       "test-file-outside-testpaths",
-      "workflow-embedded-program"
+      "workflow-embedded-program",
+      "workflow-tool-version-matches-mise"
     ]
   },
   "codes": {
@@ -966,6 +973,8 @@
       "SARJ694",
       "SARJ695",
       "SARJ696",
+      "SARJ697",
+      "SARJ698",
       "SARJ700",
       "SARJ701",
       "SARJ702",
@@ -1036,7 +1045,8 @@
       "SARJ135",
       "SARJ136",
       "SARJ140",
-      "SARJ141"
+      "SARJ141",
+      "SARJ142"
     ],
     "iac": [
       "SARJ201",
@@ -1067,7 +1077,8 @@
       "SARJ228",
       "SARJ229",
       "SARJ230",
-      "SARJ231"
+      "SARJ231",
+      "SARJ235"
     ],
     "text": [
       "SARJ300",
@@ -1090,7 +1101,8 @@
       "SARJ322",
       "SARJ323",
       "SARJ324",
-      "SARJ325"
+      "SARJ325",
+      "SARJ326"
     ]
   },
   "retired": [
