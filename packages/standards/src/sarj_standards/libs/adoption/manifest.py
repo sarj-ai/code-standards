@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 
     from pydantic import JsonValue
     from sarj_python_lint.feature_flag_options import FeatureFlagOptions
+    from sarj_sql_lint.clickhouse_options import ClickHouseMigrationOptions
 
 
 MANIFEST_NAME: Final = ".sarj-standards.toml"
@@ -250,6 +251,7 @@ class Manifest:
     terraform_output_contracts: tuple[TerraformOutputContract, ...] = ()
     terraform_internal_modules: tuple[str, ...] = ()
     retained_feature_flags: FeatureFlagOptions | None = None
+    clickhouse_single_statement_migration: ClickHouseMigrationOptions | None = None
     ci_bootstrap: tuple[str, ...] = ()
     prepared_targets: tuple[PreparedTarget, ...] = ()
     compose_version: str | None = None
@@ -307,6 +309,11 @@ class Manifest:
         if self.retained_feature_flags is not None:
             fields = self.retained_feature_flags.manifest_fields()
             sections.append("\n[python.no-retained-feature-flag]\n" + "".join(starmap(_array_field, fields.items())))
+        if self.clickhouse_single_statement_migration is not None:
+            ch_fields = self.clickhouse_single_statement_migration.manifest_fields()
+            sections.append(
+                "\n[sql.clickhouse-single-statement-migration]\n" + "".join(starmap(_array_field, ch_fields.items()))
+            )
         if self.diagnostic_baseline is not None:
             sections.append(f"\n[baseline]\ndiagnostics = {_toml_string(self.diagnostic_baseline)}\n")
         if self.ci_bootstrap or self.ci_runner is not None or self.ci_commit_policy != "workflow":
@@ -505,6 +512,7 @@ def _load_schema(  # ruff: ignore[too-many-locals] - one validation boundary kee
         terraform_output_contracts=terraform_output_contracts(data),
         terraform_internal_modules=terraform_internal_modules(data),
         retained_feature_flags=_retained_feature_flags(data),
+        clickhouse_single_statement_migration=_clickhouse_single_statement_migration(data),
         ci_bootstrap=_ci_bootstrap(ci_table),
         prepared_targets=_prepared_targets(root, _manifest_table(data, "devops")),
         compose_version=_compose_version(_manifest_table(data, "devops")),
@@ -1143,6 +1151,15 @@ def _retained_feature_flags(data: Mapping[str, object]) -> FeatureFlagOptions | 
     from sarj_python_lint.feature_flag_options import parse_feature_flag_options  # ruff: ignore[import-outside-top-level] -- manifests without these options do not load the Python engine.
 
     return parse_feature_flag_options(table)
+
+
+def _clickhouse_single_statement_migration(data: Mapping[str, object]) -> ClickHouseMigrationOptions | None:
+    table = _manifest_table(_manifest_table(data, "sql"), "clickhouse-single-statement-migration")
+    if not table:
+        return None
+    from sarj_sql_lint.clickhouse_options import parse_clickhouse_migration_options  # ruff: ignore[import-outside-top-level] -- manifests without these options do not load the SQL engine.
+
+    return parse_clickhouse_migration_options(table)
 
 
 def terraform_output_contracts(data: Mapping[str, object]) -> tuple[TerraformOutputContract, ...]:
