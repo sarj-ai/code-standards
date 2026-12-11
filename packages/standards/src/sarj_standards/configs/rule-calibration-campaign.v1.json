@@ -4992,6 +4992,30 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/python/inline-single-use-fixture",
+      "family": "python",
+      "ruleId": "inline-single-use-fixture",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/sql/clickhouse-single-statement-migration",
+      "family": "sql",
+      "ruleId": "clickhouse-single-statement-migration",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-default-retry-on-post-client",
+      "family": "typescript",
+      "ruleId": "no-default-retry-on-post-client",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/schedule-before-enter-phase",
+      "family": "typescript",
+      "ruleId": "schedule-before-enter-phase",
+      "state": "pending"
+    },
+    {
       "task": "rule-audit/python/prefer-digest-field-type",
       "family": "python",
       "ruleId": "prefer-digest-field-type",

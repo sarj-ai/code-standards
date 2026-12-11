@@ -53,6 +53,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("inline-single-use-fixture"),
+        module="sarj_python_lint.rules.inline_single_use_fixture",
+        class_name="InlineSingleUseFixture",
+        code="SARJ797",
+        description="Inline a small function-scoped fixture that only one test uses.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-duplicate-enum-subset"),
         module="sarj_python_lint.rules.no_duplicate_enum_subset",
         class_name="NoDuplicateEnumSubset",

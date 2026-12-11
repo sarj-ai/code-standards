@@ -477,5 +477,6 @@
   "SARJ695": "prefer-explicit-state-union",
   "SARJ696": "no-bool-coupled-nullable-slot",
   "SARJ697": "no-boolean-state-soup",
-  "SARJ698": "no-imperative-enum-subset-rejection"
+  "SARJ698": "no-imperative-enum-subset-rejection",
+  "SARJ797": "inline-single-use-fixture"
 }
