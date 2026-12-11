@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_DEFAULT_ON_NULLABLE_OVERRIDE_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Do not put a .default() on a nullable or nullish override field.",
   rationale:
     "For an override, a missing key means inherit and null means clear. A default on a nullable override fills the missing key, so a partial update silently replaces the inherited value.",

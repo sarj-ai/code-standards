@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_OPEN_STATUS_COMPARISON_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Use a named literal union for owned status members compared against string literals.",
   rationale:
     "A string-typed state allows misspelled or unsupported values to enter code that handles a finite set of states.",
