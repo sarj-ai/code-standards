@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "bae5f38b507442881e122677ee1e9289e9e6545e25a0f99891c04d8a806ed284",
-  "cliSha256": "db3491649144d483e9e7b10b27f9ab0b84e545c95cc782364f5ddc3a1c273a2b",
+  "catalogSha256": "3ca3678876369fd7dbaee8e730a0faff33f241ac1becb42ea1b521cfe50da11c",
+  "cliSha256": "2b2297184c479ac3050dfff9c112c39c96e49d01fb32f75232d19b9a003e5a59",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -16212,6 +16212,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "A route returns a signed download URL"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-bool-coupled-nullable-slot": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/ownership.py",
+              "source": "class Ownership:\n    def __init__(self) -> None:\n        self._owner: str | None = None\n        self._deadline: float | None = None\n        self._committed = False\n\n    def reserve(self, owner: str, deadline: float) -> None:\n        self._owner = owner\n        self._deadline = deadline\n\n    def commit(self) -> None:\n        if self._owner is not None and not self._committed:\n            self._committed = True\n            self._deadline = None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ownership.py",
+          "id": "bool-flag-coupled-to-nullable-slot",
+          "outcome": "reject",
+          "scenarioId": "bool-coupled-nullable-slot",
+          "title": "A committed boolean flag manually clears a nullable deadline"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/ownership.py",
+              "source": "from dataclasses import dataclass, field\nfrom typing import Literal, final\n\n\n@final\n@dataclass(frozen=True, slots=True)\nclass _Unowned:\n    kind: Literal[\"unowned\"] = field(init=False, default=\"unowned\")\n\n\n@final\n@dataclass(frozen=True, slots=True)\nclass _Reserved:\n    owner: str\n    deadline: float\n    kind: Literal[\"reserved\"] = field(init=False, default=\"reserved\")\n\n\n@final\n@dataclass(frozen=True, slots=True)\nclass _Committed:\n    owner: str\n    kind: Literal[\"committed\"] = field(init=False, default=\"committed\")\n\n\nclass Ownership:\n    def __init__(self) -> None:\n        self._state: _Unowned | _Reserved | _Committed = _Unowned()\n\n    def reserve(self, owner: str, deadline: float) -> None:\n        self._state = _Reserved(owner, deadline)\n\n    def commit(self) -> None:\n        match self._state:\n            case _Reserved(owner=owner):\n                self._state = _Committed(owner)\n            case _Unowned() | _Committed():\n                return\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ownership.py",
+          "id": "tagged-state-variants",
+          "outcome": "accept",
+          "scenarioId": "bool-coupled-nullable-slot",
+          "title": "Only the reserved state carries a deadline"
         }
       ],
       "optionsSchemaSource": null

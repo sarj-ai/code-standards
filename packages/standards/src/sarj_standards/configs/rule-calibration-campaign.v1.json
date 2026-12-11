@@ -4954,6 +4954,12 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/python/no-bool-coupled-nullable-slot",
+      "family": "python",
+      "ruleId": "no-bool-coupled-nullable-slot",
+      "state": "pending"
+    },
+    {
       "task": "rule-audit/python/no-duplicate-enum-subset",
       "family": "python",
       "ruleId": "no-duplicate-enum-subset",

@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-bool-coupled-nullable-slot"),
+        module="sarj_python_lint.rules.no_bool_coupled_nullable_slot",
+        class_name="NoBoolCoupledNullableSlot",
+        code="SARJ696",
+        description="Replace a boolean flag coupled to a nullable slot with a tagged state union.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("prefer-explicit-state-union"),
         module="sarj_python_lint.rules.prefer_explicit_state_union",
         class_name="PreferExplicitStateUnion",
