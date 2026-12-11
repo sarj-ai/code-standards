@@ -100,6 +100,38 @@ CASES = (
     EvaluationCase("nested-function", Language.PYTHON, _source("async def deferred():\n" + indent(_WRITES, "    "))),
     EvaluationCase("rebound-cursor", Language.PYTHON, _source("cur = unrelated\n" + _WRITES)),
     EvaluationCase("malformed-python", Language.PYTHON, "async def save(:"),
+    EvaluationCase("commit-after-writes", Language.PYTHON, _source(_WRITES + "\nawait conn.commit()")),
+    EvaluationCase("commit-after-lock", Language.PYTHON, _source(_LOCK + "\nawait conn.commit()")),
+    EvaluationCase(
+        "commit-between-writes",
+        Language.PYTHON,
+        _source(_WRITES.replace("\n", "\nawait conn.commit()\n") + "\nawait conn.commit()"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "commit-between-lock-and-write",
+        Language.PYTHON,
+        _source(_LOCK.replace("\n", "\nawait conn.commit()\n")),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "commit-on-one-branch",
+        Language.PYTHON,
+        _source(_WRITES + "\nif done:\n    await conn.commit()"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "commit-on-other-connection",
+        Language.PYTHON,
+        _source(_WRITES + "\nawait unrelated.commit()"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "return-before-commit",
+        Language.PYTHON,
+        _source(_WRITES + "\nreturn\nawait conn.commit()"),
+        ExpectedOutcome.MATCH,
+    ),
 )
 
 
@@ -208,3 +240,15 @@ class Repository:
         ["no-psycopg-execution-outside-injected-owner", "require-explicit-psycopg-transaction"], [path]
     )
     assert [item.code for item in diagnostics] == ["SARJ462"]
+
+
+def test_commit_after_nested_cursor_block_exempts_sequential_writes() -> None:
+    source = """from psycopg_pool import AsyncConnectionPool
+async def clear(pool: AsyncConnectionPool):
+    async with pool.connection() as conn:
+        async with conn.cursor() as cursor:
+            await cursor.execute("DELETE FROM users")
+            await cursor.execute("DELETE FROM roles")
+        await conn.commit()
+"""
+    assert not RequireExplicitPsycopgTransaction().check(Path("repository.py"), source)

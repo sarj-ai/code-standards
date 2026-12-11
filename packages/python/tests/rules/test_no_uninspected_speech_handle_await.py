@@ -18,6 +18,26 @@ async def confirm(session) -> None:
     await handle
     mark_confirmed()
 """
+_HELPER = """\
+import livekit
+
+
+async def play_farewell(session, message) -> None:
+    await session.say(message)
+
+
+async def say_farewell(session, message) -> None:
+    try:
+        await play_farewell(session, message)
+    except RuntimeError:
+        return
+    await pause()
+
+
+async def end_call(session) -> None:
+    await say_farewell(session, "goodbye")
+    await remove_caller()
+"""
 _CASE_PATH = Path("jobs/speech.py")
 
 
@@ -83,7 +103,7 @@ CASES = (
     EvaluationCase(
         "loop-without-inspection",
         Language.PYTHON,
-        "import livekit\n\n\nasync def run(session, lines):\n    for line in lines:\n        handle = session.say(line)\n        await handle\n",
+        "import livekit\n\n\nasync def run(session, lines):\n    for line in lines:\n        handle = session.say(line)\n        await handle\n    save_lines()\n",
         ExpectedOutcome.MATCH,
     ),
     EvaluationCase(
@@ -136,6 +156,31 @@ CASES = (
         Language.PYTHON,
         _BAD.replace("await handle\n", "await handle  # sarj-noqa: SARJ651 -- fire and forget filler speech\n"),
     ),
+    EvaluationCase("last-line-of-turn", Language.PYTHON, _BAD.replace("    mark_confirmed()\n", "")),
+    EvaluationCase("hint-assigned", Language.PYTHON, _BAD.replace("mark_confirmed()", "self.asked = 'amount'")),
+    EvaluationCase("action-named-value", Language.PYTHON, _BAD.replace("mark_confirmed()", "note = mark_note()")),
+    EvaluationCase("other-verb", Language.PYTHON, _BAD.replace("mark_confirmed()", "note_asked()")),
+    EvaluationCase(
+        "returns-before-action",
+        Language.PYTHON,
+        _BAD.replace("    await handle\n", "    if ready:\n        await handle\n        return\n"),
+    ),
+    EvaluationCase(
+        "action-after-branch",
+        Language.PYTHON,
+        _BAD.replace("    await handle\n", "    if ready:\n        await handle\n"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "awaited-hang-up",
+        Language.PYTHON,
+        _BAD.replace("mark_confirmed()", "await self.hangup()"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase("helper-speech-then-caller-acts", Language.PYTHON, _HELPER, ExpectedOutcome.MATCH),
+    EvaluationCase(
+        "helper-speech-then-caller-returns", Language.PYTHON, _HELPER.replace("    await remove_caller()\n", "")
+    ),
     EvaluationCase("generated", Language.PYTHON, "# @generated\n" + _BAD),
     EvaluationCase("malformed", Language.PYTHON, _BAD.replace("async def confirm(", "async def confirm:(")),
 )
@@ -151,6 +196,13 @@ def test_labeled_cases(case: EvaluationCase) -> None:
 def test_diagnostic_points_to_await() -> None:
     [finding] = NoUninspectedSpeechHandleAwait().check(_CASE_PATH, _BAD)
     assert _BAD.splitlines()[finding.line - 1][finding.col - 1 :].startswith("await handle")
+    assert "then mark_confirmed acts" in finding.message
+
+
+def test_helper_speech_is_reported_at_the_speech() -> None:
+    [finding] = NoUninspectedSpeechHandleAwait().check(_CASE_PATH, _HELPER)
+    assert _HELPER.splitlines()[finding.line - 1].strip() == "await session.say(message)"
+    assert "then remove_caller acts" in finding.message
 
 
 @pytest.mark.parametrize(

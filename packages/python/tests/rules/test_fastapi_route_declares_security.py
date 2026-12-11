@@ -29,7 +29,7 @@ _CASES = (
     EvaluationCase(
         "decorator-depends-only",
         Language.PYTHON,
-        _ROUTER + "@router.get('/items', dependencies=[Depends(require_user)])\ndef items(): ...\n",
+        _ROUTER + "@router.post('/items', dependencies=[Depends(require_user)])\ndef items(): ...\n",
         ExpectedOutcome.MATCH,
     ),
     EvaluationCase(
@@ -41,14 +41,14 @@ _CASES = (
     EvaluationCase(
         "parameter-depends-only",
         Language.PYTHON,
-        _ANNOTATED + "@router.get('/items')\ndef items(user: Annotated[User, Depends(require_user)]): ...\n",
+        _ANNOTATED + "@router.post('/items')\ndef items(user: Annotated[User, Depends(require_user)]): ...\n",
         ExpectedOutcome.MATCH,
     ),
     EvaluationCase(
         "router-depends-only",
         Language.PYTHON,
         "from fastapi import APIRouter, Depends\nrouter = APIRouter(dependencies=[Depends(require_user)])\n"
-        "@router.get('/items')\ndef items(): ...\n",
+        "@router.post('/items')\ndef items(): ...\n",
         ExpectedOutcome.MATCH,
     ),
     EvaluationCase(
@@ -60,20 +60,20 @@ _CASES = (
     EvaluationCase(
         "application-route",
         Language.PYTHON,
-        "from fastapi import FastAPI\napp = FastAPI()\n@app.get('/')\ndef welcome(): ...\n",
+        "from fastapi import FastAPI\napp = FastAPI()\n@app.post('/')\ndef welcome(): ...\n",
         ExpectedOutcome.MATCH,
     ),
     EvaluationCase(
         "class-router-without-security",
         Language.PYTHON,
-        _CLASS_ROUTER + "        @router.get('/items')\n        def items(): ...\n        return router\n",
+        _CLASS_ROUTER + "        @router.post('/items')\n        def items(): ...\n        return router\n",
         ExpectedOutcome.MATCH,
     ),
     EvaluationCase(
         "alias-of-depends-list",
         Language.PYTHON,
         _ROUTER
-        + "can_read = [Depends(require_user)]\n@router.get('/items', dependencies=can_read)\ndef items(): ...\n",
+        + "can_read = [Depends(require_user)]\n@router.post('/items', dependencies=can_read)\ndef items(): ...\n",
         ExpectedOutcome.MATCH,
     ),
     EvaluationCase(
@@ -81,7 +81,7 @@ _CASES = (
         Language.PYTHON,
         _ROUTER
         + "guards = [Security(require_admin)]\nif relaxed:\n    guards = []\n"
-        + "@router.get('/items', dependencies=guards)\ndef items(): ...\n",
+        + "@router.post('/items', dependencies=guards)\ndef items(): ...\n",
         ExpectedOutcome.MATCH,
     ),
     EvaluationCase(
@@ -89,7 +89,7 @@ _CASES = (
         Language.PYTHON,
         "from fastapi import APIRouter, Security\nguards = [Security(require_admin)]\n"
         "def build(guards):\n    router = APIRouter()\n"
-        "    @router.get('/items', dependencies=guards)\n    def items(): ...\n    return router\n",
+        "    @router.post('/items', dependencies=guards)\n    def items(): ...\n    return router\n",
         ExpectedOutcome.MATCH,
     ),
     EvaluationCase(
@@ -98,14 +98,14 @@ _CASES = (
         "from fastapi import APIRouter, Security\n"
         "class ItemRouter:\n    guards = [Security(require_admin)]\n"
         "    def build(self) -> APIRouter:\n        router = APIRouter()\n"
-        "        @router.get('/items', dependencies=guards)\n        def items(): ...\n        return router\n",
+        "        @router.post('/items', dependencies=guards)\n        def items(): ...\n        return router\n",
         ExpectedOutcome.MATCH,
     ),
     EvaluationCase(
         "security-from-another-library",
         Language.PYTHON,
         "from fastapi import APIRouter\nfrom auth import Security\nrouter = APIRouter()\n"
-        "@router.get('/items', dependencies=[Security(require_admin)])\ndef items(): ...\n",
+        "@router.post('/items', dependencies=[Security(require_admin)])\ndef items(): ...\n",
         ExpectedOutcome.MATCH,
     ),
     EvaluationCase(
@@ -115,7 +115,7 @@ _CASES = (
         + "def require_user(scope: Scope = Security(read_scope)) -> User: ...\n"
         + "def require_member(user: User = Depends(require_user)) -> User: ...\n"
         + "def require_admin(user: User = Depends(require_member)) -> User: ...\n"
-        + "@router.get('/items', dependencies=[Depends(require_admin)])\ndef items(): ...\n",
+        + "@router.post('/items', dependencies=[Depends(require_admin)])\ndef items(): ...\n",
         ExpectedOutcome.MATCH,
     ),
     EvaluationCase(
@@ -123,7 +123,7 @@ _CASES = (
         Language.PYTHON,
         _ROUTER
         + "def require_key(key: str = Header()) -> None: ...\n"
-        + "@router.get('/items', dependencies=[Depends(require_key)])\ndef items(): ...\n",
+        + "@router.post('/items', dependencies=[Depends(require_key)])\ndef items(): ...\n",
         ExpectedOutcome.MATCH,
     ),
     EvaluationCase(
@@ -140,7 +140,7 @@ _CASES = (
         _ROUTER
         + "def require_user(scope: Scope = Security(read_scope)) -> User: ...\n"
         + "if relaxed:\n    require_user = allow_all\n"
-        + "@router.get('/items', dependencies=[Depends(require_user)])\ndef items(): ...\n",
+        + "@router.post('/items', dependencies=[Depends(require_user)])\ndef items(): ...\n",
         ExpectedOutcome.MATCH,
     ),
     EvaluationCase(
@@ -148,49 +148,109 @@ _CASES = (
         Language.PYTHON,
         _ROUTER
         + "def require_permission(permission: Permission) -> Guard: ...\n"
-        + "@router.get('/items', dependencies=[Depends(require_permission(Permission.READ))])\ndef items(): ...\n",
+        + "@router.post('/items', dependencies=[Depends(require_permission(Permission.READ))])\ndef items(): ...\n",
         ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "handler-raises-not-found-only",
+        Language.PYTHON,
+        _ROUTER
+        + "from fastapi import HTTPException\n"
+        + "@router.post('/items')\ndef create(item: Item):\n    if item is None:\n        raise HTTPException(404)\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "inline-check-beyond-two-functions",
+        Language.PYTHON,
+        _ROUTER
+        + "from fastapi import HTTPException\n"
+        + "def deny(key):\n    raise HTTPException(401)\n"
+        + "def check(key):\n    deny(key)\n"
+        + "def guard(key):\n    check(key)\n"
+        + "@router.post('/items')\ndef create(key: str = Header()):\n    guard(key)\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "path-prefixed-by-router",
+        Language.PYTHON,
+        "from fastapi import APIRouter\nrouter = APIRouter(prefix='/hooks')\n@router.post('called')\ndef called(): ...\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "read-only-route",
+        Language.PYTHON,
+        _ROUTER + "@router.get('/items')\ndef items(): ...\n",
+    ),
+    EvaluationCase(
+        "handler-rejects-unauthorized",
+        Language.PYTHON,
+        _ROUTER
+        + "from fastapi import HTTPException, status\n"
+        + "@router.post('/items')\ndef create(key: str = Header()):\n"
+        + "    if key != SECRET:\n        raise HTTPException(status.HTTP_401_UNAUTHORIZED)\n",
+    ),
+    EvaluationCase(
+        "handler-calls-rejecting-helper",
+        Language.PYTHON,
+        _ROUTER
+        + "from http import HTTPStatus\nfrom fastapi import HTTPException\n"
+        + "def require_secret(key):\n    if key != SECRET:\n        raise HTTPException(HTTPStatus.FORBIDDEN)\n"
+        + "def check(key):\n    require_secret(key)\n"
+        + "@router.post('/items')\ndef create(key: str = Header()):\n    check(key)\n",
+    ),
+    EvaluationCase(
+        "depends-on-rejecting-function",
+        Language.PYTHON,
+        _ROUTER
+        + "from fastapi import HTTPException\n"
+        + "def require_key(key: str = Header()) -> None:\n    if key != SECRET:\n        raise HTTPException(403)\n"
+        + "@router.post('/items', dependencies=[Depends(require_key)])\ndef create(): ...\n",
+    ),
+    EvaluationCase(
+        "unserved-webhook-description",
+        Language.PYTHON,
+        _ROUTER + "@router.post('callEnded')\ndef called(): ...\n",
     ),
     EvaluationCase(
         "decorator-security",
         Language.PYTHON,
-        _ROUTER + "@router.get('/items', dependencies=[Security(require_user)])\ndef items(): ...\n",
+        _ROUTER + "@router.post('/items', dependencies=[Security(require_user)])\ndef items(): ...\n",
     ),
     EvaluationCase(
         "fastapi-module-attribute",
         Language.PYTHON,
         "import fastapi\nrouter = fastapi.APIRouter()\n"
-        "@router.get('/items', dependencies=[fastapi.Security(require_user)])\ndef items(): ...\n",
+        "@router.post('/items', dependencies=[fastapi.Security(require_user)])\ndef items(): ...\n",
     ),
     EvaluationCase(
         "renamed-security-import",
         Language.PYTHON,
         "from fastapi import APIRouter, Security as Guard\nrouter = APIRouter()\n"
-        "@router.get('/items', dependencies=[Guard(require_user)])\ndef items(): ...\n",
+        "@router.post('/items', dependencies=[Guard(require_user)])\ndef items(): ...\n",
     ),
     EvaluationCase(
         "parameter-security",
         Language.PYTHON,
-        _ANNOTATED + "@router.get('/items')\ndef items(scope: Annotated[Scope, Security(require_user)]): ...\n",
+        _ANNOTATED + "@router.post('/items')\ndef items(scope: Annotated[Scope, Security(require_user)]): ...\n",
     ),
     EvaluationCase(
         "parameter-default-security",
         Language.PYTHON,
-        _ROUTER + "@router.get('/items')\ndef items(scope: Scope = Security(require_user)): ...\n",
+        _ROUTER + "@router.post('/items')\ndef items(scope: Scope = Security(require_user)): ...\n",
     ),
     EvaluationCase(
         "local-annotated-alias",
         Language.PYTHON,
         _ANNOTATED
         + "CurrentScope = Annotated[Scope, Security(require_user)]\n"
-        + "@router.get('/items')\ndef items(scope: CurrentScope): ...\n",
+        + "@router.post('/items')\ndef items(scope: CurrentScope): ...\n",
     ),
     EvaluationCase(
         "postponed-annotations",
         Language.PYTHON,
         "from __future__ import annotations\n"
         + _ANNOTATED
-        + "@router.get('/items')\ndef items(scope: Annotated[Scope, Security(require_user)]): ...\n",
+        + "@router.post('/items')\ndef items(scope: Annotated[Scope, Security(require_user)]): ...\n",
     ),
     EvaluationCase(
         "alias-of-security-list-in-build",
@@ -204,14 +264,14 @@ _CASES = (
         Language.PYTHON,
         _ROUTER
         + "guards = [Security(require_admin)]\n"
-        + "@router.get('/items', dependencies=[*guards, Depends(load_item)])\ndef items(): ...\n",
+        + "@router.post('/items', dependencies=[*guards, Depends(load_item)])\ndef items(): ...\n",
     ),
     EvaluationCase(
         "concatenated-alias",
         Language.PYTHON,
         _ROUTER
         + "guards = [Security(require_admin)]\n"
-        + "@router.get('/items', dependencies=[Depends(load_item)] + guards)\ndef items(): ...\n",
+        + "@router.post('/items', dependencies=[Depends(load_item)] + guards)\ndef items(): ...\n",
     ),
     EvaluationCase(
         "router-security",
@@ -230,14 +290,14 @@ _CASES = (
     EvaluationCase(
         "explicit-public-marker",
         Language.PYTHON,
-        _ROUTER + "@router.get('/health', dependencies=[Security(public_route)])\ndef health(): ...\n",
+        _ROUTER + "@router.post('/health', dependencies=[Security(public_route)])\ndef health(): ...\n",
     ),
     EvaluationCase(
         "depends-on-security-function",
         Language.PYTHON,
         _ANNOTATED
         + "def require_user(scope: Annotated[Scope, Security(read_scope)]) -> User: ...\n"
-        + "@router.get('/items', dependencies=[Depends(require_user)])\ndef items(): ...\n",
+        + "@router.post('/items', dependencies=[Depends(require_user)])\ndef items(): ...\n",
     ),
     EvaluationCase(
         "depends-on-scheme-parameter",
@@ -245,7 +305,7 @@ _CASES = (
         "from fastapi.security import HTTPBearer\n"
         + _ROUTER
         + "bearer = HTTPBearer()\ndef require_user(credentials: Credentials = Depends(bearer)) -> User: ...\n"
-        + "@router.get('/items')\ndef items(user: User = Depends(require_user)): ...\n",
+        + "@router.post('/items')\ndef items(user: User = Depends(require_user)): ...\n",
     ),
     EvaluationCase(
         "depends-through-one-more-dependency",
@@ -254,27 +314,27 @@ _CASES = (
         + "def require_user(scope: Scope = Security(read_scope)) -> User: ...\n"
         + "def require_admin(user: User = Depends(require_user)) -> User: ...\n"
         + "CurrentAdmin = Annotated[User, Depends(require_admin)]\n"
-        + "@router.get('/items')\ndef items(admin: CurrentAdmin): ...\n",
+        + "@router.post('/items')\ndef items(admin: CurrentAdmin): ...\n",
     ),
     EvaluationCase(
         "router-depends-on-security-function",
         Language.PYTHON,
         "from fastapi import APIRouter, Depends, Security\n"
         "def require_user(scope: Scope = Security(read_scope)) -> User: ...\n"
-        "router = APIRouter(dependencies=[Depends(require_user)])\n@router.get('/items')\ndef items(): ...\n",
+        "router = APIRouter(dependencies=[Depends(require_user)])\n@router.post('/items')\ndef items(): ...\n",
     ),
     EvaluationCase("plain-function", Language.PYTHON, "def items(): ...\n"),
     EvaluationCase(
         "non-fastapi-decorator",
         Language.PYTHON,
-        "from flask import Flask\napp = Flask(__name__)\n@app.get('/items')\ndef items(): ...\n",
+        "from flask import Flask\napp = Flask(__name__)\n@app.post('/items')\ndef items(): ...\n",
     ),
     EvaluationCase(
         "unpacked-decorator-options",
         Language.PYTHON,
-        _ROUTER + "@router.get('/items', **route_options)\ndef items(): ...\n",
+        _ROUTER + "@router.post('/items', **route_options)\ndef items(): ...\n",
     ),
-    EvaluationCase("malformed-input", Language.PYTHON, "@router.get('/items'\ndef items(:\n"),
+    EvaluationCase("malformed-input", Language.PYTHON, "@router.post('/items'\ndef items(:\n"),
 )
 
 
@@ -316,8 +376,8 @@ def test_multi_method_route_reports_once() -> None:
 def test_each_route_decorator_is_judged_on_its_own() -> None:
     source = (
         _ROUTER
-        + "@router.get('/items', dependencies=[Security(require_user)])\n"
-        + "@router.get('/legacy-items')\ndef items(): ...\n"
+        + "@router.post('/items', dependencies=[Security(require_user)])\n"
+        + "@router.post('/legacy-items')\ndef items(): ...\n"
     )
 
     [finding] = _check(source)
@@ -340,7 +400,8 @@ def test_imported_security_alias_is_resolved_from_source(tmp_path: Path) -> None
         "CurrentScope = Annotated[Scope, Security(require_user)]\n",
     )
     source = (
-        _ROUTER + "from .dependencies import CurrentScope\n@router.get('/items')\ndef items(scope: CurrentScope): ...\n"
+        _ROUTER
+        + "from .dependencies import CurrentScope\n@router.post('/items')\ndef items(scope: CurrentScope): ...\n"
     )
 
     assert _check(source, str(package / "routes.py")) == []
@@ -353,15 +414,15 @@ def test_imported_depends_alias_is_not_security(tmp_path: Path) -> None:
         "CurrentUser = Annotated[User, Depends(require_user)]\n",
     )
     source = (
-        _ROUTER + "from .dependencies import CurrentUser\n@router.get('/items')\ndef items(user: CurrentUser): ...\n"
+        _ROUTER + "from .dependencies import CurrentUser\n@router.post('/items')\ndef items(user: CurrentUser): ...\n"
     )
 
     assert len(_check(source, str(package / "routes.py"))) == 1
 
 
-@pytest.mark.parametrize("path", ["tests/test_routes.py", "generated/routes.py"])
+@pytest.mark.parametrize("path", ["tests/test_routes.py", "generated/routes.py", "app/mock_routes.py"])
 def test_tests_and_generated_code_are_excluded(path: str) -> None:
-    assert _check(_ROUTER + "@router.get('/items')\ndef items(): ...\n", path) == []
+    assert _check(_ROUTER + "@router.post('/items')\ndef items(): ...\n", path) == []
 
 
 @pytest.mark.parametrize(
@@ -377,7 +438,7 @@ def test_tests_and_generated_code_are_excluded(path: str) -> None:
         ("app = FastAPI()\napp.include_router(router, dependencies=[Depends(require_user)])\n", 1),
         (
             "app = FastAPI()\napp.include_router(router, dependencies=[Security(require_user)])\nother = FastAPI()\nother.include_router(router)\n",
-            1,
+            0,
         ),
         ("app = FastAPI(**options)\napp.include_router(router)\n", 0),
         ("app = FastAPI()\napp.include_router(router, **options)\n", 0),
@@ -386,7 +447,7 @@ def test_tests_and_generated_code_are_excluded(path: str) -> None:
 )
 def test_effective_router_mount_dependencies(mounts: str, expected: int) -> None:
     source = "from fastapi import FastAPI\n" + _ROUTER
-    source += "@router.get('/items')\ndef items(): ...\n" + mounts
+    source += "@router.post('/items')\ndef items(): ...\n" + mounts
 
     assert len(_check(source)) == expected
 
@@ -399,7 +460,7 @@ def test_imported_router_inherits_application_dependencies(tmp_path: Path, *, gu
         '[project]\nname = "fixture"\nversion = "0"\nrequires-python = ">=3.14"\n', encoding="utf-8"
     )
     route = package / "routes.py"
-    route.write_text(_ROUTER + "@router.get('/items')\ndef items(): ...\n", encoding="utf-8")
+    route.write_text(_ROUTER + "@router.post('/items')\ndef items(): ...\n", encoding="utf-8")
     (package / "exports.py").write_text("from .routes import router\n", encoding="utf-8")
     imported = "exports" if reexport else "routes"
     dependencies = "dependencies=[Security(require_user)]" if guarded else ""
@@ -423,7 +484,7 @@ def test_imported_router_inherits_application_dependencies(tmp_path: Path, *, gu
 )
 def test_rebound_or_mutated_security_is_not_borrowed(setup: str) -> None:
     dependency = "guards" if "guards" in setup else "[Security(require_user)]"
-    source = _ROUTER + setup + f"@router.get('/items', dependencies={dependency})\ndef items(): ...\n"
+    source = _ROUTER + setup + f"@router.post('/items', dependencies={dependency})\ndef items(): ...\n"
 
     assert len(_check(source)) == 1
 
@@ -431,7 +492,7 @@ def test_rebound_or_mutated_security_is_not_borrowed(setup: str) -> None:
 @pytest.mark.parametrize("mutation", ["alias = guards; alias.clear()", "unknown(guards)", "unknown([guards])"])
 def test_dependency_aliases_do_not_hide_mutation_or_escape(mutation: str) -> None:
     source = _ROUTER + "guards = [Security(require_user)]\n" + mutation + "\n"
-    source += "@router.get('/items', dependencies=guards)\ndef items(): ...\n"
+    source += "@router.post('/items', dependencies=guards)\ndef items(): ...\n"
 
     assert len(_check(source)) == 1
 
@@ -439,15 +500,89 @@ def test_dependency_aliases_do_not_hide_mutation_or_escape(mutation: str) -> Non
 def test_unrelated_local_mutation_does_not_poison_a_global_declaration() -> None:
     source = _ROUTER + "guards = [Security(require_user)]\n"
     source += "def clear_local(guards):\n    guards.clear()\n"
-    source += "@router.get('/items', dependencies=guards)\ndef items(): ...\n"
+    source += "@router.post('/items', dependencies=guards)\ndef items(): ...\n"
 
     assert _check(source) == []
+
+
+_APP = "from fastapi import FastAPI, Request\nfrom fastapi.responses import JSONResponse\n" + _ROUTER
+
+
+@pytest.mark.parametrize(
+    ("gate", "expected"),
+    [
+        (
+            (
+                "@app.middleware('http')\nasync def auth(request: Request, call_next):\n"
+                "    if not valid(request):\n        return JSONResponse({}, status_code=401)\n"
+                "    return await call_next(request)\n"
+            ),
+            0,
+        ),
+        (
+            "@app.middleware('http')\nasync def timing(request: Request, call_next):\n    return await call_next(request)\n",
+            1,
+        ),
+        (
+            (
+                "from starlette.middleware.base import BaseHTTPMiddleware\n"
+                "class KeyMiddleware(BaseHTTPMiddleware):\n    async def dispatch(self, request, call_next):\n"
+                "        if not valid(request):\n            return JSONResponse({}, 403)\n"
+                "        return await call_next(request)\n"
+                "app.add_middleware(KeyMiddleware)\n"
+            ),
+            0,
+        ),
+        ("from fastapi.middleware.gzip import GZipMiddleware\napp.add_middleware(GZipMiddleware)\n", 1),
+        ("import uvicorn\nuvicorn.run(app, host='127.0.0.1')\n", 0),
+        ("import uvicorn\nuvicorn.run(app, host='0.0.0.0')\n", 1),
+    ],
+)
+def test_application_gates_cover_included_routes(gate: str, expected: int) -> None:
+    source = _APP + "@router.post('/items')\ndef create(): ...\napp = FastAPI()\napp.include_router(router)\n" + gate
+
+    assert len(_check(source)) == expected
+
+
+@pytest.mark.parametrize(
+    ("mount", "expected"),
+    [
+        ("app.include_router(ItemRouter().build(), dependencies=[Security(require_user)])\n", 0),
+        ("app.include_router(ItemRouter().build())\n", 1),
+        ("app.include_router(make_router(), dependencies=[Security(require_user)])\n", 0),
+        ("def register(app: FastAPI) -> None:\n    app.include_router(ItemRouter().build())\n", 1),
+    ],
+)
+def test_routers_returned_by_factories_inherit_their_mount(mount: str, expected: int) -> None:
+    source = (
+        "from fastapi import FastAPI\n"
+        + _CLASS_ROUTER
+        + "        @router.post('/items')\n        def create(): ...\n        return router\n"
+        + "def make_router() -> APIRouter:\n    return ItemRouter().build()\n"
+        + "app = FastAPI()\n"
+        + mount
+    )
+
+    assert len(_check(source)) == expected
+
+
+@pytest.mark.parametrize(("check", "expected"), [("raise HTTPException(401)", 0), ("return None", 1)])
+def test_depends_on_an_annotated_callable_instance(check: str, expected: int) -> None:
+    source = (
+        "from fastapi import APIRouter, Depends, HTTPException\n"
+        f"class TokenAuth:\n    def __call__(self, request: Request) -> None:\n        {check}\n"
+        "class ItemRouter:\n    def __init__(self, auth: TokenAuth) -> None:\n        self.auth: TokenAuth = auth\n"
+        "    def build(self) -> APIRouter:\n        router = APIRouter(dependencies=[Depends(self.auth)])\n"
+        "        @router.post('/items')\n        def create(): ...\n        return router\n"
+    )
+
+    assert len(_check(source)) == expected
 
 
 def test_asgi_mount_does_not_inherit_parent_application_dependencies() -> None:
     source = (
         "from fastapi import FastAPI, Security\n"
-        "child = FastAPI()\n@child.get('/items')\ndef items(): ...\n"
+        "child = FastAPI()\n@child.post('/items')\ndef items(): ...\n"
         "parent = FastAPI(dependencies=[Security(require_user)])\nparent.mount('/sub', child)\n"
     )
 
@@ -457,7 +592,7 @@ def test_asgi_mount_does_not_inherit_parent_application_dependencies() -> None:
 def test_shared_mount_paths_are_resolved_without_repeating_each_path() -> None:
     fragments = [
         "from fastapi import APIRouter, Security\nrouter = APIRouter()\n",
-        "@router.get('/items')\ndef items(): ...\n",
+        "@router.post('/items')\ndef items(): ...\n",
     ]
     children = ["router"]
     for level in range(6):
@@ -473,7 +608,7 @@ def test_shared_mount_paths_are_resolved_without_repeating_each_path() -> None:
 
 def test_chained_dependency_bindings_do_not_hide_mutation() -> None:
     source = _ROUTER + "guards = alias = [Security(require_user)]\nalias.clear()\n"
-    source += "@router.get('/items', dependencies=guards)\ndef items(): ...\n"
+    source += "@router.post('/items', dependencies=guards)\ndef items(): ...\n"
 
     assert len(FastapiRouteDeclaresSecurity().check(Path("app/routes.py"), source)) == 1
 
@@ -481,7 +616,7 @@ def test_chained_dependency_bindings_do_not_hide_mutation() -> None:
 @pytest.mark.parametrize("guarded", [True, False], ids=["guarded-production", "unguarded-production"])
 def test_test_application_mount_does_not_change_production_access(tmp_path: Path, *, guarded: bool) -> None:
     (tmp_path / "pyproject.toml").write_text('[project]\nname="access-fixture"\nversion="0.0.0"\n')
-    (tmp_path / "routes.py").write_text(_ROUTER + "@router.get('/items')\ndef items(): ...\n")
+    (tmp_path / "routes.py").write_text(_ROUTER + "@router.post('/items')\ndef items(): ...\n")
     dependency = "dependencies=[Security(require_user)]"
     imports = "from fastapi import FastAPI, Security\nfrom routes import router\n"
     (tmp_path / "app.py").write_text(
@@ -514,14 +649,14 @@ def test_test_application_mount_does_not_change_production_access(tmp_path: Path
 def test_dependency_markers_follow_their_lexical_imports(imports: str, parameter: str, expected: int) -> None:
     source = _ANNOTATED + "CurrentUser = Annotated[User, Security(require_user)]\n"
     source += f"def build():\n    {imports}\n    router = APIRouter()\n"
-    source += f"    @router.get('/items')\n    def items({parameter}): ...\n    return router\n"
+    source += f"    @router.post('/items')\n    def items({parameter}): ...\n    return router\n"
 
     assert len(_check(source)) == expected
 
 
 def test_annotation_alias_reuse_is_not_dependency_list_mutation() -> None:
     source = _ANNOTATED + "CurrentUser = Annotated[User, Security(require_user)]\n"
-    source += "Users = list[CurrentUser]\n@router.get('/items')\ndef items(user: CurrentUser): ...\n"
+    source += "Users = list[CurrentUser]\n@router.post('/items')\ndef items(user: CurrentUser): ...\n"
 
     assert _check(source) == []
 
@@ -539,10 +674,29 @@ def test_imported_dependency_aliases_follow_the_dependency_function(tmp_path: Pa
     )
     (tmp_path / "routes.py").write_text(
         _ROUTER + "from deps import RequireAdmin, require_key\n"
-        "@router.get('/items')\ndef items(admin: RequireAdmin): ...\n"
-        "@router.get('/other', dependencies=[Depends(require_key)])\ndef other(): ...\n"
+        "@router.post('/items')\ndef items(admin: RequireAdmin): ...\n"
+        "@router.post('/other', dependencies=[Depends(require_key)])\ndef other(): ...\n"
+        "from fastapi import FastAPI\napp = FastAPI()\napp.include_router(router)\n"
     )
 
     findings = analyze([FastapiRouteDeclaresSecurity.id], [tmp_path])
 
     assert len(findings) == (0 if guarded else 2)
+
+
+@pytest.mark.parametrize(
+    ("mount", "expected"),
+    [
+        ("", 0),
+        ("def register(app: FastAPI) -> None:\n    app.include_router(ItemRouter().build())\n", 1),
+    ],
+    ids=["never-included", "included-on-parameter-app"],
+)
+def test_project_router_that_nothing_includes_is_not_served(tmp_path: Path, mount: str, expected: int) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname="access-fixture"\nversion="0.0.0"\n')
+    (tmp_path / "items.py").write_text(
+        _CLASS_ROUTER + "        @router.post('/items')\n        def create(): ...\n        return router\n"
+    )
+    (tmp_path / "app.py").write_text("from fastapi import FastAPI\nfrom items import ItemRouter\n" + mount)
+
+    assert len(analyze([FastapiRouteDeclaresSecurity.id], [tmp_path])) == expected

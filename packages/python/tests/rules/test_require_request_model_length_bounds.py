@@ -12,7 +12,8 @@ from sarj_python_lint.rules.require_request_model_length_bounds import RequireRe
 
 _PATH = Path("app/reports.py")
 _HEADER = (
-    "from typing import Annotated, Optional\n"
+    "from enum import StrEnum\n"
+    "from typing import Annotated, Literal, Optional\n"
     "import annotated_types\n"
     "import pydantic\n"
     "from fastapi import APIRouter, Body, Depends, Header\n"
@@ -27,31 +28,30 @@ def _check(model: str, route: str = _ROUTE) -> list[str]:
 
 
 @pytest.mark.parametrize(
-    ("field", "missing"),
+    "field",
     [
-        pytest.param("name: str", "min_length or max_length", id="bare-string"),
-        pytest.param("tags: list[str]", "min_length or max_length", id="bare-list"),
-        pytest.param("name: str = Field(min_length=1)", "max_length", id="min-only"),
-        pytest.param("name: Optional[str] = Field(None, max_length=9)", "min_length", id="optional-max-only"),
-        pytest.param("name: str = ''", "max_length", id="empty-default-needs-max"),
-        pytest.param("ids: set[int] = Field(default_factory=set)", "max_length", id="empty-factory-needs-max"),
-        pytest.param(
-            "name: Annotated[str, StringConstraints(min_length=1)] | None = None", "max_length", id="annotated-union"
-        ),
-        pytest.param("name: 'str | None' = None", "min_length or max_length", id="string-annotation"),
-        pytest.param("name: constr(min_length=1)", "max_length", id="constr-min-only"),
-        pytest.param("tags: pydantic.conlist(str, max_length=5)", "min_length", id="conlist-max-only"),
-        pytest.param("ids: Sequence[int]", "min_length or max_length", id="sequence"),
-        pytest.param("ids: frozenset[int]", "min_length or max_length", id="frozenset"),
-        pytest.param("name: str = Field(pattern=r'^[^\\x00]*$')", "min_length or max_length", id="unbounded-pattern"),
-        pytest.param("name: str = Field(pattern=NO_NUL)", "min_length or max_length", id="pattern-by-name"),
+        pytest.param("name: str", id="bare-string"),
+        pytest.param("tags: list[str]", id="bare-list"),
+        pytest.param("name: str = Field(min_length=1)", id="min-only"),
+        pytest.param("name: str = ''", id="empty-default"),
+        pytest.param("ids: set[int] = Field(default_factory=set)", id="empty-factory"),
+        pytest.param("name: Annotated[str, StringConstraints(min_length=1)] | None = None", id="annotated-union"),
+        pytest.param("name: 'str | None' = None", id="string-annotation"),
+        pytest.param("name: constr(min_length=1)", id="constr-min-only"),
+        pytest.param("ids: Annotated[list[int], annotated_types.Len(1)]", id="len-min-only"),
+        pytest.param("ids: Sequence[int]", id="sequence"),
+        pytest.param("ids: frozenset[int]", id="frozenset"),
+        pytest.param("ids: list[UUID]", id="identifier-list"),
+        pytest.param("names: list[Language]", id="unresolved-element"),
+        pytest.param("name: str = Field(pattern=r'^[^\\x00]*$')", id="unbounded-pattern"),
+        pytest.param("name: str = Field(pattern=NO_NUL)", id="pattern-by-name"),
     ],
 )
-def test_reports_unbounded_fields(field: str, missing: str) -> None:
+def test_reports_fields_without_upper_bound(field: str) -> None:
     messages = _check(f"class Payload(BaseModel):\n    {field}\n")
 
     assert len(messages) == 1
-    assert f"without {missing}." in messages[0]
+    assert "without max_length," in messages[0]
 
 
 @pytest.mark.parametrize(
@@ -82,18 +82,19 @@ def test_follows_nested_and_base_models() -> None:
         "class Item(Base):\n"
         "    label: str\n"
         "class Payload(Base):\n"
-        "    items: list[Item] = Field(min_length=1, max_length=10)\n"
+        "    items: list[Item] = Field(max_length=10)\n"
     )
     diagnostics = RequireRequestModelLengthBounds().check(_PATH, _HEADER + model + _ROUTE)
 
-    assert sorted(issue.line for issue in diagnostics) == [8, 10]
+    assert sorted(issue.line for issue in diagnostics) == [9, 11]
     assert all(issue.severity is Severity.WARNING and not issue.fixes for issue in diagnostics)
 
 
 @pytest.mark.parametrize(
     "model",
     [
-        pytest.param("class Payload(BaseModel):\n    name: str = Field(min_length=1, max_length=9)\n", id="field"),
+        pytest.param("class Payload(BaseModel):\n    name: str = Field(max_length=9)\n", id="field"),
+        pytest.param("class Payload(BaseModel):\n    name: Optional[str] = Field(None, max_length=9)\n", id="max-only"),
         pytest.param(
             "class Payload(BaseModel):\n    name: Annotated[str, StringConstraints(min_length=1, max_length=9)]\n",
             id="string-constraints",
@@ -106,34 +107,42 @@ def test_follows_nested_and_base_models() -> None:
             "    ids: Annotated[list[int], annotated_types.MinLen(1), annotated_types.MaxLen(5)]\n",
             id="min-max-len",
         ),
+        pytest.param("class Payload(BaseModel):\n    tags: pydantic.conlist(str, max_length=5)\n", id="conlist"),
+        pytest.param(
+            "class Payload(BaseModel):\n    kinds: frozenset[Literal['a', 'b']] = frozenset()\n", id="literal-elements"
+        ),
+        pytest.param(
+            "class Color(StrEnum):\n"
+            "    RED = 'red'\n"
+            "    BLUE = 'blue'\n"
+            "class Payload(BaseModel):\n"
+            "    colors: list[Color] | None = None\n",
+            id="enum-elements",
+        ),
         pytest.param("class Payload(BaseModel):\n    name: str = Field('', max_length=9)\n", id="empty-default"),
         pytest.param(
-            "class Payload(BaseModel):\n"
-            "    model_config = pydantic.ConfigDict(str_min_length=1, str_max_length=99)\n"
-            "    name: str\n",
+            "class Payload(BaseModel):\n    model_config = pydantic.ConfigDict(str_max_length=99)\n    name: str\n",
             id="model-config",
         ),
         pytest.param(
             "class Payload(BaseModel):\n"
-            "    model_config: ClassVar[ConfigDict] = ConfigDict(str_min_length=1, str_max_length=99)\n"
+            "    model_config: ClassVar[ConfigDict] = ConfigDict(str_max_length=99)\n"
             "    name: str\n",
             id="annotated-model-config",
         ),
         pytest.param(
-            "class Payload(BaseModel):\n"
-            "    model_config = {'str_min_length': 1, 'str_max_length': 99}\n"
-            "    name: str\n",
+            "class Payload(BaseModel):\n    model_config = {'str_max_length': 99}\n    name: str\n",
             id="dict-model-config",
         ),
         pytest.param(
             "class Base(BaseModel):\n"
-            "    model_config = ConfigDict(str_min_length=1, str_max_length=99)\n"
+            "    model_config = ConfigDict(str_max_length=99)\n"
             "class Payload(Base):\n"
             "    name: str\n",
             id="inherited-model-config",
         ),
         pytest.param(
-            "class Payload(BaseModel, str_min_length=1, str_max_length=99):\n    name: str\n",
+            "class Payload(BaseModel, str_max_length=99):\n    name: str\n",
             id="class-keyword-config",
         ),
         pytest.param(
@@ -143,7 +152,7 @@ def test_follows_nested_and_base_models() -> None:
         pytest.param(
             "class Payload(BaseModel):\n    currency: str = Field(pattern=r'^[A-Z]{3}$')\n", id="pattern-bounded"
         ),
-        pytest.param("class Payload(BaseModel):\n    name: constr(min_length=1, max_length=9)\n", id="constr-bounded"),
+        pytest.param("class Payload(BaseModel):\n    name: constr(max_length=9)\n", id="constr-bounded"),
         pytest.param(
             "class Payload(BaseModel):\n    count: int\n    flag: bool\n    data: dict[str, int]\n", id="unsized-types"
         ),
@@ -170,6 +179,20 @@ def test_bounded_or_out_of_scope_fields(model: str) -> None:
 )
 def test_non_request_models(route: str) -> None:
     assert not _check("class Payload(BaseModel):\n    name: str\n", route)
+
+
+@pytest.mark.parametrize(
+    ("base", "expected"), [pytest.param("enum.StrEnum", 0, id="enum"), pytest.param("object", 1, id="plain-class")]
+)
+def test_resolves_imported_element_classes(tmp_path: Path, base: str, expected: int) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "example"\n', encoding="utf-8")
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app/kinds.py").write_text(f"import enum\nclass Color({base}):\n    RED = 'red'\n", encoding="utf-8")
+    route = tmp_path / "app/reports.py"
+    model = "from app.kinds import Color\nclass Payload(BaseModel):\n    colors: frozenset[Color]\n"
+    route.write_text(_HEADER + model + _ROUTE, encoding="utf-8")
+
+    assert len(analyze([RequireRequestModelLengthBounds.id], [route, tmp_path / "app/kinds.py"])) == expected
 
 
 @pytest.mark.parametrize(("path", "prefix"), [("tests/test_reports.py", ""), ("app/reports.py", "# @generated\n")])

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "b6e23a3860753282bee73799e09ec58ab5abd1d4be7e662ded5a66be8cc1f111",
-  "cliSha256": "90bc43ba514d9587ad54f332b888beadb34e433c014492aaa8c5c4fb072a1d30",
+  "catalogSha256": "88fc4a1d8cdac85cf9b80ce220638ec9b33b178497cbf1f3956221a2245760cf",
+  "cliSha256": "74221eca7f61f76ade73b53b6511a5351e53ede20cbcc0a6139d28f42e2ff983",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -16851,7 +16851,7 @@
           "files": [
             {
               "path": "app/routes.py",
-              "source": "from fastapi import APIRouter, Security\n\nrouter = APIRouter()\n\n\n@router.get(\n    \"/items\", dependencies=[Security(require_permission(Permission.ITEMS_READ))]\n)\ndef items() -> Items: ...\n"
+              "source": "from fastapi import APIRouter, Security\n\nrouter = APIRouter()\n\n\n@router.post(\n    \"/items\", dependencies=[Security(require_permission(Permission.ITEMS_WRITE))]\n)\ndef create() -> Item: ...\n"
             }
           ],
           "fixedFiles": [],
@@ -16866,7 +16866,7 @@
           "files": [
             {
               "path": "app/routes.py",
-              "source": "from fastapi import APIRouter, Depends\n\nrouter = APIRouter()\n\n\n@router.get(\"/items\", dependencies=[Depends(require_user)])\ndef items() -> Items: ...\n"
+              "source": "from fastapi import Depends, FastAPI\n\napp = FastAPI()\n\n\n@app.post(\"/items\", dependencies=[Depends(require_user)])\ndef create() -> Item: ...\n"
             }
           ],
           "fixedFiles": [],
@@ -16881,7 +16881,7 @@
           "files": [
             {
               "path": "app/routes.py",
-              "source": "from fastapi import APIRouter, FastAPI, Security\n\nrouter = APIRouter()\n\n\n@router.get(\"/items\")\ndef items(): ...\n\n\napp = FastAPI(dependencies=[Security(require_user)])\napp.include_router(router)\n"
+              "source": "from fastapi import APIRouter, FastAPI, Security\n\nrouter = APIRouter()\n\n\n@router.post(\"/items\")\ndef create(): ...\n\n\napp = FastAPI(dependencies=[Security(require_user)])\napp.include_router(router)\n"
             }
           ],
           "fixedFiles": [],
@@ -16896,7 +16896,7 @@
           "files": [
             {
               "path": "app/routes.py",
-              "source": "from fastapi import APIRouter, FastAPI\n\nrouter = APIRouter()\n\n\n@router.get(\"/items\")\ndef items(): ...\n\n\napp = FastAPI()\napp.include_router(router)\n"
+              "source": "from fastapi import APIRouter, FastAPI\n\nrouter = APIRouter()\n\n\n@router.post(\"/items\")\ndef create(): ...\n\n\napp = FastAPI()\napp.include_router(router)\n"
             }
           ],
           "fixedFiles": [],
@@ -33240,7 +33240,7 @@
           "files": [
             {
               "path": "app/reports.py",
-              "source": "from fastapi import APIRouter\nfrom pydantic import BaseModel, Field\n\nrouter = APIRouter()\n\n\nclass RenameReport(BaseModel):\n    name: str = Field(min_length=1, max_length=200)\n\n\n@router.post(\"/reports/{report_id}/name\")\ndef rename(report_id: str, body: RenameReport) -> None: ...\n"
+              "source": "from fastapi import APIRouter\nfrom pydantic import BaseModel, Field\n\nrouter = APIRouter()\n\n\nclass RenameReport(BaseModel):\n    name: str = Field(max_length=200)\n\n\n@router.post(\"/reports/{report_id}/name\")\ndef rename(report_id: str, body: RenameReport) -> None: ...\n"
             }
           ],
           "fixedFiles": [],

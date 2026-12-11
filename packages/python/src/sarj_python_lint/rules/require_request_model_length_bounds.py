@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
@@ -8,13 +9,15 @@ from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     ExampleOutcome,
-    Rule,
+    ProjectRule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
     Severity,
 )
 from sarj_python_lint.rules._ast_names import terminal_name as _tail
+from sarj_python_lint.rules._declared_contracts import DeclaredContracts
+from sarj_python_lint.rules._enum_declarations import stdlib_enum_base
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -40,13 +43,11 @@ _CONSTRAINED: Final = {"constr": "string", "conlist": "list", "conset": "set", "
 _PATTERN: Final = frozenset({"pattern", "regex"})
 _ESCAPE: Final = re.compile(r"\\.")
 _UNBOUNDED: Final = re.compile(r"[*+]|\{\d*,\}")
-_EMPTY_FACTORIES: Final = frozenset({"list", "set", "frozenset", "tuple", "str"})
-_MIN: Final = frozenset({"min_length", "min_items"})
 _MAX: Final = frozenset({"max_length", "max_items"})
 _WRAPPERS: Final = frozenset({"Optional", "Annotated", "Union", "list", "List", "Sequence", "set", "Set", "tuple"})
 _MESSAGE = (
-    "Request field `{field}` is a {kind} without {missing}. Without both bounds an empty value and an arbitrarily "
-    "large one pass validation; declare them with `Field`, `StringConstraints` or `annotated_types.Len`."
+    "Request field `{field}` is a {kind} without max_length, so a value of any size passes validation; declare "
+    "max_length with `Field`, `StringConstraints` or `annotated_types.Len`."
 )
 _BAD = (
     "from fastapi import APIRouter\n"
@@ -62,28 +63,27 @@ _GOOD = (
     "from pydantic import BaseModel, Field\n"
     "router = APIRouter()\n"
     "class RenameReport(BaseModel):\n"
-    "    name: str = Field(min_length=1, max_length=200)\n"
+    "    name: str = Field(max_length=200)\n"
     "@router.post('/reports/{report_id}/name')\n"
     "def rename(report_id: str, body: RenameReport) -> None: ...\n"
 )
 
 
 @final
-class RequireRequestModelLengthBounds(Rule):
+class RequireRequestModelLengthBounds(ProjectRule):
     id = "require-request-model-length-bounds"
     code = "SARJ642"
     documentation = RuleDocumentation(
         default_level=Severity.WARNING,
-        summary="String and list fields of FastAPI request models declare min_length and max_length.",
+        summary="String and list fields of FastAPI request models declare max_length.",
         rationale=(
-            "A request model field typed `str` or `list[...]` accepts `''`, whitespace-only text and `[]` as well as "
-            "values of any size. Handlers then re-check emptiness by hand or store and process unbounded input. "
-            "Declaring both bounds on the model rejects these at the boundary with a uniform 422."
+            "A request model field typed `str` or `list[...]` without an upper bound accepts a value of any size, "
+            "which handlers then store, render or forward to costly downstream work. Declaring `max_length` on the "
+            "model rejects oversized input at the boundary with a uniform 422."
         ),
         remediation=(
-            "Set `min_length` and `max_length` with `Field(...)`, `Annotated[str, StringConstraints(...)]` or "
-            "`annotated_types.Len(...)`. A field whose default is empty (`''`, `[]` or an empty factory) only needs "
-            "`max_length`."
+            "Set `max_length` with `Field(...)`, `Annotated[str, StringConstraints(...)]` or "
+            "`annotated_types.Len(...)`."
         ),
         category=RuleCategory.SECURITY,
         autofix=AutofixPolicy.NONE,
@@ -96,11 +96,16 @@ class RequireRequestModelLengthBounds(Rule):
             (
                 "Checks fields annotated `str`, `list`, `set`, `frozenset`, `Sequence` or `constr`/`conlist`/"
                 "`conset`, optionally inside Optional or Annotated; underscore-prefixed and ClassVar attributes are "
-                "skipped. Bounds are read from `Field`, `StringConstraints`, `constr`/`conlist`, "
-                "`annotated_types.Len`/`MinLen`/`MaxLen` and `model_config` string bounds (call, dict literal, "
-                "annotated, class keywords, or inherited from a same-file base); a literal `pattern` anchored with `^` "
-                "and `$` and without `*`, `+` or open `{n,}` repetition is taken as bounding both ends. Type aliases are not expanded, so a field typed with a bounded alias is not reported. An "
-                "empty default declares that empty is valid, so only `max_length` is required for it."
+                "skipped, as are collections of a `Literal` or of an `enum` class the project index resolves. Upper "
+                "bounds are read from `Field`, `StringConstraints`, `constr`/`conlist`, `annotated_types.Len`/"
+                "`MaxLen` and `model_config` `str_max_length` (call, dict literal, annotated, class keywords, or "
+                "inherited from a same-file base); a literal `pattern` anchored with `^` and `$` and without `*`, `+` "
+                "or open `{n,}` repetition is taken as a bound. Type aliases are not expanded, so a field typed with "
+                "a bounded alias is not reported. A missing `min_length` is not reported."
+            ),
+            (
+                "Route authentication and service-wide request body limits are not considered: an unbounded field on "
+                "an authenticated or internal route is still reported."
             ),
             "Parameters injected with Depends, Security, Header or Cookie, tests and generated files are excluded.",
         ),
@@ -138,11 +143,12 @@ class RequireRequestModelLengthBounds(Rule):
         if not models:
             return []
         requested = _request_models(context, models)
+        contracts = DeclaredContracts(context)
         findings: list[Diagnostic] = []
         for model in sorted(requested, key=lambda node: node.lineno):
-            bounded = _config_string_bounds(model, models)
+            bounded = _config_string_bounded(model, models)
             for statement in model.body:
-                message = _field_message(statement, bounded)
+                message = _field_message(statement, contracts, string_bounded=bounded)
                 if message is None or context.suppressions.is_suppressed(statement.lineno, self.code):
                     continue
                 findings.append(
@@ -257,77 +263,75 @@ def _named_types(annotation: ast.expr) -> Iterator[str]:
             return
 
 
-def _field_message(statement: ast.stmt, string_bounds: frozenset[str]) -> str | None:
-    if not isinstance(statement, ast.AnnAssign) or not isinstance(statement.target, ast.Name):
+def _field_message(statement: ast.stmt, contracts: DeclaredContracts, *, string_bounded: bool) -> str | None:
+    if (
+        not isinstance(statement, ast.AnnAssign)
+        or not isinstance(statement.target, ast.Name)
+        or statement.target.id.startswith("_")
+        or _tail(_unwrap_classvar(statement.annotation)) == "ClassVar"
+    ):
         return None
-    if statement.target.id.startswith("_") or _tail(_unwrap_classvar(statement.annotation)) == "ClassVar":
-        return None
-    if (kind := _sized_kind(statement.annotation)) is None:
-        return None
-    declared = _declared_bounds(statement.annotation, statement.value)
-    if kind == "string":
-        declared |= string_bounds
-    if _empty_default(statement.value):
-        declared |= {"min_length"}
-    missing = [label for label, names in (("min_length", _MIN), ("max_length", _MAX)) if not declared & names]
-    if not missing:
-        return None
-    return _MESSAGE.format(field=statement.target.id, kind=kind, missing=" or ".join(missing))
+    match _sized(statement.annotation):
+        case _Sized(kind="string") if string_bounded:
+            return None
+        case _Sized(element=element) if _closed(element, contracts) or _has_max(statement.annotation, statement.value):
+            return None
+        case _Sized(kind=kind):
+            return _MESSAGE.format(field=statement.target.id, kind=kind)
+        case None:
+            return None
 
 
 def _unwrap_classvar(annotation: ast.expr) -> ast.expr:
     return annotation.value if isinstance(annotation, ast.Subscript) else annotation
 
 
-def _empty_default(value: ast.expr | None) -> bool:
-    match value:
-        case ast.Constant(value=str() as text):
-            return not text
-        case ast.List(elts=[]) | ast.Tuple(elts=[]) | ast.Set(elts=[]):
-            return True
-        case ast.Call(func=function, args=[], keywords=[]) if _tail(function) in _EMPTY_FACTORIES:
-            return True
-        case ast.Call(func=function, args=arguments, keywords=keywords) if _tail(function) == "Field":
-            defaults = [*arguments[:1], *(item.value for item in keywords if item.arg == "default")]
-            factories = [item.value for item in keywords if item.arg == "default_factory"]
-            return any(_empty_default(item) for item in defaults) or any(_empty_factory(item) for item in factories)
-        case _:
-            return False
+@dataclass(frozen=True, slots=True)
+class _Sized:
+    kind: str
+    element: ast.expr | None
 
 
-def _empty_factory(value: ast.expr) -> bool:
-    match value:
-        case ast.Subscript(value=inner):
-            return _empty_factory(inner)
-        case ast.Lambda(body=body):
-            return _empty_default(body)
-        case _:
-            return _tail(value) in _EMPTY_FACTORIES
-
-
-def _sized_kind(annotation: ast.expr) -> str | None:
+def _sized(annotation: ast.expr) -> _Sized | None:
     match annotation:
         case ast.Constant(value=str() as text):
             try:
-                return _sized_kind(ast.parse(text.strip(), mode="eval").body)
+                return _sized(ast.parse(text.strip(), mode="eval").body)
             except SyntaxError:
                 return None
         case ast.BinOp(op=ast.BitOr()):
             members = [member for member in _union_members(annotation) if not _is_none(member)]
-            return _sized_kind(members[0]) if len(members) == 1 else None
+            return _sized(members[0]) if len(members) == 1 else None
         case ast.Subscript(value=value, slice=inner) if _tail(value) == "Optional":
-            return _sized_kind(inner)
+            return _sized(inner)
         case ast.Subscript(value=value, slice=ast.Tuple(elts=[first, *_])) if _tail(value) == "Annotated":
-            return _sized_kind(first)
-        case ast.Subscript(value=value):
-            name = _tail(value)
-            return _SIZED.get(name) if name != "str" and name is not None else None
+            return _sized(first)
+        case ast.Subscript(value=value, slice=inner) if _tail(value) != "str":
+            return _kind(_SIZED.get(_tail(value) or ""), inner)
         case ast.Name(id=name) | ast.Attribute(attr=name):
-            return _SIZED.get(name)
-        case ast.Call(func=function):
-            return _CONSTRAINED.get(_tail(function) or "")
+            return _kind(_SIZED.get(name), None)
+        case ast.Call(func=function, args=arguments):
+            return _kind(_CONSTRAINED.get(_tail(function) or ""), arguments[0] if arguments else None)
         case _:
             return None
+
+
+def _kind(kind: str | None, element: ast.expr | None) -> _Sized | None:
+    return None if kind is None else _Sized(kind, element)
+
+
+def _closed(element: ast.expr | None, contracts: DeclaredContracts) -> bool:
+    match element:
+        case ast.Subscript(value=value) if _tail(value) == "Literal":
+            return True
+        case ast.Name() | ast.Attribute():
+            declared = contracts.class_type(element)
+            return declared is not None and any(
+                stdlib_enum_base(base, contracts.imports_for(declared.unit)) is not None
+                for base in declared.declaration.bases
+            )
+        case _:
+            return False
 
 
 def _union_members(node: ast.expr) -> Iterator[ast.expr]:
@@ -342,31 +346,24 @@ def _is_none(node: ast.expr) -> bool:
     return isinstance(node, ast.Constant) and node.value is None
 
 
-def _declared_bounds(annotation: ast.expr, default: ast.expr | None) -> frozenset[str]:
-    declared: set[str] = set()
-    for root in (annotation, default):
-        if root is None:
-            continue
-        for call in ast.walk(root):
-            if isinstance(call, ast.Call):
-                declared.update(_call_bounds(call))
-    return frozenset(declared)
+def _has_max(annotation: ast.expr, default: ast.expr | None) -> bool:
+    return any(_call_has_max(node) for root in (annotation, default) if root is not None for node in ast.walk(root))
 
 
-def _call_bounds(call: ast.Call) -> set[str]:
-    declared = {keyword.arg for keyword in call.keywords if keyword.arg in _MIN | _MAX}
-    if any(keyword.arg in _PATTERN and _bounded_pattern(keyword.value) for keyword in call.keywords):
-        declared.update({"min_length", "max_length"})
-    match _tail(call.func), call.args:
-        case "Len", [_, _, *_]:
-            declared.update({"min_length", "max_length"})
-        case "Len" | "MinLen", [_, *_]:
-            declared.add("min_length")
-        case "MaxLen", [_, *_]:
-            declared.add("max_length")
+def _call_has_max(node: ast.AST) -> bool:
+    match node:
+        case ast.Call(keywords=keywords) if any(_keyword_has_max(keyword) for keyword in keywords):
+            return True
+        case ast.Call(func=function, args=[_, _, *_]) if _tail(function) == "Len":
+            return True
+        case ast.Call(func=function, args=[_, *_]) if _tail(function) == "MaxLen":
+            return True
         case _:
-            pass
-    return {bound for bound in declared if bound is not None}
+            return False
+
+
+def _keyword_has_max(keyword: ast.keyword) -> bool:
+    return keyword.arg in _MAX or (keyword.arg in _PATTERN and _bounded_pattern(keyword.value))
 
 
 def _bounded_pattern(value: ast.expr) -> bool:
@@ -376,8 +373,7 @@ def _bounded_pattern(value: ast.expr) -> bool:
     return body.startswith("^") and body.endswith("$") and _UNBOUNDED.search(body) is None
 
 
-def _config_string_bounds(model: ast.ClassDef, models: dict[str, ast.ClassDef]) -> frozenset[str]:
-    declared: set[str] = set()
+def _config_string_bounded(model: ast.ClassDef, models: dict[str, ast.ClassDef]) -> bool:
     pending = [model]
     seen: set[str] = set()
     while pending:
@@ -385,13 +381,10 @@ def _config_string_bounds(model: ast.ClassDef, models: dict[str, ast.ClassDef]) 
         if current.name in seen:
             continue
         seen.add(current.name)
-        names = {keyword.arg for keyword in current.keywords} | _config_keys(current)
-        declared.update(bound for key, bound in _CONFIG_BOUNDS.items() if key in names)
+        if "str_max_length" in {keyword.arg for keyword in current.keywords} | _config_keys(current):
+            return True
         pending.extend(models[base.id] for base in current.bases if isinstance(base, ast.Name) and base.id in models)
-    return frozenset(declared)
-
-
-_CONFIG_BOUNDS: Final = {"str_min_length": "min_length", "str_max_length": "max_length"}
+    return False
 
 
 def _config_keys(model: ast.ClassDef) -> set[str | None]:

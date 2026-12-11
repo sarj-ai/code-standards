@@ -7,18 +7,26 @@ from typing import TYPE_CHECKING
 
 from sarj_python_lint.rules._fastapi import HTTP_METHODS
 from sarj_python_lint.rules._paths import is_test_path
+from sarj_python_lint.rules._project_index import SymbolRef
 from sarj_python_lint.rules._resource_provenance import import_name_for_binding
+from sarj_python_lint.rules._store_writes import own_nodes
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._fastapi import Route
-    from sarj_python_lint.rules._project_index import ProjectIndexSet
+    from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
 
 _MAX_ALIAS_DEPTH = 8
 _MAX_MOUNT_NODES = 4096
 _ROUTER_METHODS = HTTP_METHODS | {"include_router"}
 _DEPENDENCY_HOPS = 2
+_DENIED_STATUSES = frozenset({401, 403})
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
+_MIDDLEWARE_METHODS = frozenset({"__call__", "dispatch"})
+_FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 _SECURITY_SCHEMES = frozenset(
     {
         "APIKeyCookie",
@@ -52,7 +60,7 @@ class FastapiAccessFacts:
                 for unit in project.source_units
                 if unit.tree is not None
                 and not is_test_path(unit.path)
-                and ("fastapi" in unit.source or "include_router" in unit.source)
+                and ("fastapi" in unit.source or "include_router" in unit.source or "uvicorn" in unit.source)
             )
             self.graph = FastapiAccessGraph(contexts, project)
             self.project = project
@@ -61,7 +69,7 @@ class FastapiAccessFacts:
 
 @dataclass(frozen=True)
 class _Mount:
-    parent: tuple[Path, str]
+    parent: tuple[Path, str] | None
     declared: bool
     unpacked: bool
 
@@ -79,6 +87,12 @@ class _Definition:
 
 
 @dataclass(frozen=True)
+class _Function:
+    context: PythonFileContext
+    node: ast.FunctionDef | ast.AsyncFunctionDef
+
+
+@dataclass(frozen=True)
 class _ImportTarget:
     context: PythonFileContext
     name: ast.Name
@@ -93,6 +107,7 @@ class FastapiAccessGraph:
         self.defaults: dict[tuple[Path, str], bool] = {}
         self.mounts: dict[tuple[Path, str], list[_Mount]] = {}
         self.uncertain: set[tuple[Path, str]] = set()
+        self.included: set[tuple[Path, str]] = set()
         self._mutations: dict[Path, frozenset[ast.AST]] = {}
         for context in contexts:
             self.uncertain.update(
@@ -103,6 +118,7 @@ class FastapiAccessGraph:
                     context
                 ).declares(dependency)
         for context in contexts:
+            self._read_gates(context)
             self._read_mounts(context)
 
     def _receiver(
@@ -117,10 +133,37 @@ class FastapiAccessGraph:
             return context.path.resolve(), identity
         if len(seen) >= _MAX_ALIAS_DEPTH:
             return None
+        match expression:
+            case ast.Call(func=function):
+                factory = self.callee(context, function)
+                if factory is None or (key := (factory.context.path, f"returns:{factory.node.lineno}")) in seen:
+                    return None
+                returned = {
+                    self._receiver(factory.context, node.value, seen | {key})
+                    for node in _own_nodes(factory.node)
+                    if isinstance(node, ast.Return) and node.value is not None
+                }
+                return returned.pop() if len(returned) == 1 else None
+            case _:
+                pass
         target = self._import_target(context, expression, expression if at is None else at, annotation=False)
         if target is None or (key := (target.context.path, target.name.id)) in seen:
             return None
         return self._receiver(target.context, target.name, seen | {key}, at=target.at)
+
+    def callee(self, context: PythonFileContext, function: ast.expr) -> _Function | None:
+        found = self.definition(context, function, function, annotation=False)
+        if found is not None and isinstance(found.binding, _FUNCTIONS):
+            return _Function(found.context, found.binding)
+        match function:
+            case ast.Attribute(value=ast.Call(func=owner) | owner, attr=name):
+                found = self.definition(context, owner, owner, annotation=False)
+            case _:
+                return None
+        if found is None or not isinstance(found.binding, ast.ClassDef):
+            return None
+        method = next((item for item in found.binding.body if isinstance(item, _FUNCTIONS) and item.name == name), None)
+        return None if method is None else _Function(found.context, method)
 
     def resolver(self, context: PythonFileContext) -> SecurityResolver:
         return SecurityResolver(context, self, hops=_DEPENDENCY_HOPS)
@@ -166,8 +209,10 @@ class FastapiAccessGraph:
         ):
             return None
         unit = self.project.unit(context.path)
-        symbol = None if unit is None else self.project.resolve(unit, expression)
-        target = None if symbol is None else self.project.source_unit(symbol.module)
+        symbol = None if unit is None else self.project.resolve(unit, expression) or self._submodule(unit, expression)
+        target = (
+            None if symbol is None else self.project.source_unit(symbol.module) or self._nearby_unit(context, symbol)
+        )
         if symbol is None or target is None:
             return None
         target_context = self.contexts.get(target.path)
@@ -180,6 +225,55 @@ class FastapiAccessGraph:
             return None
         return _ImportTarget(target_context, ast.Name(id=symbol.name, ctx=ast.Load()), target.tree.body[0])
 
+    def _nearby_unit(self, context: PythonFileContext, symbol: SymbolRef) -> SourceUnit | None:
+        relative = Path(*symbol.module.split("."))
+        for ancestor in context.path.resolve().parents:
+            for candidate in (ancestor / relative.with_suffix(".py"), ancestor / relative / "__init__.py"):
+                if (
+                    self.project is not None
+                    and candidate.is_file()
+                    and (unit := self.project.unit(candidate)) is not None
+                ):
+                    return unit
+        return None
+
+    def _submodule(self, unit: SourceUnit, expression: ast.expr) -> SymbolRef | None:
+        if self.project is None or not isinstance(expression, ast.Attribute):
+            return None
+        package = self.project.resolve(unit, expression.value)
+        if package is None or self.project.source_unit(module := f"{package.module}.{package.name}") is None:
+            return None
+        return SymbolRef(module, expression.attr)
+
+    def _read_gates(self, context: PythonFileContext) -> None:
+        resolver = self.resolver(context)
+        for call in context.nodes(ast.Call):
+            match call:
+                case ast.Call(func=ast.Attribute(attr="add_middleware", value=receiver), args=[middleware, *_]):
+                    gated = self._middleware_rejects(context, middleware)
+                case ast.Call(func=ast.Attribute(attr="middleware", value=receiver)):
+                    decorated = context.parents.get(call)
+                    gated = isinstance(decorated, _FUNCTIONS) and resolver.rejects(decorated)
+                case ast.Call(args=[receiver, *_]) if (
+                    resolver.import_name(call.func, call, annotation=False) == "uvicorn.run"
+                ):
+                    gated = _loopback(_keyword(call, "host"))
+                case _:
+                    continue
+            key = self._receiver(context, receiver) if gated else None
+            if key is not None:
+                self.defaults[key] = True
+
+    def _middleware_rejects(self, context: PythonFileContext, middleware: ast.expr) -> bool:
+        found = self.definition(context, middleware, middleware, annotation=False)
+        if found is None or not isinstance(found.binding, ast.ClassDef):
+            return False
+        resolver = SecurityResolver(found.context, self, hops=_DEPENDENCY_HOPS)
+        return any(
+            isinstance(item, _FUNCTIONS) and item.name in _MIDDLEWARE_METHODS and resolver.rejects(item)
+            for item in found.binding.body
+        )
+
     def _read_mounts(self, context: PythonFileContext) -> None:
         for call in context.nodes(ast.Call):
             if not isinstance(call.func, ast.Attribute) or call.func.attr != "include_router":
@@ -187,10 +281,12 @@ class FastapiAccessGraph:
             parent = self._receiver(context, call.func.value)
             argument = call.args[0] if call.args else _keyword(call, "router")
             child = None if argument is None else self._receiver(context, argument)
-            if parent is None or child is None:
-                continue
             dependency = _keyword(call, "dependencies")
             declared = dependency is not None and self.resolver(context).declares(dependency)
+            if child is not None:
+                self.included.add(child)
+            if child is None or (parent is None and not declared):
+                continue
             self.mounts.setdefault(child, []).append(
                 _Mount(parent, declared, any(keyword.arg is None for keyword in call.keywords))
             )
@@ -244,6 +340,9 @@ class FastapiAccessGraph:
             and self._receiver(context, call.func.value) is not None
         )
 
+    def mounted(self, path: Path, receiver: str) -> bool:
+        return self.project is None or (path.resolve(), receiver) in self.included
+
     def protected(self, path: Path, receiver: str) -> bool | None:
         return self._protected((path.resolve(), receiver), frozenset(), _MountEvaluation())
 
@@ -268,28 +367,57 @@ class FastapiAccessGraph:
             if proof.remaining <= 0:
                 return None
             result = self._mount_protected(mount, seen | {key}, proof)
-            if result is False:
-                proof.known[key] = False
-                return False
+            if result is True:
+                proof.known[key] = True
+                return True
             if result is None:
                 unknown = True
         if unknown:
             return None
-        proof.known[key] = True
-        return True
+        proof.known[key] = False
+        return False
 
     def _mount_protected(
         self, mount: _Mount, seen: frozenset[tuple[Path, str]], proof: _MountEvaluation
     ) -> bool | None:
         if mount.declared:
             return True
-        if mount.unpacked:
+        if mount.unpacked or mount.parent is None:
             return None
         return self._protected(mount.parent, seen, proof)
 
 
 def _keyword(call: ast.Call, name: str) -> ast.expr | None:
     return next((keyword.value for keyword in call.keywords if keyword.arg == name), None)
+
+
+def _loopback(host: ast.expr | None) -> bool:
+    match host:
+        case ast.Constant(value=str() as value):
+            return value in _LOOPBACK_HOSTS
+        case _:
+            return False
+
+
+def _own_nodes(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[ast.AST]:
+    for statement in function.body:
+        if not isinstance(statement, (*_FUNCTIONS, ast.ClassDef)):
+            yield from own_nodes(statement)
+
+
+def _attribute_annotation(owner: ast.ClassDef, name: str) -> ast.expr | None:
+    return next(
+        (
+            node.annotation
+            for node in ast.walk(owner)
+            if isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Attribute)
+            and isinstance(node.target.value, ast.Name)
+            and node.target.value.id == "self"
+            and node.target.attr == name
+        ),
+        None,
+    )
 
 
 def _alias_graph(context: PythonFileContext) -> dict[ast.AST, set[ast.AST]]:
@@ -349,7 +477,7 @@ class SecurityResolver:
                 return self._annotation_declares(parsed, at, depth + 1)
             case ast.Name() if at is not None:
                 return self._alias_declares(annotation, at, depth)
-            case ast.Subscript() if self._import_name(annotation.value, at, annotation=True) in {
+            case ast.Subscript() if self.import_name(annotation.value, at, annotation=True) in {
                 "typing.Annotated",
                 "typing_extensions.Annotated",
             }:
@@ -382,7 +510,7 @@ class SecurityResolver:
     def _is_security(self, node: ast.expr, at: ast.AST | None, *, annotation: bool) -> bool:
         if not isinstance(node, ast.Call):
             return False
-        match self._import_name(node.func, at, annotation=annotation):
+        match self.import_name(node.func, at, annotation=annotation):
             case "fastapi.Security" | "fastapi.param_functions.Security" | "fastapi.params.Security":
                 return True
             case "fastapi.Depends" | "fastapi.param_functions.Depends" | "fastapi.params.Depends" if at is not None:
@@ -394,15 +522,34 @@ class SecurityResolver:
     def _guards(self, dependency: ast.expr, at: ast.AST, *, annotation: bool) -> bool:
         if self._is_scheme(dependency, at, annotation=annotation):
             return True
-        found = self._graph.definition(self._context, dependency, at, annotation=annotation)
+        found = self._graph.definition(self._context, dependency, at, annotation=annotation) or self._instance_call(
+            dependency
+        )
         return found is not None and SecurityResolver(found.context, self._graph, hops=self._hops - 1).binding_declares(
             found.binding, 0
         )
 
+    def _instance_call(self, dependency: ast.expr) -> _Definition | None:
+        match dependency:
+            case ast.Attribute(value=ast.Name(id="self"), attr=name):
+                owner = self._context.parents.get(dependency)
+            case _:
+                return None
+        while owner is not None and not isinstance(owner, ast.ClassDef):
+            owner = self._context.parents.get(owner)
+        declared = None if owner is None else _attribute_annotation(owner, name)
+        found = None if declared is None else self._graph.definition(self._context, declared, declared, annotation=True)
+        if found is None or not isinstance(found.binding, ast.ClassDef):
+            return None
+        method = next(
+            (item for item in found.binding.body if isinstance(item, _FUNCTIONS) and item.name == "__call__"), None
+        )
+        return None if method is None else _Definition(found.context, method)
+
     def binding_declares(self, binding: ast.AST, depth: int) -> bool:
         match binding:
             case ast.FunctionDef() | ast.AsyncFunctionDef():
-                return self._hops >= 0 and self.parameters_declare_security(binding)
+                return self._hops >= 0 and (self.parameters_declare_security(binding) or self.rejects(binding))
             case ast.Name():
                 value = self._bound_value(binding)
                 return value is not None and (
@@ -411,13 +558,32 @@ class SecurityResolver:
             case _:
                 return False
 
+    def rejects(self, function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+        return self._hops >= 0 and any(self._denies(node) for node in _own_nodes(function))
+
+    def _denies(self, node: ast.AST) -> bool:
+        match node:
+            case ast.Raise(exc=ast.expr() as value) | ast.Return(value=ast.expr() as value):
+                return any(
+                    self._index.status_code(part) in _DENIED_STATUSES
+                    for part in ast.walk(value)
+                    if isinstance(part, ast.expr)
+                )
+            case ast.Call(func=function):
+                found = self._graph.callee(self._context, function)
+                return found is not None and SecurityResolver(found.context, self._graph, hops=self._hops - 1).rejects(
+                    found.node
+                )
+            case _:
+                return False
+
     def _is_scheme(self, node: ast.expr, at: ast.AST, *, annotation: bool) -> bool:
         if not isinstance(node, ast.Call):
             return False
-        name = self._import_name(node.func, at, annotation=annotation) or ""
+        name = self.import_name(node.func, at, annotation=annotation) or ""
         return name.startswith("fastapi.security.") and name.rpartition(".")[2] in _SECURITY_SCHEMES
 
-    def _import_name(self, expression: ast.expr, at: ast.AST | None, *, annotation: bool) -> str | None:
+    def import_name(self, expression: ast.expr, at: ast.AST | None, *, annotation: bool) -> str | None:
         root = expression
         while isinstance(root, ast.Attribute):
             root = root.value
