@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "68f6e138e2dedda0971985c6b21bf09ebfddba5755fc182a69d859ef094072e2",
-  "cliSha256": "2be2281285a16fb5515d5616d42e94ee459dbf809b2c310187519d02678fb6f1",
+  "catalogSha256": "b2682110e13ed2d756b1edea4fa6591062f775af80c477c174ebc330ba0081a6",
+  "cliSha256": "cce724c4b18d8c9dd054c85f2e4820da8972b4a1bd834f0b00880306ef2a05b8",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -25901,6 +25901,46 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "One typed entry retains both task identities"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-dataclass-slots": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/states.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True, slots=True)\nclass _Scheduled:\n    token: str\n    deadline: float\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/states.py",
+          "id": "dataclass-with-slots",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A slotted dataclass forbids dynamic attributes"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/states.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass _Scheduled:\n    token: str\n    deadline: float\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/states.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True, slots=True)\nclass _Scheduled:\n    token: str\n    deadline: float\n"
+            }
+          ],
+          "focusPath": "app/states.py",
+          "id": "dataclass-without-slots",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A compatible dataclass omits slots=True"
         }
       ],
       "optionsSchemaSource": null

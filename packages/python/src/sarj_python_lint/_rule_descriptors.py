@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("prefer-dataclass-slots"),
+        module="sarj_python_lint.rules.prefer_dataclass_slots",
+        class_name="PreferDataclassSlots",
+        code="SARJ712",
+        description="Declare slots=True on compatible dataclasses to forbid dynamic attributes and cut per-instance memory.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("prefer-openai-sdk-client"),
         module="sarj_python_lint.rules.prefer_openai_sdk_client",
         class_name="PreferOpenaiSdkClient",
