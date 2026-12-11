@@ -5014,6 +5014,22 @@
       "state": "pending",
       "evidence": "The native text rule inspected 289 selected files on the pinned platform snapshot and emitted 20 warnings. Both readers classified 16 true, three false and one uncertain. False positives include an early workflow bootstrap and commands that deliberately observe an inherited Python tool environment. The provisioning wrappers and an isolated host launcher abstained.",
       "outcome": "Ship SARJ324 at WARNING. Rejected error promotion at 16/20. A future promotion needs source-proven inherited interpreter selection and bootstrap scope."
+    },
+    {
+      "task": "rule-audit/text/workflow-job-timeout",
+      "family": "text",
+      "ruleId": "workflow-job-timeout",
+      "state": "pending",
+      "evidence": "On five consumer snapshots the rule reported 61 runner jobs without job-level timeout-minutes (platform 14, ai 5, banking 1, automations 30, wiki 11), matching an independent YAML census. Two independent readers labelled a seeded sample of 56 (every finding in four consumers, 25 of 30 in automations) true with full agreement. automations #1400 bounded jobs that had inherited the 360-minute default.",
+      "outcome": "Ship SARJ330 at WARNING with 100 % agreed precision in every consumer. No autofix: the bound depends on each job's normal duration. Promotion to error is a separate change."
+    },
+    {
+      "task": "rule-audit/text/build-image-digest",
+      "family": "text",
+      "ruleId": "build-image-digest",
+      "state": "pending",
+      "evidence": "On five consumer snapshots the rule reported 53 tag-only images (banking 33 Cloud Build steps and 13 Dockerfile bases, ai 1 step and 6 bases); platform pins all 40 step images and every external base by digest. Two independent readers labelled every ai finding and 25 banking findings true with full agreement. Mutable tags caused platform #11750 (cloud-sdk:slim dropped python3 and broke every Bell deploy build) and ai #651.",
+      "outcome": "Ship SARJ331 at WARNING with 100 % agreed precision in ai and banking. Locally built single-name tags are excluded after two platform false positives. No autofix: resolving a digest needs the registry."
     }
   ]
 }
