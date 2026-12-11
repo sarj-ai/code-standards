@@ -246,6 +246,7 @@ from sarj_python_lint.rules.duplicate_pytest_fixture_params import DuplicatePyte
 from sarj_python_lint.rules.exit_stack_requires_lifecycle_owner import ExitStackRequiresLifecycleOwner
 from sarj_python_lint.rules.failed_probe_zero_threshold import FailedProbeZeroThreshold
 from sarj_python_lint.rules.fastapi_route_declares_security import FastapiRouteDeclaresSecurity
+from sarj_python_lint.rules.inline_single_use_fixture import InlineSingleUseFixture
 from sarj_python_lint.rules.inline_single_use_local import InlineSingleUseLocal
 from sarj_python_lint.rules.merge_converging_adjacent_guards import MergeConvergingAdjacentGuards
 from sarj_python_lint.rules.nan_hidden_by_builtin_min import NanHiddenByBuiltinMin
@@ -407,6 +408,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoBoolCoupledNullableSlot.id: NoBoolCoupledNullableSlot,
         PreferExplicitStateUnion.id: PreferExplicitStateUnion,
         NoStateDependentNullable.id: NoStateDependentNullable,
+        InlineSingleUseFixture.id: InlineSingleUseFixture,
         NoDuplicateEnumSubset.id: NoDuplicateEnumSubset,
         NoExpiredEntryPoint.id: NoExpiredEntryPoint,
         RequireEntryPointLifecycle.id: RequireEntryPointLifecycle,

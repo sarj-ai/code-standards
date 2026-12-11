@@ -48,6 +48,7 @@
       "fastapi-route-declares-security",
       "http-exception-detail-is-code",
       "iac-source-coupled-test",
+      "inline-single-use-fixture",
       "inline-single-use-local",
       "invalid-pydantic-field-default",
       "merge-converging-adjacent-guards",
@@ -1008,7 +1009,8 @@
       "SARJ788",
       "SARJ794",
       "SARJ795",
-      "SARJ796"
+      "SARJ796",
+      "SARJ797"
     ],
     "sql": [
       "SARJ101",

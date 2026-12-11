@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "a646a81ef47f55cff258c3ab890879c241374713807d38b2f3626b1a5cb03f33",
-  "cliSha256": "a98ed8aa4e057c42d2ed951861a931c817a16938c386c110ebf5c176a51da083",
+  "catalogSha256": "8329c73a387093c30c65eeb9bd8deb2a911a3e1ccc94d88e5d7cffc01517b924",
+  "cliSha256": "729720bac82381c69c0062a48c2cdaca144a181654c38f809d33240353201900",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -15542,6 +15542,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not prove Terraform behavior with a substring"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:inline-single-use-fixture": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_orders.py",
+              "source": "import pytest\n\n\n@pytest.fixture\ndef order():\n    return {\"id\": 1, \"total\": 0}\n\n\ndef test_empty_order_has_no_total(order):\n    assert order[\"total\"] == 0\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_orders.py",
+          "id": "fixture-used-once",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A fixture builds one test's input"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_orders.py",
+              "source": "def test_empty_order_has_no_total():\n    order = {\"id\": 1, \"total\": 0}\n    assert order[\"total\"] == 0\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_orders.py",
+          "id": "setup-in-test",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The test builds its own input"
         }
       ],
       "optionsSchemaSource": null
