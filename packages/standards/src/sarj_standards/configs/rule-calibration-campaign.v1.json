@@ -5112,6 +5112,18 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/typescript/no-redeclared-zod-brand",
+      "family": "typescript",
+      "ruleId": "no-redeclared-zod-brand",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-silent-zod-recovery",
+      "family": "typescript",
+      "ruleId": "no-silent-zod-recovery",
+      "state": "pending"
+    },
+    {
       "task": "rule-audit/python/prefer-digest-field-type",
       "family": "python",
       "ruleId": "prefer-digest-field-type",

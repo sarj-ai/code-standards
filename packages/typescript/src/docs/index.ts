@@ -96,6 +96,7 @@ import { NO_RAW_ENV_DOCUMENTATION } from "./no-raw-env.js";
 import { NO_RAW_FETCH_OUTSIDE_CLIENTS_DOCUMENTATION } from "./no-raw-fetch-outside-clients.js";
 import { NO_RAW_SQL_IN_TESTS_DOCUMENTATION } from "./no-raw-sql-in-tests.js";
 import { NO_READONLY_PROP_STATE_DOCUMENTATION } from "./no-readonly-prop-state.js";
+import { NO_REDECLARED_ZOD_BRAND_DOCUMENTATION } from "./no-redeclared-zod-brand.js";
 import { NO_REDUCE_ACCUMULATOR_COPY_DOCUMENTATION } from "./no-reduce-accumulator-copy.js";
 import { NO_REDUNDANT_CONSUMER_UNION_DOCUMENTATION } from "./no-redundant-consumer-union.js";
 import { NO_REDUNDANT_LOCAL_ALIAS_DOCUMENTATION } from "./no-redundant-local-alias.js";
@@ -115,6 +116,7 @@ import { NO_SERVER_ENV_IN_CLIENT_COMPONENT_DOCUMENTATION } from "./no-server-env
 import { NO_SERVER_FILE_UPLOADS_DOCUMENTATION } from "./no-server-file-uploads.js";
 import { NO_SHARED_MUTABLE_ZOD_DEFAULT_DOCUMENTATION } from "./no-shared-mutable-zod-default.js";
 import { NO_SILENT_PROMISE_CATCH_DOCUMENTATION } from "./no-silent-promise-catch.js";
+import { NO_SILENT_ZOD_RECOVERY_DOCUMENTATION } from "./no-silent-zod-recovery.js";
 import { NO_SLEEP_IN_TEST_BODY_DOCUMENTATION } from "./no-sleep-in-test-body.js";
 import { NO_STALE_SEARCH_PARAMS_IN_TIMER_DOCUMENTATION } from "./no-stale-search-params-in-timer.js";
 import { NO_STORAGE_IN_STATELESS_MODULES_DOCUMENTATION } from "./no-storage-in-stateless-modules.js";
@@ -331,6 +333,7 @@ export const RULE_DOCUMENTATION = {
   "no-raw-fetch-outside-clients": NO_RAW_FETCH_OUTSIDE_CLIENTS_DOCUMENTATION,
   "no-raw-sql-in-tests": NO_RAW_SQL_IN_TESTS_DOCUMENTATION,
   "no-readonly-prop-state": NO_READONLY_PROP_STATE_DOCUMENTATION,
+  "no-redeclared-zod-brand": NO_REDECLARED_ZOD_BRAND_DOCUMENTATION,
   "no-reduce-accumulator-copy": NO_REDUCE_ACCUMULATOR_COPY_DOCUMENTATION,
   "no-redundant-consumer-union": NO_REDUNDANT_CONSUMER_UNION_DOCUMENTATION,
   "no-redundant-local-alias": NO_REDUNDANT_LOCAL_ALIAS_DOCUMENTATION,
@@ -350,6 +353,7 @@ export const RULE_DOCUMENTATION = {
   "no-server-file-uploads": NO_SERVER_FILE_UPLOADS_DOCUMENTATION,
   "no-shared-mutable-zod-default": NO_SHARED_MUTABLE_ZOD_DEFAULT_DOCUMENTATION,
   "no-silent-promise-catch": NO_SILENT_PROMISE_CATCH_DOCUMENTATION,
+  "no-silent-zod-recovery": NO_SILENT_ZOD_RECOVERY_DOCUMENTATION,
   "no-sleep-in-test-body": NO_SLEEP_IN_TEST_BODY_DOCUMENTATION,
   "no-stale-search-params-in-timer": NO_STALE_SEARCH_PARAMS_IN_TIMER_DOCUMENTATION,
   "no-storage-in-stateless-modules": NO_STORAGE_IN_STATELESS_MODULES_DOCUMENTATION,

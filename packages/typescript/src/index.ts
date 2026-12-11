@@ -100,6 +100,7 @@ import noRawEnv from "./rules/no-raw-env.js";
 import noRawFetchOutsideClients from "./rules/no-raw-fetch-outside-clients.js";
 import noRawSqlInTests from "./rules/no-raw-sql-in-tests.js";
 import noReadonlyPropState from "./rules/no-readonly-prop-state.js";
+import noRedeclaredZodBrand from "./rules/no-redeclared-zod-brand.js";
 import noReduceAccumulatorCopy from "./rules/no-reduce-accumulator-copy.js";
 import noRedundantConsumerUnion from "./rules/no-redundant-consumer-union.js";
 import noRedundantLocalAlias from "./rules/no-redundant-local-alias.js";
@@ -119,6 +120,7 @@ import noServerEnvInClientComponent from "./rules/no-server-env-in-client-compon
 import noServerFileUploads from "./rules/no-server-file-uploads.js";
 import noSharedMutableZodDefault from "./rules/no-shared-mutable-zod-default.js";
 import noSilentPromiseCatch from "./rules/no-silent-promise-catch.js";
+import noSilentZodRecovery from "./rules/no-silent-zod-recovery.js";
 import noSleepInTestBody from "./rules/no-sleep-in-test-body.js";
 import noStaleSearchParamsInTimer from "./rules/no-stale-search-params-in-timer.js";
 import noStorageInStatelessModules from "./rules/no-storage-in-stateless-modules.js";
@@ -335,6 +337,7 @@ const RULES = {
   "no-raw-fetch-outside-clients": noRawFetchOutsideClients,
   "no-raw-sql-in-tests": noRawSqlInTests,
   "no-readonly-prop-state": noReadonlyPropState,
+  "no-redeclared-zod-brand": noRedeclaredZodBrand,
   "no-reduce-accumulator-copy": noReduceAccumulatorCopy,
   "no-redundant-consumer-union": noRedundantConsumerUnion,
   "no-redundant-local-alias": noRedundantLocalAlias,
@@ -354,6 +357,7 @@ const RULES = {
   "no-server-file-uploads": noServerFileUploads,
   "no-shared-mutable-zod-default": noSharedMutableZodDefault,
   "no-silent-promise-catch": noSilentPromiseCatch,
+  "no-silent-zod-recovery": noSilentZodRecovery,
   "no-sleep-in-test-body": noSleepInTestBody,
   "no-stale-search-params-in-timer": noStaleSearchParamsInTimer,
   "no-storage-in-stateless-modules": noStorageInStatelessModules,

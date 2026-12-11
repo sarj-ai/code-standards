@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "0fdca0af222f7da1875720149c5cf137406cea66aad453ebc1a845dad01a0465",
-  "cliSha256": "2687923586de150dae43ff38bfa221087f997a948ca975bd10c8e9ee52d65a89",
+  "catalogSha256": "8ac6ef8653649ea912517cc3967e36d838f6658413d7eb0fa82af80736b689cf",
+  "cliSha256": "c76131bd6d4cbafb3d20f129a0fa678cee6dcb1c7d867b53f8b7e4c3d12c0e37",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -7703,6 +7703,49 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-redeclared-zod-brand": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/actions.ts",
+              "source": "import { z } from \"zod\";\nexport const InputSchema = z.object({\n  organizationId: z.string().min(1).brand<\"OrganizationId\">(),\n});\n"
+            },
+            {
+              "path": "src/ids.ts",
+              "source": "import { z } from \"zod\";\nexport const OrganizationIdSchema = z.uuid().brand<\"OrganizationId\">();\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/actions.ts",
+          "id": "redeclared-brand",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not declare the brand again over another schema"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/actions.ts",
+              "source": "import { z } from \"zod\";\nimport { OrganizationIdSchema } from \"./ids\";\nexport const InputSchema = z.object({ organizationId: OrganizationIdSchema });\n"
+            },
+            {
+              "path": "src/ids.ts",
+              "source": "import { z } from \"zod\";\nexport const OrganizationIdSchema = z.uuid().brand<\"OrganizationId\">();\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/actions.ts",
+          "id": "shared-brand",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Import the one brand declaration"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-reduce-accumulator-copy": {
       "examples": [
         {
@@ -8968,6 +9011,41 @@
           "outcome": "reject",
           "scenarioId": "computed-method-scope",
           "title": "Report a rejection through a stable computed method"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-silent-zod-recovery": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/batches.ts",
+              "source": "import { z } from \"zod\";\nconst BatchSchema = z.object({ id: z.string() });\nexport const ListBatchesSchema = z\n  .object({ batches: z.array(z.unknown()) })\n  .transform(({ batches }) => ({\n    batches: batches.flatMap((row) => {\n      const parsed = BatchSchema.safeParse(row);\n      return parsed.success ? [parsed.data] : [];\n    }),\n  }));\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/batches.ts",
+          "id": "dropped-rows",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not drop rows that fail to parse"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/batches.ts",
+              "source": "import { z } from \"zod\";\nconst BatchSchema = z.object({ id: z.string() });\nexport const ListBatchesSchema = z.object({\n  batches: z.array(BatchSchema),\n  cursor: z.string().nullable(),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/batches.ts",
+          "id": "typed-rows",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Parse each row with its schema"
         }
       ],
       "optionsSchemaSource": null

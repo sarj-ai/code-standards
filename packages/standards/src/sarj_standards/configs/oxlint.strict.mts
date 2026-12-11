@@ -279,6 +279,8 @@ const RULES = {
   "@sarj/no-blocked-input-paste": "error",
   "@sarj/no-placeholder-analytics-id": "warn",
   "@sarj/no-raw-sql-in-tests": "warn",
+  "@sarj/no-redeclared-zod-brand": "warn",
+  "@sarj/no-silent-zod-recovery": "warn",
   "@sarj/no-test-method-grafting": "error",
   "@sarj/prefer-collection-projection": "error",
   "@sarj/prefer-group-by": "warn",

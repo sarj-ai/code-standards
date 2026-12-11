@@ -1,0 +1,26 @@
+// vitest: shared-module-graph
+import { NO_SILENT_ZOD_RECOVERY_DOCUMENTATION as DOCS } from "../../src/docs/no-silent-zod-recovery.js";
+import rule from "../../src/rules/no-silent-zod-recovery.js";
+import { ruleTester } from "./_tester.js";
+
+const [typedRows, droppedRows, configCatch] = DOCS.examples;
+
+ruleTester().run("no-silent-zod-recovery", rule, {
+  valid: [
+    typedRows.files[0].source,
+    { filename: "src/routes/list.tsx", code: "import { z } from 'zod'; export const Search = z.object({ page: z.number().catch(0) });" },
+    { filename: "src/settings.ts", code: "import { z } from 'zod'; const Ssl = z.enum(['disable', 'require']).optional().catch((context) => { report(context.issues); return undefined; });" },
+    "import { z } from 'zod'; const Rows = z.array(Row).transform((rows) => rows.flatMap((row) => (Row.safeParse(row).success ? [row] : [])));",
+    { filename: "src/settings.ts", code: "export const load = () => fetch(url).catch(() => null);" },
+    { filename: "src/batches.test.ts", code: droppedRows.files[0].source },
+  ],
+  invalid: [
+    { code: droppedRows.files[0].source, errors: [{ messageId: "droppedRows" }] },
+    { filename: "src/settings.ts", code: configCatch.files[0].source, errors: [{ messageId: "configCatch" }] },
+    {
+      code: "import { z } from 'zod'; const Flags = z.array(z.unknown()).catch([]).transform((entries) => entries.flatMap((entry) => { const parsed = Flag.safeParse(entry); if (parsed.success) return [parsed.data]; return []; }));",
+      errors: [{ messageId: "droppedRows" }],
+    },
+    { filename: "src/worker.ts", code: "import { z } from 'zod'; const Mode = z.enum(['on', 'off']).catch('off'); export const mode = Mode.parse(process.env.MODE);", errors: [{ messageId: "configCatch" }] },
+  ],
+});
