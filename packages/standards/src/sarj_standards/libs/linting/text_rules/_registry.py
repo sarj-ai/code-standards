@@ -13,6 +13,7 @@ from sarj_standards.libs.linting.text_rules.repeated_instruction_text import Rep
 from sarj_standards.libs.linting.text_rules.slack_event_text_in_mrkdwn import SlackEventTextInMrkdwn
 from sarj_standards.libs.linting.text_rules.subshell_masked_pipeline_failure import SubshellMaskedPipelineFailure
 from sarj_standards.libs.linting.text_rules.uncollected_test_file import UncollectedTestFile
+from sarj_standards.libs.linting.text_rules.workflow_tool_version_matches_mise import WorkflowToolVersionMatchesMise
 
 
 if TYPE_CHECKING:
@@ -32,5 +33,6 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         UncollectedTestFile.id: UncollectedTestFile,
         BaselineGateRegenerationCommand.id: BaselineGateRegenerationCommand,
         RepeatedInstructionText.id: RepeatedInstructionText,
+        WorkflowToolVersionMatchesMise.id: WorkflowToolVersionMatchesMise,
     }
 )

@@ -1638,6 +1638,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "subshell-masked-pipeline-failure",
         "test-file-outside-testpaths",
         "workflow-embedded-program",
+        "workflow-tool-version-matches-mise",
     }
 
     for rule_id, meta in textlint.REGISTRY.items():

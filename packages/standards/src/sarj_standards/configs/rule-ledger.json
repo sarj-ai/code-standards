@@ -671,7 +671,8 @@
       "slack-event-text-in-mrkdwn",
       "subshell-masked-pipeline-failure",
       "test-file-outside-testpaths",
-      "workflow-embedded-program"
+      "workflow-embedded-program",
+      "workflow-tool-version-matches-mise"
     ]
   },
   "codes": {
@@ -1090,7 +1091,8 @@
       "SARJ322",
       "SARJ323",
       "SARJ324",
-      "SARJ325"
+      "SARJ325",
+      "SARJ326"
     ]
   },
   "retired": [
