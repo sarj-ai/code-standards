@@ -37,6 +37,7 @@ LEGACY_SCHEMA_VERSION = 1
 _MAX_BYTES = 16 * 1024 * 1024
 _FINGERPRINT = re.compile(r"[0-9a-f]{64}")
 _GIT_SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+_BATCH_HEADER = re.compile(rb"(?:[0-9a-f]{40}|[0-9a-f]{64}) (\w+) (\d+)")
 _HUNK = re.compile(r"^@@ -(?:\d+)(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 _TERRAFORM_TEST_SUFFIXES = (".tftest.hcl", ".tftest.json")
 _MAX_DIFF_PATH_BYTES = 64 * 1024
@@ -267,6 +268,58 @@ def touches_changed_lines(diagnostic: Diagnostic, scope: ChangedLineScope | None
     if location.position is not None:
         return location.position.line + 1 in changed
     return True
+
+
+def base_sources(root: Path, paths: Iterable[str], *, staged: bool) -> dict[str, bytes]:
+    base = os.environ.get("SARJ_STANDARDS_BASE", "").strip()  # ruff: ignore[banned-api] -- the same comparison base the changed-line scope reads.
+    git = shutil.which("git")
+    selected = tuple(path for path in paths if "\n" not in path)
+    if git is None or not selected or (not staged and _GIT_SHA.fullmatch(base) is None):
+        return {}
+    try:
+        revision = _base_revision(root, git, base, staged=staged)
+        if revision is None:
+            return {}
+        batch = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed read-only Git argv; object names arrive on stdin.
+            (git, "--no-replace-objects", "cat-file", "--batch"),
+            cwd=root,
+            env=staged_environment(root) if staged else isolated_environment(),
+            input="".join(f"{revision}:./{path}\n" for path in selected).encode("utf-8", errors="surrogateescape"),
+            check=True,
+            capture_output=True,
+            timeout=30,
+        ).stdout
+    except OSError, ValueError, subprocess.SubprocessError:
+        return {}
+    blobs: dict[str, bytes] = {}
+    offset = 0
+    for path in selected:
+        end = batch.find(b"\n", offset)
+        header = _BATCH_HEADER.fullmatch(batch[offset:end])
+        offset = end + 1
+        if header is None:
+            continue
+        size = int(header.group(2))
+        if header.group(1) == b"blob":
+            blobs[path] = batch[offset : offset + size]
+        offset += size + 1
+    return blobs
+
+
+def _base_revision(root: Path, git: str, base: str, *, staged: bool) -> str | None:
+    if initial_import.load(root, staged=staged) is not None:
+        return None
+    if staged:
+        return "HEAD"
+    merge_base = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed read-only Git argv.
+        (git, "merge-base", base, "HEAD"),
+        cwd=root,
+        env=isolated_environment(),
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+    return merge_base.stdout.decode("ascii").strip()
 
 
 def is_baselineable(diagnostic: Diagnostic) -> bool:

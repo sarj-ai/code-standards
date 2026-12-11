@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- report bounded immutable Git provenance failures.
 import time
-from typing import TYPE_CHECKING, ClassVar, Literal, NamedTuple, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, ClassVar, Literal, NamedTuple, Protocol, final, override, runtime_checkable
 
 from sarj_rule_contracts import SourceCatalog, SourceSnapshot
 
@@ -170,6 +170,29 @@ class _NativeRuleMetadata(NamedTuple):
     description: str
 
 
+@final
+class _RevisionSources(SourceCatalog):
+    def __init__(self, revision: Mapping[Path, bytes]) -> None:
+        super().__init__()
+        self._revision = revision
+        self._captured: dict[Path, SourceSnapshot] = {}
+
+    @override
+    def capture(self, path: Path) -> SourceSnapshot:
+        if (snapshot := self.get(path)) is not None:
+            return snapshot
+        raw = self._revision.get(path.resolve())
+        if raw is None:
+            return super().capture(path)
+        snapshot = SourceSnapshot(path, raw)
+        self._captured[path] = snapshot
+        return snapshot
+
+    @override
+    def get(self, path: Path) -> SourceSnapshot | None:
+        return self._captured.get(path) or super().get(path)
+
+
 @dataclass(frozen=True, slots=True)
 class _ProjectFindings:
     native: list[_NativeDiagnostic]
@@ -188,6 +211,7 @@ def analyze(
     staged: bool = False,
     use_guard_contracts: bool = True,
     module_summaries: bool = False,
+    revision: Mapping[Path, bytes] | None = None,
 ) -> AnalysisReport:
     root = root.resolve()
     try:
@@ -198,7 +222,7 @@ def analyze(
         tool = ToolReport("sarj-standards", Completion.FAILED, issues=(issue,))
         return AnalysisReport(root, Completion.FAILED, Conclusion.INCONCLUSIVE, (tool,))
 
-    sources = SourceCatalog()
+    sources = SourceCatalog() if revision is None else _RevisionSources(revision)
     iac_contracts = _iac_contracts(root, staged=staged) if use_guard_contracts else _NoGuardContracts()
     reports = tuple(
         report
@@ -214,6 +238,7 @@ def analyze(
                 python_baseline=python_baseline,
                 rule_ids=_selected_ids(rule_selection, RuleEngine.PYTHON),
                 python_jobs=python_jobs,
+                use_cache=revision is None,
             ),
             _native_report(
                 "sarj-sql-lint",
@@ -240,6 +265,7 @@ def analyze(
                 root,
                 sources=sources,
                 rule_ids=_selected_ids(rule_selection, RuleEngine.TEXT),
+                use_cache=revision is None,
             ),
         )
         if report is not None
@@ -349,6 +375,7 @@ def _native_report(
     module_summaries: bool = False,
     policy: Policy | None = None,
     staged: bool = False,
+    use_cache: bool = True,
 ) -> ToolReport | None:
     if not files or rule_ids == frozenset():
         return None
@@ -371,7 +398,7 @@ def _native_report(
         )
 
     try:
-        if package != "sarj_python_lint":
+        if package != "sarj_python_lint" or not use_cache:
             return run()
         daily_parameters = (
             (f"day={datetime.now(UTC).date().isoformat()}",)
@@ -725,6 +752,7 @@ def _text_report(
     *,
     sources: SourceCatalog,
     rule_ids: frozenset[str] | None = None,
+    use_cache: bool = True,
 ) -> ToolReport | None:
     skill_rules = SKILL_TEXT_RULES if rule_ids is None else SKILL_TEXT_RULES & rule_ids
     batches = tuple(
@@ -736,7 +764,9 @@ def _text_report(
         return None
     raise_if_cancelled(None)
     try:
-        reports = [_run_text(files, root, sources=sources, rule_ids=rules) for files, rules in batches]
+        reports = [
+            _run_text(files, root, sources=sources, rule_ids=rules, use_cache=use_cache) for files, rules in batches
+        ]
         return replace(reports[0], diagnostics=tuple(item for report in reports for item in report.diagnostics))
     except Exception as exc:  # ruff: ignore[blind-except] -- retain results from independent analyzers.
         issue = ExecutionIssue("sarj-text-lint", "analyzer-failure", f"{type(exc).__name__}: {exc}")
@@ -744,7 +774,7 @@ def _text_report(
 
 
 def _run_text(
-    files: Sequence[str], root: Path, *, sources: SourceCatalog, rule_ids: frozenset[str] | None
+    files: Sequence[str], root: Path, *, sources: SourceCatalog, rule_ids: frozenset[str] | None, use_cache: bool
 ) -> ToolReport:
     selected = frozenset(textlint.REGISTRY) if rule_ids is None else rule_ids
     unknown = sorted(selected - textlint.REGISTRY.keys())
@@ -763,7 +793,7 @@ def _run_text(
         raise_if_cancelled(None)
         return tuple(_normalize_text(item, root, by_code, documents, sources=sources) for item in raw)
 
-    if ResultCache.from_environment() is None:
+    if not use_cache or ResultCache.from_environment() is None:
         diagnostics = normalized(textlint.check_paths(files, root=root, rule_ids=rule_ids, sources=sources))
     else:
         diagnostics = _cached_text_diagnostics(files, root, rule_ids=rule_ids, sources=sources, normalized=normalized)
