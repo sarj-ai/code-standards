@@ -49,6 +49,7 @@ const CONTEXTS = [
 const NATIVE_PLUGINS: Readonly<Record<string, string>> = {
   eslint: "ESLint core",
   "jsx-a11y": "JSX accessibility",
+  nextjs: "Next.js",
   typescript: "TypeScript",
   unicorn: "Unicorn",
   react: "React",

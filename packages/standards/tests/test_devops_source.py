@@ -210,13 +210,19 @@ def test_tflint_scope_is_relative_to_project(tmp_path: Path) -> None:
                     "rule": {"name": "terraform_typed_variables", "severity": "warning"},
                     "message": "type",
                     "range": {"filename": "main.tf", "start": {"line": 1, "column": 1}},
-                }
+                },
+                {
+                    "rule": {"name": "terraform_documented_variables", "severity": "info"},
+                    "message": "description",
+                    "range": {"filename": "main.tf", "start": {"line": 1, "column": 1}},
+                },
             ],
         }
     )
-    finding = parse_tflint(payload, tmp_path, cwd=tmp_path / "iac")[0]
+    finding, documented = parse_tflint(payload, tmp_path, cwd=tmp_path / "iac")
     assert finding.location.path == "iac/main.tf"
     assert finding.severity is Severity.ERROR
+    assert documented.severity is Severity.WARNING
     with pytest.raises(ValueError, match="execution errors"):
         parse_tflint('{"errors":[{"message":"plugin failure"}],"issues":[]}', tmp_path)
 
