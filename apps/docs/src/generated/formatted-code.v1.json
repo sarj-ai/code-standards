@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "f1a931938c7ff8033fb9dd669378863f55fc9f98d4a20b2d85db9c64f5b6ec00",
+  "catalogSha256": "d7af87cf6cc915ce04640f290ea3a5838268979a666516c8fab40fe6625ea116",
   "cliSha256": "2be2281285a16fb5515d5616d42e94ee459dbf809b2c310187519d02678fb6f1",
   "formatterVersions": {
     "prettier": "3.10.1",
@@ -259,6 +259,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:no-authoritative-iam": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service_iam_binding\" \"invoker\" {\n  name    = google_cloud_run_v2_service.api.name\n  role    = \"roles/run.invoker\"\n  members = [var.caller]\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "binding",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A binding removes every other invoker"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service_iam_member\" \"invoker\" {\n  name   = google_cloud_run_v2_service.api.name\n  role   = \"roles/run.invoker\"\n  member = var.caller\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "member",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A member grant adds one principal"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:no-boolean-enable-variable": {
       "examples": [
         {
@@ -455,6 +490,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Comment explaining an infrastructure constraint"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:no-constant-count": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  count = 1\n  name  = \"api\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "constant-count",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "count = 1 is constant"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name = \"api\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "single-object",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A single object needs no count"
         }
       ],
       "optionsSchemaSource": null
@@ -1071,6 +1141,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:no-ignored-declared-attribute": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_service_v1\" \"edge\" {\n  metadata {\n    annotations = { \"networking.gke.io/load-balancer-ip-addresses\" = var.address_name }\n  }\n  lifecycle {\n    ignore_changes = [metadata[0].annotations[\"cloud.google.com/neg-status\"]]\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "controller-key",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Ignore only the key the controller writes"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_service_v1\" \"edge\" {\n  metadata {\n    annotations = { \"networking.gke.io/load-balancer-ip-addresses\" = var.address_name }\n  }\n  lifecycle {\n    ignore_changes = [metadata[0].annotations]\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "whole-map",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The ignored map hides the declared annotation"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:no-ignored-rendered-file": {
       "examples": [
         {
@@ -1172,6 +1277,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "An allowlist references the service account"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:no-literal-key-option-bag": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"image_digests\" {\n  type    = map(string)\n  default = {}\n}\nlocals {\n  dashboard_image = lookup(var.image_digests, \"dashboard\", \"latest\")\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "literal-lookup",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A misspelt key silently takes the default"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"image_digests\" {\n  type    = object({ dashboard = optional(string, \"latest\") })\n  default = {}\n}\nlocals {\n  dashboard_image = var.image_digests.dashboard\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "object-attributes",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Object attributes are checked at plan"
         }
       ],
       "optionsSchemaSource": null
@@ -1384,6 +1524,21 @@
           "title": "An API key is injected as a plain value"
         },
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"grafana_admin_password\" {\n  sensitive = true\n}\nresource \"google_compute_instance\" \"vm\" {\n  metadata = {\n    enable-oslogin         = \"TRUE\"\n    grafana-admin-password = var.grafana_admin_password\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "plain-vm-metadata-password",
+          "outcome": "reject",
+          "scenarioId": "vm-metadata",
+          "title": "A VM metadata key carries a password"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -1412,6 +1567,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "An API key is read from Secret Manager"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_compute_instance\" \"vm\" {\n  metadata = {\n    grafana-admin-password-secret-id = google_secret_manager_secret.grafana.secret_id\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "vm-metadata-secret-id",
+          "outcome": "accept",
+          "scenarioId": "vm-metadata",
+          "title": "A VM metadata key names the secret to read at boot"
         }
       ],
       "optionsSchemaSource": null
@@ -2296,6 +2466,76 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:prefer-terraform-data": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"null_resource\" \"build\" {\n  triggers = { image = var.image }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "null-resource",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "null_resource needs an extra provider"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"terraform_data\" \"build\" {\n  triggers_replace = [var.image]\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "terraform-data",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "terraform_data is built into Terraform"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:prefer-write-only-secret": {
+      "examples": [
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"random_password\" \"db\" {\n  length = 32\n}\nresource \"google_secret_manager_secret_version\" \"db\" {\n  secret      = google_secret_manager_secret.db.id\n  secret_data = random_password.db.result\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "secret-data",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A managed generator and secret_data copy the secret into state"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "ephemeral \"random_password\" \"db\" {\n  length = 32\n}\nresource \"google_secret_manager_secret_version\" \"db\" {\n  secret                 = google_secret_manager_secret.db.id\n  secret_data_wo         = ephemeral.random_password.db.result\n  secret_data_wo_version = 1\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "write-only",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A write-only argument keeps the secret out of state"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:redundant-depends-on": {
       "examples": [
         {
@@ -2332,6 +2572,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Keep an ordering that no argument expresses"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:require-bounded-terraform-version": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "terraform {\n  required_version = \">= 1.9\"\n  backend \"gcs\" {}\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "floor-only",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A floor accepts every future release"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "terraform {\n  required_version = \"~> 1.16\"\n  backend \"gcs\" {}\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "pessimistic",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A pessimistic constraint pins the series"
         }
       ],
       "optionsSchemaSource": null
@@ -2542,6 +2817,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "The scheme follows the provider pin"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:require-precise-variable-type": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"posthog_enabled\" {\n  type    = bool\n  default = false\n}\nlocals {\n  mount_key = var.posthog_enabled\n  env       = tostring(var.posthog_enabled)\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "bool",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A bool converts once at the string sink"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"posthog_enabled\" {\n  type    = string\n  default = \"false\"\n}\nlocals {\n  mount_key = var.posthog_enabled == \"true\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "string-bool",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A boolean held as a string is compared with \"true\""
         }
       ],
       "optionsSchemaSource": null
@@ -17178,6 +17488,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-call-time-credential-check": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/speech.py",
+              "source": "class GroqSpeech:\n    def __init__(self, settings, http):\n        self._settings = settings\n        self._http = http\n\n    async def synthesize(self, text):\n        api_key = self._settings.groq_api_key\n        if not api_key:\n            raise RuntimeError(\"Groq API key not configured\")\n        return await self._http.speak(text, api_key.get_secret_value())\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/speech.py",
+          "id": "call-time-check",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not check a settings secret for absence on every request"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/speech.py",
+              "source": "from pydantic import SecretStr\nfrom pydantic_settings import BaseSettings\n\n\nclass Settings(BaseSettings):\n    groq_api_key: SecretStr\n\n\nclass GroqSpeech:\n    def __init__(self, settings: Settings, http):\n        self._settings = settings\n        self._http = http\n\n    async def synthesize(self, text):\n        return await self._http.speak(\n            text, self._settings.groq_api_key.get_secret_value()\n        )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/speech.py",
+          "id": "required-setting",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Declare the secret required on the settings model"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-chained-logger-bind": {
       "examples": [
         {
@@ -23362,7 +23707,7 @@
           "files": [
             {
               "path": "app/reports.py",
-              "source": "from enum import StrEnum\n\n\nclass Status(StrEnum):\n    PENDING = \"pending\"\n    READY = \"ready\"\n\n\nfrom dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass Report:\n    status: Status\n    url: str | None\n\n\ndef link(report: Report) -> str:\n    if report.status is not Status.READY or report.url is None:\n        raise ValueError(\"not ready\")\n    return report.url\n"
+              "source": "from enum import StrEnum\n\n\nclass Status(StrEnum):\n    PENDING = \"pending\"\n    READY = \"ready\"\n\n\nfrom typing import Self\n\nfrom pydantic import BaseModel, model_validator\n\n\nclass Report(BaseModel):\n    status: Status\n    url: str | None = None\n\n    @model_validator(mode=\"after\")\n    def check_url(self) -> Self:\n        if (self.status is Status.READY) != (self.url is not None):\n            raise ValueError(\"only a ready report has a URL\")\n        return self\n\n\ndef link(report: Report) -> str:\n    if report.status is not Status.READY or report.url is None:\n        raise ValueError(\"not ready\")\n    return report.url\n"
             }
           ],
           "fixedFiles": [],
@@ -24316,6 +24661,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Return the replacement to its caller"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-unused-suppression": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/payload.py",
+              "source": "def first(values: dict[str, int]) -> int | None:\n    return values.get(\"a\")  # sarj-noqa: SARJ521 -- the vendor payload has no schema\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/payload.py",
+          "id": "unused-code",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The named rule reports nothing on the line"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/payload.py",
+              "source": "def first(values: dict) -> object:\n    return values.get(\"a\")  # sarj-noqa: SARJ521 -- the vendor payload has no schema\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/payload.py",
+          "id": "used-code",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The comment suppresses the named rule's finding"
         }
       ],
       "optionsSchemaSource": null
@@ -27679,6 +28059,49 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Immutable empty default keeps omission non-nullable"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-openai-sdk-client": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"speech\"\ndependencies = [\"httpx\", \"openai>=2\"]\n"
+            },
+            {
+              "path": "speech/tts.py",
+              "source": "import httpx\n\n\nasync def speak(\n    client: httpx.AsyncClient, base_url: str, api_key: str, text: str\n) -> bytes:\n    response = await client.post(\n        f\"{base_url}/audio/speech\",\n        headers={\"Authorization\": f\"Bearer {api_key}\"},\n        json={\"model\": \"tts-1\", \"input\": text, \"voice\": \"alloy\"},\n    )\n    response.raise_for_status()\n    return response.content\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "speech/tts.py",
+          "id": "hand-written-speech-request",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not hand-write an OpenAI-shaped request"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"speech\"\ndependencies = [\"httpx\", \"openai>=2\"]\n"
+            },
+            {
+              "path": "speech/tts.py",
+              "source": "from openai import AsyncOpenAI\n\n\nasync def speak(client: AsyncOpenAI, text: str) -> bytes:\n    response = await client.audio.speech.create(\n        model=\"tts-1\", input=text, voice=\"alloy\"\n    )\n    return response.content\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "speech/tts.py",
+          "id": "sdk-client",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Call the endpoint through the OpenAI client"
         }
       ],
       "optionsSchemaSource": null

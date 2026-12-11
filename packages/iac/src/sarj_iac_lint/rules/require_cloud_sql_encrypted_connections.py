@@ -38,7 +38,7 @@ class RequireCloudSqlEncryptedConnections(Rule):
     id = "require-cloud-sql-encrypted-connections"
     code = "SARJ241"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary=(
             "Require Cloud SQL instances to reject unencrypted client connections and to keep public IPv4 off "
             "unless it is an explicit choice."
@@ -106,7 +106,7 @@ class RequireCloudSqlEncryptedConnections(Rule):
         except ValueError:
             return []
         return [
-            Diagnostic(path, found.line, found.col, self.code, found.message, severity=DefaultLevel.WARNING)
+            Diagnostic(path, found.line, found.col, self.code, found.message, severity=DefaultLevel.ERROR)
             for block in top
             if block.type == "resource" and block.labels[:1] == (_INSTANCE,)
             for found in _findings(block)
