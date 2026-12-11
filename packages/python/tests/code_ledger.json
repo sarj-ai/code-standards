@@ -480,5 +480,7 @@
   "SARJ698": "no-imperative-enum-subset-rejection",
   "SARJ797": "inline-single-use-fixture",
   "SARJ699": "no-session-advisory-lock-on-pooled-connection",
-  "SARJ706": "no-empty-nominal-id"
+  "SARJ706": "no-empty-nominal-id",
+  "SARJ707": "no-missing-money-as-zero",
+  "SARJ708": "no-permissive-pydantic-input-config"
 }

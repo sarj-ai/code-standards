@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "19e040b73509afb193eb702fe0d3ccf88746d4456cccc81d21da22d961b27466",
-  "cliSha256": "54a9a1b5147f315f5c7950de546d7c533d29855c84cab88516f5111209cc2662",
+  "catalogSha256": "0fdca0af222f7da1875720149c5cf137406cea66aad453ebc1a845dad01a0465",
+  "cliSha256": "2687923586de150dae43ff38bfa221087f997a948ca975bd10c8e9ee52d65a89",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -20597,6 +20597,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-missing-money-as-zero": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/limits.py",
+              "source": "from decimal import Decimal\nfrom pydantic import BaseModel\n\n\nclass Quick(BaseModel):\n    daily_limit_used: float | None = None\n\n\ndef need(amount: Decimal, quick: Quick) -> Decimal:\n    return amount + Decimal(str(quick.daily_limit_used or 0))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/limits.py",
+          "id": "limit-used-as-zero",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An unreported daily limit usage is added as zero"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/limits.py",
+              "source": "from decimal import Decimal\nfrom pydantic import BaseModel\n\n\nclass Quick(BaseModel):\n    daily_limit_used: float | None = None\n\n\ndef need(amount: Decimal, quick: Quick) -> Decimal | None:\n    if quick.daily_limit_used is None:\n        return None\n    return amount + Decimal(str(quick.daily_limit_used))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/limits.py",
+          "id": "limit-used-branched",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "An unreported daily limit usage takes its own branch"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-mocked-pydantic-value-object": {
       "examples": [
         {
@@ -21459,6 +21494,41 @@
           "outcome": "reject",
           "scenarioId": "root-model",
           "title": "Parametrize a root model on every call"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-permissive-pydantic-input-config": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/routes.py",
+              "source": "from fastapi import APIRouter\nfrom pydantic import BaseModel, ConfigDict\n\nrouter = APIRouter()\n\n\nclass UserUpdate(BaseModel):\n    model_config = ConfigDict(extra=\"forbid\")\n    name: str | None = None\n    role: str | None = None\n\n\n@router.put(\"/users/{user_id}\")\nasync def update_user(user_id: str, body: UserUpdate) -> None: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routes.py",
+          "id": "forbidden-body-key",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A request body rejects unknown keys"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/routes.py",
+              "source": "from fastapi import APIRouter\nfrom pydantic import BaseModel\n\nrouter = APIRouter()\n\n\nclass UserUpdate(BaseModel):\n    name: str | None = None\n    role: str | None = None\n\n\n@router.put(\"/users/{user_id}\")\nasync def update_user(user_id: str, body: UserUpdate) -> None: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routes.py",
+          "id": "ignored-body-key",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A request body drops unknown keys"
         }
       ],
       "optionsSchemaSource": null

@@ -78,7 +78,7 @@ class NoEmptyStringAbsenceDefault(ProjectRule):
     id = "no-empty-string-absence-default"
     code = "SARJ785"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Use a nullable type for a string field whose empty default signals absence.",
         rationale="An empty string can pass through callers as a credential or URL even when it means unconfigured.",
         remediation=(
@@ -162,7 +162,7 @@ class NoEmptyStringAbsenceDefault(ProjectRule):
             line=field.lineno,
             col=field.col_offset + 1,
             code=self.code,
-            severity=Severity.WARNING,
+            severity=Severity.ERROR,
             message=(
                 f"`{name}` defaults to an empty string and is checked for absence at {location}. "
                 "Use `str | None = None`, a nullable non-empty string, or a nullable settings group."

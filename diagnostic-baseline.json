@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "provenance": {
-    "bundleVersion": "9.363.0",
+    "bundleVersion": "9.366.0",
     "consumerBaseSha": "245c49b80106a00586a4fb690546ad66dd0833b5",
-    "catalogDigest": "4efeb002b52b51562d30996a2603f7288a8071515038d7e0dcb934a52e37d2c2"
+    "catalogDigest": "ff5f4aeec2020db10f7bd0345ad7d6eb90e51bfc0da9f6083ff702a76f406ec3"
   },
   "diagnostics": [
     {
@@ -1834,14 +1834,14 @@
       "count": 1
     },
     {
-      "fingerprint": "70c03fdbe42059341578bc1df574939e1547c9810b63ec11cfd5db04fc459a23",
+      "fingerprint": "b65e2f87e2bf4e419ecb1112ec3a784f3ba7cf33be8367637e2024d9a4da4ee8",
       "source": "sarj-python-lint",
       "ruleId": "no-empty-string-absence-default",
       "path": "packages/standards/src/sarj_standards/cli/main.py",
       "count": 1
     },
     {
-      "fingerprint": "0f143b028d1d6f8b309329aae660e9ece783a655e3bbdf767dea48060ef039dc",
+      "fingerprint": "7bc636ea1ee20b21139187649a250e97870d42033e40589b8d3505b71a3dbde2",
       "source": "sarj-python-lint",
       "ruleId": "no-empty-string-absence-default",
       "path": "packages/standards/src/sarj_standards/libs/release/rollout.py",

@@ -39,7 +39,7 @@ def test_public_examples() -> None:
 def test_report_one_at_the_field_with_the_read_location(body: str) -> None:
     source = f"{_SETTINGS}\n\ndef use(settings: Credentials):\n    {body}\n    return not settings.token\n"
     findings = NoEmptyStringAbsenceDefault().check(Path("app/settings.py"), source)
-    assert [(item.line, item.severity, item.fixes) for item in findings] == [(6, Severity.WARNING, ())]
+    assert [(item.line, item.severity, item.fixes) for item in findings] == [(6, Severity.ERROR, ())]
     assert "app/settings.py:12" in findings[0].message
 
 

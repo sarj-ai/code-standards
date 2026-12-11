@@ -1,0 +1,250 @@
+from __future__ import annotations
+
+import ast
+from typing import TYPE_CHECKING, Final, final, override
+
+from sarj_python_lint.rule_base import (
+    AutofixPolicy,
+    Diagnostic,
+    ExampleOutcome,
+    Rule,
+    RuleCategory,
+    RuleDocumentation,
+    RuleExample,
+    Severity,
+)
+from sarj_python_lint.rules._ast_names import terminal_name
+from sarj_python_lint.rules._model_scope import (
+    SPREAD,
+    config_entries,
+    field_default,
+    field_statements,
+    has_default_factory,
+    pydantic_models,
+)
+from sarj_python_lint.rules._paths import is_test_path
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._model_scope import ModelClass
+
+
+_BODY_METHODS: Final = frozenset({"post", "put", "patch"})
+_PATH = "app/routes.py"
+_BAD = (
+    "from fastapi import APIRouter\nfrom pydantic import BaseModel\n\nrouter = APIRouter()\n\n\n"
+    "class UserUpdate(BaseModel):\n    name: str | None = None\n    role: str | None = None\n\n\n"
+    '@router.put("/users/{user_id}")\nasync def update_user(user_id: str, body: UserUpdate) -> None: ...\n'
+)
+_GOOD = _BAD.replace("(BaseModel):\n", '(BaseModel):\n    model_config = ConfigDict(extra="forbid")\n').replace(
+    "import BaseModel", "import BaseModel, ConfigDict"
+)
+
+
+@final
+class NoPermissivePydanticInputConfig(Rule):
+    id = "no-permissive-pydantic-input-config"
+    code = "SARJ708"
+    documentation = RuleDocumentation(
+        default_level=Severity.WARNING,
+        summary="Forbid unknown keys on first-party input models and keep settings and enum fields exact.",
+        rationale=(
+            "With the default `extra='ignore'`, a misspelt or unsupported key in a request body or LLM tool "
+            "argument is dropped and the field's default is used, so the call succeeds and does something else. "
+            "`extra='allow'` on settings keeps every environment and dotenv key on the object, and "
+            "`use_enum_values=True` turns enum fields into plain strings. This is about unknown keys, not lax "
+            "coercion, which the retired strict-model rule covered."
+        ),
+        remediation=(
+            "Set `model_config = ConfigDict(extra='forbid')` on request bodies and tool-argument models, "
+            "`extra='ignore'` on settings, and keep enum members (dump with `mode='json'` at the wire)."
+        ),
+        category=RuleCategory.CORRECTNESS,
+        autofix=AutofixPolicy.NONE,
+        limitations=(
+            (
+                "Input models are module-level Pydantic models used, in the same module, as the body parameter of "
+                "a FastAPI POST, PUT or PATCH route, or as a function-tool schema through "
+                "`parameters=Model.model_json_schema()` or `pydantic_function_tool(Model)`. They are reported when "
+                "a field has a default and the configuration resolved through same-module bases leaves `extra` "
+                "unset or `ignore`."
+            ),
+            (
+                "Reports `extra='allow'` on a BaseSettings model and `use_enum_values=True` on any first-party "
+                "model. Configuration built from an unpacked mapping or an imported base is not judged."
+            ),
+            "Tests and generated files are excluded.",
+        ),
+        examples={
+            "ignored-body-key": RuleExample(
+                title="A request body drops unknown keys",
+                outcome=ExampleOutcome.MATCH,
+                files={_PATH: _BAD},
+                focus_path=_PATH,
+                expected_count=1,
+                public=True,
+            ),
+            "forbidden-body-key": RuleExample(
+                title="A request body rejects unknown keys",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={_PATH: _GOOD},
+                focus_path=_PATH,
+                expected_count=0,
+                public=True,
+            ),
+        },
+    )
+    description = documentation.summary
+
+    @override
+    def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        if context.tree is None or context.generated or is_test_path(context.path) or "pydantic" not in context.source:
+            return []
+        models = pydantic_models(context)
+        inputs = _input_models(context, models)
+        findings = [
+            *_config_findings(context.tree, models),
+            *(
+                (
+                    model.node,
+                    (
+                        f"`{name}` parses caller input but drops unknown keys and falls back to defaults; set "
+                        "`model_config = ConfigDict(extra='forbid')`."
+                    ),
+                )
+                for name, model in models.items()
+                if name in inputs and _ignores_extra(model, models)
+            ),
+        ]
+        return [
+            Diagnostic(context.path, node.lineno, node.col_offset + 1, self.code, message, severity=Severity.WARNING)
+            for node, message in findings
+            if not context.suppressions.is_suppressed(node.lineno, self.code)
+        ]
+
+
+def _config_findings(tree: ast.Module, models: dict[str, ModelClass]) -> Iterator[tuple[ast.expr | ast.stmt, str]]:
+    for declaration in tree.body:
+        if not isinstance(declaration, ast.ClassDef):
+            continue
+        model = models.get(declaration.name)
+        config = config_entries(declaration, {})
+        enum_values = config.get("use_enum_values")
+        if model is not None and _true(enum_values):
+            yield (
+                config["use_enum_values"],
+                (
+                    f"`{declaration.name}` sets `use_enum_values=True`, which stores enum fields as plain strings; keep "
+                    "the members and dump with `mode='json'` at the wire."
+                ),
+            )
+        settings = (model is not None and model.settings) or _settings_config(declaration)
+        if settings and _text(config.get("extra")) == "allow":
+            yield (
+                config["extra"],
+                (
+                    f"`{declaration.name}` is settings with `extra='allow'`, so every unrelated environment or dotenv "
+                    "key is kept on it; use `extra='ignore'`."
+                ),
+            )
+
+
+def _settings_config(declaration: ast.ClassDef) -> bool:
+    return any(
+        isinstance(statement, ast.Assign | ast.AnnAssign)
+        and isinstance(statement.value, ast.Call)
+        and terminal_name(statement.value.func) == "SettingsConfigDict"
+        for statement in declaration.body
+    )
+
+
+def _ignores_extra(model: ModelClass, models: dict[str, ModelClass]) -> bool:
+    entries = config_entries(model.node, models)
+    if model.settings or SPREAD in entries or not _resolved(model.node, models):
+        return False
+    return ("extra" not in entries or _text(entries["extra"]) == "ignore") and _defaulted(model.node, models)
+
+
+def _resolved(model: ast.ClassDef, models: dict[str, ModelClass]) -> bool:
+    return all(
+        (isinstance(base, ast.Name) and base.id in models) or terminal_name(base) in {"BaseModel", "BaseSettings"}
+        for base in model.bases
+    )
+
+
+def _defaulted(model: ast.ClassDef, models: dict[str, ModelClass]) -> bool:
+    pending, seen = [model], set[str]()
+    while pending:
+        current = pending.pop()
+        if current.name in seen:
+            continue
+        seen.add(current.name)
+        if any(
+            field.value is not None and (field_default(field.value) is not None or has_default_factory(field.value))
+            for field in field_statements(current)
+        ):
+            return True
+        pending.extend(
+            models[base.id].node for base in current.bases if isinstance(base, ast.Name) and base.id in models
+        )
+    return False
+
+
+def _input_models(context: PythonFileContext, models: dict[str, ModelClass]) -> frozenset[str]:
+    return frozenset(name for name in (*_route_bodies(context), *_tool_schemas(context)) if name in models)
+
+
+def _route_bodies(context: PythonFileContext) -> Iterator[str]:
+    for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
+        if not any(route.method in _BODY_METHODS for route in context.fastapi.routes(function)):
+            continue
+        for argument in (*function.args.args, *function.args.kwonlyargs):
+            body = _body_annotation(argument.annotation)
+            if body is not None:
+                yield body
+
+
+def _body_annotation(annotation: ast.expr | None) -> str | None:
+    match annotation:
+        case ast.Name(id=name):
+            return name
+        case ast.Subscript(value=wrapper, slice=ast.Tuple(elts=[ast.Name(id=name), ast.Call(func=marker)])) if (
+            terminal_name(wrapper) == "Annotated" and terminal_name(marker) == "Body"
+        ):
+            return name
+        case _:
+            return None
+
+
+def _tool_schemas(context: PythonFileContext) -> Iterator[str]:
+    for call in context.nodes(ast.Call):
+        match call:
+            case ast.Call(func=func, args=[ast.Name(id=name), *_]) if terminal_name(func) == "pydantic_function_tool":
+                yield name
+            case ast.Call(keywords=keywords):
+                for keyword in keywords:
+                    match keyword:
+                        case ast.keyword(
+                            arg="parameters",
+                            value=ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr="model_json_schema")),
+                        ):
+                            yield name
+                        case _:
+                            continue
+
+
+def _text(node: ast.expr | None) -> str | None:
+    match node:
+        case ast.Constant(value=str() as value):
+            return value
+        case ast.Attribute(value=owner, attr=attr) if terminal_name(owner) == "Extra":
+            return attr
+        case _:
+            return None
+
+
+def _true(node: ast.expr | None) -> bool:
+    return isinstance(node, ast.Constant) and node.value is True

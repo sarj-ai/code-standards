@@ -80,12 +80,14 @@ from sarj_python_lint.rules.no_invalid_argument_name_suppression import NoInvali
 from sarj_python_lint.rules.no_loguru_exc_info import NoLoguruExcInfo
 from sarj_python_lint.rules.no_loguru_printf_format import NoLoguruPrintfFormat
 from sarj_python_lint.rules.no_method_contradicting_route import NoMethodContradictingRoute
+from sarj_python_lint.rules.no_missing_money_as_zero import NoMissingMoneyAsZero
 from sarj_python_lint.rules.no_mocked_pydantic_value_object import NoMockedPydanticValueObject
 from sarj_python_lint.rules.no_mutating_container_transform import NoMutatingContainerTransform
 from sarj_python_lint.rules.no_mutating_input_with_result import NoMutatingInputWithResult
 from sarj_python_lint.rules.no_nested_pydantic_field_validator import NoNestedPydanticFieldValidator
 from sarj_python_lint.rules.no_nullable_dependency_fallback import NoNullableDependencyFallback
 from sarj_python_lint.rules.no_offset_pagination import NoOffsetPagination
+from sarj_python_lint.rules.no_permissive_pydantic_input_config import NoPermissivePydanticInputConfig
 from sarj_python_lint.rules.no_positional_psycopg_row_escape import NoPositionalPsycopgRowEscape
 from sarj_python_lint.rules.no_psycopg_execution_outside_injected_owner import (
     NoPsycopgExecutionOutsideInjectedOwner,
@@ -406,6 +408,8 @@ from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOr
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
         NoEmptyNominalId.id: NoEmptyNominalId,
+        NoPermissivePydanticInputConfig.id: NoPermissivePydanticInputConfig,
+        NoMissingMoneyAsZero.id: NoMissingMoneyAsZero,
         NoImperativeEnumSubsetRejection.id: NoImperativeEnumSubsetRejection,
         NoBooleanStateSoup.id: NoBooleanStateSoup,
         NoBoolCoupledNullableSlot.id: NoBoolCoupledNullableSlot,
