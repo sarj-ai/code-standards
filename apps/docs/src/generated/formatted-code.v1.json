@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "8eeec39fb3e2a564b0bacc943ce5fcf43c8d03575f4ab304f24010921c57a691",
-  "cliSha256": "528cb156ebc6802f2630b06d47d69077aa7852c1d7f45d3d1e7a74bc448b54c2",
+  "catalogSha256": "8a49dbd2b03382de9c675a38079b55bb0dbcb18352e4c0528e68d66cd078a5c4",
+  "cliSha256": "6c18650c6f6f760980f189877f0602e0600da22de9470d71d054dc422054752b",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -1524,6 +1524,21 @@
           "title": "An API key is injected as a plain value"
         },
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"grafana_admin_password\" {\n  sensitive = true\n}\nresource \"google_compute_instance\" \"vm\" {\n  metadata = {\n    enable-oslogin         = \"TRUE\"\n    grafana-admin-password = var.grafana_admin_password\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "plain-vm-metadata-password",
+          "outcome": "reject",
+          "scenarioId": "vm-metadata",
+          "title": "A VM metadata key carries a password"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -1552,6 +1567,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "An API key is read from Secret Manager"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_compute_instance\" \"vm\" {\n  metadata = {\n    grafana-admin-password-secret-id = google_secret_manager_secret.grafana.secret_id\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "vm-metadata-secret-id",
+          "outcome": "accept",
+          "scenarioId": "vm-metadata",
+          "title": "A VM metadata key names the secret to read at boot"
         }
       ],
       "optionsSchemaSource": null
