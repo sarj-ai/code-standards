@@ -24,7 +24,7 @@ def test_documented_examples() -> None:
 def test_all_string_record_is_advisory(header: str) -> None:
     source = header + "\n    env: str\n    project: str\n    bucket: str\n    terraform_sa: str\n    workspace: str\n"
     [finding] = NoAllStringRecord().check(Path("app/matrix.py"), source)
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
 
 
 @pytest.mark.parametrize(

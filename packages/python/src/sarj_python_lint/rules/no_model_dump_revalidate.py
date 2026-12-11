@@ -50,7 +50,7 @@ class NoModelDumpRevalidate(Rule):
     id = "no-model-dump-revalidate"
     code = "SARJ771"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Copy or project a Pydantic model instead of re-validating its model_dump().",
         rationale=(
             "Dumping a validated model to a dict and validating the dict again throws away the types: merged keys "
@@ -129,7 +129,7 @@ class NoModelDumpRevalidate(Rule):
                     line=node.lineno,
                     col=node.col_offset + 1,
                     code=self.code,
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                     message=(
                         f"`{target}.{method}` re-validates `{origin}.{_DUMPS[method]}()`; use "
                         f"`{origin}.model_copy(update=...)` for the same type, or "

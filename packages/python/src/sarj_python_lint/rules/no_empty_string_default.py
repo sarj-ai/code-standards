@@ -69,7 +69,7 @@ class NoEmptyStringDefault(Rule):
     id = "no-empty-string-default"
     code = "SARJ681"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="A str model field must not use an empty string as its unset default.",
         rationale=(
             "An empty string default makes 'not provided' and 'provided but empty' the same value. Callers and "
@@ -135,7 +135,7 @@ class NoEmptyStringDefault(Rule):
                     node.col_offset + 1,
                     self.code,
                     _MESSAGE.format(name=ast.unparse(node.target)),
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return sorted(findings, key=lambda item: item.line)
