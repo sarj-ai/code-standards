@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "d7a12ba5c64ae80303008d931d0f3d46787e966a2296147e6a249c9d899b4d17",
-  "cliSha256": "fb70999b5e91619f207c335bb00aff8f1b386503cb6df0d338bd750073433445",
+  "catalogSha256": "0215b1e5b86f285597901dd66ff0512d0d94cc05a2bbd613b646881ce851d3ef",
+  "cliSha256": "32017ab998b68421554c5078103db50eb1875e1e3f826d9db76a234c23a9cf65",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -22323,6 +22323,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "The collection root is registered as a slash"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-state-dependent-nullable": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/reports.py",
+              "source": "from enum import StrEnum\n\n\nclass Status(StrEnum):\n    PENDING = \"pending\"\n    READY = \"ready\"\n\n\nfrom dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass Pending:\n    pass\n\n\n@dataclass(frozen=True)\nclass Ready:\n    url: str\n\n\ndef link(report: Pending | Ready) -> str:\n    match report:\n        case Ready(url=url):\n            return url\n        case Pending():\n            raise ValueError(\"not ready\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/reports.py",
+          "id": "state-variants",
+          "outcome": "accept",
+          "scenarioId": "state-dependent-field",
+          "title": "Only the ready variant has a URL"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/reports.py",
+              "source": "from enum import StrEnum\n\n\nclass Status(StrEnum):\n    PENDING = \"pending\"\n    READY = \"ready\"\n\n\nfrom dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass Report:\n    status: Status\n    url: str | None\n\n\ndef link(report: Report) -> str:\n    if report.status is not Status.READY or report.url is None:\n        raise ValueError(\"not ready\")\n    return report.url\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/reports.py",
+          "id": "status-guarded-none-check",
+          "outcome": "reject",
+          "scenarioId": "state-dependent-field",
+          "title": "A reader raises when the ready report has no URL"
         }
       ],
       "optionsSchemaSource": null
