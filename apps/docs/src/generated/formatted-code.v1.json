@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "d7af87cf6cc915ce04640f290ea3a5838268979a666516c8fab40fe6625ea116",
+  "catalogSha256": "68f6e138e2dedda0971985c6b21bf09ebfddba5755fc182a69d859ef094072e2",
   "cliSha256": "2be2281285a16fb5515d5616d42e94ee459dbf809b2c310187519d02678fb6f1",
   "formatterVersions": {
     "prettier": "3.10.1",
@@ -3756,6 +3756,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-barrel-icon-import": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/toolbar.tsx",
+              "source": "import { Search } from \"lucide-react\";\n\nexport function Toolbar() {\n  return <Search />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/toolbar.tsx",
+          "id": "named-icon-import",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Import specific icons by name"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/toolbar.tsx",
+              "source": "import * as Icons from \"lucide-react\";\n\nexport function Toolbar() {\n  return <Icons.Search />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/toolbar.tsx",
+          "id": "wildcard-icon-import",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Wildcard namespace import from lucide-react"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-bespoke-api-case-conversion": {
       "examples": [
         {
@@ -3892,6 +3927,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Preserve the explicit contract"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-browser-blocking-dialogs": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/delete-button.tsx",
+              "source": "export function DeleteButton({ onRequestDelete }: { onRequestDelete: () => void }) {\n  return (\n    <button type=\"button\" onClick={onRequestDelete}>\n      Delete\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/delete-button.tsx",
+          "id": "accessible-dialog-handler",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Open an accessible confirmation dialog"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/delete-button.tsx",
+              "source": "export function DeleteButton({ onDelete }: { onDelete: () => void }) {\n  return (\n    <button\n      type=\"button\"\n      onClick={() => {\n        if (window.confirm(\"Delete item?\")) onDelete();\n      }}\n    >\n      Delete\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/delete-button.tsx",
+          "id": "window-confirm-call",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Call window.confirm before deleting"
         }
       ],
       "optionsSchemaSource": null
@@ -7970,6 +8040,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-react-fc": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/greeting.tsx",
+              "source": "import type React from \"react\";\n\ninterface GreetingProps {\n  name: string;\n}\n\nexport const Greeting: React.FC<GreetingProps> = ({ name }) => <p>Hello, {name}</p>;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/greeting.tsx",
+          "id": "legacy-react-fc",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Component annotated with React.FC"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/greeting.tsx",
+              "source": "interface GreetingProps {\n  name: string;\n}\n\nexport function Greeting({ name }: GreetingProps) {\n  return <p>Hello, {name}</p>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/greeting.tsx",
+          "id": "typed-props-component",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Type component props directly"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-readonly-prop-state": {
       "examples": [
         {
@@ -10503,6 +10608,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Validate unknown data once"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-zustand-unselected-store": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/header.tsx",
+              "source": "import { useAuthStore } from \"@/stores/auth\";\n\nexport function Header() {\n  const user = useAuthStore((state) => state.user);\n  return <span>{user?.name}</span>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/header.tsx",
+          "id": "selected-zustand-store",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Select only the required state slice"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/header.tsx",
+              "source": "import { useAuthStore } from \"@/stores/auth\";\n\nexport function Header() {\n  const { user } = useAuthStore();\n  return <span>{user?.name}</span>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/header.tsx",
+          "id": "unselected-zustand-store",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Subscribe to the entire Zustand store"
         }
       ],
       "optionsSchemaSource": null
