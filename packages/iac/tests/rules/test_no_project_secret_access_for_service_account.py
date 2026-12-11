@@ -92,6 +92,35 @@ def test_allows_conditional_grant_scoped_to_named_secrets() -> None:
     assert [f.line for f in NoProjectSecretAccessForServiceAccount().check(Path("main.tf"), source)] == []
 
 
+def test_allows_dynamic_condition_on_the_secret_role() -> None:
+    source = (
+        'resource "google_project_iam_member" "a" {\n'
+        '  for_each = toset(["roles/logging.logWriter", "roles/secretmanager.secretAccessor"])\n'
+        "  role = each.value\n"
+        '  member = "serviceAccount:worker@p.iam.gserviceaccount.com"\n'
+        '  dynamic "condition" {\n'
+        '    for_each = each.value == "roles/secretmanager.secretAccessor" ? [1] : []\n'
+        "    content {\n"
+        '      title = "app secrets"\n'
+        "      expression = \"resource.name.startsWith('projects/1/secrets/app-')\"\n"
+        "    }\n  }\n}\n"
+    )
+    assert _count(source) == 0
+
+
+def test_reports_secret_role_when_dynamic_condition_covers_another_role() -> None:
+    source = (
+        'resource "google_project_iam_member" "a" {\n'
+        '  for_each = toset(["roles/storage.objectAdmin", "roles/secretmanager.secretAccessor"])\n'
+        "  role = each.value\n"
+        '  member = "serviceAccount:worker@p.iam.gserviceaccount.com"\n'
+        '  dynamic "condition" {\n'
+        '    for_each = each.value == "roles/storage.objectAdmin" ? [1] : []\n'
+        '    content {\n      title = "no state"\n      expression = local.exclusion\n    }\n  }\n}\n'
+    )
+    assert _count(source) == 1
+
+
 @pytest.mark.parametrize(
     "role",
     [

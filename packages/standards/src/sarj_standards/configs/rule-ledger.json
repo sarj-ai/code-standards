@@ -405,6 +405,7 @@
       "no-nested-conditional",
       "no-plaintext-secret-env",
       "no-project-basic-privilege",
+      "no-project-privileged-role-for-service-account",
       "no-project-secret-access-for-service-account",
       "no-redundant-variable-validation",
       "no-reserved-serverless-env-name",
@@ -1070,7 +1071,8 @@
       "SARJ228",
       "SARJ229",
       "SARJ230",
-      "SARJ231"
+      "SARJ231",
+      "SARJ235"
     ],
     "text": [
       "SARJ300",

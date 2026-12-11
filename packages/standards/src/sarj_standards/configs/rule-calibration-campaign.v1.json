@@ -3,6 +3,14 @@
   "precisionGate": "Review every finding up to 200; above 200, review every major cluster and a deterministic stratified sample of at least 50. Treat ambiguous findings as false positives for error-level rules.",
   "tasks": [
     {
+      "task": "rule-audit/iac/no-project-privileged-role-for-service-account",
+      "family": "iac",
+      "ruleId": "no-project-privileged-role-for-service-account",
+      "state": "pending",
+      "evidence": "Seven merged consumer fixes narrowed project-wide token-creator or object-admin grants to service accounts; SARJ212/213 caught none. The rule reports all five single-file pre-fix shapes and nothing in the current five-consumer corpus.",
+      "outcome": "Stage at warning without autofix; promote to error after the warning release if no false positive appears."
+    },
+    {
       "task": "rule-audit/iac/no-unused-module-inputs",
       "family": "iac",
       "ruleId": "no-unused-module-inputs",
