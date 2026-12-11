@@ -5114,6 +5114,18 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/python/no-call-time-credential-check",
+      "family": "python",
+      "ruleId": "no-call-time-credential-check",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/prefer-openai-sdk-client",
+      "family": "python",
+      "ruleId": "prefer-openai-sdk-client",
+      "state": "pending"
+    },
+    {
       "task": "rule-audit/python/no-imperative-enum-subset-rejection",
       "family": "python",
       "ruleId": "no-imperative-enum-subset-rejection",
