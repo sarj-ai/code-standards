@@ -244,6 +244,14 @@
       "outcome": "Promote SARJ634 to ERROR without autofix. Report an imported non-stdlib class constructed and entered by with inside a non-generator method; generators and module-level functions are composition roots and SARJ620 keeps HTTPX."
     },
     {
+      "task": "rule-audit/python/no-session-advisory-lock-on-pooled-connection",
+      "family": "python",
+      "ruleId": "no-session-advisory-lock-on-pooled-connection",
+      "state": "pending",
+      "evidence": "Three merged platform fixes released a session advisory lock leaked onto a pooled connection; the rule reports all three pre-fix files. A five-consumer corpus yields three warnings with the same shape; two blind label passes disagreed on them (0/3 and 6/6 with the pre-fix sites mixed in).",
+      "outcome": "Stage at warning without autofix; promote only after a larger labelled sample."
+    },
+    {
       "task": "rule-audit/python/no-wide-interface",
       "family": "python",
       "ruleId": "no-wide-interface",

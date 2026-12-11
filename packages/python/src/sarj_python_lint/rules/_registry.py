@@ -316,6 +316,7 @@ from sarj_python_lint.rules.no_redundant_local_alias import NoRedundantLocalAlia
 from sarj_python_lint.rules.no_redundant_sql_alias import NoRedundantSqlAlias
 from sarj_python_lint.rules.no_repeated_isinstance_unwrap import NoRepeatedIsinstanceUnwrap
 from sarj_python_lint.rules.no_retained_feature_flag import NoRetainedFeatureFlag
+from sarj_python_lint.rules.no_session_advisory_lock_on_pooled_connection import NoSessionAdvisoryLockOnPooledConnection
 from sarj_python_lint.rules.no_shallow_record_type_guard import NoShallowRecordTypeGuard
 from sarj_python_lint.rules.no_shared_mutable_default import NoSharedMutableDefault
 from sarj_python_lint.rules.no_singleton_store_call_in_loop import NoSingletonStoreCallInLoop
@@ -407,6 +408,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoBooleanStateSoup.id: NoBooleanStateSoup,
         NoBoolCoupledNullableSlot.id: NoBoolCoupledNullableSlot,
         PreferExplicitStateUnion.id: PreferExplicitStateUnion,
+        NoSessionAdvisoryLockOnPooledConnection.id: NoSessionAdvisoryLockOnPooledConnection,
         NoStateDependentNullable.id: NoStateDependentNullable,
         InlineSingleUseFixture.id: InlineSingleUseFixture,
         NoDuplicateEnumSubset.id: NoDuplicateEnumSubset,
