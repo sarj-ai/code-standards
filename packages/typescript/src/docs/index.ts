@@ -40,6 +40,7 @@ import { NO_DECLARATION_COMMENT_WALL_DOCUMENTATION } from "./no-declaration-comm
 import { NO_DEFAULT_ON_NULLABLE_OVERRIDE_DOCUMENTATION } from "./no-default-on-nullable-override.js";
 import { NO_DEFAULT_RETRY_ON_POST_CLIENT_DOCUMENTATION } from "./no-default-retry-on-post-client.js";
 import { NO_DELETE_FROM_OBJECT_COPY_DOCUMENTATION } from "./no-delete-from-object-copy.js";
+import { NO_DEPRECATED_ZOD_V3_API_DOCUMENTATION } from "./no-deprecated-zod-v3-api.js";
 import { NO_DETACHED_GLOBAL_FETCH_DOCUMENTATION } from "./no-detached-global-fetch.js";
 import { NO_DISCARDED_TAGGED_OUTCOME_DOCUMENTATION } from "./no-discarded-tagged-outcome.js";
 import { NO_DISCARDED_VALIDATION_RESULT_DOCUMENTATION } from "./no-discarded-validation-result.js";
@@ -141,6 +142,7 @@ import { NO_UNSAFE_TEST_DOUBLE_CAST_DOCUMENTATION } from "./no-unsafe-test-doubl
 import { NO_UNSIGNALED_POLL_DOCUMENTATION } from "./no-unsignaled-poll.js";
 import { NO_VAGUE_SUPPRESSION_DESCRIPTION_DOCUMENTATION } from "./no-vague-suppression-description.js";
 import { NO_WIDE_INTERFACE_DOCUMENTATION } from "./no-wide-interface.js";
+import { NO_ZOD_ANY_UNKNOWN_FIELD_DOCUMENTATION } from "./no-zod-any-unknown-field.js";
 import { NO_ZOD_NATIVE_ENUM_DOCUMENTATION } from "./no-zod-native-enum.js";
 import { NO_ZOD_PARSE_TYPED_OBJECT_DOCUMENTATION } from "./no-zod-parse-typed-object.js";
 import { NO_ZUSTAND_UNSELECTED_STORE_DOCUMENTATION } from "./no-zustand-unselected-store.js";
@@ -282,6 +284,7 @@ export const RULE_DOCUMENTATION = {
   "no-default-on-nullable-override": NO_DEFAULT_ON_NULLABLE_OVERRIDE_DOCUMENTATION,
   "no-default-retry-on-post-client": NO_DEFAULT_RETRY_ON_POST_CLIENT_DOCUMENTATION,
   "no-delete-from-object-copy": NO_DELETE_FROM_OBJECT_COPY_DOCUMENTATION,
+  "no-deprecated-zod-v3-api": NO_DEPRECATED_ZOD_V3_API_DOCUMENTATION,
   "no-detached-global-fetch": NO_DETACHED_GLOBAL_FETCH_DOCUMENTATION,
   "no-discarded-tagged-outcome": NO_DISCARDED_TAGGED_OUTCOME_DOCUMENTATION,
   "no-discarded-validation-result": NO_DISCARDED_VALIDATION_RESULT_DOCUMENTATION,
@@ -383,6 +386,7 @@ export const RULE_DOCUMENTATION = {
   "no-unsignaled-poll": NO_UNSIGNALED_POLL_DOCUMENTATION,
   "no-vague-suppression-description": NO_VAGUE_SUPPRESSION_DESCRIPTION_DOCUMENTATION,
   "no-wide-interface": NO_WIDE_INTERFACE_DOCUMENTATION,
+  "no-zod-any-unknown-field": NO_ZOD_ANY_UNKNOWN_FIELD_DOCUMENTATION,
   "no-zod-native-enum": NO_ZOD_NATIVE_ENUM_DOCUMENTATION,
   "no-zod-parse-typed-object": NO_ZOD_PARSE_TYPED_OBJECT_DOCUMENTATION,
   "no-zustand-unselected-store": NO_ZUSTAND_UNSELECTED_STORE_DOCUMENTATION,

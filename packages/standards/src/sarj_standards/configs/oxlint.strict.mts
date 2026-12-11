@@ -282,6 +282,8 @@ const RULES = {
   "@sarj/no-redeclared-zod-brand": "warn",
   "@sarj/no-silent-zod-recovery": "warn",
   "@sarj/prefer-react-state-machine": "warn",
+  "@sarj/no-deprecated-zod-v3-api": "warn",
+  "@sarj/no-zod-any-unknown-field": "warn",
   "@sarj/no-test-method-grafting": "error",
   "@sarj/prefer-collection-projection": "error",
   "@sarj/prefer-group-by": "warn",
