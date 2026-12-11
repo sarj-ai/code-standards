@@ -589,7 +589,10 @@ def _guard_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
             or (statement_span := source.full_statement(joined)) is None
         ):
             return []
-        return [source.replace(first, condition), TextEdit(*statement_span, "")]
+        start, end = statement_span
+        if not source.text[(gap := source.starts[_last_line(kept)]) : start].strip():
+            start = gap
+        return [source.replace(first, condition), TextEdit(start, end, "")]
     return []
 
 
