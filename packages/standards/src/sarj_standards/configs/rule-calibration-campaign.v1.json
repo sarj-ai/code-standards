@@ -5014,6 +5014,14 @@
       "state": "pending",
       "evidence": "The native text rule inspected 289 selected files on the pinned platform snapshot and emitted 20 warnings. Both readers classified 16 true, three false and one uncertain. False positives include an early workflow bootstrap and commands that deliberately observe an inherited Python tool environment. The provisioning wrappers and an isolated host launcher abstained.",
       "outcome": "Ship SARJ324 at WARNING. Rejected error promotion at 16/20. A future promotion needs source-proven inherited interpreter selection and bootstrap scope."
+    },
+    {
+      "task": "rule-audit/iac/redundant-depends-on",
+      "family": "iac",
+      "ruleId": "redundant-depends-on",
+      "state": "pending",
+      "evidence": "Pinned consumers report 42 implied depends_on entries in resource blocks (banking 38, platform 3, ai 1); platform #8275 removed four identical entries by hand. Two independent readers confirmed 29 of 29 sampled findings (all of platform and ai, 25 of banking). On a private corpus copy the safe fix cleared all 42, converged, kept terraform fmt clean, changed no other IaC finding, and left every parsed block identical apart from the removed entries (45 lines).",
+      "outcome": "Stage SARJ232 at warning with a safe fix; 100% agreement-confirmed precision in every consumer supports a separate error promotion."
     }
   ]
 }

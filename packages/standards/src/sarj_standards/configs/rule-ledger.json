@@ -410,6 +410,7 @@
       "no-terraform-guard-blocks",
       "no-unused-module-inputs",
       "no-unused-module-outputs",
+      "redundant-depends-on",
       "require-deletion-protection",
       "require-prevent-destroy-on-irreplaceable",
       "unstable-sorted-instance-identity"
@@ -1061,7 +1062,8 @@
       "SARJ228",
       "SARJ229",
       "SARJ230",
-      "SARJ231"
+      "SARJ231",
+      "SARJ232"
     ],
     "text": [
       "SARJ300",

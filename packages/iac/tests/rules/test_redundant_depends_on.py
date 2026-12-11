@@ -1,0 +1,96 @@
+from pathlib import Path
+
+import pytest
+from sarj_rule_contracts.examples import verify_native_rule
+
+from sarj_iac_lint.__main__ import analyze
+from sarj_iac_lint.autofix import fix_source
+from sarj_iac_lint.rule_base import DefaultLevel
+from sarj_iac_lint.rules.redundant_depends_on import RedundantDependsOn
+
+
+_RULE = RedundantDependsOn.id
+_BIGQUERY = (
+    'resource "google_bigquery_table" "funnel" {\n'
+    "  dataset_id = google_bigquery_dataset.analytics.dataset_id\n"
+    "  view {\n"
+    "    query = <<-SQL\n"
+    "      SELECT * FROM `${google_bigquery_table.events.table_id}`\n"
+    "    SQL\n"
+    "  }\n"
+    "  depends_on = [google_bigquery_dataset.analytics, google_bigquery_table.events, google_project_service.bq]\n"
+    "}\n"
+)
+
+
+def _findings(tmp_path: Path, source: str) -> list[str]:
+    path = tmp_path / "main.tf"
+    path.write_text(source)
+    return [item.message for item in analyze([_RULE], [path])]
+
+
+def test_documented_examples() -> None:
+    verify_native_rule(RedundantDependsOn, analyze)
+
+
+def test_reports_each_implied_entry_including_template_references(tmp_path: Path) -> None:
+    path = tmp_path / "main.tf"
+    path.write_text(_BIGQUERY)
+
+    findings = analyze([_RULE], [path])
+
+    assert [(item.line, item.message.split()[2]) for item in findings] == [
+        (8, "google_bigquery_dataset.analytics"),
+        (8, "google_bigquery_table.events"),
+    ]
+    assert {item.severity for item in findings} == {DefaultLevel.WARNING}
+
+
+def test_fix_keeps_the_unimplied_entry_and_converges() -> None:
+    fixed = fix_source(Path("main.tf"), _BIGQUERY, rule_ids=[_RULE])
+
+    assert "  depends_on = [google_project_service.bq]\n" in fixed
+    assert fix_source(Path("main.tf"), fixed, rule_ids=[_RULE]) == fixed
+
+
+def test_fix_drops_implied_lines_from_a_multi_line_list() -> None:
+    source = (
+        'resource "kubernetes_deployment" "agent" {\n'
+        "  metadata {\n"
+        "    namespace = kubernetes_namespace.voice.metadata[0].name\n"
+        "  }\n"
+        "  service_account_name = kubernetes_service_account.agent[0].metadata[0].name\n"
+        "  depends_on = [\n"
+        "    kubernetes_namespace.voice,\n"
+        "    kubernetes_service_account.agent,\n"
+        "    google_service_account_iam_member.workload_identity,\n"
+        "  ]\n"
+        "}\n"
+    )
+
+    fixed = fix_source(Path("main.tf"), source, rule_ids=[_RULE])
+
+    assert "  depends_on = [\n    google_service_account_iam_member.workload_identity,\n  ]\n" in fixed
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'module "child" {\n  source = "./child"\n  name = google_x.a.name\n  depends_on = [google_x.a]\n}\n',
+        'data "google_x" "read" {\n  name = google_x.a.name\n  depends_on = [google_x.a]\n}\n',
+        'resource "google_y" "b" {\n  name = module.m.name\n  depends_on = [module.m]\n}\n',
+        'resource "google_y" "b" {\n  lifecycle {\n    replace_triggered_by = [google_x.a]\n  }\n  depends_on = [google_x.a]\n}\n',
+        'resource "google_y" "b" {\n  name = google_x.ab.name\n  depends_on = [google_x.a]\n}\n',
+        'resource "google_y" "b" {\n  name = "google_x.a"\n  depends_on = [google_x.a]\n}\n',
+    ],
+)
+def test_keeps_dependencies_a_reference_does_not_imply(tmp_path: Path, source: str) -> None:
+    assert _findings(tmp_path, source) == []
+
+
+def test_fix_skips_commented_arguments_and_suppressed_entries() -> None:
+    commented = 'resource "google_y" "b" {\n  name = google_x.a.name\n  depends_on = [google_x.a] # keep\n}\n'
+    suppressed = commented.replace("# keep", "# sarj-noqa: SARJ232 -- reviewed")
+
+    assert fix_source(Path("main.tf"), commented, rule_ids=[_RULE]) == commented
+    assert fix_source(Path("main.tf"), suppressed, rule_ids=[_RULE]) == suppressed

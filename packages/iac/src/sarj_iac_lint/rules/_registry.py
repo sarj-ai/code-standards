@@ -29,6 +29,7 @@ from sarj_iac_lint.rules.no_terraform_data_condition import NoTerraformDataCondi
 from sarj_iac_lint.rules.no_terraform_guard_blocks import NoTerraformGuardBlocks
 from sarj_iac_lint.rules.no_unused_module_inputs import NoUnusedModuleInputs
 from sarj_iac_lint.rules.no_unused_module_outputs import NoUnusedModuleOutputs
+from sarj_iac_lint.rules.redundant_depends_on import RedundantDependsOn
 from sarj_iac_lint.rules.require_deletion_protection import RequireDeletionProtection
 from sarj_iac_lint.rules.require_prevent_destroy import RequirePreventDestroyOnIrreplaceable
 from sarj_iac_lint.rules.unstable_sorted_instance_identity import UnstableSortedInstanceIdentity
@@ -71,5 +72,6 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoManagedServiceAccountKey.id: NoManagedServiceAccountKey,
         NoProjectBasicPrivilege.id: NoProjectBasicPrivilege,
         UnstableSortedInstanceIdentity.id: UnstableSortedInstanceIdentity,
+        RedundantDependsOn.id: RedundantDependsOn,
     }
 )
