@@ -8,6 +8,24 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("prefer-openai-sdk-client"),
+        module="sarj_python_lint.rules.prefer_openai_sdk_client",
+        class_name="PreferOpenaiSdkClient",
+        code="SARJ596",
+        description="Use the OpenAI SDK client instead of a hand-written OpenAI-shaped HTTP request.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("no-call-time-credential-check"),
+        module="sarj_python_lint.rules.no_call_time_credential_check",
+        class_name="NoCallTimeCredentialCheck",
+        code="SARJ595",
+        description="Validate a credential on the settings model or accept an authenticated client instead of checking it for absence at call time.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-empty-nominal-id"),
         module="sarj_python_lint.rules.no_empty_nominal_id",
         class_name="NoEmptyNominalId",
