@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "b2682110e13ed2d756b1edea4fa6591062f775af80c477c174ebc330ba0081a6",
-  "cliSha256": "cce724c4b18d8c9dd054c85f2e4820da8972b4a1bd834f0b00880306ef2a05b8",
+  "catalogSha256": "aba0c74f37458fc23a2fbdbfb6f765eb97b58140a3265feff7cebdfb8c115a23",
+  "cliSha256": "4a93b5a8dcfd16ebce60982a4d1a0638f349251fc4c37b60018e59d966609b74",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -27649,6 +27649,46 @@
           "outcome": "reject",
           "scenarioId": "qualified-terminal-dispatch",
           "title": "Keep error variants and their fallback under one dispatch subject"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-model-validate-json": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/events.py",
+              "source": "import json\nfrom pydantic import BaseModel\n\n\nclass EventPayload(BaseModel):\n    event_id: str\n\n\ndef parse_event(raw: str) -> EventPayload:\n    return EventPayload.model_validate_json(raw)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/events.py",
+          "id": "model-validate-json-direct",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "model_validate_json parses and validates in one pass"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/events.py",
+              "source": "import json\nfrom pydantic import BaseModel\n\n\nclass EventPayload(BaseModel):\n    event_id: str\n\n\ndef parse_event(raw: str) -> EventPayload:\n    return EventPayload.model_validate(json.loads(raw))\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/events.py",
+              "source": "import json\nfrom pydantic import BaseModel\n\n\nclass EventPayload(BaseModel):\n    event_id: str\n\n\ndef parse_event(raw: str) -> EventPayload:\n    return EventPayload.model_validate_json(raw)\n"
+            }
+          ],
+          "focusPath": "app/events.py",
+          "id": "model-validate-json-loads",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "model_validate wraps json.loads directly"
         }
       ],
       "optionsSchemaSource": null
