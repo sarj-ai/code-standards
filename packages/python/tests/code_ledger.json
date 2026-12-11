@@ -480,5 +480,7 @@
   "SARJ698": "no-imperative-enum-subset-rejection",
   "SARJ797": "inline-single-use-fixture",
   "SARJ699": "no-session-advisory-lock-on-pooled-connection",
-  "SARJ706": "no-empty-nominal-id"
+  "SARJ706": "no-empty-nominal-id",
+  "SARJ705": "no-fail-open-settings",
+  "SARJ711": "no-stringified-optional"
 }

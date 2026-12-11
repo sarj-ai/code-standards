@@ -8,6 +8,24 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-stringified-optional"),
+        module="sarj_python_lint.rules.no_stringified_optional",
+        class_name="NoStringifiedOptional",
+        code="SARJ711",
+        description="An optional value must not be stringified into a model field or stored value.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("no-fail-open-settings"),
+        module="sarj_python_lint.rules.no_fail_open_settings",
+        class_name="NoFailOpenSettings",
+        code="SARJ705",
+        description="A settings fallback must not fail open.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-empty-nominal-id"),
         module="sarj_python_lint.rules.no_empty_nominal_id",
         class_name="NoEmptyNominalId",

@@ -81,7 +81,7 @@ def test_near_miss_fields() -> None:
 @pytest.mark.parametrize(
     "source",
     [
-        "from dataclasses import dataclass\n@dataclass\nclass Model:\n    access_token: str\n",
+        "from dataclasses import dataclass, field\n@dataclass\nclass Model:\n    access_token: str = field(repr=False)\n",
         "from pydantic.dataclasses import dataclass\n@dataclass\nclass Model:\n    access_token: str\n",
         "class BaseSettings: pass\nclass Model(BaseSettings):\n    access_token: str\n",
         "from pydantic_settings import BaseSettings\nBaseSettings = object\nclass Model(BaseSettings):\n    access_token: str\n",

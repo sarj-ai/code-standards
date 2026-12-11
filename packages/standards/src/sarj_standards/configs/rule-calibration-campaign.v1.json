@@ -234,6 +234,14 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/python/no-fail-open-settings",
+      "family": "python",
+      "ruleId": "no-fail-open-settings",
+      "state": "pending",
+      "evidence": "Phase 1 strong-types ledger: 2 of 6 settings-default positives match (a ValidationError around a BaseSettings load returning None; a wildcard allow-list default); production-host and permissive-boolean defaults are not provable locally. 5 consumer heads: 3 findings.",
+      "outcome": "Shipped SARJ705 at WARNING; promotion pending independent labels."
+    },
+    {
       "task": "rule-audit/python/no-nonlocal-statement",
       "family": "python",
       "ruleId": "no-nonlocal-statement",
@@ -264,6 +272,14 @@
       "state": "pending",
       "evidence": "Three merged platform fixes released a session advisory lock leaked onto a pooled connection; the rule reports all three pre-fix files. A five-consumer corpus yields three warnings with the same shape; two blind label passes disagreed on them (0/3 and 6/6 with the pre-fix sites mixed in).",
       "outcome": "Stage at warning without autofix; promote only after a larger labelled sample."
+    },
+    {
+      "task": "rule-audit/python/no-stringified-optional",
+      "family": "python",
+      "ruleId": "no-stringified-optional",
+      "state": "pending",
+      "evidence": "Phase 1 strong-types ledger: 1 of 1 str()-of-Optional positives reported, 0 of 18 sentinel-string negatives. 5 consumer heads: 1 finding.",
+      "outcome": "Shipped SARJ711 at WARNING; promotion pending independent labels."
     },
     {
       "task": "rule-audit/python/no-wide-interface",

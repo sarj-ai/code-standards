@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "10b4c6f208457f280e087c88f8b6297ddbdba126956dc2de004b03bc92310210",
-  "cliSha256": "41e1cc441b92e50cea5dd71a02181effddbde9da7f4748cbca029ac35eb9cd88",
+  "catalogSha256": "eb505966d9d557fb1104f9785df75609e1e328758130fbaa8688b907efb130d1",
+  "cliSha256": "948ad7e0b6bd96320fae76f11dc54c18cb9c38ffcdfb3964accabbf7692d38ed",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -19045,6 +19045,71 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-fail-open-settings": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/settings.py",
+              "source": "from pydantic import Field, ValidationError\nfrom pydantic_settings import BaseSettings\n\n\nclass CrmSettings(BaseSettings):\n    client_secret: str = Field(alias=\"CRM_CLIENT_SECRET\")\n\n\ndef load_crm() -> CrmSettings:\n    return CrmSettings()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/settings.py",
+          "id": "raised-settings-error",
+          "outcome": "accept",
+          "scenarioId": "swallowed-load",
+          "title": "A missing variable stops startup"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/settings.py",
+              "source": "from pydantic_settings import BaseSettings\n\n\nclass Settings(BaseSettings):\n    allowed_origins: list[str]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/settings.py",
+          "id": "required-allow-list",
+          "outcome": "accept",
+          "scenarioId": "wildcard-default",
+          "title": "Each deployment states its allow-list"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/settings.py",
+              "source": "from pydantic import Field, ValidationError\nfrom pydantic_settings import BaseSettings\n\n\nclass CrmSettings(BaseSettings):\n    client_secret: str = Field(alias=\"CRM_CLIENT_SECRET\")\n\n\ndef load_crm() -> CrmSettings | None:\n    try:\n        return CrmSettings()\n    except ValidationError:\n        return None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/settings.py",
+          "id": "swallowed-settings-error",
+          "outcome": "reject",
+          "scenarioId": "swallowed-load",
+          "title": "A missing variable disables the integration silently"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/settings.py",
+              "source": "from pydantic_settings import BaseSettings\n\n\nclass Settings(BaseSettings):\n    allowed_origins: list[str] = [\"*\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/settings.py",
+          "id": "wildcard-default",
+          "outcome": "reject",
+          "scenarioId": "wildcard-default",
+          "title": "An unset allow-list admits every origin"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-failure-conflated-with-absence": {
       "examples": [
         {
@@ -23318,6 +23383,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "String accumulator grown on every iteration"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-stringified-optional": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/onboarding.py",
+              "source": "from pydantic import BaseModel\n\n\nclass ProfileArgs(BaseModel):\n    invitation_code: str | None = None\n\n\nclass CreateProfileRequest(BaseModel):\n    invitation_code: str | None = None\n\n\ndef build(args: ProfileArgs) -> CreateProfileRequest:\n    return CreateProfileRequest(invitation_code=args.invitation_code)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/onboarding.py",
+          "id": "optional-passed-through",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The optional invitation code reaches the request unchanged"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/onboarding.py",
+              "source": "from pydantic import BaseModel\n\n\nclass ProfileArgs(BaseModel):\n    invitation_code: str | None = None\n\n\nclass CreateProfileRequest(BaseModel):\n    invitation_code: str | None = None\n\n\ndef build(args: ProfileArgs) -> CreateProfileRequest:\n    return CreateProfileRequest(invitation_code=str(args.invitation_code))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/onboarding.py",
+          "id": "stringified-optional",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A missing invitation code is sent as the text 'None'"
         }
       ],
       "optionsSchemaSource": null
