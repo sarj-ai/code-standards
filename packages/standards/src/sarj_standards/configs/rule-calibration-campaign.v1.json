@@ -228,6 +228,12 @@
       "outcome": "Shipped SARJ644 at WARNING in 9.239.1; promoted to ERROR without autofix (9/9 meets the error bar): report a module-level alias equal in name and normalized structure to one in an earlier module of the project."
     },
     {
+      "task": "rule-audit/python/no-empty-nominal-id",
+      "family": "python",
+      "ruleId": "no-empty-nominal-id",
+      "state": "pending"
+    },
+    {
       "task": "rule-audit/python/no-nonlocal-statement",
       "family": "python",
       "ruleId": "no-nonlocal-statement",
