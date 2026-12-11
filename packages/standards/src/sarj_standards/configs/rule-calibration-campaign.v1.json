@@ -5416,6 +5416,12 @@
       "family": "typescript",
       "ruleId": "no-zod-any-unknown-field",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/require-explicit-pydantic-model-config",
+      "family": "python",
+      "ruleId": "require-explicit-pydantic-model-config",
+      "state": "pending"
     }
   ]
 }
