@@ -118,7 +118,11 @@ def nullable_outcome_field(
         return None
     flags = any(
         (name in _SUCCESS_FIELDS and _boolean(field.annotation, facts))
-        or (name in _STATUS_FIELDS and not nullable_annotation(field.annotation, facts))
+        or (
+            name in _STATUS_FIELDS
+            and not nullable_annotation(field.annotation, facts)
+            and not _single_literal(field.annotation, facts)
+        )
         for name, field in fields.items()
     )
     finite_tag = any(_outcome_tag(field.annotation, facts) for field in fields.values())
@@ -298,6 +302,16 @@ def _nullable_members(node: ast.expr, at: ast.expr, facts: AnnotationOrigins) ->
 def _boolean(annotation: ast.expr, facts: AnnotationOrigins) -> bool:
     resolved = facts.resolve_annotation(annotation)
     return resolved is not None and facts.builtin(resolved.expression, "bool", resolved.at)
+
+
+def _single_literal(annotation: ast.expr, facts: AnnotationOrigins) -> bool:
+    resolved = facts.resolve_annotation(annotation)
+    return (
+        resolved is not None
+        and isinstance(node := resolved.expression, ast.Subscript)
+        and facts.qualified(node.value, resolved.at) in _LITERAL
+        and not isinstance(node.slice, ast.Tuple)
+    )
 
 
 def _outcome_tag(annotation: ast.expr, facts: AnnotationOrigins) -> bool:
