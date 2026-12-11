@@ -5386,6 +5386,12 @@
       "family": "python",
       "ruleId": "prefer-dataclass-slots",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/prefer-model-validate-json",
+      "family": "python",
+      "ruleId": "prefer-model-validate-json",
+      "state": "pending"
     }
   ]
 }

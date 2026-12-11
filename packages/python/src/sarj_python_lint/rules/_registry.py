@@ -360,6 +360,7 @@ from sarj_python_lint.rules.prefer_frozen_dataclass import PreferFrozenDataclass
 from sarj_python_lint.rules.prefer_grouped_settings import PreferGroupedSettings
 from sarj_python_lint.rules.prefer_itertools_batched import PreferItertoolsBatched
 from sarj_python_lint.rules.prefer_match_none_check import PreferMatchNoneCheck
+from sarj_python_lint.rules.prefer_model_validate_json import PreferModelValidateJson
 from sarj_python_lint.rules.prefer_named_literal_alias import PreferNamedLiteralAlias
 from sarj_python_lint.rules.prefer_named_sql_parameters import PreferNamedSqlParameters
 from sarj_python_lint.rules.prefer_next_over_search_loop import PreferNextOverSearchLoop
@@ -413,6 +414,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        PreferModelValidateJson.id: PreferModelValidateJson,
         PreferDataclassSlots.id: PreferDataclassSlots,
         PreferOpenaiSdkClient.id: PreferOpenaiSdkClient,
         NoCallTimeCredentialCheck.id: NoCallTimeCredentialCheck,
