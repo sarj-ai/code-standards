@@ -11,6 +11,14 @@
       "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
     },
     {
+      "task": "rule-audit/iac/no-constant-count",
+      "family": "iac",
+      "ruleId": "no-constant-count",
+      "state": "pending",
+      "evidence": "Phase 1 recorded 1 literal count = 1 family and 3 count negatives (count mirroring a conditional resource, numbered fungible instances). At the recorded revisions SARJ248 reports the positive and none of the negatives. Consumer heads: 36, 0, 0, 0 and 0 findings.",
+      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+    },
+    {
       "task": "rule-audit/iac/no-ignored-declared-attribute",
       "family": "iac",
       "ruleId": "no-ignored-declared-attribute",
@@ -922,11 +930,27 @@
       "outcome": "Retain SARJ210 at ERROR for terraform_data resources carrying lifecycle assertions; preserve ordinary replacement triggers. Identify each real invariant and its owner before reviewed migration, without mechanically moving it into another prohibited guard. The bounded native-HCL fix removes only a literal-true assertion with literal error text while retaining the resource and address. Protected contracts, override modules and substantive conditions are refused. No general resource-deletion or safeguard-relocation autofix is established."
     },
     {
+      "task": "rule-audit/iac/prefer-terraform-data",
+      "family": "iac",
+      "ruleId": "prefer-terraform-data",
+      "state": "pending",
+      "evidence": "Phase 1 recorded 4 null_resource positives and 2 terraform_data negatives. At the recorded revisions SARJ247 reports all 4 and neither negative. Consumer heads: 3, 1, 0, 0 and 0 findings.",
+      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+    },
+    {
       "task": "rule-audit/iac/prefer-write-only-secret",
       "family": "iac",
       "ruleId": "prefer-write-only-secret",
       "state": "pending",
       "evidence": "Phase 1 recorded 12 Terraform positives (families) where secret material enters state and 1 write-only negative. At the recorded consumer revisions SARJ246 reports 8 positives at their line (secret_data from sensitive variables or managed generators, generators themselves, provider-computed keys with a keyless message) and is silent on the write-only negative; database user passwords, Kubernetes Secret data and data-source reads are out of scope. Consumer heads: 41, 25, 7, 1 and 0 findings across the five consumers.",
+      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+    },
+    {
+      "task": "rule-audit/iac/require-bounded-terraform-version",
+      "family": "iac",
+      "ruleId": "require-bounded-terraform-version",
+      "state": "pending",
+      "evidence": "Phase 1 recorded 4 floor-only required_version families (one per consumer with Terraform). At the recorded revisions SARJ249 reports all 4 in root modules and no recorded negative. Consumer heads: 9, 7, 5, 3 and 0 findings.",
       "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
     },
     {

@@ -10,6 +10,7 @@ from sarj_iac_lint.rules.no_authoritative_iam import NoAuthoritativeIam
 from sarj_iac_lint.rules.no_boolean_enable_variable import NoBooleanEnableVariable
 from sarj_iac_lint.rules.no_cloud_armor_capture_group import NoCloudArmorCaptureGroup
 from sarj_iac_lint.rules.no_comment_cruft import NoCommentCruft
+from sarj_iac_lint.rules.no_constant_count import NoConstantCount
 from sarj_iac_lint.rules.no_container_run_as_non_root_override import NoContainerRunAsNonRootOverride
 from sarj_iac_lint.rules.no_dead_environment_input import NoDeadEnvironmentInput
 from sarj_iac_lint.rules.no_duplicate_deployment_literal import NoDuplicateDeploymentLiteral
@@ -38,8 +39,10 @@ from sarj_iac_lint.rules.no_terraform_data_condition import NoTerraformDataCondi
 from sarj_iac_lint.rules.no_terraform_guard_blocks import NoTerraformGuardBlocks
 from sarj_iac_lint.rules.no_unused_module_inputs import NoUnusedModuleInputs
 from sarj_iac_lint.rules.no_unused_module_outputs import NoUnusedModuleOutputs
+from sarj_iac_lint.rules.prefer_terraform_data import PreferTerraformData
 from sarj_iac_lint.rules.prefer_write_only_secret import PreferWriteOnlySecret
 from sarj_iac_lint.rules.redundant_depends_on import RedundantDependsOn
+from sarj_iac_lint.rules.require_bounded_terraform_version import RequireBoundedTerraformVersion
 from sarj_iac_lint.rules.require_cloud_sql_encrypted_connections import RequireCloudSqlEncryptedConnections
 from sarj_iac_lint.rules.require_computed_pod_template_annotations import RequireComputedPodTemplateAnnotations
 from sarj_iac_lint.rules.require_deletion_protection import RequireDeletionProtection
@@ -60,6 +63,9 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoConstantCount.id: NoConstantCount,
+        PreferTerraformData.id: PreferTerraformData,
+        RequireBoundedTerraformVersion.id: RequireBoundedTerraformVersion,
         NoAuthoritativeIam.id: NoAuthoritativeIam,
         NoIgnoredDeclaredAttribute.id: NoIgnoredDeclaredAttribute,
         NoLiteralKeyOptionBag.id: NoLiteralKeyOptionBag,
