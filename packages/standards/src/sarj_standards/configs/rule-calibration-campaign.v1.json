@@ -3,6 +3,30 @@
   "precisionGate": "Review every finding up to 200; above 200, review every major cluster and a deterministic stratified sample of at least 50. Treat ambiguous findings as false positives for error-level rules.",
   "tasks": [
     {
+      "task": "rule-audit/iac/no-authoritative-iam",
+      "family": "iac",
+      "ruleId": "no-authoritative-iam",
+      "state": "pending",
+      "evidence": "Phase 1 recorded 2 authoritative IAM positives and 1 negative census row. At the recorded revisions SARJ253 reports both positives (a Cloud Run IAM policy and a bucket IAM binding) and nothing on the negative. Consumer heads: 2, 1, 0, 0 and 0 findings.",
+      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+    },
+    {
+      "task": "rule-audit/iac/no-ignored-declared-attribute",
+      "family": "iac",
+      "ruleId": "no-ignored-declared-attribute",
+      "state": "pending",
+      "evidence": "Phase 1 recorded 6 ignore_changes drift positives and 8 negatives. At the recorded revisions SARJ252 reports the 2 positives of the map subshape (a whole ignored map whose keys the body declares, an ignored key the body assigns) and none of the 8 negatives (stub bodies, empty maps, controller-owned leaf paths and blocks). ignore_changes = all and leaf attributes are out of scope. Consumer heads: 4, 2, 0, 0 and 0 findings.",
+      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+    },
+    {
+      "task": "rule-audit/iac/no-literal-key-option-bag",
+      "family": "iac",
+      "ruleId": "no-literal-key-option-bag",
+      "state": "pending",
+      "evidence": "Phase 1 recorded 16 map option-bag positives and 11 negatives. At the recorded revisions SARJ250 reports the readers of 4 positive families (literal-key lookup with a constant fallback, contains(keys()) and try() on an unvalidated map(string) variable) and none of the 11 negatives (computed keys, whole-map use, validated key sets, non-constant fallbacks). Consumer heads: 6, 0, 0, 0 and 0 findings.",
+      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+    },
+    {
       "task": "rule-audit/iac/no-project-privileged-role-for-service-account",
       "family": "iac",
       "ruleId": "no-project-privileged-role-for-service-account",
@@ -898,6 +922,14 @@
       "outcome": "Retain SARJ210 at ERROR for terraform_data resources carrying lifecycle assertions; preserve ordinary replacement triggers. Identify each real invariant and its owner before reviewed migration, without mechanically moving it into another prohibited guard. The bounded native-HCL fix removes only a literal-true assertion with literal error text while retaining the resource and address. Protected contracts, override modules and substantive conditions are refused. No general resource-deletion or safeguard-relocation autofix is established."
     },
     {
+      "task": "rule-audit/iac/prefer-write-only-secret",
+      "family": "iac",
+      "ruleId": "prefer-write-only-secret",
+      "state": "pending",
+      "evidence": "Phase 1 recorded 12 Terraform positives (families) where secret material enters state and 1 write-only negative. At the recorded consumer revisions SARJ246 reports 8 positives at their line (secret_data from sensitive variables or managed generators, generators themselves, provider-computed keys with a keyless message) and is silent on the write-only negative; database user passwords, Kubernetes Secret data and data-source reads are out of scope. Consumer heads: 41, 25, 7, 1 and 0 findings across the five consumers.",
+      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+    },
+    {
       "task": "rule-audit/iac/require-cloud-sql-encrypted-connections",
       "family": "iac",
       "ruleId": "require-cloud-sql-encrypted-connections",
@@ -920,6 +952,14 @@
       "state": "pending",
       "evidence": "Two merged consumer fixes attached SSL policies to four HTTPS proxies that accepted TLS 1.0; the rule reports all four pre-fix proxies and nothing in the current five-consumer corpus (all eleven proxies set ssl_policy).",
       "outcome": "Stage at warning without autofix; the policy's own minimum TLS version is not checked."
+    },
+    {
+      "task": "rule-audit/iac/require-precise-variable-type",
+      "family": "iac",
+      "ruleId": "require-precise-variable-type",
+      "state": "pending",
+      "evidence": "Phase 1 recorded 20 type-wider-than-use positives and 16 negatives. At the recorded revisions SARJ251 reports 8 positives at their declaration (string booleans with a boolean default or comparison, comma-split strings, any carried only by depends_on) and none of the 16 negatives (digit-like string domains, interpolated ids, tostring at the sink). Misses are values set only in tfvars and numbers held as strings. Consumer heads: 6, 3, 0, 0 and 0 findings.",
+      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
     },
     {
       "task": "rule-audit/iac/require-prevent-destroy-on-irreplaceable",

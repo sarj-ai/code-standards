@@ -26,7 +26,30 @@ def test_literal_roles(role: str, count: int) -> None:
 @pytest.mark.parametrize(
     ("source", "count"),
     [
-        ('resource "google_folder_iam_member" "app" { role = "roles/editor" }', 0),
+        ('resource "google_folder_iam_member" "app" { role = "roles/editor" }', 1),
+        ('resource "google_organization_iam_binding" "app" { role = "roles/owner" }', 1),
+        ('resource "google_storage_bucket_iam_member" "app" { role = "roles/owner" }', 0),
+        (
+            (
+                'locals { grants = { a = { role = "roles/owner", member = "group:x" } } }\n'
+                'resource "google_organization_iam_member" "app" {\n  for_each = local.grants\n  role = each.value.role\n}'
+            ),
+            1,
+        ),
+        (
+            (
+                'resource "google_project_iam_member" "app" {\n  for_each = var.on ? { a = { role = "roles/editor" } } : {}\n'
+                '  role = each.value["role"]\n}'
+            ),
+            1,
+        ),
+        (
+            (
+                'locals { grants = { a = { role = "roles/viewer" } } }\n'
+                'resource "google_project_iam_member" "app" {\n  for_each = local.grants\n  role = each.value.role\n}'
+            ),
+            0,
+        ),
         (
             'resource "google_project_iam_member" "app" { role = each.value\nfor_each = toset(["roles/editor", "roles/viewer"]) }',
             1,
@@ -278,13 +301,13 @@ def test_jsonencode_colon_object_form_is_a_grant() -> None:
         ),
         pytest.param(
             'resource "google_folder_iam_member" "app" {\n  role = (("roles/\\U00000065ditor"))\n}\n',
-            0,
+            1,
             "main.tf",
             id="nonproject-google_folder_iam_member",
         ),
         pytest.param(
             'resource "google_organization_iam_binding" "app" {\n  role = (("roles/\\U00000065ditor"))\n}\n',
-            0,
+            1,
             "main.tf",
             id="nonproject-google_organization_iam_binding",
         ),
