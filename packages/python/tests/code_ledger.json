@@ -482,5 +482,7 @@
   "SARJ699": "no-session-advisory-lock-on-pooled-connection",
   "SARJ706": "no-empty-nominal-id",
   "SARJ707": "no-missing-money-as-zero",
-  "SARJ708": "no-permissive-pydantic-input-config"
+  "SARJ708": "no-permissive-pydantic-input-config",
+  "SARJ798": "validator-returns-witness",
+  "SARJ799": "acquire-before-try"
 }

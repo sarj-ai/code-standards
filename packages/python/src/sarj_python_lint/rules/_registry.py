@@ -237,6 +237,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from sarj_python_lint.rule_base import Rule
+from sarj_python_lint.rules.acquire_before_try import AcquireBeforeTry
 from sarj_python_lint.rules.async_executor_shutdown import AsyncExecutorShutdown
 from sarj_python_lint.rules.async_subprocess_cancellation_cleanup import AsyncSubprocessCancellationCleanup
 from sarj_python_lint.rules.cancel_owned_task_without_join import CancelOwnedTaskWithoutJoin
@@ -403,6 +404,7 @@ from sarj_python_lint.rules.store_insert_requires_explicit_conflict_policy impor
 )
 from sarj_python_lint.rules.store_method_repeats_entity import StoreMethodRepeatsEntity
 from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOracle
+from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWitness
 
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
@@ -412,6 +414,8 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoMissingMoneyAsZero.id: NoMissingMoneyAsZero,
         NoImperativeEnumSubsetRejection.id: NoImperativeEnumSubsetRejection,
         NoBooleanStateSoup.id: NoBooleanStateSoup,
+        AcquireBeforeTry.id: AcquireBeforeTry,
+        ValidatorReturnsWitness.id: ValidatorReturnsWitness,
         NoBoolCoupledNullableSlot.id: NoBoolCoupledNullableSlot,
         PreferExplicitStateUnion.id: PreferExplicitStateUnion,
         NoSessionAdvisoryLockOnPooledConnection.id: NoSessionAdvisoryLockOnPooledConnection,

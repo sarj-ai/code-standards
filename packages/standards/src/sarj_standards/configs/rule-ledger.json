@@ -24,6 +24,7 @@
   ],
   "rules": {
     "python": [
+      "acquire-before-try",
       "async-cleanup-registered-synchronously",
       "async-executor-shutdown",
       "async-mock-call-without-await-assertion",
@@ -354,7 +355,8 @@
       "subprocess-kill-without-reap",
       "test-without-explicit-oracle",
       "timestamp-order-requires-tiebreaker",
-      "unused-test-factory-option"
+      "unused-test-factory-option",
+      "validator-returns-witness"
     ],
     "sql": [
       "clickhouse-single-statement-migration",
@@ -1035,7 +1037,9 @@
       "SARJ794",
       "SARJ795",
       "SARJ796",
-      "SARJ797"
+      "SARJ797",
+      "SARJ798",
+      "SARJ799"
     ],
     "sql": [
       "SARJ101",

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "d3cee689c7b20e0c64b89dad488217f631a9fc6b079044c5ef01902551013f23",
-  "cliSha256": "eb2d987c4f9df42bd03e342fd10728a89fa14207166e91e7373514f857f1abdb",
+  "catalogSha256": "69ecf99454c746546ee3410e2b2b5f8af51006421974efb89521da1c5273ec88",
+  "cliSha256": "5ae2c028499f5a77fe03cb800870b237a2cebd3dfa9076bdad851d8b67466c55",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -14957,6 +14957,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "A unique identifier breaks timestamp ties"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:acquire-before-try": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/locks.py",
+              "source": "async def with_advisory_lock(cursor: object, conn: object, key: int):\n    try:\n        await cursor.execute(\"SELECT pg_try_advisory_lock(%s)\", (key,))\n        acquired = await cursor.fetchone()\n        await conn.commit()\n        yield acquired\n    finally:\n        await cursor.execute(\"SELECT pg_advisory_unlock(%s)\", (key,))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/locks.py",
+          "id": "acquire-inside-try",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Acquiring inside the try block keeps cancellation cleanup intact"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/locks.py",
+              "source": "async def with_advisory_lock(cursor: object, conn: object, key: int):\n    await cursor.execute(\"SELECT pg_try_advisory_lock(%s)\", (key,))\n    acquired = await cursor.fetchone()\n    await conn.commit()\n    try:\n        yield acquired\n    finally:\n        await cursor.execute(\"SELECT pg_advisory_unlock(%s)\", (key,))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/locks.py",
+          "id": "await-between-acquire-and-try",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An await sits between acquiring a session advisory lock and entering the try/finally block"
         }
       ],
       "optionsSchemaSource": null
@@ -32908,6 +32943,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A private test helper's callers never vary a singleton option"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:validator-returns-witness": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/otp.py",
+              "source": "import re\n\n\nclass OtpFormatError(ValueError):\n    pass\n\n\ndef validate_otp_code(otp: str) -> bool:\n    if not re.fullmatch(r\"\\d{6}\", otp):\n        raise OtpFormatError(otp)\n    return True\n\n\nasync def send_otp(client: object, passcode: str) -> None:\n    validate_otp_code(passcode)\n    await client.create_beneficiary_otp(otp=passcode)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/otp.py",
+          "id": "discarded-validator-raw-forwarded",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A true-or-raise validator is discarded and the raw string is passed onward"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/otp.py",
+              "source": "import re\nfrom typing import NewType\n\nOtpCode = NewType(\"OtpCode\", str)\n\n\nclass OtpFormatError(ValueError):\n    pass\n\n\ndef parse_otp_code(otp: str) -> OtpCode:\n    if not re.fullmatch(r\"\\d{6}\", otp):\n        raise OtpFormatError(otp)\n    return OtpCode(otp)\n\n\nasync def send_otp(client: object, passcode: str) -> None:\n    otp = parse_otp_code(passcode)\n    await client.create_beneficiary_otp(otp=otp)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/otp.py",
+          "id": "parser-returns-witness",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A parser returns a typed witness passed to the downstream client"
         }
       ],
       "optionsSchemaSource": null
