@@ -776,6 +776,48 @@
     },
     "@sarj/no-zod-any-unknown-field": {
       "level": "warn"
+    },
+    "@tanstack/query/stable-query-client": {
+      "level": "error"
+    },
+    "@tanstack/query/no-rest-destructuring": {
+      "level": "error"
+    },
+    "@tanstack/query/no-unstable-deps": {
+      "level": "error"
+    },
+    "@tanstack/query/no-void-query-fn": {
+      "level": "error"
+    },
+    "@tanstack/query/infinite-query-property-order": {
+      "level": "error"
+    },
+    "@tanstack/query/mutation-property-order": {
+      "level": "error"
+    },
+    "@sarj/no-boolean-state-soup": {
+      "level": "warn"
+    },
+    "@sarj/no-manual-async-state-triplet": {
+      "level": "warn"
+    },
+    "@sarj/no-mirroring-query-data-in-state": {
+      "level": "warn"
+    },
+    "@sarj/no-raw-history-search-manipulation": {
+      "level": "warn"
+    },
+    "@sarj/no-rsc-sequential-data-waterfalls": {
+      "level": "warn"
+    },
+    "@sarj/no-use-client-in-page-or-layout": {
+      "level": "warn"
+    },
+    "@sarj/prefer-url-search-params-for-view-state": {
+      "level": "warn"
+    },
+    "@sarj/prefer-use-over-promise-effect": {
+      "level": "warn"
     }
   },
   "later": {}

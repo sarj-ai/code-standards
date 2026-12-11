@@ -1112,6 +1112,14 @@ const RULES = {
   "@sarj/test-loops-over-literal-cases": "error",
   "@sarj/test-phase-label-comment": "error",
   "@sarj/timestamp-order-requires-tiebreaker": "warn",
+  "@sarj/no-boolean-state-soup": "warn",
+  "@sarj/no-manual-async-state-triplet": "warn",
+  "@sarj/no-mirroring-query-data-in-state": "warn",
+  "@sarj/no-raw-history-search-manipulation": "warn",
+  "@sarj/no-rsc-sequential-data-waterfalls": "warn",
+  "@sarj/no-use-client-in-page-or-layout": "warn",
+  "@sarj/prefer-url-search-params-for-view-state": "warn",
+  "@sarj/prefer-use-over-promise-effect": "warn",
   "no-restricted-imports": [
     "error",
     {
@@ -1149,6 +1157,12 @@ const RULES = {
   // Added with the switch to Oxlint (packages/typescript/scripts/oxlint/stage2-rule-additions.json).
   "@tanstack/query/exhaustive-deps": "error",
   "@tanstack/query/prefer-query-options": "warn",
+  "@tanstack/query/stable-query-client": "error",
+  "@tanstack/query/no-rest-destructuring": "error",
+  "@tanstack/query/no-unstable-deps": "error",
+  "@tanstack/query/no-void-query-fn": "error",
+  "@tanstack/query/infinite-query-property-order": "error",
+  "@tanstack/query/mutation-property-order": "error",
   "react/no-array-index-key": "error",
   "@eslint-react/dom-no-find-dom-node": "error",
   "@eslint-react/dom-no-hydrate": "error",
