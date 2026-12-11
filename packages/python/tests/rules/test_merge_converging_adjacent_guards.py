@@ -60,6 +60,10 @@ _RULE_IDS = ["merge-converging-adjacent-guards"]
     [
         (_BASE, "def select(a, b):\n    if a or b:\n        return None\n    return a\n"),
         (
+            _BASE.replace("\n    if b:", "\n\n    if b:"),
+            "def select(a, b):\n    if a or b:\n        return None\n    return a\n",
+        ),
+        (
             _BASE.replace("    return a\n", "    if a is b:\n        return None\n    return a\n"),
             "def select(a, b):\n    if a or b or a is b:\n        return None\n    return a\n",
         ),
@@ -68,7 +72,7 @@ _RULE_IDS = ["merge-converging-adjacent-guards"]
             "for a, b in items:\n    if (a and b) or not b:\n        continue\n    use(a)\n",
         ),
     ],
-    ids=["pair", "run", "loop"],
+    ids=["pair", "blank-line", "run", "loop"],
 )
 def test_fix_joins_conditions_in_order(source: str, fixed: str) -> None:
     path = Path("app/service.py")
