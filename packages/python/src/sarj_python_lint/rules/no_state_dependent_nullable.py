@@ -17,6 +17,7 @@ from sarj_python_lint.rules._ast_names import is_none
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
 from sarj_python_lint.rules._enum_declarations import class_enum_members, stdlib_enum_base
 from sarj_python_lint.rules._paths import is_test_path
+from sarj_python_lint.rules._state_machine_ast import scope_expressions, scope_statements, statement_blocks
 
 
 if TYPE_CHECKING:
@@ -29,7 +30,6 @@ _PYDANTIC = frozenset({"pydantic", "pydantic.functional_validators", "pydantic.c
 _TYPING = frozenset({"typing", "typing_extensions"})
 _ENUM_BASES = frozenset({"Enum", "StrEnum", "IntEnum"})
 _MIN_LITERAL_STATES = 2
-_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 _ENUM = "from enum import StrEnum\n\nclass Status(StrEnum):\n    PENDING = 'pending'\n    READY = 'ready'\n\n"
 _ROW = "from dataclasses import dataclass\n\n@dataclass(frozen=True)\nclass Report:\n    status: Status\n    url: str | None\n\n"
 _MATCH = (
@@ -195,7 +195,7 @@ def _callee(decorator: ast.expr) -> ast.expr:
 
 
 def _checks(body: list[ast.stmt], contracts: DeclaredContracts) -> Iterator[_Finding]:
-    for statement in _statements(body):
+    for statement in scope_statements(body):
         match statement:
             case ast.If(test=test, body=inner):
                 yield from _chain(statement, contracts)
@@ -228,7 +228,7 @@ def _chain(statement: ast.If, contracts: DeclaredContracts) -> Iterator[_Finding
 
 
 def _presence(body: list[ast.stmt], state: _State) -> Iterator[_Finding]:
-    for statement in _statements(body):
+    for statement in scope_statements(body):
         match statement:
             case ast.If(test=test, body=inner) if _raises(inner):
                 yield from _sibling_checks(_terms(test, ast.Or), state, is_none=True)
@@ -243,36 +243,6 @@ def _sibling_checks(tests: list[ast.expr], state: _State, *, is_none: bool) -> I
         read = _none_test(test, is_none=is_none)
         if read is not None and read.receiver == state.receiver and read.field != state.field:
             yield _Finding(test, _required_message(state.receiver, read.field, state.field, state.members))
-
-
-def _statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
-    for statement in body:
-        if isinstance(statement, _SCOPES):
-            continue
-        yield statement
-        yield from _statements(_children(statement))
-
-
-def _children(statement: ast.stmt) -> list[ast.stmt]:
-    match statement:
-        case (
-            ast.If(body=body, orelse=orelse)
-            | ast.For(body=body, orelse=orelse)
-            | ast.AsyncFor(body=body, orelse=orelse)
-            | ast.While(body=body, orelse=orelse)
-        ):
-            return body + orelse
-        case ast.With(body=body) | ast.AsyncWith(body=body):
-            return body
-        case (
-            ast.Try(body=body, handlers=handlers, orelse=orelse, finalbody=final)
-            | ast.TryStar(body=body, handlers=handlers, orelse=orelse, finalbody=final)
-        ):
-            return body + [item for handler in handlers for item in handler.body] + orelse + final
-        case ast.Match(cases=cases):
-            return [item for case in cases for item in case.body]
-        case _:
-            return []
 
 
 def _terms(test: ast.expr, operator: type[ast.boolop]) -> list[ast.expr]:
@@ -488,7 +458,7 @@ def _record_init_nullables(
 
 
 def _method_self_assignments(method: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[_SelfAssign]:
-    for statement in _statements(method.body):
+    for statement in scope_statements(method.body):
         yield from _self_assignments(statement)
 
 
@@ -498,7 +468,7 @@ def _self_conjunction_checks(
     nullable_fields: dict[str, str],
     contracts: DeclaredContracts,
 ) -> Iterator[_Finding]:
-    for expr in _expressions(body):
+    for expr in scope_expressions(body):
         match expr:
             case ast.BoolOp(op=ast.And(), values=terms):
                 yield from _conjunction_findings(terms, state_domains, nullable_fields, contracts)
@@ -536,7 +506,7 @@ def _phase_transition_resets(
     populates: dict[_StatePayloadKey, list[_TransitionWrite]] = {}
     for method in methods:
         is_init = method.name == "__init__"
-        for block in _statement_blocks(method.body):
+        for block in statement_blocks(method.body):
             _record_block_transitions(
                 block,
                 is_init=is_init,
@@ -746,52 +716,3 @@ def _is_empty_str_const(node: ast.expr) -> bool:
             return True
         case _:
             return False
-
-
-def _expressions(body: list[ast.stmt]) -> Iterator[ast.expr]:
-    stack: list[ast.AST] = list(body)
-    while stack:
-        node = stack.pop()
-        match node:
-            case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.Lambda() | ast.ClassDef():
-                continue
-            case ast.expr():
-                yield node
-            case _:
-                pass
-        stack.extend(ast.iter_child_nodes(node))
-
-
-def _statement_blocks(body: list[ast.stmt]) -> Iterator[list[ast.stmt]]:
-    yield body
-    for statement in body:
-        if isinstance(statement, _SCOPES):
-            continue
-        match statement:
-            case (
-                ast.If(body=inner, orelse=orelse)
-                | ast.For(body=inner, orelse=orelse)
-                | ast.AsyncFor(body=inner, orelse=orelse)
-                | ast.While(body=inner, orelse=orelse)
-            ):
-                yield from _statement_blocks(inner)
-                if orelse:
-                    yield from _statement_blocks(orelse)
-            case ast.With(body=inner) | ast.AsyncWith(body=inner):
-                yield from _statement_blocks(inner)
-            case (
-                ast.Try(body=inner, handlers=handlers, orelse=orelse, finalbody=final)
-                | ast.TryStar(body=inner, handlers=handlers, orelse=orelse, finalbody=final)
-            ):
-                yield from _statement_blocks(inner)
-                for handler in handlers:
-                    yield from _statement_blocks(handler.body)
-                if orelse:
-                    yield from _statement_blocks(orelse)
-                if final:
-                    yield from _statement_blocks(final)
-            case ast.Match(cases=cases):
-                for case in cases:
-                    yield from _statement_blocks(case.body)
-            case _:
-                pass

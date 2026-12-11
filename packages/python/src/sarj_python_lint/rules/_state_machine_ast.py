@@ -1,0 +1,143 @@
+from __future__ import annotations
+
+import ast
+from typing import TYPE_CHECKING, NamedTuple
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+
+_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
+_SKIPPED_BASES = frozenset(
+    {"BaseModel", "BaseSettings", "TypedDict", "NamedTuple", "Enum", "StrEnum", "IntEnum", "Protocol"}
+)
+
+
+class SelfWrite(NamedTuple):
+    attr: str
+    value: ast.expr
+
+
+def is_skipped_stateful_class(cls: ast.ClassDef) -> bool:
+    if any(_is_dataclass_decorator(decorator) for decorator in cls.decorator_list):
+        return True
+    return any(_base_name(base) in _SKIPPED_BASES for base in cls.bases)
+
+
+def _is_dataclass_decorator(decorator: ast.expr) -> bool:
+    match decorator:
+        case (
+            ast.Name(id="dataclass")
+            | ast.Attribute(attr="dataclass")
+            | ast.Call(func=ast.Name(id="dataclass") | ast.Attribute(attr="dataclass"))
+        ):
+            return True
+        case _:
+            return False
+
+
+def _base_name(base: ast.expr) -> str:
+    match base:
+        case ast.Name(id=name) | ast.Attribute(attr=name):
+            return name
+        case ast.Subscript(value=inner):
+            return _base_name(inner)
+        case _:
+            return ""
+
+
+def self_writes(statement: ast.stmt) -> Iterator[SelfWrite]:
+    match statement:
+        case ast.Assign(targets=targets, value=value):
+            for target in targets:
+                match target:
+                    case ast.Attribute(value=ast.Name(id="self"), attr=attr):
+                        yield SelfWrite(attr, value)
+                    case _:
+                        pass
+        case ast.AnnAssign(target=ast.Attribute(value=ast.Name(id="self"), attr=attr), value=value) if (
+            value is not None
+        ):
+            yield SelfWrite(attr, value)
+        case _:
+            pass
+
+
+def scope_statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
+    for statement in body:
+        if isinstance(statement, _SCOPES):
+            continue
+        yield statement
+        yield from scope_statements(_children(statement))
+
+
+def _children(statement: ast.stmt) -> list[ast.stmt]:
+    match statement:
+        case (
+            ast.If(body=body, orelse=orelse)
+            | ast.For(body=body, orelse=orelse)
+            | ast.AsyncFor(body=body, orelse=orelse)
+            | ast.While(body=body, orelse=orelse)
+        ):
+            return body + orelse
+        case ast.With(body=body) | ast.AsyncWith(body=body):
+            return body
+        case (
+            ast.Try(body=body, handlers=handlers, orelse=orelse, finalbody=final)
+            | ast.TryStar(body=body, handlers=handlers, orelse=orelse, finalbody=final)
+        ):
+            return body + [item for handler in handlers for item in handler.body] + orelse + final
+        case ast.Match(cases=cases):
+            return [item for case in cases for item in case.body]
+        case _:
+            return []
+
+
+def scope_expressions(body: list[ast.stmt]) -> Iterator[ast.expr]:
+    stack: list[ast.AST] = list(body)
+    while stack:
+        node = stack.pop()
+        match node:
+            case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.Lambda() | ast.ClassDef():
+                continue
+            case ast.expr():
+                yield node
+            case _:
+                pass
+        stack.extend(ast.iter_child_nodes(node))
+
+
+def statement_blocks(body: list[ast.stmt]) -> Iterator[list[ast.stmt]]:
+    yield body
+    for statement in body:
+        if isinstance(statement, _SCOPES):
+            continue
+        match statement:
+            case (
+                ast.If(body=inner, orelse=orelse)
+                | ast.For(body=inner, orelse=orelse)
+                | ast.AsyncFor(body=inner, orelse=orelse)
+                | ast.While(body=inner, orelse=orelse)
+            ):
+                yield from statement_blocks(inner)
+                if orelse:
+                    yield from statement_blocks(orelse)
+            case ast.With(body=inner) | ast.AsyncWith(body=inner):
+                yield from statement_blocks(inner)
+            case (
+                ast.Try(body=inner, handlers=handlers, orelse=orelse, finalbody=final)
+                | ast.TryStar(body=inner, handlers=handlers, orelse=orelse, finalbody=final)
+            ):
+                yield from statement_blocks(inner)
+                for handler in handlers:
+                    yield from statement_blocks(handler.body)
+                if orelse:
+                    yield from statement_blocks(orelse)
+                if final:
+                    yield from statement_blocks(final)
+            case ast.Match(cases=cases):
+                for case in cases:
+                    yield from statement_blocks(case.body)
+            case _:
+                pass
