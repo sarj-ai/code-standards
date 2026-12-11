@@ -4980,6 +4980,12 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/python/no-imperative-enum-subset-rejection",
+      "family": "python",
+      "ruleId": "no-imperative-enum-subset-rejection",
+      "state": "pending"
+    },
+    {
       "task": "rule-audit/python/no-state-dependent-nullable",
       "family": "python",
       "ruleId": "no-state-dependent-nullable",

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "c915c0866594fc97e9c9b0ad089d5b4539904d4fd898cbcbdca14421fca51ffc",
-  "cliSha256": "0217c243b532106796a22b94f8341763a0a4453af3b70d02024b3eef3b13593e",
+  "catalogSha256": "a646a81ef47f55cff258c3ab890879c241374713807d38b2f3626b1a5cb03f33",
+  "cliSha256": "a98ed8aa4e057c42d2ed951861a931c817a16938c386c110ebf5c176a51da083",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -19294,6 +19294,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "A lookup raises a not-found domain exception"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-imperative-enum-subset-rejection": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/tokens.py",
+              "source": "from enum import StrEnum\n\n\nclass Provider(StrEnum):\n    ZOHO = \"zoho\"\n    HUBSPOT = \"hubspot\"\n    SALLA = \"salla\"\n\n\ndef delete_token(provider: Provider) -> str:\n    if provider is Provider.SALLA:\n        raise ValueError(\"Salla tokens are removed by uninstalling the app\")\n    return provider.value\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/tokens.py",
+          "id": "imperative-enum-rejection",
+          "outcome": "reject",
+          "scenarioId": "enum-subset-rejection",
+          "title": "A handler accepts the full enum and rejects one member imperatively"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/tokens.py",
+              "source": "from enum import StrEnum\n\n\nclass Provider(StrEnum):\n    ZOHO = \"zoho\"\n    HUBSPOT = \"hubspot\"\n    SALLA = \"salla\"\n\n\nfrom typing import Literal\n\nDeletableProvider = Literal[Provider.ZOHO, Provider.HUBSPOT]\n\n\ndef delete_token(provider: DeletableProvider) -> str:\n    return provider.value\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/tokens.py",
+          "id": "narrowed-input-contract",
+          "outcome": "accept",
+          "scenarioId": "enum-subset-rejection",
+          "title": "The parameter type narrows to the supported enum subset"
         }
       ],
       "optionsSchemaSource": null

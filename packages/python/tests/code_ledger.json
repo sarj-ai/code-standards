@@ -476,5 +476,6 @@
   "SARJ796": "no-state-dependent-nullable",
   "SARJ695": "prefer-explicit-state-union",
   "SARJ696": "no-bool-coupled-nullable-slot",
-  "SARJ697": "no-boolean-state-soup"
+  "SARJ697": "no-boolean-state-soup",
+  "SARJ698": "no-imperative-enum-subset-rejection"
 }
