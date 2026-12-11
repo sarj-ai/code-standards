@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections import Counter
 from functools import lru_cache
+import re
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
@@ -64,6 +65,19 @@ def object_key_indices(parts: tuple[str, ...]) -> Iterator[int]:
             following = parts[index + 1]
             if following == "=" or (following == ":" and not ternaries[-1]):
                 yield index
+
+
+_LOCAL_REFERENCE = re.compile(r"\$\{\s*local\.(\w+)\s*\}")
+_MAX_LOCAL_EXPANSIONS = 4
+
+
+def expand_locals(text: str, local_values: Mapping[str, str]) -> str:
+    for _ in range(_MAX_LOCAL_EXPANSIONS):
+        expanded = _LOCAL_REFERENCE.sub(lambda match: local_values.get(match.group(1), match.group(0)), text)
+        if expanded == text:
+            break
+        text = expanded
+    return text
 
 
 def local_collections(top: tuple[Block, ...]) -> dict[str, str]:

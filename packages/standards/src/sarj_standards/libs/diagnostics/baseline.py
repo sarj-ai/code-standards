@@ -248,7 +248,7 @@ def touches_changed_lines(diagnostic: Diagnostic, scope: ChangedLineScope | None
     path = diagnostic.location.path
     if path not in scope.paths:
         return False
-    if diagnostic.source == "shfmt" and diagnostic.rule_id == "format":
+    if diagnostic.source == "shfmt" and diagnostic.rule_id == "format" and diagnostic.location.region is None:
         return True
     changed = scope.lines.get(path)
     if path in scope.identical_renames and not changed:

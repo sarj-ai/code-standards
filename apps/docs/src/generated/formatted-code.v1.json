@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "358b9739f053f98b67f88ba862c3706c2b41123ffd7398ea1aae06857c60a4aa",
-  "cliSha256": "7120e47be80372214ca7d6c34ed155748e0a728b33209bdcd0bd7f2597355ad1",
+  "catalogSha256": "d7719fdae464ee672b1a8d4f805e4b4661da768e04a91988ab679a98b2334d0c",
+  "cliSha256": "e88244d7688640c79d4bf60c82c545c85d6315bf4e9e324321b83db0e4a0bfba",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -354,6 +354,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:no-cloud-armor-capture-group": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_compute_security_policy\" \"edge\" {\n  name = \"edge\"\n\n  rule {\n    action   = \"deny(403)\"\n    priority = 1000\n\n    match {\n      expr {\n        expression = \"request.path.matches('^/api/(traces|observations)/')\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "capturing-group",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The API rejects the capturing group at apply"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_compute_security_policy\" \"edge\" {\n  name = \"edge\"\n\n  rule {\n    action   = \"deny(403)\"\n    priority = 1000\n\n    match {\n      expr {\n        expression = \"request.path.matches('^/api/(?:traces|observations)/')\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "non-capturing-group",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A non-capturing group applies"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:no-comment-cruft": {
       "examples": [
         {
@@ -420,6 +455,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Comment explaining an infrastructure constraint"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:no-container-run-as-non-root-override": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_deployment_v1\" \"app\" {\n  spec {\n    template {\n      spec {\n        security_context {\n          run_as_non_root = true\n        }\n        container {\n          name = \"app\"\n          security_context {\n            allow_privilege_escalation = false\n          }\n        }\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "container-drops-pod-setting",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A container security_context omits run_as_non_root under a non-root pod"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_deployment_v1\" \"app\" {\n  spec {\n    template {\n      spec {\n        security_context {\n          run_as_non_root = true\n        }\n        container {\n          name = \"app\"\n          security_context {\n            allow_privilege_escalation = false\n            run_as_non_root            = true\n          }\n        }\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "container-repeats-pod-setting",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The container repeats run_as_non_root = true"
         }
       ],
       "optionsSchemaSource": null
@@ -997,6 +1067,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The caller owns placement through a typed input"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:no-ignored-rendered-file": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_compute_instance\" \"bridge\" {\n  name                    = \"bridge\"\n  metadata_startup_script = templatefile(\"${path.module}/startup.sh.tftpl\", { port = 8080 })\n  lifecycle {\n    ignore_changes = [metadata_startup_script]\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "ignored-startup-script",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Edits to the startup template never reach the instance"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_compute_instance\" \"bridge\" {\n  name                    = \"bridge\"\n  metadata_startup_script = templatefile(\"${path.module}/startup.sh.tftpl\", { port = 8080 })\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "planned-startup-script",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Template edits show up in the plan"
         }
       ],
       "optionsSchemaSource": null
@@ -1651,6 +1756,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:no-retest-on-long-promql-lookback": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_monitoring_alert_policy\" \"disk\" {\n  conditions {\n    condition_prometheus_query_language {\n      query               = \"predict_linear(disk_used_ratio[7d], 14 * 86400) > 0.9\"\n      evaluation_interval = \"300s\"\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "five-minute-interval",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A seven-day forecast evaluates every five minutes without a retest window"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_monitoring_alert_policy\" \"disk\" {\n  conditions {\n    condition_prometheus_query_language {\n      query               = \"predict_linear(disk_used_ratio[7d], 14 * 86400) > 0.9\"\n      duration            = \"3600s\"\n      evaluation_interval = \"300s\"\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "retest-window",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A seven-day forecast keeps a one-hour retest window"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:no-terraform-comments": {
       "examples": [
         {
@@ -2061,6 +2201,81 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:redundant-depends-on": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_service_account\" \"agent\" {\n  metadata {\n    namespace = kubernetes_namespace.voice.metadata[0].name\n  }\n  depends_on = [kubernetes_namespace.voice]\n}\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_service_account\" \"agent\" {\n  metadata {\n    namespace = kubernetes_namespace.voice.metadata[0].name\n  }\n}\n"
+            }
+          ],
+          "focusPath": "main.tf",
+          "id": "referenced-namespace",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A reference already orders the resource after its namespace"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_project_iam_member\" \"grant\" {\n  member     = \"group:ops@example.com\"\n  depends_on = [google_iam_workload_identity_pool.pool]\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "unreferenced-dependency",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Keep an ordering that no argument expresses"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:require-computed-pod-template-annotations": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_manifest\" \"app\" {\n  manifest = {\n    apiVersion = \"apps/v1\"\n    kind       = \"Deployment\"\n    metadata   = { name = \"app\", namespace = \"app\" }\n    spec = {\n      template = {\n        metadata = { labels = { app = \"app\" }, annotations = { \"checksum/config\" = \"abc\" } }\n      }\n    }\n  }\n  computed_fields = [\"metadata.annotations\", \"metadata.labels\", \"spec.template.metadata.annotations\"]\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "annotations-computed",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "computed_fields covers the pod-template annotations"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_manifest\" \"app\" {\n  manifest = {\n    apiVersion = \"apps/v1\"\n    kind       = \"Deployment\"\n    metadata   = { name = \"app\", namespace = \"app\" }\n    spec = {\n      template = {\n        metadata = { labels = { app = \"app\" }, annotations = { \"checksum/config\" = \"abc\" } }\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "annotations-not-computed",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A Deployment manifest sets pod-template annotations without computed_fields"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:require-deletion-protection": {
       "examples": [
         {
@@ -2092,6 +2307,76 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Cloud SQL child database uses its deletable default"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:require-helm-chart-version": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"helm_release\" \"livekit\" {\n  name       = \"livekit-server\"\n  repository = \"https://helm.livekit.io\"\n  chart      = \"livekit-server\"\n  version    = \"1.9.0\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "pinned-chart",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The release pins the chart version"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"helm_release\" \"livekit\" {\n  name       = \"livekit-server\"\n  repository = \"https://helm.livekit.io\"\n  chart      = \"livekit-server\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "unpinned-chart",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A release installs from a repository without a version"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:require-load-balancing-scheme": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_compute_backend_service\" \"api\" {\n  name                  = \"api\"\n  protocol              = \"HTTPS\"\n  load_balancing_scheme = \"EXTERNAL_MANAGED\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "explicit-scheme",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The scheme is part of the source"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_compute_backend_service\" \"api\" {\n  name     = \"api\"\n  protocol = \"HTTPS\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "unset-scheme",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The scheme follows the provider pin"
         }
       ],
       "optionsSchemaSource": null
@@ -2192,6 +2477,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Appending an earlier-sorting member replaces the instances at shifted indices"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:workload-identity-display-name-length": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_iam_workload_identity_pool_provider\" \"reader\" {\n  workload_identity_pool_id          = google_iam_workload_identity_pool.github.workload_identity_pool_id\n  workload_identity_pool_provider_id = \"engine-reader\"\n  display_name                       = \"Banking conversation engine reads\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "long-display-name",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A 33-character display name fails at apply"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_iam_workload_identity_pool_provider\" \"reader\" {\n  workload_identity_pool_id          = google_iam_workload_identity_pool.github.workload_identity_pool_id\n  workload_identity_pool_provider_id = \"engine-reader\"\n  display_name                       = \"Conversation engine reads\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "short-display-name",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A display name within the limit applies"
         }
       ],
       "optionsSchemaSource": null
@@ -34295,6 +34615,71 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:build-image-digest": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "Dockerfile",
+              "source": "ARG BASE_IMAGE\nFROM gcr.io/cloud-builders/docker@sha256:0000000000000000000000000000000000000000000000000000000000000000 AS build\nFROM ${BASE_IMAGE}\nFROM build\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "Dockerfile",
+          "id": "pinned-base",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Digests, build stages and unresolved arguments pass"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "cloudbuild.yaml",
+              "source": "steps:\n  - name: gcr.io/cloud-builders/docker@sha256:0000000000000000000000000000000000000000000000000000000000000000\n  - name: $_BUILDER\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "cloudbuild.yaml",
+          "id": "pinned-step",
+          "outcome": "accept",
+          "scenarioId": "cloudbuild",
+          "title": "Digest-pinned and substituted step images pass"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "Dockerfile",
+              "source": "FROM python:3.14-slim\nRUN true\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "Dockerfile",
+          "id": "tagged-base",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A Dockerfile base image by tag can change between builds"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "cloudbuild.yaml",
+              "source": "steps:\n  - name: gcr.io/cloud-builders/gcloud\n    args: [version]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "cloudbuild.yaml",
+          "id": "tagged-step",
+          "outcome": "reject",
+          "scenarioId": "cloudbuild",
+          "title": "A Cloud Build step image by tag can change between builds"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:cloudbuild-contract": {
       "examples": [
         {
@@ -34466,6 +34851,41 @@
           "outcome": "accept",
           "scenarioId": "comment-wall-suppression-provenance",
           "title": "A real exact-code comment retains its local wall waiver"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:curl-without-fail": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "setup-rtpengine.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\nprivate_ip=$(curl -fsS -H \"Metadata-Flavor: Google\" \\\n  http://169.254.169.254/computeMetadata/v1/instance/network-interfaces/1/ip)\nsed -i \"s|PRIVATE_IP|${private_ip}|\" /etc/rtpengine/rtpengine.conf\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "setup-rtpengine.sh",
+          "id": "failing-read",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The metadata read fails on an HTTP error"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "setup-rtpengine.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\nprivate_ip=$(curl -s -H \"Metadata-Flavor: Google\" \\\n  http://169.254.169.254/computeMetadata/v1/instance/network-interfaces/1/ip)\nsed -i \"s|PRIVATE_IP|${private_ip}|\" /etc/rtpengine/rtpengine.conf\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "setup-rtpengine.sh",
+          "id": "metadata-read",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A metadata read accepts an error page as the address"
         }
       ],
       "optionsSchemaSource": null
@@ -34817,7 +35237,7 @@
           "files": [
             {
               "path": ".github/workflows/release.yml",
-              "source": "jobs:\n  resolve:\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 scripts/resolve_environment.py --stack dev --ref main\n"
+              "source": "jobs:\n  resolve:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - run: python3 scripts/resolve_environment.py --stack dev --ref main\n"
             },
             {
               "path": ".sarj-standards.toml",
@@ -34840,7 +35260,7 @@
           "files": [
             {
               "path": ".github/workflows/release.yml",
-              "source": "jobs:\n  resolve:\n    runs-on: ubuntu-latest\n    steps:\n      - run: uv run --script scripts/resolve_environment.py --stack dev --ref main\n"
+              "source": "jobs:\n  resolve:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - run: uv run --script scripts/resolve_environment.py --stack dev --ref main\n"
             },
             {
               "path": ".sarj-standards.toml",
@@ -35043,7 +35463,7 @@
           "files": [
             {
               "path": ".github/workflows/notify.yml",
-              "source": "name: Notify\non: pull_request\njobs:\n  notify:\n    runs-on: ubuntu-latest\n    steps:\n      - id: payload\n        env:\n          TITLE: ${{ github.event.pull_request.title }}\n        run: bash scripts/slack_payload.sh\n      - uses: slackapi/slack-github-action@v4\n        with:\n          webhook-type: incoming-webhook\n          webhook: ${{ secrets.SLACK_WEBHOOK }}\n          payload: ${{ steps.payload.outputs.payload }}\n"
+              "source": "name: Notify\non: pull_request\njobs:\n  notify:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - id: payload\n        env:\n          TITLE: ${{ github.event.pull_request.title }}\n        run: bash scripts/slack_payload.sh\n      - uses: slackapi/slack-github-action@v4\n        with:\n          webhook-type: incoming-webhook\n          webhook: ${{ secrets.SLACK_WEBHOOK }}\n          payload: ${{ steps.payload.outputs.payload }}\n"
             },
             {
               "path": "scripts/slack_payload.sh",
@@ -35062,7 +35482,7 @@
           "files": [
             {
               "path": ".github/workflows/notify.yml",
-              "source": "name: Notify\non: pull_request\njobs:\n  notify:\n    runs-on: ubuntu-latest\n    steps:\n      - id: payload\n        env:\n          TITLE: ${{ github.event.pull_request.title }}\n        run: bash scripts/slack_payload.sh\n      - uses: slackapi/slack-github-action@v4\n        with:\n          webhook-type: incoming-webhook\n          webhook: ${{ secrets.SLACK_WEBHOOK }}\n          payload: ${{ steps.payload.outputs.payload }}\n"
+              "source": "name: Notify\non: pull_request\njobs:\n  notify:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - id: payload\n        env:\n          TITLE: ${{ github.event.pull_request.title }}\n        run: bash scripts/slack_payload.sh\n      - uses: slackapi/slack-github-action@v4\n        with:\n          webhook-type: incoming-webhook\n          webhook: ${{ secrets.SLACK_WEBHOOK }}\n          payload: ${{ steps.payload.outputs.payload }}\n"
             },
             {
               "path": "scripts/slack_payload.sh",
@@ -35350,6 +35770,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:workflow-job-timeout": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "source": "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n    steps:\n      - run: make test\n  deploy:\n    uses: ./.github/workflows/deploy.yml\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/ci.yml",
+          "id": "bounded-job",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Bounded runner jobs and reusable workflow calls pass"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "source": "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/ci.yml",
+          "id": "unbounded-job",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A runner job without a timeout waits for the 360-minute default"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:workflow-tool-version-matches-mise": {
       "examples": [
         {
@@ -35357,7 +35812,7 @@
           "files": [
             {
               "path": ".github/workflows/apply.yml",
-              "source": "jobs:\n  apply:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: hashicorp/setup-terraform@v4\n        with:\n          terraform_version: 1.17.0\n"
+              "source": "jobs:\n  apply:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - uses: hashicorp/setup-terraform@v4\n        with:\n          terraform_version: 1.17.0\n"
             },
             {
               "path": ".sarj-standards.toml",
@@ -35380,7 +35835,7 @@
           "files": [
             {
               "path": ".github/workflows/apply.yml",
-              "source": "jobs:\n  apply:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: hashicorp/setup-terraform@v4\n        with:\n          terraform_version: 1.17.2\n"
+              "source": "jobs:\n  apply:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - uses: hashicorp/setup-terraform@v4\n        with:\n          terraform_version: 1.17.2\n"
             },
             {
               "path": ".sarj-standards.toml",

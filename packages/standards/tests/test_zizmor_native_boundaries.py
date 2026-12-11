@@ -136,3 +136,14 @@ def test_trigger_ignore_applies_upstream_while_standards_baseline_remains_canoni
     findings = security_tools.parse_zizmor(upstream.stdout, root=tmp_path)
     assert not any(item.rule_id == "dangerous-triggers" for item in findings)
     assert sum(item.rule_id == "dangerous-triggers" for item in _analyze(path)) == 1
+
+
+def test_shipped_config_omits_self_repository_rewrites_that_actionlint_rejects(tmp_path: Path) -> None:
+    path = tmp_path / "project/.github/workflows/workflow.yml"
+    _workflow(path, "push")
+    path.write_text(
+        "name: Security fixture\non: push\npermissions: {}\njobs:\n  call:\n    uses: ./.github/workflows/b.yml\n",
+        encoding="utf-8",
+    )
+
+    assert not any(item.rule_id == "self-repository" for item in _analyze(path))

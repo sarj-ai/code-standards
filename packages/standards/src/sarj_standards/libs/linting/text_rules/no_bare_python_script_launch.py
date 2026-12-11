@@ -54,6 +54,7 @@ if __name__ == "__main__":
 _WORKFLOW = """jobs:
   resolve:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - run: python3 scripts/resolve_environment.py --stack dev --ref main
 """

@@ -209,9 +209,12 @@ async function formatCode({ source, path, context }: FormatRequest): Promise<str
   const cached = cache.get(cacheKey);
   if (cached !== undefined) return cached;
 
-  if (["makefile", "gnumakefile"].includes(basename(lower))) {
+  if (
+    ["makefile", "gnumakefile", "dockerfile"].includes(basename(lower)) ||
+    lower.endsWith(".dockerfile")
+  ) {
     if (!source.endsWith("\n"))
-      throw new Error(`${context}: Make source must end with a newline`);
+      throw new Error(`${context}: ${basename(path)} source must end with a newline`);
     cache.set(cacheKey, source);
     return source;
   }

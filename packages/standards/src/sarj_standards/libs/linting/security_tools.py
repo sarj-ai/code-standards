@@ -69,6 +69,7 @@ ZIZMOR_RULES: Final = frozenset(
         "use-trusted-publishing",
     }
 )
+ZIZMOR_ERROR_RULES: Final = frozenset({"artipacked", "github-app", "unpinned-uses"})
 ZIZMOR_ONLINE_ONLY: Final = frozenset(
     {"impostor-commit", "known-vulnerable-actions", "ref-confusion", "ref-version-mismatch", "stale-action-refs"}
 )
@@ -304,6 +305,7 @@ def parse_zizmor(payload: str, *, root: Path) -> tuple[Diagnostic, ...]:
                     root=root,
                     line=location.line,
                     column=location.column,
+                    error=rule_id in ZIZMOR_ERROR_RULES,
                 )
             )
     return tuple(diagnostics)
@@ -390,6 +392,7 @@ def _diagnostic(
     line: int,
     column: int,
     deferred_digest: bool = False,
+    error: bool = False,
 ) -> Diagnostic:
     document = SourceDocument.read(path)
     position = None if document is None else document.point(line=line, column=column)
@@ -399,7 +402,7 @@ def _diagnostic(
     return Diagnostic(
         rule,
         message.replace(str(root), "."),
-        Severity.INFO if deferred_digest else Severity.WARNING,
+        Severity.INFO if deferred_digest else Severity.ERROR if error else Severity.WARNING,
         tool,
         Location(path.relative_to(root.resolve()).as_posix(), position=position),
         rule_id=rule,

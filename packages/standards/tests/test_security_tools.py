@@ -84,6 +84,18 @@ def _zizmor(path: Path) -> dict[str, JsonValue]:
     }
 
 
+@pytest.mark.parametrize(
+    ("audit", "severity"),
+    [("unpinned-uses", Severity.ERROR), ("artipacked", Severity.ERROR), ("template-injection", Severity.WARNING)],
+)
+def test_zizmor_blocks_only_calibrated_audits(tmp_path: Path, audit: str, severity: Severity) -> None:
+    path = tmp_path / "workflow.yml"
+    path.write_text("on: push\n", encoding="utf-8")
+    payload = json.dumps(_zizmor(path)).replace("zizmor/template-injection", f"zizmor/{audit}")
+
+    assert security_tools.parse_zizmor(payload, root=tmp_path)[0].severity is severity
+
+
 def test_pinned_commands_are_isolated_and_checks_are_offline() -> None:
     for tool, version in security_tools.VERSIONS.items():
         argv = security_tools.command(tool)

@@ -62,8 +62,8 @@ def test_docker_native_formatter_anchor_follows_real_instruction(tmp_path: Path,
     path.write_bytes(source.encode())
     [report] = analyze_sources(root=tmp_path, paths=[str(path)], selected=frozenset({"shfmt"}))
     [finding] = report.diagnostics
-    assert finding.location.position is not None
-    assert finding.location.position.byte_offset == source.encode().index(b"RUN")
+    assert finding.location.region is not None
+    assert finding.location.region.start.byte_offset == source.encode().index(b"RUN")
 
 
 def test_docker_copy_heredoc_does_not_introduce_instructions() -> None:

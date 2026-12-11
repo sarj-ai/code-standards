@@ -401,12 +401,39 @@ def _format_block(
         return None
     if _only_projected_make_suffix(path, candidate, document, source, formatted):
         return None
+    if _only_joined_docker_spacing(path, candidate, source, formatted):
+        return None
     finding = _ShellSourceMap(candidate.block, document).map_finding(
         shell_format.format_diagnostic(path=relative, source=source, formatted=formatted)
     )
+    finding = replace(finding, location=_block_location(finding.location, candidate.block, document))
     if not fixable(candidate):
         finding = replace(finding, help="Format this embedded shell block manually or extract it to a shell file.")
     return finding
+
+
+def _block_location(location: Location, block: ExecutionBlock, document: SourceDocument) -> Location:
+    start = location.position
+    if start is None:
+        return location
+    end = (
+        None
+        if block.end_line is None
+        else document.point(line=block.end_line, column=block.end_column or 1)
+        or document.point(line=block.end_line, column=1)
+    )
+    return Location(location.path, region=Region(start, end if end is not None and end.line > start.line else start))
+
+
+def _only_joined_docker_spacing(path: Path, candidate: ShellBlock, source: str, formatted: str) -> bool:
+    block = candidate.block
+    if not _dockerfile(path) or block.literal is not None or (block.end_line or block.line) == block.line:
+        return False
+
+    def spaced(text: str) -> str:
+        return re.sub(r"(?<=\S)[ \t]+(?=\S)", " ", text.rstrip("\n"))
+
+    return spaced(source) == spaced(formatted)
 
 
 def _only_projected_make_suffix(

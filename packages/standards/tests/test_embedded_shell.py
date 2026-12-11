@@ -421,3 +421,21 @@ def test_concurrent_attestation_failure_reports_every_file(tmp_path: Path) -> No
     failed = [report for report in reports if report.name == "shfmt"]
     assert [report.completion for report in failed] == [Completion.FAILED] * 6
     assert all("exact version is required" in report.issues[0].message for report in failed)
+
+
+@pytest.mark.parametrize(
+    ("run", "expected"),
+    [
+        pytest.param("RUN apk add curl \\\n    && echo ok\n", False, id="continuation-spacing"),
+        pytest.param("RUN if [ -f x ];then \\\n    echo ok; fi\n", True, id="authored-formatting"),
+    ],
+)
+def test_docker_continuations_report_only_authored_formatting(tmp_path: Path, run: str, *, expected: bool) -> None:
+    path = _path(tmp_path, "Dockerfile", f"FROM alpine\n{run}")
+    [report] = embedded_shell.analyze_sources(root=tmp_path, paths=(str(path),), selected=frozenset({"shfmt"}))
+    assert report.completion is Completion.COMPLETE
+    assert [
+        (item.location.region.start.line, item.location.region.end.line)
+        for item in report.diagnostics
+        if item.location.region
+    ] == ([(1, 2)] if expected else [])

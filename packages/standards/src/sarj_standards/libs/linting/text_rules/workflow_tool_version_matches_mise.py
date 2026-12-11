@@ -61,6 +61,7 @@ _USES = re.compile(r"(?P<action>[\w.-]+/[\w.-]+)@")
 _WORKFLOW = """jobs:
   apply:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: hashicorp/setup-terraform@v4
         with:
