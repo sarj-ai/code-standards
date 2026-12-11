@@ -76,3 +76,142 @@ def test_skips_tests(tmp_path: Path) -> None:
         "def test_f(call):\n    if call.status is not Status.DONE or call.ended_at is None:\n        raise ValueError\n"
     )
     assert _lines(tmp_path, body, name="tests/test_store.py") == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        (
+            "class Collection:\n"
+            "    def __init__(self):\n"
+            "        self._phase = Status.QUEUED\n"
+            "        self._handle: object | None = None\n"
+            "    def confirm(self, handle):\n"
+            "        self._phase = Status.DONE\n"
+            "        self._handle = handle\n"
+            "    @property\n"
+            "    def ready(self) -> bool:\n"
+            "        return self._phase is Status.DONE and self._handle is not None\n"
+        ),
+        (
+            "from typing import Literal\n\n"
+            "class Session:\n"
+            "    def __init__(self):\n"
+            "        self._phase: Literal['idle', 'active'] = 'idle'\n"
+            "        self._token: str | None = None\n"
+            "    def activate(self, token: str):\n"
+            "        self._phase = 'active'\n"
+            "        self._token = token\n"
+            "    def use(self):\n"
+            "        if self._phase == 'active' and self._token is not None:\n"
+            "            return self._token\n"
+            "        return None\n"
+        ),
+        (
+            "class Worker:\n"
+            "    def __init__(self):\n"
+            "        self._phase = Status.QUEUED\n"
+            "        self._job: object | None = None\n"
+            "    def start(self, job):\n"
+            "        self._phase = Status.DONE\n"
+            "        self._job = job\n"
+            "    def reset(self):\n"
+            "        self._phase = Status.QUEUED\n"
+            "        self._job = None\n"
+        ),
+        (
+            "class Buffer:\n"
+            "    def __init__(self):\n"
+            "        self._phase = Status.QUEUED\n"
+            "        self._value = ''\n"
+            "    def capture(self, value: str):\n"
+            "        self._phase = Status.DONE\n"
+            "        self._value = value\n"
+            "    def clear(self):\n"
+            "        self._phase = Status.QUEUED\n"
+            "        self._value = ''\n"
+        ),
+        (
+            "from typing import Literal\n\n"
+            "class Machine:\n"
+            "    def __init__(self):\n"
+            "        self._state: Literal['idle', 'running'] = 'idle'\n"
+            "        self._handle: object | None = None\n"
+            "    def transition(self, handle):\n"
+            "        if handle is not None:\n"
+            "            self._state = 'running'\n"
+            "            self._handle = handle\n"
+            "        else:\n"
+            "            self._state = 'idle'\n"
+            "            self._handle = None\n"
+        ),
+    ],
+    ids=[
+        "self-enum-conjunction",
+        "self-literal-conjunction",
+        "self-enum-transition-reset",
+        "self-empty-str-transition-reset",
+        "self-literal-transition-reset",
+    ],
+)
+def test_reports_stateful_class_guards_and_resets(tmp_path: Path, body: str) -> None:
+    assert len(_lines(tmp_path, body)) == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        (
+            "class Configurable:\n"
+            "    def __init__(self, mode: Status):\n"
+            "        self.mode = mode\n"
+            "        self._playback: object | None = None\n"
+            "    def check(self) -> bool:\n"
+            "        return self.mode is Status.DONE and self._playback is not None\n"
+        ),
+        (
+            "class CacheClearing:\n"
+            "    def __init__(self):\n"
+            "        self._phase = Status.QUEUED\n"
+            "        self._cache: object | None = None\n"
+            "    def advance(self):\n"
+            "        self._phase = Status.DONE\n"
+            "        self._cache = None\n"
+            "    def fail(self):\n"
+            "        self._phase = Status.FAILED\n"
+            "        self._cache = None\n"
+        ),
+        (
+            "class UnannotatedStrings:\n"
+            "    def __init__(self):\n"
+            "        self._reason = ''\n"
+            "        self._detail: str | None = None\n"
+            "    def set_a(self, detail: str):\n"
+            "        self._reason = 'first failure'\n"
+            "        self._detail = detail\n"
+            "    def set_b(self):\n"
+            "        self._reason = 'second failure'\n"
+            "        self._detail = None\n"
+        ),
+        (
+            "class SameStatePopulateAndReset:\n"
+            "    def __init__(self):\n"
+            "        self._phase = Status.QUEUED\n"
+            "        self._payload: object | None = None\n"
+            "    def fill(self, payload):\n"
+            "        self._phase = Status.DONE\n"
+            "        self._payload = payload\n"
+            "    def wipe_same_state(self):\n"
+            "        self._phase = Status.DONE\n"
+            "        self._payload = None\n"
+        ),
+    ],
+    ids=[
+        "immutable-config-attr",
+        "cache-reset-only",
+        "unannotated-free-strings",
+        "same-state-reset",
+    ],
+)
+def test_skips_stateful_class_near_misses(tmp_path: Path, body: str) -> None:
+    assert _lines(tmp_path, body) == []
