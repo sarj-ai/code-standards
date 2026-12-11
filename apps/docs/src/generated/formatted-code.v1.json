@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "591f734c54e073c03a326bcf0c0a637629845560d3f85a0dca65808c1efa9eed",
-  "cliSha256": "1d4d58dd29de5cad3cf593234e6e65c0703438b1c3672ed88960b90fdeffea8e",
+  "catalogSha256": "8eeec39fb3e2a564b0bacc943ce5fcf43c8d03575f4ab304f24010921c57a691",
+  "cliSha256": "528cb156ebc6802f2630b06d47d69077aa7852c1d7f45d3d1e7a74bc448b54c2",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -490,6 +490,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Comment explaining an infrastructure constraint"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:no-constant-count": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  count = 1\n  name  = \"api\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "constant-count",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "count = 1 is constant"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name = \"api\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "single-object",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A single object needs no count"
         }
       ],
       "optionsSchemaSource": null
@@ -2401,6 +2436,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:prefer-terraform-data": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"null_resource\" \"build\" {\n  triggers = { image = var.image }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "null-resource",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "null_resource needs an extra provider"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"terraform_data\" \"build\" {\n  triggers_replace = [var.image]\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "terraform-data",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "terraform_data is built into Terraform"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:prefer-write-only-secret": {
       "examples": [
         {
@@ -2472,6 +2542,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Keep an ordering that no argument expresses"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:require-bounded-terraform-version": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "terraform {\n  required_version = \">= 1.9\"\n  backend \"gcs\" {}\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "floor-only",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A floor accepts every future release"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "terraform {\n  required_version = \"~> 1.16\"\n  backend \"gcs\" {}\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "pessimistic",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A pessimistic constraint pins the series"
         }
       ],
       "optionsSchemaSource": null
