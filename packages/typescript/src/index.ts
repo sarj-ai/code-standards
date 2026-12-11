@@ -97,6 +97,8 @@ import noOpenRecordFixedKeyRead from "./rules/no-open-record-fixed-key-read.js";
 import noOpenStatusComparison from "./rules/no-open-status-comparison.js";
 import noOxlintDirective from "./rules/no-oxlint-directive.js";
 import noPartialTypePredicate from "./rules/no-partial-type-predicate.js";
+import noPassThroughWrapperComponent from "./rules/no-pass-through-wrapper-component.js";
+import noPassThroughWrapperFunction from "./rules/no-pass-through-wrapper-function.js";
 import noPasswordGetForm from "./rules/no-password-get-form.js";
 import noPerCallClient from "./rules/no-per-call-client.js";
 import noPlaceholderAnalyticsId from "./rules/no-placeholder-analytics-id.js";
@@ -110,6 +112,7 @@ import noReactFc from "./rules/no-react-fc.js";
 import noReadonlyPropState from "./rules/no-readonly-prop-state.js";
 import noRedeclaredZodBrand from "./rules/no-redeclared-zod-brand.js";
 import noReduceAccumulatorCopy from "./rules/no-reduce-accumulator-copy.js";
+import noRedundantCnWrapper from "./rules/no-redundant-cn-wrapper.js";
 import noRedundantConsumerUnion from "./rules/no-redundant-consumer-union.js";
 import noRedundantLocalAlias from "./rules/no-redundant-local-alias.js";
 import noRedundantOptionalArrayDefault from "./rules/no-redundant-optional-array-default.js";
@@ -140,11 +143,13 @@ import noTestComments from "./rules/no-test-comments.js";
 import noTestMethodGrafting from "./rules/no-test-method-grafting.js";
 import noTimeDerivedListKey from "./rules/no-time-derived-list-key.js";
 import noTrailingValueNarration from "./rules/no-trailing-value-narration.js";
+import noTrivialReexportModule from "./rules/no-trivial-reexport-module.js";
 import noTypedDocSections from "./rules/no-typed-doc-sections.js";
 import noUnionInComment from "./rules/no-union-in-comment.js";
 import noUnlocalizedJsxAttributes from "./rules/no-unlocalized-jsx-attributes.js";
 import noUnlocalizedJsxText from "./rules/no-unlocalized-jsx-text.js";
 import noUnlocalizedToast from "./rules/no-unlocalized-toast.js";
+import noUnnecessaryDivWrapper from "./rules/no-unnecessary-div-wrapper.js";
 import noUnnecessaryUseClient from "./rules/no-unnecessary-use-client.js";
 import noUnsafeMockCasting from "./rules/no-unsafe-mock-casting.js";
 import noUnsafeTestDoubleCast from "./rules/no-unsafe-test-double-cast.js";
@@ -349,6 +354,8 @@ const RULES = {
   "no-open-status-comparison": noOpenStatusComparison,
   "no-oxlint-directive": noOxlintDirective,
   "no-partial-type-predicate": noPartialTypePredicate,
+  "no-pass-through-wrapper-component": noPassThroughWrapperComponent,
+  "no-pass-through-wrapper-function": noPassThroughWrapperFunction,
   "no-password-get-form": noPasswordGetForm,
   "no-per-call-client": noPerCallClient,
   "no-placeholder-analytics-id": noPlaceholderAnalyticsId,
@@ -362,6 +369,7 @@ const RULES = {
   "no-readonly-prop-state": noReadonlyPropState,
   "no-redeclared-zod-brand": noRedeclaredZodBrand,
   "no-reduce-accumulator-copy": noReduceAccumulatorCopy,
+  "no-redundant-cn-wrapper": noRedundantCnWrapper,
   "no-redundant-consumer-union": noRedundantConsumerUnion,
   "no-redundant-local-alias": noRedundantLocalAlias,
   "no-redundant-optional-array-default": noRedundantOptionalArrayDefault,
@@ -392,11 +400,13 @@ const RULES = {
   "no-test-method-grafting": noTestMethodGrafting,
   "no-time-derived-list-key": noTimeDerivedListKey,
   "no-trailing-value-narration": noTrailingValueNarration,
+  "no-trivial-reexport-module": noTrivialReexportModule,
   "no-typed-doc-sections": noTypedDocSections,
   "no-union-in-comment": noUnionInComment,
   "no-unlocalized-jsx-attributes": noUnlocalizedJsxAttributes,
   "no-unlocalized-jsx-text": noUnlocalizedJsxText,
   "no-unlocalized-toast": noUnlocalizedToast,
+  "no-unnecessary-div-wrapper": noUnnecessaryDivWrapper,
   "no-unnecessary-use-client": noUnnecessaryUseClient,
   "no-unsafe-mock-casting": noUnsafeMockCasting,
   "no-unsafe-test-double-cast": noUnsafeTestDoubleCast,

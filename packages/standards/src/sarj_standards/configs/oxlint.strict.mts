@@ -72,8 +72,21 @@ const SHADCN_EXEMPT_FILES = [
   "**/components/ui/**",
   "**/components/design-system/**",
 ];
-// Barrel files defeat Next.js's per-route bundling.
+const TSX_FILES = ["**/*.tsx"];
 const NEXT_APP_FILES = ["**/app/**", "**/pages/**"];
+// Barrel files defeat route/module tree-shaking and HMR in app source trees.
+const APP_BARREL_FORBIDDEN_FILES = [...NEXT_APP_FILES, "**/apps/*/src/**"];
+const BARREL_EXEMPT_FILES = [
+  "**/packages/*/src/index.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+  "**/libraries/*/src/index.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+  "**/*.d.{ts,mts,cts}",
+];
+const COMPONENT_SIZE_EXEMPT_FILES = [
+  ...TEST_FILES,
+  ...SHADCN_EXEMPT_FILES,
+  "**/*.gen.{js,jsx,ts,tsx}",
+  "**/*.generated.{js,jsx,ts,tsx}",
+];
 
 /**
  * Build output, generated code and lint configs. `lib/` often holds authored
@@ -275,16 +288,21 @@ const RULES = {
   "@sarj/no-invalid-web-resource-hints": "error",
   "@sarj/no-magic-arithmetic": "warn",
   "@sarj/no-one-sided-normalized-comparison": "warn",
+  "@sarj/no-pass-through-wrapper-component": "warn",
+  "@sarj/no-pass-through-wrapper-function": "warn",
   "@sarj/no-password-get-form": "error",
   "@sarj/no-blocked-input-paste": "error",
   "@sarj/no-placeholder-analytics-id": "warn",
   "@sarj/no-raw-sql-in-tests": "warn",
   "@sarj/no-redeclared-zod-brand": "warn",
+  "@sarj/no-redundant-cn-wrapper": "error",
   "@sarj/no-silent-zod-recovery": "warn",
   "@sarj/prefer-react-state-machine": "warn",
   "@sarj/no-deprecated-zod-v3-api": "warn",
   "@sarj/no-zod-any-unknown-field": "warn",
   "@sarj/no-test-method-grafting": "error",
+  "@sarj/no-trivial-reexport-module": "warn",
+  "@sarj/no-unnecessary-div-wrapper": "warn",
   "@sarj/prefer-collection-projection": "error",
   "@sarj/prefer-group-by": "warn",
   "@sarj/prefer-msw-over-fetch-stub": "warn",
@@ -630,6 +648,7 @@ const RULES = {
   "unicorn/no-useless-length-check": "error",
   "unicorn/no-useless-promise-resolve-reject": "error",
   "unicorn/no-useless-spread": "error",
+  "unicorn/no-useless-undefined": "error",
   "unicorn/prefer-add-event-listener": "error",
   "unicorn/prefer-array-flat": "error",
   "unicorn/prefer-array-flat-map": "error",
@@ -1427,8 +1446,21 @@ export function createConfig(options: ConfigOptions = {}): OxlintConfig {
     overrides.push({ files: [...playwrightTestFiles], rules: { ...vitestOff, ...PLAYWRIGHT_RULES } });
   }
   overrides.push(
+    {
+      files: TSX_FILES,
+      rules: {
+        "max-lines": ["warn", {"max": 400, "skipBlankLines": true, "skipComments": true}],
+        "max-lines-per-function": ["warn", {"max": 180, "skipBlankLines": true, "skipComments": true}],
+      },
+    },
     { files: SHADCN_EXEMPT_FILES, rules: { "@sarj/prefer-shadcn-primitives": "off" } },
-    { files: NEXT_APP_FILES, rules: { "nextjs/no-img-element": "warn", "oxc/no-barrel-file": "warn" } },
+    { files: NEXT_APP_FILES, rules: { "nextjs/no-img-element": "warn" } },
+    {
+      files: COMPONENT_SIZE_EXEMPT_FILES,
+      rules: { "max-lines": "off", "max-lines-per-function": "off" },
+    },
+    { files: APP_BARREL_FORBIDDEN_FILES, rules: { "oxc/no-barrel-file": "warn" } },
+    { files: BARREL_EXEMPT_FILES, rules: { "oxc/no-barrel-file": "off" } },
   );
   if (syntaxOnlyConfigFiles.length > 0) {
     // Last, so no file-specific override restores a type-aware rule.
