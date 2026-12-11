@@ -35,9 +35,11 @@ from sarj_iac_lint.rules.no_terraform_guard_blocks import NoTerraformGuardBlocks
 from sarj_iac_lint.rules.no_unused_module_inputs import NoUnusedModuleInputs
 from sarj_iac_lint.rules.no_unused_module_outputs import NoUnusedModuleOutputs
 from sarj_iac_lint.rules.redundant_depends_on import RedundantDependsOn
+from sarj_iac_lint.rules.require_cloud_sql_encrypted_connections import RequireCloudSqlEncryptedConnections
 from sarj_iac_lint.rules.require_computed_pod_template_annotations import RequireComputedPodTemplateAnnotations
 from sarj_iac_lint.rules.require_deletion_protection import RequireDeletionProtection
 from sarj_iac_lint.rules.require_helm_chart_version import RequireHelmChartVersion
+from sarj_iac_lint.rules.require_https_proxy_tls_policy import RequireHttpsProxyTlsPolicy
 from sarj_iac_lint.rules.require_load_balancing_scheme import RequireLoadBalancingScheme
 from sarj_iac_lint.rules.require_prevent_destroy import RequirePreventDestroyOnIrreplaceable
 from sarj_iac_lint.rules.unstable_sorted_instance_identity import UnstableSortedInstanceIdentity
@@ -56,6 +58,8 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoContainerRunAsNonRootOverride.id: NoContainerRunAsNonRootOverride,
         RequireComputedPodTemplateAnnotations.id: RequireComputedPodTemplateAnnotations,
         RequireHelmChartVersion.id: RequireHelmChartVersion,
+        RequireHttpsProxyTlsPolicy.id: RequireHttpsProxyTlsPolicy,
+        RequireCloudSqlEncryptedConnections.id: RequireCloudSqlEncryptedConnections,
         NoIncreaseOverLogMetric.id: NoIncreaseOverLogMetric,
         NoRetestOnLongPromqlLookback.id: NoRetestOnLongPromqlLookback,
         NoLiteralSecretVersion.id: NoLiteralSecretVersion,

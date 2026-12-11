@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "e907d3a374759d7110f10d6d1a622868a73c4a3156bfca018df8fc281f90bd17",
-  "cliSha256": "f99029f7a1b58f29aae2ad0392cdbc52a8cfdab21a9455dd71931ff00723b6ff",
+  "catalogSha256": "7958df6e30eac173d31903e519300685cf32ee211b52428d328437504749ceb6",
+  "cliSha256": "6693c518425a199537f24ce33adf6b2fabf17228820e524305bc565438ff1dab",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -2241,6 +2241,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:require-cloud-sql-encrypted-connections": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "sql.tf",
+              "source": "resource \"google_sql_database_instance\" \"main\" {\n  settings {\n    ip_configuration {\n      ssl_mode     = \"ENCRYPTED_ONLY\"\n      ipv4_enabled = var.public_ipv4_enabled\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "sql.tf",
+          "id": "encrypted-only",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Instance requires encrypted connections"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "sql.tf",
+              "source": "resource \"google_sql_database_instance\" \"main\" {\n  settings {\n    ip_configuration {\n      ipv4_enabled = false\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "sql.tf",
+          "id": "missing-ssl-mode",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Instance accepts unencrypted connections"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:require-computed-pod-template-annotations": {
       "examples": [
         {
@@ -2342,6 +2377,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A release installs from a repository without a version"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:require-https-proxy-tls-policy": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "lb.tf",
+              "source": "resource \"google_compute_target_https_proxy\" \"api\" {\n  url_map = google_compute_url_map.api.id\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "lb.tf",
+          "id": "default-policy",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "HTTPS proxy falls back to the default TLS policy"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "lb.tf",
+              "source": "resource \"google_compute_target_https_proxy\" \"api\" {\n  url_map    = google_compute_url_map.api.id\n  ssl_policy = google_compute_ssl_policy.modern.id\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "lb.tf",
+          "id": "explicit-policy",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "HTTPS proxy uses an explicit TLS policy"
         }
       ],
       "optionsSchemaSource": null
