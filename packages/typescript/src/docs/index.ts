@@ -36,6 +36,7 @@ import { NO_CREDENTIAL_IN_BROWSER_STORAGE_DOCUMENTATION } from "./no-credential-
 import { NO_DANGEROUSLY_ALLOW_SVG_DOCUMENTATION } from "./no-dangerously-allow-svg.js";
 import { NO_DECLARATION_COMMENT_WALL_DOCUMENTATION } from "./no-declaration-comment-wall.js";
 import { NO_DEFAULT_ON_NULLABLE_OVERRIDE_DOCUMENTATION } from "./no-default-on-nullable-override.js";
+import { NO_DEFAULT_RETRY_ON_POST_CLIENT_DOCUMENTATION } from "./no-default-retry-on-post-client.js";
 import { NO_DELETE_FROM_OBJECT_COPY_DOCUMENTATION } from "./no-delete-from-object-copy.js";
 import { NO_DETACHED_GLOBAL_FETCH_DOCUMENTATION } from "./no-detached-global-fetch.js";
 import { NO_DISCARDED_TAGGED_OUTCOME_DOCUMENTATION } from "./no-discarded-tagged-outcome.js";
@@ -227,6 +228,7 @@ import { REQUIRE_USE_FORM_DEFAULT_VALUES_DOCUMENTATION } from "./require-use-for
 import { REQUIRE_USE_SERVER_IN_ACTIONS_FILE_DOCUMENTATION } from "./require-use-server-in-actions-file.js";
 import { REQUIRE_ZOD_FORM_VALIDATION_DOCUMENTATION } from "./require-zod-form-validation.js";
 import { ROUTE_DECLARES_ACCESS_DOCUMENTATION } from "./route-declares-access.js";
+import { SCHEDULE_BEFORE_ENTER_PHASE_DOCUMENTATION } from "./schedule-before-enter-phase.js";
 import { SOLE_EXPORT_MATCHES_FILENAME_DOCUMENTATION } from "./sole-export-matches-filename.js";
 import { SOURCE_COUPLED_TEST_DOCUMENTATION } from "./source-coupled-test.js";
 import { STEPDOWN_DOCUMENTATION } from "./stepdown.js";
@@ -269,6 +271,7 @@ export const RULE_DOCUMENTATION = {
   "no-dangerously-allow-svg": NO_DANGEROUSLY_ALLOW_SVG_DOCUMENTATION,
   "no-declaration-comment-wall": NO_DECLARATION_COMMENT_WALL_DOCUMENTATION,
   "no-default-on-nullable-override": NO_DEFAULT_ON_NULLABLE_OVERRIDE_DOCUMENTATION,
+  "no-default-retry-on-post-client": NO_DEFAULT_RETRY_ON_POST_CLIENT_DOCUMENTATION,
   "no-delete-from-object-copy": NO_DELETE_FROM_OBJECT_COPY_DOCUMENTATION,
   "no-detached-global-fetch": NO_DETACHED_GLOBAL_FETCH_DOCUMENTATION,
   "no-discarded-tagged-outcome": NO_DISCARDED_TAGGED_OUTCOME_DOCUMENTATION,
@@ -460,6 +463,7 @@ export const RULE_DOCUMENTATION = {
   "require-use-server-in-actions-file": REQUIRE_USE_SERVER_IN_ACTIONS_FILE_DOCUMENTATION,
   "require-zod-form-validation": REQUIRE_ZOD_FORM_VALIDATION_DOCUMENTATION,
   "route-declares-access": ROUTE_DECLARES_ACCESS_DOCUMENTATION,
+  "schedule-before-enter-phase": SCHEDULE_BEFORE_ENTER_PHASE_DOCUMENTATION,
   "sole-export-matches-filename": SOLE_EXPORT_MATCHES_FILENAME_DOCUMENTATION,
   "source-coupled-test": SOURCE_COUPLED_TEST_DOCUMENTATION,
   "stepdown": STEPDOWN_DOCUMENTATION,

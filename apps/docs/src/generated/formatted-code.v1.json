@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "8decc5a010ffcb5de03243a31dd5a9126393506864c70f63744f71505370e841",
-  "cliSha256": "1e712ffb2fe8f36384316d48795247abdf92ae455c771c4dca3db4a7888e1098",
+  "catalogSha256": "934b433374541898adf58c78681a73f94cb23add6adf0a765f455ca53f4c2e80",
+  "cliSha256": "628cf7eab37f5d166f7631247fe87cc0b18ee89ff0495a09cb624f14a4f7fe6a",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -3669,6 +3669,41 @@
         }
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"overrideNames\": {\n      \"description\": \"Regular expression, matched case-insensitively against the field or schema name, that marks an override field.\",\n      \"minLength\": 1,\n      \"type\": \"string\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
+    "oxlint:no-default-retry-on-post-client": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/clients/rpc-client.ts",
+              "source": "const RETRYABLE_READ_ENDPOINTS = new Set([\"record.info\", \"record.list\"]);\n\nexport class RpcClient {\n  async #post(endpoint: string, body: Record<string, unknown>): Promise<unknown> {\n    return this.#postAttempt(endpoint, body, RETRYABLE_READ_ENDPOINTS.has(endpoint), 0);\n  }\n\n  async #postAttempt(\n    endpoint: string,\n    body: Record<string, unknown>,\n    retry: boolean,\n    attempt: number,\n  ): Promise<unknown> {\n    const response = await fetch(`https://api.example.test/${endpoint}`, {\n      method: \"POST\",\n      headers: { \"content-type\": \"application/json\" },\n      body: JSON.stringify(body),\n    });\n    if (!response.ok && retry && attempt < 2) {\n      return this.#postAttempt(endpoint, body, retry, attempt + 1);\n    }\n    return response.json();\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/clients/rpc-client.ts",
+          "id": "post-client-allowlist-retry",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Retries are opt-in via an explicit allow-list of read endpoints"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/clients/rpc-client.ts",
+              "source": "export class RpcClient {\n  async #post(\n    endpoint: string,\n    body: Record<string, unknown>,\n    options?: { retry?: boolean },\n  ): Promise<unknown> {\n    return this.#postAttempt(endpoint, body, options?.retry ?? true, 0);\n  }\n\n  async #postAttempt(\n    endpoint: string,\n    body: Record<string, unknown>,\n    retry: boolean,\n    attempt: number,\n  ): Promise<unknown> {\n    const response = await fetch(`https://api.example.test/${endpoint}`, {\n      method: \"POST\",\n      headers: { \"content-type\": \"application/json\" },\n      body: JSON.stringify(body),\n    });\n    if (!response.ok && retry && attempt < 2) {\n      return this.#postAttempt(endpoint, body, retry, attempt + 1);\n    }\n    return response.json();\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/clients/rpc-client.ts",
+          "id": "post-client-default-retry-true",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A POST-only RPC client enables retries by default"
+        }
+      ],
+      "optionsSchemaSource": null
     },
     "oxlint:no-delete-from-object-copy": {
       "examples": [
@@ -14012,6 +14047,41 @@
         }
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"markers\": { \"items\": { \"type\": \"string\" }, \"type\": \"array\", \"uniqueItems\": true }\n  },\n  \"type\": \"object\"\n}\n"
+    },
+    "oxlint:schedule-before-enter-phase": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/bug-run/lifecycle.ts",
+              "source": "const startTriage = Effect.fn(\"startTriage\")(function* (report: Report) {\n  const run = yield* Run;\n  yield* run.enter({ phase: \"new\" }, { trigger: \"retry\" });\n  yield* reporting.showStatus();\n  yield* run.schedule(0, \"triage\", report);\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/bug-run/lifecycle.ts",
+          "id": "enter-before-schedule",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Entering a phase before scheduling the follow-up step can wedge the run on reset"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/bug-run/lifecycle.ts",
+              "source": "const startTriage = Effect.fn(\"startTriage\")(function* (report: Report) {\n  const run = yield* Run;\n  yield* run.scheduleOnce(0, \"triage\", report);\n  yield* run.enter({ phase: \"new\" }, { trigger: \"retry\" });\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/bug-run/lifecycle.ts",
+          "id": "schedule-before-enter",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Scheduling the exit step before entering the phase keeps resets recoverable"
+        }
+      ],
+      "optionsSchemaSource": null
     },
     "oxlint:sole-export-matches-filename": {
       "examples": [
