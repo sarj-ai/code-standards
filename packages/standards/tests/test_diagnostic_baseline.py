@@ -34,6 +34,7 @@ from sarj_standards.libs.diagnostics import (
     Severity,
     ToolReport,
     baseline,
+    diagnostic_fingerprint,
 )
 from sarj_standards.libs.diagnostics.serialize import to_github, to_sarif, to_text
 from sarj_standards.libs.json_boundary import parse_unique_json
@@ -361,7 +362,7 @@ def test_policy_analysis_hides_only_exact_baselined_diagnostics(tmp_path: Path) 
             "python:duplicate-pytest-fixture-params",
             "tests/fixture_params.py",
             "import pytest\n\n@pytest.fixture(params=('empty', 'empty'))\ndef payload(request):\n    return request.param\n",
-            "537a8516a0d37f40223401765aabff359225db7923b30ce6340949df27f2f940",
+            "fdb2738aed74d19428fdef3d9d6b4e7a7b91845200585fadef08d351ea591637",
         ),
         (
             "python:pytest-fixture-returns-closed-resource",
@@ -417,6 +418,26 @@ def test_promotions_preserve_published_warning_debt_without_accepting_new_findin
     selection = ["--staged"] if staged else [filename, new_filename]
     assert cli_main(["--root", str(git_root), "check", "--rule", selector, *selection]) == 1
     assert baseline_path.read_text() == document  # sarj-noqa: SARJ402 -- Preserve accepted baseline bytes.
+
+
+def test_line_references_do_not_change_fingerprints_or_drop_published_debt(git_root: Path) -> None:
+    source = "import pytest\n\n@pytest.fixture(params=('empty', 'empty'))\ndef payload(request):\n    return request.param\n"
+    path = git_root / "tests" / "fixture_params.py"
+    path.parent.mkdir()
+    rules = ["python:duplicate-pytest-fixture-params"]
+    standards = api.Standards(git_root)
+    path.write_text("\n\n" + source)
+    moved = standards.analyze([str(path)], mode=api.AnalysisMode.RAW, rules=rules).diagnostics[0]
+    path.write_text(source)
+    finding = standards.analyze([str(path)], mode=api.AnalysisMode.RAW, rules=rules).diagnostics[0]
+    assert (moved.message != finding.message, moved.fingerprint) == (True, finding.fingerprint)
+    published = replace(finding, fingerprint=diagnostic_fingerprint(finding, anchor=finding.message))
+    (git_root / "diagnostic-baseline.json").write_text(_policy_baseline((published,)))
+    (git_root / MANIFEST_NAME).write_text(_manifest("diagnostic-baseline.json").render())
+
+    policy = standards.analyze([str(path)], rules=rules)
+
+    assert (policy.diagnostics, sum(tool.baselined_count for tool in policy.tools)) == ((), 1)
 
 
 def test_mocked_terraform_test_can_be_ratcheted_without_hiding_new_files(tmp_path: Path) -> None:

@@ -51,7 +51,7 @@ const catalog = parseCatalog(
 );
 const profiles = ["application", "standard"];
 const autofixValues = new Set(["always", "available", "none", "sometimes"]);
-const pageSize = 32;
+const pageSize = 28;
 
 function verifySource() {
   exactFields(
