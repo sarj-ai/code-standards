@@ -258,6 +258,7 @@ from sarj_python_lint.rules.no_async_client_in_constructor import NoAsyncClientI
 from sarj_python_lint.rules.no_bool_coupled_nullable_slot import NoBoolCoupledNullableSlot
 from sarj_python_lint.rules.no_boolean_state_soup import NoBooleanStateSoup
 from sarj_python_lint.rules.no_call_recording_double import NoCallRecordingDouble
+from sarj_python_lint.rules.no_call_time_credential_check import NoCallTimeCredentialCheck
 from sarj_python_lint.rules.no_collaborator_factory_parameter import NoCollaboratorFactoryParameter
 from sarj_python_lint.rules.no_conflicting_pydantic_alias_validation import NoConflictingPydanticAliasValidation
 from sarj_python_lint.rules.no_contradictory_type_guard import NoContradictoryTypeGuard
@@ -361,6 +362,7 @@ from sarj_python_lint.rules.prefer_named_literal_alias import PreferNamedLiteral
 from sarj_python_lint.rules.prefer_named_sql_parameters import PreferNamedSqlParameters
 from sarj_python_lint.rules.prefer_next_over_search_loop import PreferNextOverSearchLoop
 from sarj_python_lint.rules.prefer_nominal_mapping_keys import PreferNominalMappingKeys
+from sarj_python_lint.rules.prefer_openai_sdk_client import PreferOpenaiSdkClient
 from sarj_python_lint.rules.prefer_optional_composite import PreferOptionalComposite
 from sarj_python_lint.rules.prefer_optional_field_group import PreferOptionalFieldGroup
 from sarj_python_lint.rules.prefer_outcome_variants import PreferOutcomeVariants
@@ -409,6 +411,8 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        PreferOpenaiSdkClient.id: PreferOpenaiSdkClient,
+        NoCallTimeCredentialCheck.id: NoCallTimeCredentialCheck,
         NoEmptyNominalId.id: NoEmptyNominalId,
         NoPermissivePydanticInputConfig.id: NoPermissivePydanticInputConfig,
         NoMissingMoneyAsZero.id: NoMissingMoneyAsZero,

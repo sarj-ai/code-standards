@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "fff279a83bc115da0c4c820109092e0b19f3f2fe8144a1d48740183675a9f41a",
-  "cliSha256": "0f8e5ba1e6f823a9601bf919814c79e01454ebbafcef378f17229548ebfe7109",
+  "catalogSha256": "591f734c54e073c03a326bcf0c0a637629845560d3f85a0dca65808c1efa9eed",
+  "cliSha256": "1d4d58dd29de5cad3cf593234e6e65c0703438b1c3672ed88960b90fdeffea8e",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -17353,6 +17353,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-call-time-credential-check": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/speech.py",
+              "source": "class GroqSpeech:\n    def __init__(self, settings, http):\n        self._settings = settings\n        self._http = http\n\n    async def synthesize(self, text):\n        api_key = self._settings.groq_api_key\n        if not api_key:\n            raise RuntimeError(\"Groq API key not configured\")\n        return await self._http.speak(text, api_key.get_secret_value())\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/speech.py",
+          "id": "call-time-check",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not check a settings secret for absence on every request"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/speech.py",
+              "source": "from pydantic import SecretStr\nfrom pydantic_settings import BaseSettings\n\n\nclass Settings(BaseSettings):\n    groq_api_key: SecretStr\n\n\nclass GroqSpeech:\n    def __init__(self, settings: Settings, http):\n        self._settings = settings\n        self._http = http\n\n    async def synthesize(self, text):\n        return await self._http.speak(\n            text, self._settings.groq_api_key.get_secret_value()\n        )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/speech.py",
+          "id": "required-setting",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Declare the secret required on the settings model"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-chained-logger-bind": {
       "examples": [
         {
@@ -27854,6 +27889,49 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Immutable empty default keeps omission non-nullable"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-openai-sdk-client": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"speech\"\ndependencies = [\"httpx\", \"openai>=2\"]\n"
+            },
+            {
+              "path": "speech/tts.py",
+              "source": "import httpx\n\n\nasync def speak(\n    client: httpx.AsyncClient, base_url: str, api_key: str, text: str\n) -> bytes:\n    response = await client.post(\n        f\"{base_url}/audio/speech\",\n        headers={\"Authorization\": f\"Bearer {api_key}\"},\n        json={\"model\": \"tts-1\", \"input\": text, \"voice\": \"alloy\"},\n    )\n    response.raise_for_status()\n    return response.content\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "speech/tts.py",
+          "id": "hand-written-speech-request",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not hand-write an OpenAI-shaped request"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"speech\"\ndependencies = [\"httpx\", \"openai>=2\"]\n"
+            },
+            {
+              "path": "speech/tts.py",
+              "source": "from openai import AsyncOpenAI\n\n\nasync def speak(client: AsyncOpenAI, text: str) -> bytes:\n    response = await client.audio.speech.create(\n        model=\"tts-1\", input=text, voice=\"alloy\"\n    )\n    return response.content\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "speech/tts.py",
+          "id": "sdk-client",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Call the endpoint through the OpenAI client"
         }
       ],
       "optionsSchemaSource": null
