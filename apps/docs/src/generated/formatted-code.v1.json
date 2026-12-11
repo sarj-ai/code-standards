@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "801f9c923354372a65d0362a8e07994e73b22383671e36e4d0c3ef21c605b37e",
-  "cliSha256": "fd0d8e08a1368473645347225435aa42969d505302ea8ca60171776307d000a5",
+  "catalogSha256": "aba0c74f37458fc23a2fbdbfb6f765eb97b58140a3265feff7cebdfb8c115a23",
+  "cliSha256": "c00402734f7bd62bfce9a8845451e143c95129910ee0c6f9c6b4a5a4d4f1d3da",
   "formatterVersions": {
-    "prettier": "3.10.1",
+    "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
     "prettierPluginToml": "4.1.0",
     "ruff": "0.17.6",
@@ -3756,6 +3756,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-barrel-icon-import": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/toolbar.tsx",
+              "source": "import { Search } from \"lucide-react\";\n\nexport function Toolbar() {\n  return <Search />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/toolbar.tsx",
+          "id": "named-icon-import",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Import specific icons by name"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/toolbar.tsx",
+              "source": "import * as Icons from \"lucide-react\";\n\nexport function Toolbar() {\n  return <Icons.Search />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/toolbar.tsx",
+          "id": "wildcard-icon-import",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Wildcard namespace import from lucide-react"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-bespoke-api-case-conversion": {
       "examples": [
         {
@@ -3892,6 +3927,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Preserve the explicit contract"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-browser-blocking-dialogs": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/delete-button.tsx",
+              "source": "export function DeleteButton({ onRequestDelete }: { onRequestDelete: () => void }) {\n  return (\n    <button type=\"button\" onClick={onRequestDelete}>\n      Delete\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/delete-button.tsx",
+          "id": "accessible-dialog-handler",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Open an accessible confirmation dialog"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/delete-button.tsx",
+              "source": "export function DeleteButton({ onDelete }: { onDelete: () => void }) {\n  return (\n    <button\n      type=\"button\"\n      onClick={() => {\n        if (window.confirm(\"Delete item?\")) onDelete();\n      }}\n    >\n      Delete\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/delete-button.tsx",
+          "id": "window-confirm-call",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Call window.confirm before deleting"
         }
       ],
       "optionsSchemaSource": null
@@ -7970,6 +8040,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-react-fc": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/greeting.tsx",
+              "source": "import type React from \"react\";\n\ninterface GreetingProps {\n  name: string;\n}\n\nexport const Greeting: React.FC<GreetingProps> = ({ name }) => <p>Hello, {name}</p>;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/greeting.tsx",
+          "id": "legacy-react-fc",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Component annotated with React.FC"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/greeting.tsx",
+              "source": "interface GreetingProps {\n  name: string;\n}\n\nexport function Greeting({ name }: GreetingProps) {\n  return <p>Hello, {name}</p>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/greeting.tsx",
+          "id": "typed-props-component",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Type component props directly"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-readonly-prop-state": {
       "examples": [
         {
@@ -10503,6 +10608,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Validate unknown data once"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-zustand-unselected-store": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/header.tsx",
+              "source": "import { useAuthStore } from \"@/stores/auth\";\n\nexport function Header() {\n  const user = useAuthStore((state) => state.user);\n  return <span>{user?.name}</span>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/header.tsx",
+          "id": "selected-zustand-store",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Select only the required state slice"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/header.tsx",
+              "source": "import { useAuthStore } from \"@/stores/auth\";\n\nexport function Header() {\n  const { user } = useAuthStore();\n  return <span>{user?.name}</span>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/header.tsx",
+          "id": "unselected-zustand-store",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Subscribe to the entire Zustand store"
         }
       ],
       "optionsSchemaSource": null
@@ -24665,6 +24805,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-unused-suppression": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/payload.py",
+              "source": "def first(values: dict[str, int]) -> int | None:\n    return values.get(\"a\")  # sarj-noqa: SARJ521 -- the vendor payload has no schema\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/payload.py",
+          "id": "unused-code",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The named rule reports nothing on the line"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/payload.py",
+              "source": "def first(values: dict) -> object:\n    return values.get(\"a\")  # sarj-noqa: SARJ521 -- the vendor payload has no schema\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/payload.py",
+          "id": "used-code",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The comment suppresses the named rule's finding"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-unused-underscored-keyword-parameter": {
       "examples": [
         {
@@ -25726,6 +25901,46 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "One typed entry retains both task identities"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-dataclass-slots": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/states.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True, slots=True)\nclass _Scheduled:\n    token: str\n    deadline: float\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/states.py",
+          "id": "dataclass-with-slots",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A slotted dataclass forbids dynamic attributes"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/states.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass _Scheduled:\n    token: str\n    deadline: float\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/states.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True, slots=True)\nclass _Scheduled:\n    token: str\n    deadline: float\n"
+            }
+          ],
+          "focusPath": "app/states.py",
+          "id": "dataclass-without-slots",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A compatible dataclass omits slots=True"
         }
       ],
       "optionsSchemaSource": null
@@ -27434,6 +27649,46 @@
           "outcome": "reject",
           "scenarioId": "qualified-terminal-dispatch",
           "title": "Keep error variants and their fallback under one dispatch subject"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-model-validate-json": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/events.py",
+              "source": "import json\nfrom pydantic import BaseModel\n\n\nclass EventPayload(BaseModel):\n    event_id: str\n\n\ndef parse_event(raw: str) -> EventPayload:\n    return EventPayload.model_validate_json(raw)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/events.py",
+          "id": "model-validate-json-direct",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "model_validate_json parses and validates in one pass"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/events.py",
+              "source": "import json\nfrom pydantic import BaseModel\n\n\nclass EventPayload(BaseModel):\n    event_id: str\n\n\ndef parse_event(raw: str) -> EventPayload:\n    return EventPayload.model_validate(json.loads(raw))\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/events.py",
+              "source": "import json\nfrom pydantic import BaseModel\n\n\nclass EventPayload(BaseModel):\n    event_id: str\n\n\ndef parse_event(raw: str) -> EventPayload:\n    return EventPayload.model_validate_json(raw)\n"
+            }
+          ],
+          "focusPath": "app/events.py",
+          "id": "model-validate-json-loads",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "model_validate wraps json.loads directly"
         }
       ],
       "optionsSchemaSource": null

@@ -58,7 +58,7 @@ from .libs.diagnostics import (
     to_text as to_text,
 )
 from .libs.filesystem import is_link_like
-from .libs.linting.analysis import analyze as analyze_paths, report_from_tools
+from .libs.linting.analysis import analyze as analyze_paths, legacy_fingerprint, report_from_tools
 from .libs.linting.complexity_baseline import ComplexityBaselineResolver
 from .libs.linting.execution_plan import analysis_jobs
 from .libs.linting.external import UpstreamRules, analyze_external
@@ -949,6 +949,8 @@ def _without_baselined_diagnostics(
         if fingerprint is not None and at_base:
             existing[fingerprint] -= 1
         budget = 0 if fingerprint is None else remaining.get(fingerprint, 0)
+        if budget < 1 and (legacy := legacy_fingerprint(diagnostic)) is not None:
+            fingerprint, budget = legacy, remaining.get(legacy, 0)
         if budget < 1 and compatibility is not None:
             fingerprint = compatibility.resolve(diagnostic)
             budget = 0 if fingerprint is None else remaining.get(fingerprint, 0)
