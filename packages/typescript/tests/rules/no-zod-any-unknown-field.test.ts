@@ -1,0 +1,67 @@
+import rule from "../../src/rules/no-zod-any-unknown-field.js";
+import { ruleTester } from "./_tester.js";
+
+ruleTester().run("no-zod-any-unknown-field", rule, {
+  valid: [
+    {
+      filename: "src/webhook.ts",
+      code: `
+        import { z } from "zod";
+        export const EventSchema = z.strictObject({
+          id: z.uuid(),
+          metadata: z.record(z.string(), z.unknown()),
+          parsed: z.unknown().transform((v) => String(v)),
+        });
+      `,
+    },
+    {
+      filename: "src/meta.ts",
+      code: `
+        import { z } from "zod";
+        export const OpenApiMediaSchema = z.looseObject({ schema: z.unknown().optional() });
+        export const JsonMetaSchema = z.object({ const: z.unknown().optional() }).catchall(z.unknown());
+      `,
+    },
+    {
+      filename: "src/webhook.test.ts",
+      code: `
+        import { z } from "zod";
+        export const EventSchema = z.object({ payload: z.any() });
+      `,
+    },
+  ],
+  invalid: [
+    {
+      filename: "src/webhook.ts",
+      code: `
+        import { z } from "zod";
+        export const EventSchema = z.object({ id: z.uuid(), payload: z.any() });
+      `,
+      errors: [{ messageId: "noZodAnyField" }],
+    },
+    {
+      filename: "src/webhook.ts",
+      code: `
+        import { z } from "zod";
+        export const EventSchema = z.strictObject({ id: z.uuid(), payload: z.unknown().optional() });
+      `,
+      errors: [{ messageId: "noZodUnknownField" }],
+    },
+    {
+      filename: "src/webhook.ts",
+      code: `
+        import { z } from "zod";
+        export const EventSchema = z.object({ items: z.array(z.any()) });
+      `,
+      errors: [{ messageId: "noZodAnyField" }],
+    },
+    {
+      filename: "src/webhook.ts",
+      code: `
+        import { z } from "zod";
+        export const EventSchema = z.object({ bag: z.record(z.string(), z.any()) });
+      `,
+      errors: [{ messageId: "noZodAnyField" }],
+    },
+  ],
+});

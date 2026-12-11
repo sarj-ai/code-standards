@@ -770,6 +770,12 @@
     },
     "@sarj/prefer-react-state-machine": {
       "level": "warn"
+    },
+    "@sarj/no-deprecated-zod-v3-api": {
+      "level": "warn"
+    },
+    "@sarj/no-zod-any-unknown-field": {
+      "level": "warn"
     }
   },
   "later": {}

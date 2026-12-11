@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "7502f6c300bdf5229cbc1704262a99d46610f81250f29f84e5749fcd6f7476dd",
-  "cliSha256": "5f9218360cb9ecfe3acd7f5a4a991b1f079c8caef10ef88515bc4953f2447ab2",
+  "catalogSha256": "0edecc8ed818a0fd814d35ef3f2d0e40bc263ddf259bf10d47e8d4de79217de3",
+  "cliSha256": "108c76a564b5caaa0ddaa56e734e8f87348a86285ea83831843fc5368a99daeb",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -4601,6 +4601,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Object rest expresses the result directly"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-deprecated-zod-v3-api": {
+      "examples": [
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "src/user.ts",
+              "source": "import { z } from \"zod\";\nexport const UserSchema = z.object({ id: z.string().uuid() }).strict();\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/user.ts",
+          "id": "deprecated-zod-v3-chain",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Deprecated Zod v3 chained format and strict modifier"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/user.ts",
+              "source": "import { z } from \"zod\";\nexport const UserSchema = z.strictObject({ id: z.uuid() });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/user.ts",
+          "id": "native-zod-v4-schema",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Native Zod v4 top-level format and strictObject factory"
         }
       ],
       "optionsSchemaSource": null
@@ -10480,6 +10515,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "The operations contract has thirteen methods"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-zod-any-unknown-field": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/webhook.ts",
+              "source": "import { z } from \"zod\";\nconst PayloadSchema = z.strictObject({ status: z.enum([\"ok\", \"failed\"]) });\nexport const WebhookEventSchema = z.strictObject({\n  id: z.uuid(),\n  payload: PayloadSchema,\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/webhook.ts",
+          "id": "zod-object-with-typed-field",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Object schema declares a concrete payload schema"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/webhook.ts",
+              "source": "import { z } from \"zod\";\nexport const WebhookEventSchema = z.strictObject({\n  id: z.uuid(),\n  payload: z.unknown(),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/webhook.ts",
+          "id": "zod-object-with-unknown-field",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Object schema leaves a payload field unvalidated with z.unknown()"
         }
       ],
       "optionsSchemaSource": null
