@@ -46,7 +46,7 @@ class _ManagedToolSpec:
 
 _MANAGED_TOOL_SPECS: Final = (
     _ManagedToolSpec(
-        tool=NativeTool("helm", "4.3.2", ("version", "--short"), r"^v(?P<version>\d+\.\d+\.\d+)"),
+        tool=NativeTool("helm", "4.3.3", ("version", "--short"), r"^v(?P<version>\d+\.\d+\.\d+)"),
         mise_ref="aqua:helm/helm",
     ),
     _ManagedToolSpec(
@@ -98,7 +98,7 @@ _MANAGED_TOOL_SPECS: Final = (
     _ManagedToolSpec(
         tool=NativeTool(
             "docker",
-            "5.8.0",
+            "5.8.1",
             ("compose", "version", "--format", "json"),
             r'"version"\s*:\s*"v?(?P<version>\d+\.\d+\.\d+)"',
         ),
