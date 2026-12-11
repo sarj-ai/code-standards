@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_ZOD_DISCRIMINATED_UNION_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Declare shared literal discriminators on Zod object unions.",
   rationale: "A required discriminator makes variant selection explicit and lets Zod choose the matching object validator directly.",
   remediation: "Use z.discriminatedUnion with the shared literal property and keep every variant's field validators.",

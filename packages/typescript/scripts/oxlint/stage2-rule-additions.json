@@ -92,7 +92,7 @@
       "level": "warn"
     },
     "@sarj/no-open-status-comparison": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/merge-converging-adjacent-guards": {
       "level": "warn"
@@ -116,16 +116,16 @@
       "level": "warn"
     },
     "@sarj/prefer-total-union-record": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/prefer-zod-array-parse": {
       "level": "error"
     },
     "@sarj/prefer-zod-instant-schema": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/prefer-zod-url-field": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/require-branded-id-schema": {
       "level": "error"
@@ -140,7 +140,7 @@
       "level": "error"
     },
     "@sarj/prefer-zod-discriminated-union": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/prefer-zod-field-bounds": {
       "level": "error"
@@ -558,7 +558,7 @@
       "level": "warn"
     },
     "@sarj/no-default-on-nullable-override": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-hardcoded-model-id-list": {
       "level": "warn"
