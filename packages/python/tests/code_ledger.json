@@ -489,5 +489,6 @@
   "SARJ596": "prefer-openai-sdk-client",
   "SARJ709": "no-unused-suppression",
   "SARJ712": "prefer-dataclass-slots",
-  "SARJ713": "prefer-model-validate-json"
+  "SARJ713": "prefer-model-validate-json",
+  "SARJ714": "no-future-annotations-py314"
 }

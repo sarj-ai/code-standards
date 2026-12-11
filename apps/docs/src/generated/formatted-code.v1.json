@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "aba0c74f37458fc23a2fbdbfb6f765eb97b58140a3265feff7cebdfb8c115a23",
-  "cliSha256": "c00402734f7bd62bfce9a8845451e143c95129910ee0c6f9c6b4a5a4d4f1d3da",
+  "catalogSha256": "dcac58a65ebe3ccfa5c649d4482c3753f36d8957195c55e0d55000ac5143f850",
+  "cliSha256": "0c2f340e8d6986c484730134617a8a366bde293c5bf539ed429a8b7662217b9d",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -20213,6 +20213,49 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Before-validator normalizes the input value"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-future-annotations-py314": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/greet.py",
+              "source": "from __future__ import annotations\n\n\ndef greet(name: str) -> str:\n    return f\"Hello, {name}\"\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"app\"\nversion = \"0.1.0\"\nrequires-python = \">=3.14\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/greet.py",
+          "id": "future-annotations-in-py314-project",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A Python 3.14+ module keeps obsolete future annotations"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/greet.py",
+              "source": "def greet(name: str) -> str:\n    return f\"Hello, {name}\"\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"app\"\nversion = \"0.1.0\"\nrequires-python = \">=3.14\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/greet.py",
+          "id": "native-pep649-in-py314-project",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A Python 3.14+ module relies on PEP 649 directly"
         }
       ],
       "optionsSchemaSource": null
