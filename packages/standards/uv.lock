@@ -94,7 +94,7 @@ wheels = [
 
 [[package]]
 name = "code-standards"
-version = "9.361.0"
+version = "9.363.0"
 source = { editable = "." }
 dependencies = [
     { name = "basedpyright" },
@@ -139,7 +139,7 @@ requires-dist = [
     { name = "pydantic", specifier = "==2.14.4" },
     { name = "pyyaml", specifier = "==6.0.4" },
     { name = "referencing", specifier = "==0.37.0" },
-    { name = "repo-standards", specifier = "==8.25.0" },
+    { name = "repo-standards", specifier = "==8.27.0" },
     { name = "ruff", specifier = "==0.17.6" },
     { name = "sarj-iac-lint", editable = "../iac" },
     { name = "sarj-python-lint", editable = "../python" },
@@ -756,7 +756,7 @@ wheels = [
 
 [[package]]
 name = "repo-standards"
-version = "8.25.0"
+version = "8.27.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "conventional-pre-commit" },
@@ -765,9 +765,9 @@ dependencies = [
     { name = "pyyaml" },
     { name = "typer" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/84/de/c4f9137ec0e8bfe7d8d48152a3d641442af63b5ff2d0e392a460acd0a43b/repo_standards-8.25.0.tar.gz", hash = "sha256:76fde4339c13799a35ac2a1bcd5a5fbfaf0ff301e20e7240dfc6ae8171450c1c", size = 186836, upload-time = "2026-12-04T01:42:47.103Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/9c/8c/4d2ad47a07787e17e378e095748635325223b098cbeb49a32726229c5848/repo_standards-8.27.0.tar.gz", hash = "sha256:d455072e1ab0ad5614c262b1829a7765b287af23b18c184efa8560f5bd701bd4", size = 187270, upload-time = "2026-12-11T06:00:54.912Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c7/41/b35fbdfb59969e27e0f45663949af774ede477e9b43c95f7b8f011cc3b23/repo_standards-8.25.0-py3-none-any.whl", hash = "sha256:10b087505980e2c29a9c603ad0627ff1cdb199a178c4629b56a6c7c1c76929ee", size = 215165, upload-time = "2026-12-04T01:42:45.778Z" },
+    { url = "https://files.pythonhosted.org/packages/cf/5e/cffb0d673ec9306bff3803f7f127866f56f2a64333451fbd7c26bc1f127d/repo_standards-8.27.0-py3-none-any.whl", hash = "sha256:5f2740dd58c82feee6d8ff8bb84ec0d0f48ae6afdb567ae3d46c17cc792cd2a7", size = 215540, upload-time = "2026-12-11T06:00:53Z" },
 ]
 
 [[package]]
@@ -888,7 +888,7 @@ wheels = [
 
 [[package]]
 name = "sarj-iac-lint"
-version = "0.64.0"
+version = "0.65.0"
 source = { editable = "../iac" }
 dependencies = [
     { name = "sarj-rule-contracts" },

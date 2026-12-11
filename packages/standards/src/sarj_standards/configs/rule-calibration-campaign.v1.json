@@ -4607,7 +4607,7 @@
       "ruleId": "no-container-run-as-non-root-override",
       "state": "pending",
       "evidence": "Two merged fixes followed restricted Pod Security rejecting pods whose container security_context omitted run_as_non_root under a non-root pod; the provider's container expander sends the omitted boolean as false in 2.38.0 and 3.x. Labeled cases cover containers and init containers in deployments, stateful sets and cron jobs, repeated and explicit settings, unresolved and unset pod settings and containers without a security_context. Consumer corpus: 6 findings (platform 3, banking 3), two independent readers labeled 6 of 6 true positives. Private sources and identifying provenance remain local.",
-      "outcome": "Introduce SARJ232 at warning, then promote to error after the warning release (6 of 6 agreed by both readers); adding run_as_non_root can stop an image that runs as root."
+      "outcome": "Promoted to error after the published warning release; both readers agreed on every finding in each consumer with findings."
     },
     {
       "task": "rule-audit/iac/no-retest-on-long-promql-lookback",
@@ -4623,7 +4623,7 @@
       "ruleId": "require-computed-pod-template-annotations",
       "state": "pending",
       "evidence": "A kubectl rollout restart on a kubernetes_manifest StatefulSet with pod-template annotations made every later apply fail until the annotation was removed by hand; the fix listed the path in computed_fields on three workloads. Labeled cases cover the three restartable kinds, missing, partial, exact, prefix and unresolved computed_fields, Jobs, unresolved kinds and yamldecode manifests. Consumer corpus: 1 finding (platform), two independent readers labeled it a true positive. Private sources and identifying provenance remain local.",
-      "outcome": "Introduce SARJ233 at warning, then promote to error after the warning release (1 of 1 agreed by both readers); the computed field list replaces provider defaults and is a design choice."
+      "outcome": "Promoted to error after the published warning release; both readers agreed on every finding in each consumer with findings."
     },
     {
       "task": "rule-audit/iac/require-helm-chart-version",
@@ -5163,7 +5163,7 @@
       "ruleId": "no-cloud-armor-capture-group",
       "state": "pending",
       "evidence": "Two failed applies in two consumers were Cloud Armor Error 400 rejections of capturing groups in matches() patterns. SARJ238 reports both at the parents of their fixing changes and nothing after them. Labeled cases cover named, double-quoted, interpolated and heredoc patterns and accepted non-capturing groups, character classes, escapes and CEL parentheses. Zero findings across 772 consumer Terraform files at the pinned heads. Private sources and identifying provenance remain local.",
-      "outcome": "Introduce SARJ238 at WARNING without autofix; the train promotes it to ERROR after the warning release."
+      "outcome": "Promoted to error after the published warning release; both readers agreed on every finding in each consumer with findings."
     },
     {
       "task": "rule-audit/iac/no-ignored-rendered-file",
@@ -5171,7 +5171,7 @@
       "ruleId": "no-ignored-rendered-file",
       "state": "pending",
       "evidence": "Labeled cases cover direct, wrapped, map-key, nested-block, local and ignore-all renders and accepted variable, other-key and other-attribute ignores. Three findings across 772 consumer Terraform files in three consumers; two independent readers labelled all three true positives (a startup-script fix that needed a manual out-of-band rollout among them). Private sources and identifying provenance remain local.",
-      "outcome": "Introduce SARJ237 at WARNING without autofix; agreed precision 3/3 supports promotion to ERROR."
+      "outcome": "Promoted to error after the published warning release; both readers agreed on every finding in each consumer with findings."
     },
     {
       "task": "rule-audit/iac/redundant-depends-on",
@@ -5187,7 +5187,7 @@
       "ruleId": "require-load-balancing-scheme",
       "state": "pending",
       "evidence": "Google provider 8 changed the default load_balancing_scheme of global backend services and forwarding rules from EXTERNAL to EXTERNAL_MANAGED. A consumer's public load balancer was classic only by provider default; SARJ236 reports all nine affected declarations at the parent of the fixing change and none after it. Zero findings across 772 consumer Terraform files at the pinned heads, where every scheme is now explicit. Private sources and identifying provenance remain local.",
-      "outcome": "Introduce SARJ236 at WARNING without autofix as a preventive check before provider-8 upgrades; the train promotes it to ERROR after the warning release."
+      "outcome": "Promoted to error after the published warning release; both readers agreed on every finding in each consumer with findings."
     },
     {
       "task": "rule-audit/iac/workload-identity-display-name-length",
@@ -5195,7 +5195,7 @@
       "ruleId": "workload-identity-display-name-length",
       "state": "pending",
       "evidence": "A failed release was an IAM rejection of a 33-character workload identity provider display name; SARJ239 reports it at the parent of the fix and not after. One live finding across 772 consumer Terraform files: a 34-character pool display name whose pool does not exist in its project, so its next apply fails. Two independent readers labelled it a true positive. Private sources and identifying provenance remain local.",
-      "outcome": "Introduce SARJ239 at WARNING without autofix; agreed precision 1/1 supports promotion to ERROR."
+      "outcome": "Promoted to error after the published warning release; both readers agreed on every finding in each consumer with findings."
     },
     {
       "task": "rule-audit/text/build-image-digest",

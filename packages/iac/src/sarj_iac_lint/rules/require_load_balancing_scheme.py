@@ -30,7 +30,7 @@ class RequireLoadBalancingScheme(Rule):
     id = "require-load-balancing-scheme"
     code = "SARJ236"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Set load_balancing_scheme on global backend services and forwarding rules.",
         rationale=(
             "The Google provider changed the default load_balancing_scheme of google_compute_backend_service and "
