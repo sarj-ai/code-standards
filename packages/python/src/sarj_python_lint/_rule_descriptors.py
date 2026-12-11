@@ -44,6 +44,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-session-advisory-lock-on-pooled-connection"),
+        module="sarj_python_lint.rules.no_session_advisory_lock_on_pooled_connection",
+        class_name="NoSessionAdvisoryLockOnPooledConnection",
+        code="SARJ699",
+        description="Take Postgres advisory locks at transaction scope, or on a connection that is closed after use, never at session scope on a pooled connection.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-state-dependent-nullable"),
         module="sarj_python_lint.rules.no_state_dependent_nullable",
         class_name="NoStateDependentNullable",

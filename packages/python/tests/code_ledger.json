@@ -478,5 +478,6 @@
   "SARJ696": "no-bool-coupled-nullable-slot",
   "SARJ697": "no-boolean-state-soup",
   "SARJ698": "no-imperative-enum-subset-rejection",
-  "SARJ797": "inline-single-use-fixture"
+  "SARJ797": "inline-single-use-fixture",
+  "SARJ699": "no-session-advisory-lock-on-pooled-connection"
 }

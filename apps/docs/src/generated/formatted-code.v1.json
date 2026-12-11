@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "d7719fdae464ee672b1a8d4f805e4b4661da768e04a91988ab679a98b2334d0c",
-  "cliSha256": "e88244d7688640c79d4bf60c82c545c85d6315bf4e9e324321b83db0e4a0bfba",
+  "catalogSha256": "3b16aa6b081b4b45c05cd73386b6f4caa3b7ee9c5403f87b7c9e4c5e1dcc2c5f",
+  "cliSha256": "8f08f7f0009c4f61532e15c4fdb29d3d7ff4a744a35f88c79d137da74e6378eb",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -22653,6 +22653,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A settings-named class calls injected persistence"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-session-advisory-lock-on-pooled-connection": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/scheduler_store.py",
+              "source": "from contextlib import asynccontextmanager\n\n\n@asynccontextmanager\nasync def tick_lock(pool, key):\n    async with pool.connection() as connection:\n        cursor = await connection.execute(\"SELECT pg_try_advisory_lock(%s)\", (key,))\n        acquired = (await cursor.fetchone())[0]\n        try:\n            yield acquired\n        finally:\n            if acquired:\n                await connection.execute(\"SELECT pg_advisory_unlock(%s)\", (key,))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/scheduler_store.py",
+          "id": "session-lock-on-pooled-connection",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A session-level lock is unlocked in finally on a pooled connection"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/scheduler_store.py",
+              "source": "from contextlib import asynccontextmanager\n\n\n@asynccontextmanager\nasync def tick_lock(pool, key):\n    async with pool.connection() as connection, connection.transaction():\n        cursor = await connection.execute(\n            \"SELECT pg_try_advisory_xact_lock(%s)\", (key,)\n        )\n        yield (await cursor.fetchone())[0] is True\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/scheduler_store.py",
+          "id": "transaction-scoped-lock",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A transaction-scoped lock ends with the transaction"
         }
       ],
       "optionsSchemaSource": null
