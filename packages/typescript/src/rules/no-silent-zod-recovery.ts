@@ -1,0 +1,109 @@
+/**
+ * @fileoverview no-silent-zod-recovery — a schema must not hide a parse failure behind a legal value.
+ *
+ * `z.array(z.unknown())` whose rows are `flatMap`ped through `X.safeParse` with failures mapped to `[]`
+ * drops rows the producer sent, and `.catch(value)` on a configuration schema turns a mistyped
+ * environment value into the fallback.
+ */
+
+import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
+import { forEachOwnAstChild, parentOf, unwrapExpression } from "../utils/ast.js";
+import { docsUrl } from "../utils/docs-url.js";
+import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { getPropertyName } from "../utils/static-string.js";
+import { zodFactory, zodSchemaChain } from "./_zod-schema.js";
+
+const NAME = "no-silent-zod-recovery";
+const CONFIG_FILE = /(?:^|[-_.])(?:env|settings|config)\.[cm]?[jt]sx?$/u;
+
+function findNode(root: Node, predicate: (node: Node) => boolean): Node | null {
+  let found: Node | null = null;
+  const visit = (node: Node): boolean => {
+    if (predicate(node)) found = node;
+    return found !== null || forEachOwnAstChild(node, visit);
+  };
+  visit(root);
+  return found;
+}
+
+/** `(row) => { const p = S.safeParse(row); … return []; }` or `… ? [p.data] : []`. */
+function dropsFailedRows(callback: Node): boolean {
+  if (callback.type !== "ArrowFunctionExpression" && callback.type !== "FunctionExpression") return false;
+  const [param] = callback.params;
+  const body = callback.body;
+  if (param?.type !== "Identifier" || body === null) return false;
+  const parses = findNode(body, (node) => {
+    if (node.type !== "CallExpression" || node.callee.type !== "MemberExpression" || getPropertyName(node.callee) !== "safeParse") return false;
+    const [argument] = node.arguments;
+    return argument !== undefined && argument.type === "Identifier" && argument.name === param.name;
+  }) !== null;
+  return parses && findNode(body, (node) =>
+    (node.type === "ReturnStatement" && isEmptyArray(node.argument)) ||
+    (node.type === "ConditionalExpression" && isEmptyArray(node.alternate)) ||
+    (node === body && isEmptyArray(node))) !== null;
+}
+
+function isEmptyArray(input: Node | null | undefined): boolean {
+  if (input === null || input === undefined) return false;
+  const node = unwrapExpression(input);
+  return node.type === "ArrayExpression" && node.elements.length === 0;
+}
+
+/** The receiver chain of the `.transform(…)` call whose callback contains `node`. */
+function transformedSchema(node: Node, source: Readonly<SourceCode>): Node | null {
+  for (let child = node, parent = parentOf(node); parent !== null; child = parent, parent = parentOf(parent)) {
+    if (parent.type !== "CallExpression" || !parent.arguments.some((argument) => argument === child)) continue;
+    const callee = unwrapExpression(parent.callee);
+    if (callee.type === "MemberExpression" && getPropertyName(callee) === "transform" && zodSchemaChain(callee.object, source) !== null) return callee.object;
+  }
+  return null;
+}
+
+function isUnknownArray(node: Node, source: Readonly<SourceCode>): boolean {
+  if (node.type !== "CallExpression" || zodFactory(node.callee, source) !== "array") return false;
+  const [element] = node.arguments;
+  return element !== undefined && element.type === "CallExpression" && zodFactory(element.callee, source) === "unknown";
+}
+
+function isConfigModule(filename: string, source: Readonly<SourceCode>): boolean {
+  return CONFIG_FILE.test(filename) || source.text.includes("process.env");
+}
+
+export default defineRule({
+  meta: {
+    type: "problem",
+    docs: { description: "Do not recover from a Zod parse failure with a value that is also legal data.", url: docsUrl(NAME) },
+    schema: [],
+    messages: {
+      droppedRows: "Rows that fail this safeParse vanish from the list, so a producer change hides real records. Parse with `z.array(RowSchema)` and fail the page, or keep each failed row as an explicit unreadable entry.",
+      configCatch: "`.catch(…)` turns a mistyped configuration value into the fallback. Remove the catch so the settings parse fails on an invalid value.",
+    },
+  },
+  createOnce(context) {
+    let configModule = false;
+    return {
+      before() {
+        const file = { filename: context.filename, cwd: context.cwd };
+        if (isTestFile(file) || isGeneratedFile(file, context.sourceCode.text)) return false;
+        configModule = isConfigModule(context.filename, context.sourceCode);
+        return undefined;
+      },
+      CallExpression(node: ESTree.CallExpression) {
+        const callee = unwrapExpression(node.callee);
+        if (callee.type !== "MemberExpression") return;
+        const method = getPropertyName(callee);
+        const [argument] = node.arguments;
+        if (method === "flatMap" && argument !== undefined && dropsFailedRows(unwrapExpression(argument))) {
+          const schema = transformedSchema(node, context.sourceCode);
+          const rows = schema === null ? null : findNode(schema, (child) => isUnknownArray(child, context.sourceCode));
+          if (rows !== null) context.report({ node: rows, messageId: "droppedRows" });
+          return;
+        }
+        if (method !== "catch" || !configModule || argument === undefined || argument.type === "SpreadElement") return;
+        const fallback = unwrapExpression(argument);
+        if (fallback.type === "ArrowFunctionExpression" || fallback.type === "FunctionExpression") return;
+        if (zodSchemaChain(callee.object, context.sourceCode) !== null) context.report({ node: callee.property, messageId: "configCatch" });
+      },
+    };
+  },
+});
