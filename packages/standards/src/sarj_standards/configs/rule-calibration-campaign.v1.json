@@ -1626,6 +1626,14 @@
       "outcome": "Renamed SARJ067 to no-provably-dead-mock-configuration and retained unused-mock-setup as a migration alias. The no-autofix rule is staged as a warning because the fleet has no positive findings to justify error promotion. Detection now requires provenance from unittest.mock or an unshadowed pytest-mock fixture, respects Python right-hand-side-before-store evaluation, treats arbitrary expressions and protocol operations as observable, and excludes generated files. Terminal never-called reasoning is limited to exact mock paths in the same straight-line block and abstains around direct configuration reads, escapes, loops, incompatible control flow, unknown assertion calls, or later effects. The UI examples are executable and the documentation names the two narrow proofs and shape-specific remediation."
     },
     {
+      "task": "rule-audit/sql/clickhouse-migration-one-statement-per-direction",
+      "family": "sql",
+      "ruleId": "clickhouse-migration-one-statement-per-direction",
+      "state": "pending",
+      "evidence": "Three ClickHouse migration files in two merged platform fixes stopped deploys with two statements in one dbmate direction; the rule reports all three pre-fix files and nothing in the current five-consumer corpus, including multi-statement Postgres dbmate migrations.",
+      "outcome": "Stage at warning without autofix; promote to error after the warning release if no false positive appears."
+    },
+    {
       "task": "rule-audit/sql/existing-table-check-or-foreign-key-requires-not-valid",
       "family": "sql",
       "ruleId": "existing-table-check-or-foreign-key-requires-not-valid",

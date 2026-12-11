@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "934b433374541898adf58c78681a73f94cb23add6adf0a765f455ca53f4c2e80",
-  "cliSha256": "628cf7eab37f5d166f7631247fe87cc0b18ee89ff0495a09cb624f14a4f7fe6a",
+  "catalogSha256": "76af39b9f097b2aaa06de0d8647416ea116711056d0d1a0b1cbddd110e98e1ca",
+  "cliSha256": "0dfcc4e13d07da50ea9b2bdbbc1a9ddc45d7434ba5b50255eb3ec53c91212106",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -32075,6 +32075,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A private test helper's callers never vary a singleton option"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "sql:clickhouse-migration-one-statement-per-direction": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "clickhouse/migrations/20260101000000_daily.sql",
+              "source": "-- migrate:up\nCREATE TABLE daily (DAY Date, n UInt64) ENGINE = MergeTree\nORDER BY\n  DAY;\n\n-- migrate:down\nDROP TABLE daily;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "clickhouse/migrations/20260101000000_daily.sql",
+          "id": "one-statement-per-direction",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "One statement in each direction"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "clickhouse/migrations/20260101000000_daily.sql",
+              "source": "-- migrate:up\nCREATE TABLE daily (DAY Date, n UInt64) ENGINE = MergeTree\nORDER BY\n  DAY;\n\nINSERT INTO\n  daily\nSELECT\n  toDate (at),\n  count()\nFROM\n  event\nGROUP BY\n  1;\n\n-- migrate:down\nDROP TABLE daily;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "clickhouse/migrations/20260101000000_daily.sql",
+          "id": "table-and-backfill-in-one-up",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Table creation and backfill in one up section"
         }
       ],
       "optionsSchemaSource": null

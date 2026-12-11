@@ -4,6 +4,9 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from sarj_sql_lint.rules.add_constraint_requires_not_valid import AddConstraintRequiresNotValid
+from sarj_sql_lint.rules.clickhouse_migration_one_statement_per_direction import (
+    ClickhouseMigrationOneStatementPerDirection,
+)
 from sarj_sql_lint.rules.combine_alter_table import CombineAlterTable
 from sarj_sql_lint.rules.declared_column_bounds import DeclaredColumnBounds
 from sarj_sql_lint.rules.enforce_timestamptz import EnforceTimestamptz
@@ -48,6 +51,7 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        ClickhouseMigrationOneStatementPerDirection.id: ClickhouseMigrationOneStatementPerDirection,
         RequireOrgColumnOnChild.id: RequireOrgColumnOnChild,
         RequireOrgCompositeFk.id: RequireOrgCompositeFk,
         RequireFkOnDelete.id: RequireFkOnDelete,
