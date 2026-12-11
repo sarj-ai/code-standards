@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "f1a931938c7ff8033fb9dd669378863f55fc9f98d4a20b2d85db9c64f5b6ec00",
-  "cliSha256": "856a8081a739eaa7d1f2eeeeac4100b8b16e283ca75b9798d4a9ac268d0442d9",
+  "catalogSha256": "fff279a83bc115da0c4c820109092e0b19f3f2fe8144a1d48740183675a9f41a",
+  "cliSha256": "1e0af68ab17686d649043cf9353f81ecbc23e72d38c0c369bb872fa7128d70c5",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -255,6 +255,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "A small range validation remains readable"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:no-authoritative-iam": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service_iam_binding\" \"invoker\" {\n  name    = google_cloud_run_v2_service.api.name\n  role    = \"roles/run.invoker\"\n  members = [var.caller]\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "binding",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A binding removes every other invoker"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service_iam_member\" \"invoker\" {\n  name   = google_cloud_run_v2_service.api.name\n  role   = \"roles/run.invoker\"\n  member = var.caller\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "member",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A member grant adds one principal"
         }
       ],
       "optionsSchemaSource": null
@@ -1071,6 +1106,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:no-ignored-declared-attribute": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_service_v1\" \"edge\" {\n  metadata {\n    annotations = { \"networking.gke.io/load-balancer-ip-addresses\" = var.address_name }\n  }\n  lifecycle {\n    ignore_changes = [metadata[0].annotations[\"cloud.google.com/neg-status\"]]\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "controller-key",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Ignore only the key the controller writes"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_service_v1\" \"edge\" {\n  metadata {\n    annotations = { \"networking.gke.io/load-balancer-ip-addresses\" = var.address_name }\n  }\n  lifecycle {\n    ignore_changes = [metadata[0].annotations]\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "whole-map",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The ignored map hides the declared annotation"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:no-ignored-rendered-file": {
       "examples": [
         {
@@ -1172,6 +1242,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "An allowlist references the service account"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:no-literal-key-option-bag": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"image_digests\" {\n  type    = map(string)\n  default = {}\n}\nlocals {\n  dashboard_image = lookup(var.image_digests, \"dashboard\", \"latest\")\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "literal-lookup",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A misspelt key silently takes the default"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"image_digests\" {\n  type    = object({ dashboard = optional(string, \"latest\") })\n  default = {}\n}\nlocals {\n  dashboard_image = var.image_digests.dashboard\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "object-attributes",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Object attributes are checked at plan"
         }
       ],
       "optionsSchemaSource": null
@@ -2296,6 +2401,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:prefer-write-only-secret": {
+      "examples": [
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"random_password\" \"db\" {\n  length = 32\n}\nresource \"google_secret_manager_secret_version\" \"db\" {\n  secret      = google_secret_manager_secret.db.id\n  secret_data = random_password.db.result\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "secret-data",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A managed generator and secret_data copy the secret into state"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "ephemeral \"random_password\" \"db\" {\n  length = 32\n}\nresource \"google_secret_manager_secret_version\" \"db\" {\n  secret                 = google_secret_manager_secret.db.id\n  secret_data_wo         = ephemeral.random_password.db.result\n  secret_data_wo_version = 1\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "write-only",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A write-only argument keeps the secret out of state"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:redundant-depends-on": {
       "examples": [
         {
@@ -2542,6 +2682,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "The scheme follows the provider pin"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:require-precise-variable-type": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"posthog_enabled\" {\n  type    = bool\n  default = false\n}\nlocals {\n  mount_key = var.posthog_enabled\n  env       = tostring(var.posthog_enabled)\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "bool",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A bool converts once at the string sink"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"posthog_enabled\" {\n  type    = string\n  default = \"false\"\n}\nlocals {\n  mount_key = var.posthog_enabled == \"true\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "string-bool",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A boolean held as a string is compared with \"true\""
         }
       ],
       "optionsSchemaSource": null
