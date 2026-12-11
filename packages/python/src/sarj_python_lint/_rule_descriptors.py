@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-imperative-enum-subset-rejection"),
+        module="sarj_python_lint.rules.no_imperative_enum_subset_rejection",
+        class_name="NoImperativeEnumSubsetRejection",
+        code="SARJ698",
+        description="Narrow the input contract instead of rejecting specific enum members imperatively.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-boolean-state-soup"),
         module="sarj_python_lint.rules.no_boolean_state_soup",
         class_name="NoBooleanStateSoup",
