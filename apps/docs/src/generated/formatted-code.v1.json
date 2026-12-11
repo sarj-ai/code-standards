@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "8a49dbd2b03382de9c675a38079b55bb0dbcb18352e4c0528e68d66cd078a5c4",
-  "cliSha256": "6c18650c6f6f760980f189877f0602e0600da22de9470d71d054dc422054752b",
+  "catalogSha256": "801f9c923354372a65d0362a8e07994e73b22383671e36e4d0c3ef21c605b37e",
+  "cliSha256": "a3a00bc870e112f246f551ff9623746b4d1f01502967cbdb8cca68532fef2ce2",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -23707,7 +23707,7 @@
           "files": [
             {
               "path": "app/reports.py",
-              "source": "from enum import StrEnum\n\n\nclass Status(StrEnum):\n    PENDING = \"pending\"\n    READY = \"ready\"\n\n\nfrom dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass Report:\n    status: Status\n    url: str | None\n\n\ndef link(report: Report) -> str:\n    if report.status is not Status.READY or report.url is None:\n        raise ValueError(\"not ready\")\n    return report.url\n"
+              "source": "from enum import StrEnum\n\n\nclass Status(StrEnum):\n    PENDING = \"pending\"\n    READY = \"ready\"\n\n\nfrom typing import Self\n\nfrom pydantic import BaseModel, model_validator\n\n\nclass Report(BaseModel):\n    status: Status\n    url: str | None = None\n\n    @model_validator(mode=\"after\")\n    def check_url(self) -> Self:\n        if (self.status is Status.READY) != (self.url is not None):\n            raise ValueError(\"only a ready report has a URL\")\n        return self\n\n\ndef link(report: Report) -> str:\n    if report.status is not Status.READY or report.url is None:\n        raise ValueError(\"not ready\")\n    return report.url\n"
             }
           ],
           "fixedFiles": [],
