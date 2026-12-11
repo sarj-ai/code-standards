@@ -197,6 +197,14 @@ def test_failure_enum_requires_a_member(body: str, expected: int) -> None:
             False,
         ),
         ("from pydantic import BaseModel\nclass Run(BaseModel):\n    detail: str\n    failure: str | None\n", False),
+        (
+            "from typing import Literal\nfrom pydantic import BaseModel\nclass Running(BaseModel):\n    status: Literal['running']\n    failure: str | None\n",
+            False,
+        ),
+        (
+            "from typing import Literal\nfrom pydantic import BaseModel\nclass Run(BaseModel):\n    status: Literal['running', 'done']\n    failure: str | None\n",
+            True,
+        ),
         (_LEGACY_ARM, False),
         (_LEGACY_ARM.replace('"status": "legacy"', '"status": "held"'), True),
         (_UPGRADE_READER, False),
@@ -212,6 +220,8 @@ def test_failure_enum_requires_a_member(body: str, expected: int) -> None:
         "imported-base",
         "nullable-status",
         "no-pairing",
+        "single-state-variant",
+        "two-state-literal",
         "legacy-arm-written-by-migration-hook",
         "arm-without-migration",
         "upgrade-reader",
