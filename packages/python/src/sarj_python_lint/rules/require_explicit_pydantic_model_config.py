@@ -1,0 +1,215 @@
+import ast
+import re
+from typing import TYPE_CHECKING, Final, final, override
+
+from sarj_python_lint.rule_base import (
+    AutofixPolicy,
+    Diagnostic,
+    ExampleOutcome,
+    Rule,
+    RuleCategory,
+    RuleDocumentation,
+    RuleExample,
+    Severity,
+)
+from sarj_python_lint.rules._ast_names import terminal_name
+from sarj_python_lint.rules._model_scope import SPREAD, config_entries, mutates_itself, pydantic_models
+from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
+
+
+if TYPE_CHECKING:
+    from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._model_scope import ModelClass
+
+
+_SETTINGS_NAME: Final = re.compile(r"(?:Config|Settings)$")
+_BASE_NAME: Final = re.compile(r"^_?Base|Base$")
+_ROOT_MODEL_SOURCES: Final = frozenset({"pydantic", "pydantic.main", "pydantic.root_model"})
+_RESOLVED_PYDANTIC_BASES: Final = frozenset({"BaseModel", "RootModel", "Generic"})
+
+_BAD_EXAMPLE = """\
+from pydantic import BaseModel
+
+
+class CustomerOrder(BaseModel):
+    order_id: str
+    total_cents: int
+"""
+
+_GOOD_EXAMPLE = """\
+from pydantic import BaseModel, ConfigDict
+
+
+class CustomerOrder(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    order_id: str
+    total_cents: int
+"""
+
+
+@final
+class RequireExplicitPydanticModelConfig(Rule):
+    id = "require-explicit-pydantic-model-config"
+    code = "SARJ715"
+    documentation = RuleDocumentation(
+        default_level=Severity.WARNING,
+        summary="Declare explicit frozen and extra policy in model_config on Pydantic domain models.",
+        rationale=(
+            "Pydantic BaseModel defaults to mutable instances (`frozen=False`) and silently drops unknown keys "
+            "(`extra='ignore'`). Leaving both implicit hides accidental mutation and lets misspelled or drifted "
+            "boundary payloads pass validation silently."
+        ),
+        remediation=(
+            "Set `model_config = ConfigDict(frozen=True, extra='forbid')` (or explicitly declare `frozen=False` "
+            "or `extra='ignore'` when mutability or open payloads are intentional). On `RootModel`, set `frozen` "
+            "explicitly (`extra` is not supported on `RootModel`)."
+        ),
+        category=RuleCategory.CORRECTNESS,
+        autofix=AutofixPolicy.NONE,
+        limitations=(
+            (
+                "Inspects module-level Pydantic `BaseModel` and `RootModel` subclasses whose bases resolve to "
+                "`BaseModel`, `RootModel`, `Generic`, or same-file Pydantic models. Subclasses of imported custom "
+                "base models are skipped because their inherited `model_config` is not visible locally."
+            ),
+            (
+                "Skips `BaseSettings` subclasses and models named `*Config` or `*Settings` (covered by `SARJ684`), "
+                "shared base classes named `Base*` or `*Base`, and models whose `model_config` uses `**` unpacking "
+                "or a non-literal expression."
+            ),
+            (
+                "A model whose methods assign to `self.<attr>` or that sets `validate_assignment` is treated as "
+                "mutable by design and is only checked for `extra`. `RootModel` subclasses are only checked for "
+                "`frozen` because Pydantic rejects `extra` on `RootModel`."
+            ),
+            "Tests, test-support modules, and generated files are excluded.",
+        ),
+        examples={
+            "model-without-config": RuleExample(
+                title="A domain BaseModel leaves frozen and extra implicit",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/orders.py": _BAD_EXAMPLE},
+                focus_path="app/orders.py",
+                expected_count=1,
+                public=True,
+            ),
+            "model-with-explicit-config": RuleExample(
+                title="A domain BaseModel declares frozen=True and extra='forbid'",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/orders.py": _GOOD_EXAMPLE},
+                focus_path="app/orders.py",
+                expected_count=0,
+                public=True,
+            ),
+        },
+    )
+    description = documentation.summary
+
+    @override
+    def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        if (
+            context.tree is None
+            or context.generated
+            or is_test_path(context.path)
+            or is_test_support_path(context.path)
+            or "pydantic" not in context.source
+        ):
+            return []
+        models = pydantic_models(context)
+        findings: list[Diagnostic] = []
+        for model in models.values():
+            node = model.node
+            if (
+                model.settings
+                or _SETTINGS_NAME.search(node.name)
+                or _BASE_NAME.search(node.name)
+                or not _all_bases_resolved(node, models)
+                or context.suppressions.is_suppressed(node.lineno, self.code)
+            ):
+                continue
+            entries = config_entries(node, models)
+            if SPREAD in entries:
+                continue
+            missing = _missing_keys(node, entries, is_root=_is_root_model(node, context, models))
+            if not missing:
+                continue
+            findings.append(
+                Diagnostic(
+                    context.path,
+                    node.lineno,
+                    node.col_offset + 1,
+                    self.code,
+                    _format_message(node.name, missing),
+                    severity=Severity.WARNING,
+                )
+            )
+        return findings
+
+
+def _all_bases_resolved(node: ast.ClassDef, models: dict[str, ModelClass]) -> bool:
+    for written_base in node.bases:
+        match written_base:
+            case ast.Subscript(value=base):
+                pass
+            case base:
+                pass
+        match base:
+            case ast.Name(id=base_name) if base_name in models:
+                if not _all_bases_resolved(models[base_name].node, models):
+                    return False
+            case _ if terminal_name(base) in _RESOLVED_PYDANTIC_BASES:
+                pass
+            case _:
+                return False
+    return True
+
+
+def _is_root_model(node: ast.ClassDef, context: PythonFileContext, models: dict[str, ModelClass]) -> bool:
+    pending = [node]
+    seen: set[str] = set()
+    while pending:
+        current = pending.pop()
+        if current.name in seen:
+            continue
+        seen.add(current.name)
+        for written_base in current.bases:
+            match written_base:
+                case ast.Subscript(value=base):
+                    pass
+                case base:
+                    pass
+            if context.module_imports.resolves(base, sources=_ROOT_MODEL_SOURCES, symbol="RootModel"):
+                return True
+            match base:
+                case ast.Name(id=base_name) if base_name in models:
+                    pending.append(models[base_name].node)
+                case _:
+                    pass
+    return False
+
+
+def _missing_keys(node: ast.ClassDef, entries: dict[str, ast.expr], *, is_root: bool) -> tuple[str, ...]:
+    missing: list[str] = []
+    if "frozen" not in entries and "validate_assignment" not in entries and not mutates_itself(node):
+        missing.append("frozen")
+    if not is_root and "extra" not in entries:
+        missing.append("extra")
+    return tuple(missing)
+
+
+def _format_message(name: str, missing: tuple[str, ...]) -> str:
+    if missing == ("frozen", "extra"):
+        return (
+            f"`{name}` leaves `frozen` and `extra` implicit in `model_config`. Set "
+            '`model_config = ConfigDict(frozen=True, extra="forbid")` (or explicitly declare `frozen=False` / '
+            '`extra="ignore"` if mutability or open payloads are intended).'
+        )
+    if missing == ("frozen",):
+        return (
+            f"`{name}` leaves `frozen` implicit in `model_config`. Set `frozen=True` (or `frozen=False` if "
+            "mutability is intended)."
+        )
+    return (
+        f'`{name}` leaves `extra` implicit in `model_config`. Set `extra="forbid"` (or `extra="ignore"` if '
+        "unknown keys are intentionally discarded)."
+    )
