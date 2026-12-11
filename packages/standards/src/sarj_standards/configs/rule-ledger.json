@@ -351,6 +351,7 @@
       "unused-test-factory-option"
     ],
     "sql": [
+      "clickhouse-single-statement-migration",
       "combine-alter-table",
       "declared-column-bounds",
       "enforce-timestamptz",
@@ -1042,7 +1043,8 @@
       "SARJ135",
       "SARJ136",
       "SARJ140",
-      "SARJ141"
+      "SARJ141",
+      "SARJ142"
     ],
     "iac": [
       "SARJ201",

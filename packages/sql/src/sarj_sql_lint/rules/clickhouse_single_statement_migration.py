@@ -1,0 +1,221 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+import re
+from typing import TYPE_CHECKING, Final, final, override
+
+from sarj_sql_lint.clickhouse_options import MANIFEST_NAME, ClickHouseMigrationFacts
+from sarj_sql_lint.rule_base import (
+    AutofixPolicy,
+    DefaultLevel,
+    Diagnostic,
+    ExampleOutcome,
+    Rule,
+    RuleCategory,
+    RuleDocumentation,
+    RuleExample,
+    is_dump_file,
+    physical_lines,
+)
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+_MARKER: Final = re.compile(r"^[ \t]*--[ \t]*migrate:(up|down)\b", re.IGNORECASE)
+_MANIFEST: Final = '[sql.clickhouse-single-statement-migration]\nmigration_roots = ["db/clickhouse/migrations"]\n'
+_BAD: Final = (
+    "-- migrate:up transaction:false\n"
+    "CREATE TABLE IF NOT EXISTS events_a (id UUID) ENGINE = MergeTree ORDER BY id;\n"
+    "CREATE TABLE IF NOT EXISTS events_b (id UUID) ENGINE = MergeTree ORDER BY id;\n"
+    "\n"
+    "-- migrate:down transaction:false\n"
+    "DROP TABLE IF EXISTS events_a;\n"
+)
+_GOOD: Final = (
+    "-- migrate:up transaction:false\n"
+    "CREATE TABLE IF NOT EXISTS events_a (id UUID) ENGINE = MergeTree ORDER BY id;\n"
+    "\n"
+    "-- migrate:down transaction:false\n"
+    "DROP TABLE IF EXISTS events_a;\n"
+)
+_QUOTES: Final = frozenset({"'", '"', "`"})
+
+
+@final
+class ClickhouseSingleStatementMigration(Rule):
+    id = "clickhouse-single-statement-migration"
+    code = "SARJ142"
+    documentation = RuleDocumentation(
+        default_level=DefaultLevel.WARNING,
+        summary="Keep each ClickHouse dbmate migration section to a single SQL statement.",
+        rationale=(
+            "The ClickHouse driver executes one statement per query. Putting multiple statements inside a single "
+            "dbmate migrate:up or migrate:down section causes migrations to fail or execute only partially."
+        ),
+        remediation="Split each statement into its own numbered ClickHouse migration file with paired up/down sections.",
+        category=RuleCategory.CORRECTNESS,
+        autofix=AutofixPolicy.NONE,
+        limitations=(
+            (
+                "Opt-in via [sql.clickhouse-single-statement-migration] migration_roots in .sarj-standards.toml; "
+                "abstains when no ClickHouse migration root is declared or when a file lies outside declared roots."
+            ),
+            (
+                "Requires explicit dbmate -- migrate:up or -- migrate:down section markers; abstains on init scripts "
+                "and files without markers."
+            ),
+            (
+                "Counts statements by splitting on semicolons outside single-quoted, double-quoted, and backticked "
+                "literals and SQL comments; does not validate ClickHouse DDL syntax."
+            ),
+        ),
+        examples={
+            "multiple-statements-in-section": RuleExample(
+                title="Two statements in one ClickHouse migrate:up section fail under single-statement execution",
+                outcome=ExampleOutcome.MATCH,
+                files={MANIFEST_NAME: _MANIFEST, "db/clickhouse/migrations/001_events.sql": _BAD},
+                focus_path="db/clickhouse/migrations/001_events.sql",
+                expected_count=1,
+                public=True,
+            ),
+            "single-statement-per-section": RuleExample(
+                title="Each ClickHouse migration section holds exactly one statement",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={MANIFEST_NAME: _MANIFEST, "db/clickhouse/migrations/001_events.sql": _GOOD},
+                focus_path="db/clickhouse/migrations/001_events.sql",
+                expected_count=0,
+                public=True,
+            ),
+        },
+    )
+    description = documentation.summary
+
+    def __init__(self) -> None:
+        self._facts = ClickHouseMigrationFacts()
+
+    @override
+    def check(self, path: Path, source: str) -> list[Diagnostic]:
+        if (
+            is_dump_file(source, path)
+            or (binding := self._facts.binding(path)) is None
+            or not binding.options.owns(binding.root, path)
+        ):
+            return []
+        sections = _dbmate_sections(source)
+        if not sections:
+            return []
+        findings: list[Diagnostic] = []
+        for section in sections:
+            statement_lines = _statement_start_lines(section.body, base_line=section.start_line + 1)
+            if len(statement_lines) > 1:
+                findings.append(
+                    Diagnostic(
+                        path,
+                        statement_lines[1],
+                        1,
+                        self.code,
+                        f"ClickHouse migrate:{section.name} section contains {len(statement_lines)} statements; "
+                        "split into one statement per migration file.",
+                        severity=DefaultLevel.WARNING,
+                    )
+                )
+        return findings
+
+
+@dataclass(frozen=True, slots=True)
+class _MigrationSection:
+    name: str
+    start_line: int
+    body: str
+
+
+@dataclass(frozen=True, slots=True)
+class _ScanAdvance:
+    cursor: int
+    line_delta: int
+
+
+def _dbmate_sections(source: str) -> list[_MigrationSection]:
+    lines = physical_lines(source)
+    markers = [
+        (index + 1, match.group(1).lower())
+        for index, line in enumerate(lines)
+        if (match := _MARKER.match(line)) is not None
+    ]
+    if not markers:
+        return []
+    return [
+        _MigrationSection(
+            name=kind,
+            start_line=line_no,
+            body="\n".join(lines[line_no : markers[idx + 1][0] - 1 if idx + 1 < len(markers) else None]),
+        )
+        for idx, (line_no, kind) in enumerate(markers)
+    ]
+
+
+def _statement_start_lines(body: str, *, base_line: int) -> list[int]:
+    starts: list[int] = []
+    current_start: int | None = None
+    line = base_line
+    index = 0
+    length = len(body)
+    while index < length:
+        if (comment_skip := _skip_comment(body, index)) is not None:
+            index = comment_skip.cursor
+            line += comment_skip.line_delta
+            continue
+        char = body[index]
+        if char in _QUOTES:
+            if current_start is None:
+                current_start = line
+            advance = _skip_quoted(body, index, char)
+            index = advance.cursor
+            line += advance.line_delta
+            continue
+        if char == ";":
+            if current_start is not None:
+                starts.append(current_start)
+                current_start = None
+        elif char == "\n":
+            line += 1
+        elif not char.isspace() and current_start is None:
+            current_start = line
+        index += 1
+    if current_start is not None:
+        starts.append(current_start)
+    return starts
+
+
+def _skip_comment(body: str, index: int) -> _ScanAdvance | None:
+    if body.startswith("--", index):
+        newline = body.find("\n", index)
+        return _ScanAdvance(len(body), 0) if newline < 0 else _ScanAdvance(newline + 1, 1)
+    if body.startswith("/*", index):
+        end = body.find("*/", index + 2)
+        chunk = body[index:] if end < 0 else body[index : end + 2]
+        return _ScanAdvance(len(body) if end < 0 else end + 2, chunk.count("\n"))
+    return None
+
+
+def _skip_quoted(body: str, start: int, quote: str) -> _ScanAdvance:
+    index = start + 1
+    length = len(body)
+    newlines = 0
+    while index < length:
+        char = body[index]
+        if char == "\\" and index + 1 < length:
+            newlines += int(body[index + 1] == "\n")
+            index += 2
+            continue
+        if char == quote:
+            if index + 1 < length and body[index + 1] == quote:
+                index += 2
+                continue
+            return _ScanAdvance(index + 1, newlines)
+        if char == "\n":
+            newlines += 1
+        index += 1
+    return _ScanAdvance(length, newlines)

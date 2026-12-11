@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "934b433374541898adf58c78681a73f94cb23add6adf0a765f455ca53f4c2e80",
-  "cliSha256": "628cf7eab37f5d166f7631247fe87cc0b18ee89ff0495a09cb624f14a4f7fe6a",
+  "catalogSha256": "c915c0866594fc97e9c9b0ad089d5b4539904d4fd898cbcbdca14421fca51ffc",
+  "cliSha256": "0217c243b532106796a22b94f8341763a0a4453af3b70d02024b3eef3b13593e",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -32075,6 +32075,49 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A private test helper's callers never vary a singleton option"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "sql:clickhouse-single-statement-migration": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": ".sarj-standards.toml",
+              "source": "[sql.clickhouse-single-statement-migration]\nmigration_roots = [\"db/clickhouse/migrations\"]\n"
+            },
+            {
+              "path": "db/clickhouse/migrations/001_events.sql",
+              "source": "-- migrate:up transaction:false\nCREATE TABLE IF NOT EXISTS events_a (id UUID) ENGINE = MergeTree\nORDER BY\n  id;\n\nCREATE TABLE IF NOT EXISTS events_b (id UUID) ENGINE = MergeTree\nORDER BY\n  id;\n\n-- migrate:down transaction:false\nDROP TABLE IF EXISTS events_a;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "db/clickhouse/migrations/001_events.sql",
+          "id": "multiple-statements-in-section",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Two statements in one ClickHouse migrate:up section fail under single-statement execution"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": ".sarj-standards.toml",
+              "source": "[sql.clickhouse-single-statement-migration]\nmigration_roots = [\"db/clickhouse/migrations\"]\n"
+            },
+            {
+              "path": "db/clickhouse/migrations/001_events.sql",
+              "source": "-- migrate:up transaction:false\nCREATE TABLE IF NOT EXISTS events_a (id UUID) ENGINE = MergeTree\nORDER BY\n  id;\n\n-- migrate:down transaction:false\nDROP TABLE IF EXISTS events_a;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "db/clickhouse/migrations/001_events.sql",
+          "id": "single-statement-per-section",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Each ClickHouse migration section holds exactly one statement"
         }
       ],
       "optionsSchemaSource": null
