@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "a160f04bfa48e85bb647b09c4d046f2b97abaa50b70839166af7025ea9236f65",
-  "cliSha256": "5d87922c3f10819b921d0000c9a4f30730816b7d8a9e0d77eb4c45e2c1c6842e",
+  "catalogSha256": "bae5f38b507442881e122677ee1e9289e9e6545e25a0f99891c04d8a806ed284",
+  "cliSha256": "7dd793115438a53f510f6a71186c4ba27995cd3e8eb9683f822e863483a9883b",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -24898,6 +24898,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "The contract is implicit"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-explicit-state-union": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/runner.py",
+              "source": "import asyncio\nfrom dataclasses import dataclass, field\nfrom typing import Literal, final\n\n\n@final\n@dataclass(frozen=True, slots=True)\nclass _Idle:\n    kind: Literal[\"idle\"] = field(init=False, default=\"idle\")\n\n\n@final\n@dataclass(frozen=True, slots=True)\nclass _Scheduled:\n    handle: asyncio.Handle\n    kind: Literal[\"scheduled\"] = field(init=False, default=\"scheduled\")\n\n\n@final\n@dataclass(frozen=True, slots=True)\nclass _Running:\n    task: asyncio.Task[None]\n    kind: Literal[\"running\"] = field(init=False, default=\"running\")\n\n\nclass Runner:\n    def __init__(self) -> None:\n        self._state: _Idle | _Scheduled | _Running = _Idle()\n\n    def schedule(self, handle: asyncio.Handle) -> None:\n        match self._state:\n            case _Idle():\n                self._state = _Scheduled(handle)\n            case _Scheduled() | _Running():\n                return\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/runner.py",
+          "id": "explicit-state-variants",
+          "outcome": "accept",
+          "scenarioId": "explicit-state-union",
+          "title": "One state attribute holds frozen dataclass variants dispatched with match"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/runner.py",
+              "source": "import asyncio\n\n\nclass Runner:\n    def __init__(self) -> None:\n        self._scheduled: asyncio.Handle | None = None\n        self._running: asyncio.Task[None] | None = None\n\n    def schedule(self, handle: asyncio.Handle) -> None:\n        if self._scheduled is not None or self._running is not None:\n            return\n        self._scheduled = handle\n\n    def start(self, task: asyncio.Task[None]) -> None:\n        self._scheduled = None\n        self._running = task\n\n    def finish(self) -> None:\n        self._running = None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/runner.py",
+          "id": "mutually-exclusive-nullable-slots",
+          "outcome": "reject",
+          "scenarioId": "explicit-state-union",
+          "title": "Separate nullable handle and task slots encode an implicit lifecycle"
         }
       ],
       "optionsSchemaSource": null

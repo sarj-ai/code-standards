@@ -4982,6 +4982,12 @@
       "outcome": "Stage at warning for Pydantic email domains and preserve provider wire text where required."
     },
     {
+      "task": "rule-audit/python/prefer-explicit-state-union",
+      "family": "python",
+      "ruleId": "prefer-explicit-state-union",
+      "state": "pending"
+    },
+    {
       "task": "rule-audit/python/prefer-package-for-module-family",
       "family": "python",
       "ruleId": "prefer-package-for-module-family",
