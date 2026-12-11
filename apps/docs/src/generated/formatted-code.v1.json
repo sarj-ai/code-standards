@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "10b4c6f208457f280e087c88f8b6297ddbdba126956dc2de004b03bc92310210",
-  "cliSha256": "41e1cc441b92e50cea5dd71a02181effddbde9da7f4748cbca029ac35eb9cd88",
+  "catalogSha256": "b1d40a411274060052fa9d1595be501759a0323c378d2a655a2908633ed7249c",
+  "cliSha256": "0592fd662e15076f504f97e747c6a4b94a3e6d1ecb34a51f7444342c98bd58b5",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -3946,6 +3946,57 @@
           "outcome": "accept",
           "scenarioId": "record-fields",
           "title": "Establish fields before promising the record"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-copied-generated-enum": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"web\" }\n"
+            },
+            {
+              "path": "src/api/schema.gen.ts",
+              "source": "export type MeasurementComponent = \"llm\" | \"stt\" | \"tts\";\n"
+            },
+            {
+              "path": "src/labels.ts",
+              "source": "export const COMPONENTS: Record<string, string> = {\n  llm: \"Model\",\n  stt: \"Speech to text\",\n  tts: \"Speech\",\n};\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/labels.ts",
+          "id": "copied-enum",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not re-spell a generated enum"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"web\" }\n"
+            },
+            {
+              "path": "src/api/schema.gen.ts",
+              "source": "export type MeasurementComponent = \"llm\" | \"stt\" | \"tts\";\n"
+            },
+            {
+              "path": "src/labels.ts",
+              "source": "import type { MeasurementComponent } from \"./api/schema.gen\";\nexport const COMPONENTS = {\n  llm: \"Model\",\n  stt: \"Speech to text\",\n  tts: \"Speech\",\n} satisfies Record<MeasurementComponent, string>;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/labels.ts",
+          "id": "imported-enum",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Import the generated enum"
         }
       ],
       "optionsSchemaSource": null
@@ -9152,6 +9203,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not rebuild a growing string in a loop"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-stuck-busy-flag": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/verify-button.tsx",
+              "source": "import { useState } from \"react\";\ndeclare function verifyConnector(id: string): Promise<{ ok: boolean }>;\nexport function useVerify(id: string) {\n  const [busy, setBusy] = useState(false);\n  const verify = async () => {\n    setBusy(true);\n    const result = await verifyConnector(id);\n    setBusy(false);\n    return result;\n  };\n  return { busy, verify };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/verify-button.tsx",
+          "id": "reset-after-await",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not reset only after the await resolves"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/verify-button.tsx",
+              "source": "import { useState } from \"react\";\ndeclare function verifyConnector(id: string): Promise<{ ok: boolean }>;\nexport function useVerify(id: string) {\n  const [busy, setBusy] = useState(false);\n  const verify = async () => {\n    setBusy(true);\n    try {\n      return await verifyConnector(id);\n    } finally {\n      setBusy(false);\n    }\n  };\n  return { busy, verify };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/verify-button.tsx",
+          "id": "reset-in-finally",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Reset the flag in finally"
         }
       ],
       "optionsSchemaSource": null

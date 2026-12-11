@@ -5084,6 +5084,18 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/typescript/no-copied-generated-enum",
+      "family": "typescript",
+      "ruleId": "no-copied-generated-enum",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-stuck-busy-flag",
+      "family": "typescript",
+      "ruleId": "no-stuck-busy-flag",
+      "state": "pending"
+    },
+    {
       "task": "rule-audit/typescript/no-default-retry-on-post-client",
       "family": "typescript",
       "ruleId": "no-default-retry-on-post-client",

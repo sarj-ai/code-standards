@@ -35,6 +35,7 @@ import noCommentCruft from "./rules/no-comment-cruft.js";
 import noConditionalEmptyObjectSpread from "./rules/no-conditional-empty-object-spread.js";
 import noContradictoryOverloadReturn from "./rules/no-contradictory-overload-return.js";
 import noContradictoryTypePredicate from "./rules/no-contradictory-type-predicate.js";
+import noCopiedGeneratedEnum from "./rules/no-copied-generated-enum.js";
 import noCorsWildcardWithCredentials from "./rules/no-cors-wildcard-with-credentials.js";
 import noCredentialInBrowserStorage from "./rules/no-credential-in-browser-storage.js";
 import noDangerouslyAllowSvg from "./rules/no-dangerously-allow-svg.js";
@@ -123,6 +124,7 @@ import noSleepInTestBody from "./rules/no-sleep-in-test-body.js";
 import noStaleSearchParamsInTimer from "./rules/no-stale-search-params-in-timer.js";
 import noStorageInStatelessModules from "./rules/no-storage-in-stateless-modules.js";
 import noStringConcatInLoop from "./rules/no-string-concat-in-loop.js";
+import noStuckBusyFlag from "./rules/no-stuck-busy-flag.js";
 import noSwapPronePositionalParameters from "./rules/no-swap-prone-positional-parameters.js";
 import noTautologicalExpect from "./rules/no-tautological-expect.js";
 import noTestComments from "./rules/no-test-comments.js";
@@ -270,6 +272,7 @@ const RULES = {
   "no-conditional-empty-object-spread": noConditionalEmptyObjectSpread,
   "no-contradictory-overload-return": noContradictoryOverloadReturn,
   "no-contradictory-type-predicate": noContradictoryTypePredicate,
+  "no-copied-generated-enum": noCopiedGeneratedEnum,
   "no-cors-wildcard-with-credentials": noCorsWildcardWithCredentials,
   "no-credential-in-browser-storage": noCredentialInBrowserStorage,
   "no-dangerously-allow-svg": noDangerouslyAllowSvg,
@@ -358,6 +361,7 @@ const RULES = {
   "no-stale-search-params-in-timer": noStaleSearchParamsInTimer,
   "no-storage-in-stateless-modules": noStorageInStatelessModules,
   "no-string-concat-in-loop": noStringConcatInLoop,
+  "no-stuck-busy-flag": noStuckBusyFlag,
   "no-swap-prone-positional-parameters": noSwapPronePositionalParameters,
   "no-tautological-expect": noTautologicalExpect,
   "no-test-comments": noTestComments,

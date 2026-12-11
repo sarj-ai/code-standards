@@ -159,6 +159,8 @@
     "@sarj/require-draggable-keyboard-alternative": { "level": "warn" },
     "@sarj/no-default-on-nullable-override": { "level": "warn" },
     "@sarj/no-hardcoded-model-id-list": { "level": "warn" },
+    "@sarj/no-copied-generated-enum": { "level": "warn" },
+    "@sarj/no-stuck-busy-flag": { "level": "warn" },
     "@sarj/no-hardcoded-model-render-condition": { "level": "warn" },
     "@sarj/no-one-sided-normalized-comparison": { "level": "warn" },
     "@sarj/no-placeholder-analytics-id": { "level": "warn" },
