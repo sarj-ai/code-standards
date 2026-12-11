@@ -42,7 +42,7 @@ class InlineSingleUseFixture(Rule):
     id = "inline-single-use-fixture"
     code = "SARJ797"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Inline a small function-scoped fixture that only one test uses.",
         rationale=(
             "A fixture that builds a value for exactly one test moves that test's setup away from its assertions "
@@ -98,7 +98,7 @@ class InlineSingleUseFixture(Rule):
                 fixture.node.col_offset + 1,
                 self.code,
                 _MESSAGE,
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
             )
             for fixture in fixtures
             if definitions[fixture.name] == 1

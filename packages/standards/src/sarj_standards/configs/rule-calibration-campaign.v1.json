@@ -4995,7 +4995,9 @@
       "task": "rule-audit/python/inline-single-use-fixture",
       "family": "python",
       "ruleId": "inline-single-use-fixture",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Every finding was reviewed: 197 across two consumer snapshots. Independent reviewers, blind to the author and told to be sceptics, labelled 191 as fixtures the owner would inline. All six keeps named a setup concept that the reviewers judged clearer as a fixture. An earlier draft without the six-line body limit scored 34 of 42; every keep had a body of seven or more lines.",
+      "outcome": "Enforce SARJ797 at ERROR without autofix."
     },
     {
       "task": "rule-audit/sql/clickhouse-single-statement-migration",
