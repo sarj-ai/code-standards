@@ -3,7 +3,7 @@
   "catalogSha256": "aba0c74f37458fc23a2fbdbfb6f765eb97b58140a3265feff7cebdfb8c115a23",
   "cliSha256": "4a93b5a8dcfd16ebce60982a4d1a0638f349251fc4c37b60018e59d966609b74",
   "formatterVersions": {
-    "prettier": "3.10.1",
+    "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
     "prettierPluginToml": "4.1.0",
     "ruff": "0.17.6",
