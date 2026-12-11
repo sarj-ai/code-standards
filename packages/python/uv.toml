@@ -1,6 +1,6 @@
 # Checksummed managed-Python catalog from the pinned uv release.
-python-downloads-json-url = "https://raw.githubusercontent.com/astral-sh/uv/e3e7c1eacb980339352a5ad69affcd3b6c206c92/crates/uv-python-managed/download-metadata.json"
-required-version = "==0.13.10"
+python-downloads-json-url = "https://raw.githubusercontent.com/astral-sh/uv/4cfccfead462cb297673f397d565449fd187d2e2/crates/uv-python-managed/download-metadata.json"
+required-version = "==0.13.14"
 exclude-newer = "0 days"
 index-strategy = "first-index"
 preview-features = ["malware-check"]
