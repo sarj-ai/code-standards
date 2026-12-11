@@ -2,9 +2,11 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 import ast
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import StrEnum
 import re
+import threading
 from typing import TYPE_CHECKING, ClassVar, Final, final
 
 from sarj_rule_contracts import (
@@ -24,7 +26,7 @@ from sarj_python_lint.suppression_policy import PROTECTED_SUPPRESSION_CODES
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Generator, Mapping, Sequence
     from pathlib import Path
 
     from sarj_python_lint._analysis_session import AnalysisSession
@@ -42,8 +44,27 @@ _SARJ_NOQA_RE = re.compile(
 )
 
 
+@final
+class _SuppressionUses(threading.local):
+    current: set[tuple[int, str]] | None = None
+
+
+_SUPPRESSION_USES: Final = _SuppressionUses()
+
+
 def is_suppressed(source_lines: Sequence[str], line: int, code: str) -> bool:
     return SuppressionIndex(source_lines).is_suppressed(line, code)
+
+
+@contextmanager
+def recorded_suppressions() -> Generator[set[tuple[int, str]]]:
+    uses: set[tuple[int, str]] = set()
+    outer = _SUPPRESSION_USES.current
+    _SUPPRESSION_USES.current = uses
+    try:
+        yield uses
+    finally:
+        _SUPPRESSION_USES.current = outer
 
 
 @final
@@ -56,10 +77,15 @@ class SuppressionIndex:
 
     def is_suppressed(self, line: int, code: str) -> bool:
         normalized_code = code.upper()
-        if normalized_code in PROTECTED_SUPPRESSION_CODES or line < 1 or line > len(self._source_lines):
+        if normalized_code in PROTECTED_SUPPRESSION_CODES or normalized_code not in self.codes(line):
             return False
-        if not _SARJ_NOQA_RE.search(self._source_lines[line - 1]):
-            return False
+        if (uses := _SUPPRESSION_USES.current) is not None:
+            uses.add((line, normalized_code))
+        return True
+
+    def codes(self, line: int) -> frozenset[str]:
+        if line < 1 or line > len(self._source_lines) or not _SARJ_NOQA_RE.search(self._source_lines[line - 1]):
+            return frozenset()
         if self._comments is None:
             from sarj_python_lint.rules._suppression_comments import comment_lines  # ruff: ignore[import-outside-top-level] -- comment scanner depends on rule_base.
 
@@ -67,19 +93,19 @@ class SuppressionIndex:
         comment = self._comments.get(line, "")
         match = _SARJ_NOQA_RE.search(comment)
         if match is None:
-            return False
+            return frozenset()
         codes_str = match.group(1)
         trailing = comment[match.end() :]
         if codes_str is None:
-            return False
+            return frozenset()
         reason = trailing.lstrip()
         single_dash_reason = reason.startswith("-") and (codes_str[-1:].isspace() or trailing[:1].isspace())
         if reason and not reason.startswith(("--", "—", "–")) and not single_dash_reason:
-            return False
+            return frozenset()
         parts = tuple(part.strip() for part in codes_str.split(","))
         if any(not part for part in parts):
-            return False
-        return normalized_code in {part.upper() for part in parts}
+            return frozenset()
+        return frozenset(part.upper() for part in parts)
 
 
 class ColumnEncoding(StrEnum):
