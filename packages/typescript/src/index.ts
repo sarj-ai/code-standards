@@ -25,10 +25,12 @@ import mergeIdenticalAdjacentCases from "./rules/merge-identical-adjacent-cases.
 import namedChildSchemaType from "./rules/named-child-schema-type.js";
 import noAdjacentBooleanParameters from "./rules/no-adjacent-boolean-parameters.js";
 import noBareReturnFromTestCatch from "./rules/no-bare-return-from-test-catch.js";
+import noBarrelIconImport from "./rules/no-barrel-icon-import.js";
 import noBespokeApiCaseConversion from "./rules/no-bespoke-api-case-conversion.js";
 import noBlockedInputPaste from "./rules/no-blocked-input-paste.js";
 import noBooleanSelectorParameter from "./rules/no-boolean-selector-parameter.js";
 import noBroadReturnType from "./rules/no-broad-return-type.js";
+import noBrowserBlockingDialogs from "./rules/no-browser-blocking-dialogs.js";
 import noClientServerActionErrorInspection from "./rules/no-client-server-action-error-inspection.js";
 import noClientSideDataFetching from "./rules/no-client-side-data-fetching.js";
 import noCommentCruft from "./rules/no-comment-cruft.js";
@@ -99,6 +101,7 @@ import noProductionBrowserSourceMaps from "./rules/no-production-browser-source-
 import noRawEnv from "./rules/no-raw-env.js";
 import noRawFetchOutsideClients from "./rules/no-raw-fetch-outside-clients.js";
 import noRawSqlInTests from "./rules/no-raw-sql-in-tests.js";
+import noReactFc from "./rules/no-react-fc.js";
 import noReadonlyPropState from "./rules/no-readonly-prop-state.js";
 import noRedeclaredZodBrand from "./rules/no-redeclared-zod-brand.js";
 import noReduceAccumulatorCopy from "./rules/no-reduce-accumulator-copy.js";
@@ -144,6 +147,7 @@ import noVagueSuppressionDescription from "./rules/no-vague-suppression-descript
 import noWideInterface from "./rules/no-wide-interface.js";
 import noZodNativeEnum from "./rules/no-zod-native-enum.js";
 import noZodParseTypedObject from "./rules/no-zod-parse-typed-object.js";
+import noZustandUnselectedStore from "./rules/no-zustand-unselected-store.js";
 import preferAwaitInAsyncReturn from "./rules/prefer-await-in-async-return.js";
 import preferCodedErrorResult from "./rules/prefer-coded-error-result.js";
 import preferCollectionProjection from "./rules/prefer-collection-projection.js";
@@ -262,10 +266,12 @@ const RULES = {
   "named-child-schema-type": namedChildSchemaType,
   "no-adjacent-boolean-parameters": noAdjacentBooleanParameters,
   "no-bare-return-from-test-catch": noBareReturnFromTestCatch,
+  "no-barrel-icon-import": noBarrelIconImport,
   "no-bespoke-api-case-conversion": noBespokeApiCaseConversion,
   "no-blocked-input-paste": noBlockedInputPaste,
   "no-boolean-selector-parameter": noBooleanSelectorParameter,
   "no-broad-return-type": noBroadReturnType,
+  "no-browser-blocking-dialogs": noBrowserBlockingDialogs,
   "no-client-server-action-error-inspection": noClientServerActionErrorInspection,
   "no-client-side-data-fetching": noClientSideDataFetching,
   "no-comment-cruft": noCommentCruft,
@@ -336,6 +342,7 @@ const RULES = {
   "no-raw-env": noRawEnv,
   "no-raw-fetch-outside-clients": noRawFetchOutsideClients,
   "no-raw-sql-in-tests": noRawSqlInTests,
+  "no-react-fc": noReactFc,
   "no-readonly-prop-state": noReadonlyPropState,
   "no-redeclared-zod-brand": noRedeclaredZodBrand,
   "no-reduce-accumulator-copy": noReduceAccumulatorCopy,
@@ -381,6 +388,7 @@ const RULES = {
   "no-wide-interface": noWideInterface,
   "no-zod-native-enum": noZodNativeEnum,
   "no-zod-parse-typed-object": noZodParseTypedObject,
+  "no-zustand-unselected-store": noZustandUnselectedStore,
   "prefer-await-in-async-return": preferAwaitInAsyncReturn,
   "prefer-coded-error-result": preferCodedErrorResult,
   "prefer-collection-projection": preferCollectionProjection,

@@ -911,6 +911,11 @@ const RULES = {
   "@sarj/merge-identical-adjacent-cases": "error",
   "@sarj/named-child-schema-type": "error",
   "@sarj/no-adjacent-boolean-parameters": "error",
+  "@sarj/no-barrel-icon-import": "warn",
+  "@sarj/no-browser-blocking-dialogs": "warn",
+  "@sarj/no-react-fc": "warn",
+  "@sarj/no-zustand-unselected-store": "warn",
+  "@sarj/require-hook-memo-justification": "warn",
   "@sarj/no-bare-return-from-test-catch": "error",
   "@sarj/no-bespoke-api-case-conversion": "error",
   "@sarj/no-boolean-selector-parameter": "warn",
@@ -1117,17 +1122,58 @@ const RULES = {
   ],
   "@sarj/no-restricted-library-load": ["error", { libraries: LIBRARY_LOADS }],
 
+  // Native Rust Next.js rules (safe globally; no-img-element is scoped to NEXT_APP_FILES).
+  "nextjs/google-font-display": "error",
+  "nextjs/google-font-preconnect": "error",
+  "nextjs/inline-script-id": "error",
+  "nextjs/next-script-for-ga": "error",
+  "nextjs/no-assign-module-variable": "error",
+  "nextjs/no-async-client-component": "error",
+  "nextjs/no-before-interactive-script-outside-document": "error",
+  "nextjs/no-css-tags": "error",
+  "nextjs/no-document-import-in-page": "error",
+  "nextjs/no-duplicate-head": "error",
+  "nextjs/no-head-element": "error",
+  "nextjs/no-head-import-in-document": "error",
+  "nextjs/no-html-link-for-pages": "error",
+  "nextjs/no-script-component-in-head": "error",
+  "nextjs/no-styled-jsx-in-document": "error",
+  "nextjs/no-sync-scripts": "error",
+  "nextjs/no-title-in-document-head": "error",
+  "nextjs/no-typos": "error",
+  "nextjs/no-unwanted-polyfillio": "error",
+
   // Added with the switch to Oxlint (packages/typescript/scripts/oxlint/stage2-rule-additions.json).
   "@tanstack/query/exhaustive-deps": "error",
   "@tanstack/query/prefer-query-options": "warn",
   "react/no-array-index-key": "error",
+  "@eslint-react/dom-no-find-dom-node": "error",
+  "@eslint-react/dom-no-hydrate": "error",
+  "@eslint-react/dom-no-render": "error",
+  "@eslint-react/dom-no-use-form-state": "error",
   "@eslint-react/jsx-no-key-after-spread": "error",
+  "@eslint-react/no-children-to-array": "warn",
+  "@eslint-react/no-class-component": "error",
+  "@eslint-react/no-clone-element": "warn",
+  "@eslint-react/no-context-provider": "error",
+  "@eslint-react/no-forward-ref": "error",
+  "@eslint-react/no-nested-component-definitions": "error",
+  "@eslint-react/no-nested-lazy-component-declarations": "error",
+  "@eslint-react/no-unnecessary-use-prefix": "warn",
+  "@eslint-react/no-unstable-context-value": "warn",
+  "@eslint-react/no-unstable-default-props": "warn",
+  "@eslint-react/use-state": ["warn", {"enforceAssignment": false, "enforceLazyInitialization": true, "enforceSetterName": false}],
   "@eslint-react/web-api-no-leaked-event-listener": "warn",
   "@eslint-react/web-api-no-leaked-timeout": "warn",
   "@eslint-react/web-api-no-leaked-interval": "warn",
   "@eslint-react/web-api-no-leaked-resize-observer": "warn",
+  "effects/no-adjust-state-on-prop-change": "warn",
+  "effects/no-chain-state-updates": "warn",
+  "effects/no-event-handler": "warn",
+  "effects/no-initialize-state": "warn",
   "effects/no-pass-live-state-to-parent": "warn",
   "effects/no-pass-data-to-parent": "warn",
+  "effects/no-reset-all-state-on-prop-change": "warn",
   // The bundled adapter limits this rule to helpers declared inside the effect.
   "effects/no-derived-state": "warn",
   "react/iframe-missing-sandbox": "error",
@@ -1365,7 +1411,7 @@ export function createConfig(options: ConfigOptions = {}): OxlintConfig {
   }
   overrides.push(
     { files: SHADCN_EXEMPT_FILES, rules: { "@sarj/prefer-shadcn-primitives": "off" } },
-    { files: NEXT_APP_FILES, rules: { "oxc/no-barrel-file": "warn" } },
+    { files: NEXT_APP_FILES, rules: { "nextjs/no-img-element": "warn", "oxc/no-barrel-file": "warn" } },
   );
   if (syntaxOnlyConfigFiles.length > 0) {
     // Last, so no file-specific override restores a type-aware rule.
@@ -1381,7 +1427,7 @@ export function createConfig(options: ConfigOptions = {}): OxlintConfig {
   }
 
   return defineConfig({
-    plugins: ["eslint", "typescript", "unicorn", "react", "jsx-a11y", "import", "promise", "oxc", "vitest"],
+    plugins: ["eslint", "typescript", "unicorn", "react", "jsx-a11y", "nextjs", "import", "promise", "oxc", "vitest"],
     jsPlugins: [
       { name: "@sarj", specifier: "@sarj/eslint-plugin" },
       { name: "eslint-js", specifier: "oxlint-plugin-eslint" },

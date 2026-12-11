@@ -2912,6 +2912,7 @@ def _eligible_baseline_diagnostics(
     reports: Sequence[AnalysisReport], selectors: Sequence[str], *, budget: Budget | None = None
 ) -> tuple[Diagnostic, ...]:
     from sarj_standards.libs.diagnostics import baseline  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.diagnostics only when this selected operation executes.
+    from sarj_standards.libs.linting.analysis import legacy_fingerprint  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.linting.analysis only when this selected operation executes.
 
     selected = frozenset(_baseline_merge_selectors(selectors))
     eligible = tuple(
@@ -2922,7 +2923,7 @@ def _eligible_baseline_diagnostics(
     )
     if budget is None:
         return eligible
-    retained = baseline.within_budget(eligible, budget)
+    retained = baseline.within_budget(eligible, budget, legacy=legacy_fingerprint)
     print(f"baseline refresh: {len(eligible) - len(retained)} new/increased diagnostic(s) left unaccepted")
     return retained
 
