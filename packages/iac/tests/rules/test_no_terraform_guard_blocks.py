@@ -85,6 +85,29 @@ def test_reports_each_variable_validation() -> None:
 
 
 @pytest.mark.parametrize(
+    ("condition", "allowed"),
+    [
+        ('contains(["off", "report", "delete"], var.mode)', True),
+        ('var.mode == "off" || ("report" == var.mode)', True),
+        ('can(regex("^[a-z]+$", var.mode))', True),
+        ("can(cidrnetmask(var.mode))", True),
+        ("can(cidrhost(var.mode, 0))", True),
+        ('contains(["off", var.other], var.mode)', False),
+        ('contains(["off"], var.other)', False),
+        ('var.mode == "off" || var.other == "on"', False),
+        ('var.mode != "off"', False),
+        ('var.mode == null || contains(["off"], var.mode)', False),
+        ("can(regex(var.pattern, var.mode))", False),
+        ("length(var.mode) > 0", False),
+    ],
+)
+def test_allows_only_closed_set_and_format_checks_of_the_variable(condition: str, *, allowed: bool) -> None:
+    source = f'variable "mode" {{\n  type = string\n  validation {{\n    condition = {condition}\n    error_message = "Use a supported mode."\n  }}\n}}\n'
+
+    assert len(_check(source)) == (0 if allowed else 1)
+
+
+@pytest.mark.parametrize(
     "source",
     [
         'variable "ready" { type = bool }\n',
