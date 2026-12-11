@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-empty-nominal-id"),
+        module="sarj_python_lint.rules.no_empty_nominal_id",
+        class_name="NoEmptyNominalId",
+        code="SARJ706",
+        description="A nominal id must not be built from an empty string.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-imperative-enum-subset-rejection"),
         module="sarj_python_lint.rules.no_imperative_enum_subset_rejection",
         class_name="NoImperativeEnumSubsetRejection",

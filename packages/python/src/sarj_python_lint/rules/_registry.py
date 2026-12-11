@@ -269,6 +269,7 @@ from sarj_python_lint.rules.no_duplicate_type_alias import NoDuplicateTypeAlias
 from sarj_python_lint.rules.no_dynamic_builtins import NoDynamicBuiltins
 from sarj_python_lint.rules.no_eager_asyncio_task_fanout import NoEagerAsyncioTaskFanout
 from sarj_python_lint.rules.no_empty_before_validator_return import NoEmptyBeforeValidatorReturn
+from sarj_python_lint.rules.no_empty_nominal_id import NoEmptyNominalId
 from sarj_python_lint.rules.no_empty_string_absence_default import NoEmptyStringAbsenceDefault
 from sarj_python_lint.rules.no_empty_string_default import NoEmptyStringDefault
 from sarj_python_lint.rules.no_enum_literal_comparison import NoEnumLiteralComparison
@@ -404,6 +405,7 @@ from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOr
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoEmptyNominalId.id: NoEmptyNominalId,
         NoImperativeEnumSubsetRejection.id: NoImperativeEnumSubsetRejection,
         NoBooleanStateSoup.id: NoBooleanStateSoup,
         NoBoolCoupledNullableSlot.id: NoBoolCoupledNullableSlot,
