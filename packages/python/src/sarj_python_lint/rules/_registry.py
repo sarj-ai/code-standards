@@ -84,6 +84,7 @@ from sarj_python_lint.rules.no_missing_money_as_zero import NoMissingMoneyAsZero
 from sarj_python_lint.rules.no_mocked_pydantic_value_object import NoMockedPydanticValueObject
 from sarj_python_lint.rules.no_mutating_container_transform import NoMutatingContainerTransform
 from sarj_python_lint.rules.no_mutating_input_with_result import NoMutatingInputWithResult
+from sarj_python_lint.rules.no_naive_cursor_datetime import NoNaiveCursorDatetime
 from sarj_python_lint.rules.no_nested_pydantic_field_validator import NoNestedPydanticFieldValidator
 from sarj_python_lint.rules.no_nullable_dependency_fallback import NoNullableDependencyFallback
 from sarj_python_lint.rules.no_offset_pagination import NoOffsetPagination
@@ -415,6 +416,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         PreferOpenaiSdkClient.id: PreferOpenaiSdkClient,
         NoCallTimeCredentialCheck.id: NoCallTimeCredentialCheck,
         NoUnusedSuppression.id: NoUnusedSuppression,
+        NoNaiveCursorDatetime.id: NoNaiveCursorDatetime,
         NoEmptyNominalId.id: NoEmptyNominalId,
         NoPermissivePydanticInputConfig.id: NoPermissivePydanticInputConfig,
         NoMissingMoneyAsZero.id: NoMissingMoneyAsZero,

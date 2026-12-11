@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "d7af87cf6cc915ce04640f290ea3a5838268979a666516c8fab40fe6625ea116",
-  "cliSha256": "10b0894e703d65ffcc783a2f594e898e94111655736490433c0b0864662fbb11",
+  "catalogSha256": "8ffa9a38e04107af954bc76b3f0c1a4b88e18b22e105608a491d19e8bb8f0c9b",
+  "cliSha256": "4a93b5a8dcfd16ebce60982a4d1a0638f349251fc4c37b60018e59d966609b74",
   "formatterVersions": {
     "prettier": "3.10.1",
     "prettierPluginSh": "0.20.2",
@@ -21326,6 +21326,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Send a replacement and keep the input unchanged"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-naive-cursor-datetime": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/pagination.py",
+              "source": "from datetime import datetime\nfrom typing import NamedTuple\n\n\nclass PageCursor(NamedTuple):\n    created_at: datetime\n    row_id: str\n\n    @staticmethod\n    def decode(cursor: str) -> PageCursor:\n        created_at, _, row_id = cursor.rpartition(\"|\")\n        after = PageCursor(datetime.fromisoformat(created_at), row_id)\n        if after.created_at.tzinfo is None:\n            raise ValueError(\"cursor timestamp needs an offset\")\n        return after\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/pagination.py",
+          "id": "aware-cursor",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A cursor timestamp without an offset is rejected"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/pagination.py",
+              "source": "from datetime import datetime\nfrom typing import NamedTuple\n\n\nclass PageCursor(NamedTuple):\n    created_at: datetime\n    row_id: str\n\n    @staticmethod\n    def decode(cursor: str) -> PageCursor:\n        created_at, _, row_id = cursor.rpartition(\"|\")\n        return PageCursor(datetime.fromisoformat(created_at), row_id)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/pagination.py",
+          "id": "naive-cursor",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A cursor timestamp is accepted without an offset"
         }
       ],
       "optionsSchemaSource": null

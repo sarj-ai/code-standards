@@ -215,6 +215,21 @@ class _AnnotatedSources:
             and origins.builtin(member, member.id, at)
         )
 
+    def carries(self, value: ast.expr, nominal: ast.Name) -> bool:
+        source = self._value(value, _MAX_DEPTH)
+        contract = self._contract(source.reference, _MAX_DEPTH) if source is not None else None
+        if contract is None or contract.optional or (bindings := self._bindings(contract.reference.owner)) is None:
+            return False
+        _, member, at = contract.reference
+        if (brand := bindings.brand(member, at or member)) is None:
+            return False
+        declaration = brand.declaration
+        return (declaration.id, declaration.lineno, declaration.col_offset) == (
+            nominal.id,
+            nominal.lineno,
+            nominal.col_offset,
+        )
+
     def _bindings(self, owner: PythonFileContext) -> _NominalBindings | None:
         if owner.path not in self._nominals:
             if owner.tree is None:

@@ -263,7 +263,17 @@
       "task": "rule-audit/python/no-empty-nominal-id",
       "family": "python",
       "ruleId": "no-empty-nominal-id",
-      "state": "pending"
+      "state": "pending",
+      "evidence": "A string literal containing whitespace passed to a first-party str NewType named *Id is a display label, not an id: five consumer heads have 0/11/0/0/0 such findings, all one OTP-label family the ledger records as a positive.",
+      "outcome": "Keep WARNING; the display-label tier ships with the empty-string tier."
+    },
+    {
+      "task": "rule-audit/python/no-naive-cursor-datetime",
+      "family": "python",
+      "ruleId": "no-naive-cursor-datetime",
+      "state": "pending",
+      "evidence": "Replayed on the 27 labelled naive-datetime ledger rows: 2 of the 21 positives reported (the two cursor-decoder rows; the others are plain datetime fields and boundary patches this rule does not judge) and 0 of 6 negatives, including the decoder that rejects an offset-less cursor. Five consumer heads have 6/0/0/0/0 findings, each a cursor decoder that the ledger already lists.",
+      "outcome": "Ship SARJ704 at WARNING without autofix. All 6 head findings are ledger-recorded positives, so it qualifies for ERROR after one warning release."
     },
     {
       "task": "rule-audit/python/no-missing-money-as-zero",
@@ -4358,8 +4368,8 @@
       "family": "python",
       "ruleId": "no-nominal-rebrand",
       "state": "pending",
-      "evidence": "Pinned BasedPyright 1.40.2 and the existing lint rules accept the reproduced cross-brand conversion. The candidate reports it and passes focused parameter, local, class field, first-party import, rebound binding and suppression cases. The isolated 1,371-file repository snapshot yielded one warning on an intentional catalog-to-display conversion. Paired cold medians for the existing guard rule and both candidate rules were 8.7 and 26.8 seconds.",
-      "outcome": "Introduce a warning without autofix. Require distinct source-proven NewType declarations and a shared carrier. Intentional conversions between internal and display values can also match, so broader field calibration remains pending before promotion."
+      "evidence": "Pinned BasedPyright 1.40.2 and the existing lint rules accept the reproduced cross-brand conversion. The candidate reports it and passes focused parameter, local, class field, first-party import, rebound binding and suppression cases. The isolated 1,371-file repository snapshot yielded one warning on an intentional catalog-to-display conversion. Paired cold medians for the existing guard rule and both candidate rules were 8.7 and 26.8 seconds. A same-brand re-wrap tier resolves the wrapped value through first-party parameters, fields, locals, call annotations and Annotated aliases: on the labelled ledger it reports 2 of 16 constructor-misuse positives and 0 of 1 negative; five consumer heads have 50/0/0/0/0 production findings.",
+      "outcome": "Introduce a warning without autofix. Require distinct source-proven NewType declarations and a shared carrier. Intentional conversions between internal and display values can also match, so broader field calibration remains pending before promotion. Same-brand re-wraps outside tests are reported at WARNING with the message to pass the value unchanged."
     },
     {
       "task": "rule-audit/python/prefer-itertools-batched",
