@@ -152,3 +152,35 @@ def test_test_modules_are_ignored(tmp_path: Path) -> None:
 
 def test_single_file_check_reports_nothing_for_other_modules() -> None:
     assert not NoDuplicateEnumSubset().check(Path("seed.py"), _RETRYABLE)
+
+
+_INLINE = (
+    _IMPORT + "def failed(status: CallStatus) -> bool:\n    return status in {CallStatus.TIMEOUT, CallStatus.FAILED}\n"
+)
+
+
+def test_reports_an_inline_copy_of_a_constant(tmp_path: Path) -> None:
+    files = {"app/calls.py": _ENUM + "FAILED_ENDINGS = " + _FAILED, "app/seed.py": _INLINE}
+    assert _project(tmp_path, files) == [
+        ("app/seed.py", 3, f"This inline set repeats `app.calls.FAILED_ENDINGS`: {_ADVICE}Import that constant.")
+    ]
+
+
+def test_reports_repeated_inline_sets(tmp_path: Path) -> None:
+    other = _INLINE.replace("status in {", "status not in (").replace("FAILED}", "FAILED)")
+    beside = "The same `CallStatus` members are spelled inline more than once. "
+    assert [
+        (path, message.startswith(beside))
+        for path, _, message in _project(
+            tmp_path, {"app/calls.py": _ENUM, "app/seed.py": _INLINE, "app/batch.py": other}
+        )
+    ] == [("app/batch.py", True), ("app/seed.py", True)]
+
+
+@pytest.mark.parametrize(
+    "other",
+    [_IMPORT, _INLINE.replace("TIMEOUT", "COMPLETED")],
+    ids=["single-inline", "different-members"],
+)
+def test_accepts_unrepeated_inline_sets(tmp_path: Path, other: str) -> None:
+    assert _project(tmp_path, {"app/calls.py": _ENUM, "app/seed.py": _INLINE, "app/batch.py": other}) == []

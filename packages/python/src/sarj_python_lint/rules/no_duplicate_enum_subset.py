@@ -77,6 +77,7 @@ class NoDuplicateEnumSubset(ProjectRule):
             "Every element must be a member of one first-party enum with a direct standard enum base and literal members, resolved through imports and one re-export. Starred elements, set arithmetic, comprehensions, mixed enums and unresolved or third-party enums are skipped.",
             "The set must hold at least two members, be a proper subset, and belong to an enum with at least four members. Another constant must list the same members of the same enum.",
             "The constant in the enum's own module is treated as the shared one and every other copy is reported. When no copy is in the enum's module, every copy is reported.",
+            "An `in` or `not in` test against such a display is an inline copy. It is reported when a constant lists the same members, or when the same members are spelled inline at least twice. A constant is never reported because of inline copies alone.",
         ),
         examples={
             "repeated-terminal-statuses": RuleExample(
@@ -138,19 +139,41 @@ def _project_findings(project: ProjectIndexSet, session: AnalysisSession) -> Map
 
 def _repeats(copies: list[_Subset]) -> Iterator[Diagnostic]:
     enum = copies[0].domain.enum
-    owner = next((copy for copy in copies if copy.module == enum.module), None)
-    advice = "Import that constant." if owner else f"Declare the subset once beside `{enum.name}` and import it."
-    for copy in copies:
-        if copy is not owner:
-            other = owner or next(item for item in copies if item is not copy)
-            yield Diagnostic(
-                copy.path,
-                copy.line,
-                copy.col,
-                NoDuplicateEnumSubset.code,
-                f"Constant `{copy.name}` repeats `{other.module}.{other.name}`: the same `{enum.name}` members. {advice}",
-                severity=Severity.WARNING,
+    named = [copy for copy in copies if copy.name]
+    inline = [copy for copy in copies if not copy.name]
+    owner = next((copy for copy in named if copy.module == enum.module), None)
+    if len(named) >= _MIN_COPIES:
+        yield from _named_repeats(named, owner, enum)
+    shared = owner or next(iter(named), None)
+    if shared is not None:
+        for copy in inline:
+            yield _warning(
+                copy,
+                f"This inline set repeats `{shared.module}.{shared.name}`: the same `{enum.name}` members. "
+                "Import that constant.",
             )
+    elif len(inline) >= _MIN_COPIES:
+        for copy in inline:
+            yield _warning(
+                copy,
+                f"The same `{enum.name}` members are spelled inline more than once. "
+                f"Declare the subset once beside `{enum.name}` and import it.",
+            )
+
+
+def _named_repeats(named: list[_Subset], owner: _Subset | None, enum: SymbolRef) -> Iterator[Diagnostic]:
+    advice = "Import that constant." if owner else f"Declare the subset once beside `{enum.name}` and import it."
+    for copy in named:
+        if copy is not owner:
+            other = owner or next(item for item in named if item is not copy)
+            yield _warning(
+                copy,
+                f"Constant `{copy.name}` repeats `{other.module}.{other.name}`: the same `{enum.name}` members. {advice}",
+            )
+
+
+def _warning(copy: _Subset, message: str) -> Diagnostic:
+    return Diagnostic(copy.path, copy.line, copy.col, NoDuplicateEnumSubset.code, message, severity=Severity.WARNING)
 
 
 def _unit_subsets(context: PythonFileContext, module: str) -> Iterator[_Subset]:
@@ -168,6 +191,15 @@ def _unit_subsets(context: PythonFileContext, module: str) -> Iterator[_Subset]:
                     yield _Subset(module, target.id, context.path, target.lineno, target.col_offset + 1, domain)
             case _:
                 pass
+    for comparison in context.nodes(ast.Compare):
+        for operator, right in zip(comparison.ops, comparison.comparators, strict=True):
+            match operator:
+                case ast.In() | ast.NotIn():
+                    elements = _elements(right)
+                case _:
+                    elements = []
+            if elements and (domain := _domain(elements, contracts)):
+                yield _Subset(module, "", context.path, right.lineno, right.col_offset + 1, domain)
 
 
 def _elements(value: ast.expr) -> list[ast.Attribute]:
