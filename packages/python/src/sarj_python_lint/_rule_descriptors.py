@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("prefer-explicit-state-union"),
+        module="sarj_python_lint.rules.prefer_explicit_state_union",
+        class_name="PreferExplicitStateUnion",
+        code="SARJ695",
+        description="Model mutually exclusive nullable slots as an explicit state union.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-state-dependent-nullable"),
         module="sarj_python_lint.rules.no_state_dependent_nullable",
         class_name="NoStateDependentNullable",
