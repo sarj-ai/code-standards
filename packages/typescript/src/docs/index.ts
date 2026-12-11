@@ -25,6 +25,7 @@ import { NO_BARREL_ICON_IMPORT_DOCUMENTATION } from "./no-barrel-icon-import.js"
 import { NO_BESPOKE_API_CASE_CONVERSION_DOCUMENTATION } from "./no-bespoke-api-case-conversion.js";
 import { NO_BLOCKED_INPUT_PASTE_DOCUMENTATION } from "./no-blocked-input-paste.js";
 import { NO_BOOLEAN_SELECTOR_PARAMETER_DOCUMENTATION } from "./no-boolean-selector-parameter.js";
+import { NO_BOOLEAN_STATE_SOUP_DOCUMENTATION } from "./no-boolean-state-soup.js";
 import { NO_BROAD_RETURN_TYPE_DOCUMENTATION } from "./no-broad-return-type.js";
 import { NO_BROWSER_BLOCKING_DIALOGS_DOCUMENTATION } from "./no-browser-blocking-dialogs.js";
 import { NO_CLIENT_SERVER_ACTION_ERROR_INSPECTION_DOCUMENTATION } from "./no-client-server-action-error-inspection.js";
@@ -78,7 +79,9 @@ import { NO_LOG_ONLY_CATCH_DOCUMENTATION } from "./no-log-only-catch.js";
 import { NO_LOGICAL_OR_FALLBACK_DOCUMENTATION } from "./no-logical-or-fallback.js";
 import { NO_LONG_COMMENT_DOCUMENTATION } from "./no-long-comment.js";
 import { NO_MAGIC_ARITHMETIC_DOCUMENTATION } from "./no-magic-arithmetic.js";
+import { NO_MANUAL_ASYNC_STATE_TRIPLET_DOCUMENTATION } from "./no-manual-async-state-triplet.js";
 import { NO_MESSAGE_ORIGIN_STRING_MATCHING_DOCUMENTATION } from "./no-message-origin-string-matching.js";
+import { NO_MIRRORING_QUERY_DATA_IN_STATE_DOCUMENTATION } from "./no-mirroring-query-data-in-state.js";
 import { NO_MUTATING_CONTAINER_TRANSFORM_DOCUMENTATION } from "./no-mutating-container-transform.js";
 import { NO_MUTATING_INPUT_WITH_RESULT_DOCUMENTATION } from "./no-mutating-input-with-result.js";
 import { NO_NEGATIVE_ONLY_HTTP_STATUS_ASSERTION_DOCUMENTATION } from "./no-negative-only-http-status-assertion.js";
@@ -97,6 +100,7 @@ import { NO_POSITIONAL_TUPLE_RETURN_DOCUMENTATION } from "./no-positional-tuple-
 import { NO_PRODUCTION_BROWSER_SOURCE_MAPS_DOCUMENTATION } from "./no-production-browser-source-maps.js";
 import { NO_RAW_ENV_DOCUMENTATION } from "./no-raw-env.js";
 import { NO_RAW_FETCH_OUTSIDE_CLIENTS_DOCUMENTATION } from "./no-raw-fetch-outside-clients.js";
+import { NO_RAW_HISTORY_SEARCH_MANIPULATION_DOCUMENTATION } from "./no-raw-history-search-manipulation.js";
 import { NO_RAW_SQL_IN_TESTS_DOCUMENTATION } from "./no-raw-sql-in-tests.js";
 import { NO_REACT_FC_DOCUMENTATION } from "./no-react-fc.js";
 import { NO_READONLY_PROP_STATE_DOCUMENTATION } from "./no-readonly-prop-state.js";
@@ -111,6 +115,7 @@ import { NO_RESTATED_JSDOC_DOCUMENTATION } from "./no-restated-jsdoc.js";
 import { NO_RESTRICTED_LIBRARY_LOAD_DOCUMENTATION } from "./no-restricted-library-load.js";
 import { NO_RETURN_DISPOSED_RESOURCE_DOCUMENTATION } from "./no-return-disposed-resource.js";
 import { NO_ROUTER_REFRESH_POLLING_DOCUMENTATION } from "./no-router-refresh-polling.js";
+import { NO_RSC_SEQUENTIAL_DATA_WATERFALLS_DOCUMENTATION } from "./no-rsc-sequential-data-waterfalls.js";
 import { NO_RUNTIME_TYPEOF_DOCUMENTATION } from "./no-runtime-typeof.js";
 import { NO_SEARCH_PARAM_FILTER_READ_OUTSIDE_PARSER_DOCUMENTATION } from "./no-search-param-filter-read-outside-parser.js";
 import { NO_SECRET_IN_LOG_DOCUMENTATION } from "./no-secret-in-log.js";
@@ -140,6 +145,7 @@ import { NO_UNNECESSARY_USE_CLIENT_DOCUMENTATION } from "./no-unnecessary-use-cl
 import { NO_UNSAFE_MOCK_CASTING_DOCUMENTATION } from "./no-unsafe-mock-casting.js";
 import { NO_UNSAFE_TEST_DOUBLE_CAST_DOCUMENTATION } from "./no-unsafe-test-double-cast.js";
 import { NO_UNSIGNALED_POLL_DOCUMENTATION } from "./no-unsignaled-poll.js";
+import { NO_USE_CLIENT_IN_PAGE_OR_LAYOUT_DOCUMENTATION } from "./no-use-client-in-page-or-layout.js";
 import { NO_VAGUE_SUPPRESSION_DESCRIPTION_DOCUMENTATION } from "./no-vague-suppression-description.js";
 import { NO_WIDE_INTERFACE_DOCUMENTATION } from "./no-wide-interface.js";
 import { NO_ZOD_ANY_UNKNOWN_FIELD_DOCUMENTATION } from "./no-zod-any-unknown-field.js";
@@ -198,6 +204,8 @@ import { PREFER_TEST_FIXTURE_REUSE_DOCUMENTATION } from "./prefer-test-fixture-r
 import { PREFER_TOTAL_UNION_RECORD_DOCUMENTATION } from "./prefer-total-union-record.js";
 import { PREFER_TYPED_CLI_DOCUMENTATION } from "./prefer-typed-cli.js";
 import { PREFER_TYPED_REFLECTION_DOCUMENTATION } from "./prefer-typed-reflection.js";
+import { PREFER_URL_SEARCH_PARAMS_FOR_VIEW_STATE_DOCUMENTATION } from "./prefer-url-search-params-for-view-state.js";
+import { PREFER_USE_OVER_PROMISE_EFFECT_DOCUMENTATION } from "./prefer-use-over-promise-effect.js";
 import { PREFER_WHOLE_OBJECT_ASSERTION_DOCUMENTATION } from "./prefer-whole-object-assertion.js";
 import { PREFER_ZOD_ARRAY_PARSE_DOCUMENTATION } from "./prefer-zod-array-parse.js";
 import { PREFER_ZOD_DISCRIMINATED_UNION_DOCUMENTATION } from "./prefer-zod-discriminated-union.js";
@@ -269,6 +277,7 @@ export const RULE_DOCUMENTATION = {
   "no-bespoke-api-case-conversion": NO_BESPOKE_API_CASE_CONVERSION_DOCUMENTATION,
   "no-blocked-input-paste": NO_BLOCKED_INPUT_PASTE_DOCUMENTATION,
   "no-boolean-selector-parameter": NO_BOOLEAN_SELECTOR_PARAMETER_DOCUMENTATION,
+  "no-boolean-state-soup": NO_BOOLEAN_STATE_SOUP_DOCUMENTATION,
   "no-broad-return-type": NO_BROAD_RETURN_TYPE_DOCUMENTATION,
   "no-browser-blocking-dialogs": NO_BROWSER_BLOCKING_DIALOGS_DOCUMENTATION,
   "no-client-server-action-error-inspection": NO_CLIENT_SERVER_ACTION_ERROR_INSPECTION_DOCUMENTATION,
@@ -322,7 +331,9 @@ export const RULE_DOCUMENTATION = {
   "no-logical-or-fallback": NO_LOGICAL_OR_FALLBACK_DOCUMENTATION,
   "no-long-comment": NO_LONG_COMMENT_DOCUMENTATION,
   "no-magic-arithmetic": NO_MAGIC_ARITHMETIC_DOCUMENTATION,
+  "no-manual-async-state-triplet": NO_MANUAL_ASYNC_STATE_TRIPLET_DOCUMENTATION,
   "no-message-origin-string-matching": NO_MESSAGE_ORIGIN_STRING_MATCHING_DOCUMENTATION,
+  "no-mirroring-query-data-in-state": NO_MIRRORING_QUERY_DATA_IN_STATE_DOCUMENTATION,
   "no-mutating-container-transform": NO_MUTATING_CONTAINER_TRANSFORM_DOCUMENTATION,
   "no-mutating-input-with-result": NO_MUTATING_INPUT_WITH_RESULT_DOCUMENTATION,
   "no-negative-only-http-status-assertion": NO_NEGATIVE_ONLY_HTTP_STATUS_ASSERTION_DOCUMENTATION,
@@ -341,6 +352,7 @@ export const RULE_DOCUMENTATION = {
   "no-production-browser-source-maps": NO_PRODUCTION_BROWSER_SOURCE_MAPS_DOCUMENTATION,
   "no-raw-env": NO_RAW_ENV_DOCUMENTATION,
   "no-raw-fetch-outside-clients": NO_RAW_FETCH_OUTSIDE_CLIENTS_DOCUMENTATION,
+  "no-raw-history-search-manipulation": NO_RAW_HISTORY_SEARCH_MANIPULATION_DOCUMENTATION,
   "no-raw-sql-in-tests": NO_RAW_SQL_IN_TESTS_DOCUMENTATION,
   "no-react-fc": NO_REACT_FC_DOCUMENTATION,
   "no-readonly-prop-state": NO_READONLY_PROP_STATE_DOCUMENTATION,
@@ -355,6 +367,7 @@ export const RULE_DOCUMENTATION = {
   "no-restricted-library-load": NO_RESTRICTED_LIBRARY_LOAD_DOCUMENTATION,
   "no-return-disposed-resource": NO_RETURN_DISPOSED_RESOURCE_DOCUMENTATION,
   "no-router-refresh-polling": NO_ROUTER_REFRESH_POLLING_DOCUMENTATION,
+  "no-rsc-sequential-data-waterfalls": NO_RSC_SEQUENTIAL_DATA_WATERFALLS_DOCUMENTATION,
   "no-runtime-typeof": NO_RUNTIME_TYPEOF_DOCUMENTATION,
   "no-search-param-filter-read-outside-parser": NO_SEARCH_PARAM_FILTER_READ_OUTSIDE_PARSER_DOCUMENTATION,
   "no-secret-in-log": NO_SECRET_IN_LOG_DOCUMENTATION,
@@ -384,6 +397,7 @@ export const RULE_DOCUMENTATION = {
   "no-unsafe-mock-casting": NO_UNSAFE_MOCK_CASTING_DOCUMENTATION,
   "no-unsafe-test-double-cast": NO_UNSAFE_TEST_DOUBLE_CAST_DOCUMENTATION,
   "no-unsignaled-poll": NO_UNSIGNALED_POLL_DOCUMENTATION,
+  "no-use-client-in-page-or-layout": NO_USE_CLIENT_IN_PAGE_OR_LAYOUT_DOCUMENTATION,
   "no-vague-suppression-description": NO_VAGUE_SUPPRESSION_DESCRIPTION_DOCUMENTATION,
   "no-wide-interface": NO_WIDE_INTERFACE_DOCUMENTATION,
   "no-zod-any-unknown-field": NO_ZOD_ANY_UNKNOWN_FIELD_DOCUMENTATION,
@@ -442,6 +456,8 @@ export const RULE_DOCUMENTATION = {
   "prefer-total-union-record": PREFER_TOTAL_UNION_RECORD_DOCUMENTATION,
   "prefer-typed-cli": PREFER_TYPED_CLI_DOCUMENTATION,
   "prefer-typed-reflection": PREFER_TYPED_REFLECTION_DOCUMENTATION,
+  "prefer-url-search-params-for-view-state": PREFER_URL_SEARCH_PARAMS_FOR_VIEW_STATE_DOCUMENTATION,
+  "prefer-use-over-promise-effect": PREFER_USE_OVER_PROMISE_EFFECT_DOCUMENTATION,
   "prefer-whole-object-assertion": PREFER_WHOLE_OBJECT_ASSERTION_DOCUMENTATION,
   "prefer-zod-array-parse": PREFER_ZOD_ARRAY_PARSE_DOCUMENTATION,
   "prefer-zod-discriminated-union": PREFER_ZOD_DISCRIMINATED_UNION_DOCUMENTATION,

@@ -5422,6 +5422,54 @@
       "family": "python",
       "ruleId": "require-explicit-pydantic-model-config",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-boolean-state-soup",
+      "family": "typescript",
+      "ruleId": "no-boolean-state-soup",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-manual-async-state-triplet",
+      "family": "typescript",
+      "ruleId": "no-manual-async-state-triplet",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-mirroring-query-data-in-state",
+      "family": "typescript",
+      "ruleId": "no-mirroring-query-data-in-state",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-raw-history-search-manipulation",
+      "family": "typescript",
+      "ruleId": "no-raw-history-search-manipulation",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-rsc-sequential-data-waterfalls",
+      "family": "typescript",
+      "ruleId": "no-rsc-sequential-data-waterfalls",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-use-client-in-page-or-layout",
+      "family": "typescript",
+      "ruleId": "no-use-client-in-page-or-layout",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/prefer-url-search-params-for-view-state",
+      "family": "typescript",
+      "ruleId": "prefer-url-search-params-for-view-state",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/prefer-use-over-promise-effect",
+      "family": "typescript",
+      "ruleId": "prefer-use-over-promise-effect",
+      "state": "pending"
     }
   ]
 }
