@@ -26,7 +26,7 @@ class RequireHttpsProxyTlsPolicy(Rule):
     id = "require-https-proxy-tls-policy"
     code = "SARJ242"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Attach an SSL policy with a modern minimum TLS version to every HTTPS load-balancer proxy.",
         rationale=(
             "An HTTPS proxy without ssl_policy uses the provider default policy, which still accepts TLS 1.0 and "
@@ -88,7 +88,7 @@ class RequireHttpsProxyTlsPolicy(Rule):
                 self.code,
                 f'{block.labels[0]} "{block.labels[-1]}" has no ssl_policy, so the default policy accepts TLS 1.0; '
                 "attach an SSL policy with min_tls_version TLS_1_2",
-                severity=DefaultLevel.WARNING,
+                severity=DefaultLevel.ERROR,
             )
             for block in top
             if block.type == "resource"
