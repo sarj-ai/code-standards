@@ -5392,6 +5392,12 @@
       "family": "python",
       "ruleId": "prefer-model-validate-json",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-future-annotations-py314",
+      "family": "python",
+      "ruleId": "no-future-annotations-py314",
+      "state": "pending"
     }
   ]
 }
