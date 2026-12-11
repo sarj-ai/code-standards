@@ -30,7 +30,7 @@ class NoContainerRunAsNonRootOverride(Rule):
     id = "no-container-run-as-non-root-override"
     code = "SARJ232"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="A typed Kubernetes container security_context must not drop the pod's run_as_non_root = true.",
         rationale=(
             "The Terraform Kubernetes provider sends every boolean of a container `security_context` block, so a block "

@@ -36,7 +36,7 @@ class WorkloadIdentityDisplayNameLength(Rule):
     id = "workload-identity-display-name-length"
     code = "SARJ239"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Keep workload identity pool and provider display names within 32 characters.",
         rationale=(
             "The IAM API rejects a workload identity pool or provider whose display_name is longer than 32 "

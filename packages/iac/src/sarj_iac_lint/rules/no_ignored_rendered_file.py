@@ -43,7 +43,7 @@ class NoIgnoredRenderedFile(Rule):
     id = "no-ignored-rendered-file"
     code = "SARJ237"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Do not ignore changes to an attribute rendered from a repository file.",
         rationale=(
             "When lifecycle.ignore_changes names an attribute whose value comes from file(), filebase64() or "

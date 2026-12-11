@@ -56,7 +56,7 @@ class NoCloudArmorCaptureGroup(Rule):
     id = "no-cloud-armor-capture-group"
     code = "SARJ238"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Use non-capturing groups in Cloud Armor matches() patterns.",
         rationale=(
             "Cloud Armor rejects a rule whose matches() pattern contains a capturing group with Error 400 when the "

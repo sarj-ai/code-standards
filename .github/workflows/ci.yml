@@ -31,7 +31,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Measure pull-request size
-        uses: sarj-ai/repo-standards@d69c9885a61df108437c9fd0b780aa513a30cfe6 # v8.25.0
+        uses: sarj-ai/repo-standards@97ddf75c22a1a358d534bdde44a26d79380d3bd6 # v8.27.0
 
   changes:
     name: Detect affected checks

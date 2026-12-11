@@ -46,7 +46,7 @@ class RequireComputedPodTemplateAnnotations(Rule):
     id = "require-computed-pod-template-annotations"
     code = "SARJ233"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary=(
             "A kubernetes_manifest workload that sets pod-template annotations must list them in computed_fields."
         ),
