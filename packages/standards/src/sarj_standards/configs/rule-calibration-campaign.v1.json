@@ -5392,6 +5392,30 @@
       "family": "python",
       "ruleId": "prefer-model-validate-json",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-future-annotations-py314",
+      "family": "python",
+      "ruleId": "no-future-annotations-py314",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/prefer-react-state-machine",
+      "family": "typescript",
+      "ruleId": "prefer-react-state-machine",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-deprecated-zod-v3-api",
+      "family": "typescript",
+      "ruleId": "no-deprecated-zod-v3-api",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-zod-any-unknown-field",
+      "family": "typescript",
+      "ruleId": "no-zod-any-unknown-field",
+      "state": "pending"
     }
   ]
 }

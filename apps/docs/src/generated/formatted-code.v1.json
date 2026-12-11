@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "aba0c74f37458fc23a2fbdbfb6f765eb97b58140a3265feff7cebdfb8c115a23",
-  "cliSha256": "93e3c9913ab75990f80d3445fdb9bd406837fd254a3a2785c28c35a9e6f9045e",
+  "catalogSha256": "0edecc8ed818a0fd814d35ef3f2d0e40bc263ddf259bf10d47e8d4de79217de3",
+  "cliSha256": "c2002eab37d40530b744bc0d725bab24d5841e7686c5b117bccb829631f9b455",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -4601,6 +4601,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Object rest expresses the result directly"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-deprecated-zod-v3-api": {
+      "examples": [
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "src/user.ts",
+              "source": "import { z } from \"zod\";\nexport const UserSchema = z.object({ id: z.string().uuid() }).strict();\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/user.ts",
+          "id": "deprecated-zod-v3-chain",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Deprecated Zod v3 chained format and strict modifier"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/user.ts",
+              "source": "import { z } from \"zod\";\nexport const UserSchema = z.strictObject({ id: z.uuid() });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/user.ts",
+          "id": "native-zod-v4-schema",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Native Zod v4 top-level format and strictObject factory"
         }
       ],
       "optionsSchemaSource": null
@@ -10484,6 +10519,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-zod-any-unknown-field": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/webhook.ts",
+              "source": "import { z } from \"zod\";\nconst PayloadSchema = z.strictObject({ status: z.enum([\"ok\", \"failed\"]) });\nexport const WebhookEventSchema = z.strictObject({\n  id: z.uuid(),\n  payload: PayloadSchema,\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/webhook.ts",
+          "id": "zod-object-with-typed-field",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Object schema declares a concrete payload schema"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/webhook.ts",
+              "source": "import { z } from \"zod\";\nexport const WebhookEventSchema = z.strictObject({\n  id: z.uuid(),\n  payload: z.unknown(),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/webhook.ts",
+          "id": "zod-object-with-unknown-field",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Object schema leaves a payload field unvalidated with z.unknown()"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-zod-native-enum": {
       "examples": [
         {
@@ -12651,6 +12721,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Nullish filtering narrows the result"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:prefer-react-state-machine": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/voice-panel.tsx",
+              "source": "import { useState } from \"react\";\nexport function VoicePanel() {\n  const [isConnecting, setIsConnecting] = useState(false);\n  const [isConnected, setIsConnected] = useState(false);\n  const [details, setDetails] = useState<string | null>(null);\n  const connect = async () => {\n    setIsConnecting(true);\n    setDetails(\"token\");\n    setIsConnected(true);\n    setIsConnecting(false);\n  };\n  const disconnect = () => {\n    setIsConnected(false);\n    setDetails(null);\n  };\n  return (\n    <button onClick={isConnected ? disconnect : connect}>\n      {isConnecting ? \"...\" : (details ?? \"idle\")}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/voice-panel.tsx",
+          "id": "coupled-connection-hooks",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Separate boolean and nullable hooks encode an implicit connection state machine"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/voice-panel.tsx",
+              "source": "import { useState } from \"react\";\ntype ConnectionState =\n  { kind: \"idle\" } | { kind: \"connecting\" } | { kind: \"connected\"; details: string };\nexport function VoicePanel() {\n  const [state, setState] = useState<ConnectionState>({ kind: \"idle\" });\n  const connect = () => {\n    setState({ kind: \"connecting\" });\n    setState({ kind: \"connected\", details: \"token\" });\n  };\n  const disconnect = () => {\n    setState({ kind: \"idle\" });\n  };\n  return (\n    <button onClick={state.kind === \"connected\" ? disconnect : connect}>\n      {state.kind === \"connected\" ? state.details : state.kind}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/voice-panel.tsx",
+          "id": "discriminated-connection-state",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "One discriminated union makes impossible connection states unrepresentable"
         }
       ],
       "optionsSchemaSource": null
@@ -20213,6 +20318,49 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Before-validator normalizes the input value"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-future-annotations-py314": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/greet.py",
+              "source": "from __future__ import annotations\n\n\ndef greet(name: str) -> str:\n    return f\"Hello, {name}\"\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"app\"\nversion = \"0.1.0\"\nrequires-python = \">=3.14\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/greet.py",
+          "id": "future-annotations-in-py314-project",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A Python 3.14+ module keeps obsolete future annotations"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/greet.py",
+              "source": "def greet(name: str) -> str:\n    return f\"Hello, {name}\"\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"app\"\nversion = \"0.1.0\"\nrequires-python = \">=3.14\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/greet.py",
+          "id": "native-pep649-in-py314-project",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A Python 3.14+ module relies on PEP 649 directly"
         }
       ],
       "optionsSchemaSource": null
