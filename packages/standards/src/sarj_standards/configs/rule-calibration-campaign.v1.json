@@ -5159,13 +5159,17 @@
       "task": "rule-audit/python/no-bool-coupled-nullable-slot",
       "family": "python",
       "ruleId": "no-bool-coupled-nullable-slot",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Scanned two consumer repositories and code-standards; inspected all 5 hits (4 in first consumer, 1 in second consumer, 0 in code-standards). Every finding was a confirmed boolean-coupled nullable lifecycle slot (5/5 TP, 0 FP).",
+      "outcome": "Promoted SARJ696 to ERROR after full inspection of all consumer hits (5/5 TP, 0 FP)."
     },
     {
       "task": "rule-audit/python/no-boolean-state-soup",
       "family": "python",
       "ruleId": "no-boolean-state-soup",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Scanned two consumer repositories and code-standards; inspected all 3 hits (3 in first consumer, 0 in second consumer, 0 in code-standards). Every finding was a confirmed multi-boolean lifecycle soup (3/3 TP, 0 FP).",
+      "outcome": "Promoted SARJ697 to ERROR after full inspection of all consumer hits (3/3 TP, 0 FP)."
     },
     {
       "task": "rule-audit/python/no-duplicate-enum-subset",
@@ -5190,7 +5194,9 @@
       "task": "rule-audit/python/no-imperative-enum-subset-rejection",
       "family": "python",
       "ruleId": "no-imperative-enum-subset-rejection",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Scanned two consumer repositories and code-standards; inspected all 5 hits (5 in first consumer, 0 in second consumer, 0 in code-standards). Every finding rejected specific enum members at a boundary instead of narrowing the input contract (5/5 TP, 0 FP).",
+      "outcome": "Promoted SARJ698 to ERROR after full inspection of all consumer hits (5/5 TP, 0 FP)."
     },
     {
       "task": "rule-audit/python/no-state-dependent-nullable",
@@ -5287,7 +5293,9 @@
       "task": "rule-audit/python/prefer-explicit-state-union",
       "family": "python",
       "ruleId": "prefer-explicit-state-union",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Scanned two consumer repositories and code-standards; inspected all 3 hits (3 in first consumer, 0 in second consumer, 0 in code-standards). Every finding managed mutually exclusive nullable lifecycle slots (3/3 TP, 0 FP).",
+      "outcome": "Promoted SARJ695 to ERROR after full inspection of all consumer hits (3/3 TP, 0 FP)."
     },
     {
       "task": "rule-audit/python/prefer-package-for-module-family",
