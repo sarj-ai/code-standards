@@ -5930,7 +5930,8 @@
       "task": "rule-audit/python/no-erased-numeric-bound",
       "family": "python",
       "ruleId": "no-erased-numeric-bound",
-      "state": "pending"
+      "state": "complete",
+      "result": "Promoted SARJ604 (no-erased-numeric-bound) to ERROR after corpus calibration (27/27 true positives, 0 false positives across internal Python codebases)."
     },
     {
       "task": "rule-audit/python/no-mirror-model",

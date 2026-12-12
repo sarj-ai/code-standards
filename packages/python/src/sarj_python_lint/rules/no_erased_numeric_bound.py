@@ -118,7 +118,7 @@ class NoErasedNumericBound(ProjectRule):
     id = "no-erased-numeric-bound"
     code = "SARJ604"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Keep a numeric field's bounds when its value is copied from a bounded field of another model.",
         rationale=(
             "When a parsed model declares `NonNegativeInt`, `Field(ge=0, le=1)` or a bounded alias and its value is "
@@ -213,7 +213,7 @@ class _Checker:
             f"`{target.declaration.name}.{name}` is a bare number but receives the bounded "
             f"`{source.declaration.name}.{value.attr}`; declare it with the same bounded type "
             "(ideally one shared alias) so the domain survives the copy.",
-            severity=Severity.WARNING,
+            severity=Severity.ERROR,
         )
 
 
