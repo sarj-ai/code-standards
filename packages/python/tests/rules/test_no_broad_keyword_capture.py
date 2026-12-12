@@ -646,6 +646,72 @@ _CASES = (
         "import typing as t\nfrom typing import final as marker\ndef require_room(function):\n def wrapper(*, room: str):\n  return function(room=room)\n return wrapper\nt.final = require_room\n@marker\ndef start(**kwargs: object):\n return kwargs\n",
         ExpectedOutcome.MATCH,
     ),
+    EvaluationCase(
+        "replacement-callable",
+        Language.PYTHON,
+        "def test(monkeypatch):\n def fake_run(**kwargs: object):\n  return kwargs\n monkeypatch.setattr(server, 'run', fake_run)\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "assigned-bound-method",
+        Language.PYTHON,
+        "class Fake:\n def handle(self, **kwargs: object):\n  return kwargs\n def wire(self, bus):\n  bus.handler = self.handle\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "imported-base-method",
+        Language.PYTHON,
+        "from framework import llm\nclass Stub(llm.LLM):\n def chat(self, **_: object):\n  return None\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "builtin-setattr-replacement",
+        Language.PYTHON,
+        "def fake(**kwargs: object):\n return kwargs\nsetattr(server, 'run', fake)\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "patch-object-replacement",
+        Language.PYTHON,
+        "from unittest import mock\ndef fake(**kwargs: object):\n return kwargs\nwith mock.patch.object(server, 'run', fake):\n pass\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "method-type-replacement",
+        Language.PYTHON,
+        "import types\ndef fake(self, **kwargs: object):\n return kwargs\nserver.run = types.MethodType(fake, server)\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "side-effect-replacement",
+        Language.PYTHON,
+        "def fake(**kwargs: object):\n return kwargs\nmock = Mock(side_effect=fake)\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "class-test-module-fake",
+        Language.PYTHON,
+        "def fake(**kwargs: object):\n return kwargs\nclass TestRun:\n def test(self, monkeypatch):\n  monkeypatch.setattr(server, 'run', fake)\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "non-replacement-values",
+        Language.PYTHON,
+        "import functools\ndef run(**kwargs: object):\n return kwargs\nlist(map(run, items))\nexecutor.submit(run)\nfunctools.partial(run)\nfunctools.update_wrapper(wrapper, run)\nlogger.info('x', run)\nprint(run)\nmake = run\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "shadowed-replacement-name",
+        Language.PYTHON,
+        "def run(**kwargs: object):\n return kwargs\ndef test(monkeypatch, run):\n monkeypatch.setattr(server, 'run', run)\nclass Fake:\n run = other\n server.run = run\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "nested-self-replacement",
+        Language.PYTHON,
+        "class Fake:\n def handle(self, **kwargs: object):\n  return kwargs\n class Inner:\n  def wire(self, bus):\n   bus.handler = self.handle\n",
+        ExpectedOutcome.MATCH,
+    ),
     EvaluationCase("malformed", Language.PYTHON, "def f(**:\n"),
 )
 
@@ -667,6 +733,13 @@ def test_labeled_contract_cases(case: EvaluationCase) -> None:
             "known-override-contract",
             "known-extensions-override",
             "runtime-keyword-hook",
+            "replacement-callable",
+            "assigned-bound-method",
+            "builtin-setattr-replacement",
+            "patch-object-replacement",
+            "method-type-replacement",
+            "side-effect-replacement",
+            "class-test-module-fake",
         }
         else Severity.ERROR
     )
