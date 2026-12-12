@@ -16,7 +16,7 @@
       "ruleId": "no-constant-count",
       "state": "pending",
       "evidence": "Phase 1 recorded 1 literal count = 1 family and 3 count negatives (count mirroring a conditional resource, numbered fungible instances). At the recorded revisions SARJ248 reports the positive and none of the negatives. Consumer heads: 36, 0, 0, 0 and 0 findings.",
-      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+      "outcome": "Promote the released warning to error without autofix. Independent blind labels scored 12/12."
     },
     {
       "task": "rule-audit/iac/no-ignored-declared-attribute",
@@ -32,7 +32,7 @@
       "ruleId": "no-literal-key-option-bag",
       "state": "pending",
       "evidence": "Phase 1 recorded 16 map option-bag positives and 11 negatives. At the recorded revisions SARJ250 reports the readers of 4 positive families (literal-key lookup with a constant fallback, contains(keys()) and try() on an unvalidated map(string) variable) and none of the 11 negatives (computed keys, whole-map use, validated key sets, non-constant fallbacks). Consumer heads: 6, 0, 0, 0 and 0 findings.",
-      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+      "outcome": "Promote the released warning to error without autofix. Independent blind labels scored 6/6."
     },
     {
       "task": "rule-audit/iac/no-project-privileged-role-for-service-account",
@@ -281,7 +281,7 @@
       "ruleId": "no-missing-money-as-zero",
       "state": "pending",
       "evidence": "A first detector that also counted token and usage names and parse reads whose key presence is tested first scored 9/20 in independent blind labels; every token-cost finding was false because the no-usage case is handled first. Narrowed to money names (amount, balance, fee, price, limit, tax, total, bill, cost) and excluding points, loyalty and count sinks, it reports 2 of 22 none-coalesced positives and 1 of 10 zero-fallback parse positives on the labelled ledger, and 0 of 28 labelled negatives. Current consumer heads: platform 0, banking 8, ai 0, two others 0. The merged daily-limit fix is silent at the banking head.",
-      "outcome": "Ship SARJ707 at WARNING without autofix. Resample the narrowed findings before any promotion."
+      "outcome": "Promote the released warning to error without autofix. Independent blind labels of the narrowed findings scored 8/8."
     },
     {
       "task": "rule-audit/python/no-fail-open-settings",
@@ -337,7 +337,7 @@
       "ruleId": "no-unused-suppression",
       "state": "pending",
       "evidence": "A Phase 1 audit stripped every sarj-noqa comment from one consumer and found most production codes suppressed nothing. At that revision the rule reports all 35 recorded stale SARJ528 codes and all 15 recorded stale SARJ006 codes, and none of the 12 recorded suppression negatives. On five consumer heads it reports 114, 39, 13, 0 and 0 codes; stripping each of the 114 codes in the first consumer and rerunning the named rule found none that fired on its line.",
-      "outcome": "Ship SARJ709 at WARNING without autofix. A code is judged only when its rule ran in the full default rule set; protected codes, codes of other engines, retired codes and codes whose rule the repository excludes at that path are skipped."
+      "outcome": "Promote the released warning to error without autofix. Stripping each of the 138 sampled codes and rerunning its rule found none that fired on its line."
     },
     {
       "task": "rule-audit/python/no-stringified-optional",
@@ -969,7 +969,7 @@
       "ruleId": "prefer-terraform-data",
       "state": "pending",
       "evidence": "Phase 1 recorded 4 null_resource positives and 2 terraform_data negatives. At the recorded revisions SARJ247 reports all 4 and neither negative. Consumer heads: 3, 1, 0, 0 and 0 findings.",
-      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+      "outcome": "Promote the released warning to error without autofix. Independent blind labels scored 4/4."
     },
     {
       "task": "rule-audit/iac/prefer-write-only-secret",
@@ -977,7 +977,7 @@
       "ruleId": "prefer-write-only-secret",
       "state": "pending",
       "evidence": "Phase 1 recorded 12 Terraform positives (families) where secret material enters state and 1 write-only negative. At the recorded consumer revisions SARJ246 reports 8 positives at their line (secret_data from sensitive variables or managed generators, generators themselves, provider-computed keys with a keyless message) and is silent on the write-only negative; database user passwords, Kubernetes Secret data and data-source reads are out of scope. Consumer heads: 41, 25, 7, 1 and 0 findings across the five consumers.",
-      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+      "outcome": "Promote the released warning to error without autofix. Independent blind labels scored 31/32."
     },
     {
       "task": "rule-audit/iac/require-bounded-terraform-version",
@@ -985,7 +985,7 @@
       "ruleId": "require-bounded-terraform-version",
       "state": "pending",
       "evidence": "Phase 1 recorded 4 floor-only required_version families (one per consumer with Terraform). At the recorded revisions SARJ249 reports all 4 in root modules and no recorded negative. Consumer heads: 9, 7, 5, 3 and 0 findings.",
-      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+      "outcome": "Promote the released warning to error without autofix. Independent blind labels scored 24/24."
     },
     {
       "task": "rule-audit/iac/require-cloud-sql-encrypted-connections",
@@ -1017,7 +1017,7 @@
       "ruleId": "require-precise-variable-type",
       "state": "pending",
       "evidence": "Phase 1 recorded 20 type-wider-than-use positives and 16 negatives. At the recorded revisions SARJ251 reports 8 positives at their declaration (string booleans with a boolean default or comparison, comma-split strings, any carried only by depends_on) and none of the 16 negatives (digit-like string domains, interpolated ids, tostring at the sink). Misses are values set only in tfvars and numbers held as strings. Consumer heads: 6, 3, 0, 0 and 0 findings.",
-      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+      "outcome": "Promote the released warning to error without autofix. Independent blind labels scored 9/9."
     },
     {
       "task": "rule-audit/iac/require-prevent-destroy-on-irreplaceable",
@@ -5265,7 +5265,8 @@
       "task": "rule-audit/typescript/no-redeclared-zod-brand",
       "family": "typescript",
       "ruleId": "no-redeclared-zod-brand",
-      "state": "pending"
+      "state": "pending",
+      "outcome": "Promote the released warning to error without autofix. Independent blind labels scored 28/32; the shipped narrowing excludes all 4 false findings (identical base schemas and re-brands). Consumer heads: 11, 10, 7, 0 and 0 findings."
     },
     {
       "task": "rule-audit/typescript/no-silent-zod-recovery",

@@ -297,7 +297,7 @@ const RULES = {
   "@sarj/no-blocked-input-paste": "error",
   "@sarj/no-placeholder-analytics-id": "warn",
   "@sarj/no-raw-sql-in-tests": "warn",
-  "@sarj/no-redeclared-zod-brand": "warn",
+  "@sarj/no-redeclared-zod-brand": "error",
   "@sarj/no-redundant-cn-wrapper": "error",
   "@sarj/no-silent-zod-recovery": "warn",
   "@sarj/no-stuck-busy-flag": "warn",

@@ -36,7 +36,7 @@ class RequirePreciseVariableType(Rule):
     id = "require-precise-variable-type"
     code = "SARJ251"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Declare a variable with the type its readers use, not string or any.",
         rationale=(
             'A string that holds "true"/"false", a string split on commas and an any that only orders a module all '
@@ -98,7 +98,7 @@ class RequirePreciseVariableType(Rule):
             message = _message(name, block, uses)
             if message is not None:
                 findings.append(
-                    Diagnostic(path, block.line, block.col, self.code, message, severity=DefaultLevel.WARNING)
+                    Diagnostic(path, block.line, block.col, self.code, message, severity=DefaultLevel.ERROR)
                 )
         return findings
 
