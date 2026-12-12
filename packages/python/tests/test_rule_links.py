@@ -21,7 +21,7 @@ class _Fake(Rule):
 
     def check_context(
         self,
-        context: PythonFileContext,  # ruff: ignore[unused-method-argument] — implements the rule callback signature.
+        context: PythonFileContext,  # ruff: ignore[unused-method-parameter] — implements the rule callback signature.
     ) -> list[Diagnostic]:
         return []
 

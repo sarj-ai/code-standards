@@ -304,7 +304,7 @@ def test_allows_direction_matched_composite_cursor() -> None:
     ],
 )
 def test_numeric_expression_and_clause_order_preserve_dynamic_offset(pagination: str) -> None:
-    source = f"SELECT id FROM account ORDER BY id {pagination};"  # ruff: ignore[hardcoded-sql-expression] -- static pagination grammar fixtures
+    source = f"SELECT id FROM account ORDER BY id {pagination};"  # ruff: ignore[suspicious-sql-string-construction] -- static pagination grammar fixtures
     assert len(_check(source)) == 1
 
 
@@ -318,7 +318,7 @@ def test_numeric_expression_and_clause_order_preserve_dynamic_offset(pagination:
     ],
 )
 def test_numeric_offset_analysis_preserves_fixed_and_opaque_expressions(pagination: str) -> None:
-    source = f"SELECT id FROM account ORDER BY id {pagination};"  # ruff: ignore[hardcoded-sql-expression] -- fixed and opaque pagination grammar fixtures
+    source = f"SELECT id FROM account ORDER BY id {pagination};"  # ruff: ignore[suspicious-sql-string-construction] -- fixed and opaque pagination grammar fixtures
     assert _check(source) == []
 
 

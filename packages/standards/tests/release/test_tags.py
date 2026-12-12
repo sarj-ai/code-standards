@@ -99,8 +99,8 @@ def test_missing_remote_release_tags_derives_names_from_manifests(tmp_path: Path
     def runner(
         argv: tuple[str, ...],
         *,
-        cwd: Path,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
+        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
+        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
     ) -> ProcessResult:
         if argv[-1] == "refs/tags/python-v1.2.3":
             return ProcessResult(0)
@@ -122,8 +122,8 @@ def test_verify_remote_release_tags_accepts_exact_and_unchanged_existing_tags(tm
     def runner(
         argv: tuple[str, ...],
         *,
-        cwd: Path,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
+        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
+        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
     ) -> ProcessResult:
         if argv[:3] == ("git", "rev-parse", "--verify"):
             revision = argv[-1]
@@ -137,9 +137,7 @@ def test_verify_remote_release_tags_accepts_exact_and_unchanged_existing_tags(tm
                 0,
                 stdout=f"{actual}\t{tag}\n{actual}\t{tag}^{{}}\n",
             )
-        if argv[:2] == ("git", "ls-remote"):
-            return ProcessResult(0)
-        if argv[:3] == ("git", "merge-base", "--is-ancestor"):
+        if argv[:2] == ("git", "ls-remote") or argv[:3] == ("git", "merge-base", "--is-ancestor"):
             return ProcessResult(0)
         if argv[:3] == ("git", "diff", "--quiet"):
             return ProcessResult(0)
@@ -156,8 +154,8 @@ def test_verify_remote_release_tags_rejects_wrong_existing_tag_tree(tmp_path: Pa
     def runner(
         argv: tuple[str, ...],
         *,
-        cwd: Path,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
+        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
+        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
     ) -> ProcessResult:
         if argv[:3] == ("git", "rev-parse", "--verify"):
             revision = argv[-1]
@@ -166,9 +164,7 @@ def test_verify_remote_release_tags_rejects_wrong_existing_tag_tree(tmp_path: Pa
         if argv[:2] == ("git", "ls-remote") and len(argv) == 7:
             tag = argv[-2].removesuffix("^{}")
             return ProcessResult(0, stdout=f"{wrong}\t{tag}^{{}}\n")
-        if argv[:2] == ("git", "ls-remote"):
-            return ProcessResult(0)
-        if argv[:3] == ("git", "merge-base", "--is-ancestor"):
+        if argv[:2] == ("git", "ls-remote") or argv[:3] == ("git", "merge-base", "--is-ancestor"):
             return ProcessResult(0)
         if argv[:3] == ("git", "diff", "--quiet"):
             raise ProcessFailureError(argv, 1)
@@ -186,8 +182,8 @@ def test_verify_remote_release_tags_rejects_tag_that_does_not_peel_to_a_commit(t
     def runner(
         argv: tuple[str, ...],
         *,
-        cwd: Path,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
+        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
+        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
     ) -> ProcessResult:
         if argv[:3] == ("git", "rev-parse", "--verify"):
             if argv[-1] == f"{tree}^{{commit}}":
@@ -211,8 +207,8 @@ def test_create_release_tags_is_idempotent_and_pushes_exact_ref(tmp_path: Path) 
     def runner(
         argv: tuple[str, ...],
         *,
-        cwd: Path,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
+        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
+        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
     ) -> ProcessResult:
         calls.append(argv)
         if argv[:2] == ("git", "ls-remote"):
@@ -317,8 +313,8 @@ def test_create_release_tags_rejects_an_unpublished_manifest_version(tmp_path: P
     def runner(
         argv: tuple[str, ...],
         *,
-        cwd: Path,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
+        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
+        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
     ) -> ProcessResult:
         calls.append(argv)
         if argv[:3] == ("git", "rev-parse", "--verify"):
@@ -347,8 +343,8 @@ def test_create_standards_tag_requires_both_registry_projects(tmp_path: Path) ->
     def runner(
         argv: tuple[str, ...],
         *,
-        cwd: Path,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
+        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
+        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
     ) -> ProcessResult:
         if argv[:3] == ("git", "rev-parse", "--verify"):
             return ProcessResult(0)
@@ -373,8 +369,8 @@ def test_create_release_tags_retries_registry_propagation(tmp_path: Path) -> Non
     def runner(
         argv: tuple[str, ...],
         *,
-        cwd: Path,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
+        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
+        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
     ) -> ProcessResult:
         calls.append(argv)
         if argv[:3] == ("git", "rev-parse", "--verify") and argv[-1] == "publish-sha^{commit}":
@@ -406,8 +402,8 @@ def test_create_release_tags_rejects_an_existing_tag_on_another_commit(tmp_path:
     def runner(
         argv: tuple[str, ...],
         *,
-        cwd: Path,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
+        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
+        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
     ) -> ProcessResult:
         if argv[:3] == ("git", "rev-parse", "--verify"):
             resolved = "different-commit" if argv[-1] == "different-commit^{commit}" else "published-commit"
@@ -441,8 +437,8 @@ def test_create_release_tags_accepts_unchanged_target_tagged_on_older_commit(tmp
     def runner(
         argv: tuple[str, ...],
         *,
-        cwd: Path,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
+        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
+        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
     ) -> ProcessResult:
         if argv[:3] == ("git", "rev-parse", "--verify"):
             resolved = "older-commit" if argv[-1] == "older-commit^{commit}" else "published-commit"
@@ -488,8 +484,8 @@ def test_create_release_tags_rejects_non_ancestor_with_unchanged_target_tree(tmp
     def runner(
         argv: tuple[str, ...],
         *,
-        cwd: Path,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
+        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
+        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
     ) -> ProcessResult:
         if argv[:3] == ("git", "rev-parse", "--verify"):
             resolved = "future-commit" if argv[-1] == "future-commit^{commit}" else "published-commit"
@@ -521,8 +517,8 @@ def test_create_release_tags_rejects_a_local_tag_on_another_commit(tmp_path: Pat
     def runner(
         argv: tuple[str, ...],
         *,
-        cwd: Path,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
+        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
+        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
     ) -> ProcessResult:
         if argv[-1] == "publish-sha^{commit}":
             return ProcessResult(0, "published-commit\n")
@@ -548,8 +544,8 @@ def test_remote_tag_network_failure_is_not_misreported_as_missing(tmp_path: Path
     def runner(
         argv: tuple[str, ...],
         *,
-        cwd: Path,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
+        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
+        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
     ) -> ProcessResult:
         raise ProcessFailureError(argv, 128)
 

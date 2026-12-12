@@ -342,7 +342,7 @@ def test_dummy_rule_from_scaffold_through_owning_analyzer(
     module = ModuleType(name)
     monkeypatch.setitem(sys.modules, name, module)
     namespace: dict[str, object] = {"__name__": name}
-    exec(  # ruff: ignore[exec-builtin] -- execute the generated scaffold under test.
+    exec(  # ruff: ignore[exec] -- execute the generated scaffold under test.
         compile(  # sarj-noqa: SARJ557 -- Compile reviewed fixtures to validate compiler behavior and transformation equivalence.
             source, str(path), "exec"
         ),
@@ -350,7 +350,7 @@ def test_dummy_rule_from_scaffold_through_owning_analyzer(
     )
     module.__dict__.update(namespace)
     registry_namespace: dict[str, object] = {}
-    exec(  # ruff: ignore[exec-builtin] -- exercise the actual generated registry.
+    exec(  # ruff: ignore[exec] -- exercise the actual generated registry.
         compile(  # sarj-noqa: SARJ557 -- Compile reviewed fixtures to validate compiler behavior and transformation equivalence.
             plan.edits[0].path.read_text(), str(plan.edits[0].path), "exec"
         ),

@@ -29,7 +29,7 @@ def test_documented_examples() -> None:
     ],
 )
 def test_bare_null_comparisons(operator: str, operands: str) -> None:
-    source = "SELECT id FROM event WHERE " + operands.format(operator=operator) + ";"  # ruff: ignore[hardcoded-sql-expression] -- fixed parser fixture, never executed.
+    source = "SELECT id FROM event WHERE " + operands.format(operator=operator) + ";"  # ruff: ignore[suspicious-sql-string-construction] -- fixed parser fixture, never executed.
     findings = NoNullComparison().check(P, source)
     assert len(findings) == 1
 
@@ -48,7 +48,7 @@ def test_bare_null_comparisons(operator: str, operands: str) -> None:
     ],
 )
 def test_literal_null_exclusion_lists(predicate: str) -> None:
-    source = f"SELECT id FROM event WHERE {predicate};"  # ruff: ignore[hardcoded-sql-expression] -- fixed parser fixture, never executed.
+    source = f"SELECT id FROM event WHERE {predicate};"  # ruff: ignore[suspicious-sql-string-construction] -- fixed parser fixture, never executed.
     assert len(NoNullComparison().check(P, source)) == 1
 
 
@@ -87,7 +87,7 @@ def test_literal_null_exclusion_lists(predicate: str) -> None:
     ],
 )
 def test_near_misses(predicate: str) -> None:
-    source = f"SELECT id FROM event WHERE {predicate};"  # ruff: ignore[hardcoded-sql-expression] -- fixed parser fixture, never executed.
+    source = f"SELECT id FROM event WHERE {predicate};"  # ruff: ignore[suspicious-sql-string-construction] -- fixed parser fixture, never executed.
     assert NoNullComparison().check(P, source) == []
 
 

@@ -56,7 +56,7 @@ def changed_release_targets(
 def pending_release_targets(
     root: Path,
     *,
-    before: str,  # ruff: ignore[unused-function-argument] -- retained CLI compatibility; pending state uses current manifests.
+    before: str,  # ruff: ignore[unused-function-parameter] -- retained CLI compatibility; pending state uses current manifests.
     after: str,
     runner: ProcessRunner = run_process,
     checker: PublicationChecker = publication_exists,

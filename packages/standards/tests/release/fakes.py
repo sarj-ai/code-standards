@@ -72,7 +72,7 @@ class FakeTypescriptReleaseRunner:
         argv: tuple[str, ...],
         *,
         cwd: Path,
-        capture_output: bool = False,  # ruff: ignore[unused-method-argument] -- ProcessRunner fixes this keyword.
+        capture_output: bool = False,  # ruff: ignore[unused-method-parameter] -- ProcessRunner fixes this keyword.
     ) -> ProcessResult:
         assert cwd == self.package_root
         self.calls.append(argv)

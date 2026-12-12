@@ -33,7 +33,7 @@ def test_documented_examples() -> None:
 @pytest.mark.parametrize("join", ["JOIN", "LEFT JOIN", "RIGHT JOIN", "FULL JOIN", "CROSS JOIN", "NATURAL JOIN"])
 def test_cross_relation_joins(join: str) -> None:
     condition = "" if join in {"CROSS JOIN", "NATURAL JOIN"} else " ON b.id=a.owner_id"
-    query = f"SELECT a.id,b.name FROM item a {join} person b{condition} WHERE a.id=%s"  # ruff: ignore[hardcoded-sql-expression] -- parser input, never executed.
+    query = f"SELECT a.id,b.name FROM item a {join} person b{condition} WHERE a.id=%s"  # ruff: ignore[suspicious-sql-string-construction] -- parser input, never executed.
     [finding] = _check(query)
     assert finding.code == "SARJ545"
     assert finding.severity is Severity.WARNING
@@ -166,7 +166,7 @@ def test_folding_preserves_quoted_and_schema_distinct_physical_relations(query: 
     ],
 )
 def test_overlength_or_invalid_identifier_identity_abstains(left: str, right: str, expected: int) -> None:
-    query = f'SELECT a.id FROM "{left}" a JOIN "{right}" b ON TRUE'  # ruff: ignore[hardcoded-sql-expression] -- parser input, never executed.
+    query = f'SELECT a.id FROM "{left}" a JOIN "{right}" b ON TRUE'  # ruff: ignore[suspicious-sql-string-construction] -- parser input, never executed.
     assert len(_check(query)) == expected
 
 

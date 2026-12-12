@@ -99,7 +99,7 @@ class EmbeddedSQLPass:
             return
         try:
             self._outcome.append(self._analyze(self._root, self._files, self._adopted))
-        except Exception as error:  # ruff: ignore[blind-except] -- re-raised by merge, after both groups.
+        except Exception as error:  # ruff: ignore[catch-exception-or-base-exception] -- re-raised by merge, after both groups.
             self._outcome.append(error)
 
     def merge(self, report: AnalysisReport, *, policy: Policy) -> AnalysisReport:
