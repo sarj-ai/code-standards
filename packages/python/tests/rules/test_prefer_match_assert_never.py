@@ -977,3 +977,158 @@ def label(change: Change | Moved):
 """
 
     assert _check(source) == []
+
+
+def test_flags_dataclass_class_union_and_attribute_extracted_local() -> None:
+    source = """
+from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class BudgetTimeout:
+    seconds: int
+
+@dataclass(frozen=True)
+class ExecutionTimeout:
+    seconds: int
+
+@dataclass(frozen=True)
+class QueueTimeout:
+    seconds: int
+
+type Timeout = BudgetTimeout | ExecutionTimeout | QueueTimeout
+
+@dataclass(frozen=True)
+class Job:
+    timeout: Timeout
+
+def describe(job: Job | None) -> str:
+    timeout = job.timeout if job is not None else None
+    match timeout:
+        case BudgetTimeout():
+            return "budget"
+        case ExecutionTimeout():
+            return "execution"
+        case _:
+            return "other"
+"""
+    [finding] = _check(source)
+
+    assert finding.severity.value == "error"
+    assert "`QueueTimeout`" in finding.message
+
+
+def test_flags_union_attribute_chain_extracted_into_local() -> None:
+    source = f"""{_UNION_PREAMBLE}
+class WrapA(BaseModel):
+    change: Created | Deleted
+
+class WrapB(BaseModel):
+    change: Renamed
+
+type Wrapper = WrapA | WrapB
+
+class Holder(BaseModel):
+    wrapper: Wrapper
+
+    def describe(self) -> str:
+        detail = self.wrapper.change
+        match detail:
+            case Created():
+                return "created"
+            case Deleted():
+                return "deleted"
+            case _:
+                return "other"
+"""
+    [finding] = _check(source)
+
+    assert finding.severity.value == "error"
+    assert "`Renamed`" in finding.message
+
+
+def test_flags_imported_enum_silent_catch_all(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "dispatch"\nversion = "1.0.0"\n', encoding="utf-8")
+    (tmp_path / "states.py").write_text(_ENUM_PREAMBLE, encoding="utf-8")
+    path = tmp_path / "dispatch.py"
+    path.write_text(
+        """from states import Status
+
+def handle(status: Status) -> None:
+    match status:
+        case Status.OPEN:
+            open_it()
+        case Status.CLOSED:
+            close_it()
+        case Status.FAILED:
+            fail_it()
+        case _:
+            pass
+""",
+        encoding="utf-8",
+    )
+
+    [finding] = analyze([PreferMatchAssertNever.id], [path], jobs=1)
+
+    assert finding.severity.value == "error"
+    assert "typed `Status` match" in finding.message
+
+
+def test_allows_imported_enum_silent_catch_all_when_subject_is_union(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "dispatch"\nversion = "1.0.0"\n', encoding="utf-8")
+    (tmp_path / "states.py").write_text(_ENUM_PREAMBLE, encoding="utf-8")
+    path = tmp_path / "dispatch.py"
+    path.write_text(
+        """from states import Status
+
+class Saved: ...
+
+def handle(status: Status | Saved) -> None:
+    match status:
+        case Status.OPEN:
+            open_it()
+        case Status.CLOSED:
+            close_it()
+        case Status.FAILED:
+            fail_it()
+        case _:
+            pass
+""",
+        encoding="utf-8",
+    )
+
+    assert analyze([PreferMatchAssertNever.id], [path], jobs=1) == []
+
+
+def test_warns_on_single_arm_if_else_over_three_member_typed_enum() -> None:
+    source = f"""{_ENUM_PREAMBLE}
+def label(status: Status) -> str:
+    if status is Status.OPEN:
+        return "open"
+    else:
+        return "other"
+"""
+    [finding] = _check(source)
+
+    assert finding.severity.value == "warning"
+    assert "`Status.CLOSED`, `Status.FAILED`" in finding.message
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "def is_open(status: Status) -> bool:\n    if status is Status.OPEN:\n        return True\n    else:\n        return False\n",
+        "def maybe_open(status: Status) -> None:\n    if status is Status.OPEN:\n        open_it()\n",
+        "def optional_label(status: Status | None) -> str:\n    if status is Status.OPEN:\n        return 'open'\n    else:\n        return 'other'\n",
+        "def binary_label(status: Binary) -> str:\n    if status is Binary.A:\n        return 'a'\n    else:\n        return 'b'\n",
+    ],
+    ids=["bool-predicate", "no-else", "optional-subject", "two-member-enum"],
+)
+def test_allows_exempt_single_arm_enum_if(body: str) -> None:
+    source = f"""{_ENUM_PREAMBLE}
+class Binary(StrEnum):
+    A = "a"
+    B = "b"
+
+{body}
+"""
+    assert _check(source) == []

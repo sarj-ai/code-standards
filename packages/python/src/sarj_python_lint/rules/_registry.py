@@ -342,6 +342,9 @@ from sarj_python_lint.rules.no_state_dependent_nullable import NoStateDependentN
 from sarj_python_lint.rules.no_swallowed_exception import NoSwallowedException
 from sarj_python_lint.rules.no_sys_path_mutation import NoSysPathMutation
 from sarj_python_lint.rules.no_type_checking_only_model_annotation import NoTypeCheckingOnlyModelAnnotation
+from sarj_python_lint.rules.no_unguarded_min_max import NoUnguardedMinMax
+from sarj_python_lint.rules.no_unguarded_next import NoUnguardedNext
+from sarj_python_lint.rules.no_unguarded_split_index import NoUnguardedSplitIndex
 from sarj_python_lint.rules.no_unimplemented_test_double import NoUnimplementedTestDouble
 from sarj_python_lint.rules.no_unknown_pydantic_validator_field import NoUnknownPydanticValidatorField
 from sarj_python_lint.rules.no_unobserved_task_exception import NoUnobservedTaskException
@@ -405,6 +408,7 @@ from sarj_python_lint.rules.preserve_json_merge_patch_nulls import PreserveJsonM
 from sarj_python_lint.rules.pytest_fixture_returns_closed_resource import PytestFixtureReturnsClosedResource
 from sarj_python_lint.rules.pytest_test_size_budget import PytestTestSizeBudget
 from sarj_python_lint.rules.redundant_test_constructor_forwarder import RedundantTestConstructorForwarder
+from sarj_python_lint.rules.require_bounded_while_loop import RequireBoundedWhileLoop
 from sarj_python_lint.rules.require_entry_point_lifecycle import RequireEntryPointLifecycle
 from sarj_python_lint.rules.require_exp_on_jwt_decode import RequireExpOnJwtDecode
 from sarj_python_lint.rules.require_explicit_frozen_settings_model import RequireExplicitFrozenSettingsModel
@@ -428,6 +432,10 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoUnguardedMinMax.id: NoUnguardedMinMax,
+        NoUnguardedSplitIndex.id: NoUnguardedSplitIndex,
+        NoUnguardedNext.id: NoUnguardedNext,
+        RequireBoundedWhileLoop.id: RequireBoundedWhileLoop,
         NoMutableModuleState.id: NoMutableModuleState,
         NoImpureValueModelOrProperty.id: NoImpureValueModelOrProperty,
         NoLogicalOrFallback.id: NoLogicalOrFallback,

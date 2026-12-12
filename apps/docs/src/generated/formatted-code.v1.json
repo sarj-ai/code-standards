@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "92f30999eccb98096e89897884668da7e7048612cef42277318487a2e8d817df",
-  "cliSha256": "6fb70e073a9dc6e987e83a2361a53c419c5ed4165e7bd677b0a297848c615b5a",
+  "catalogSha256": "1199955a1b0b5ba6e851fb7b9d92172bf92ac9bfb8a5e139d553435343df00a6",
+  "cliSha256": "08db53384b897e7396626aa7896ca3803b33317a83161fe27bede9e8ac7016b8",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -26805,6 +26805,111 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-unguarded-min-max": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/scheduler.py",
+              "source": "def earliest_active_deadline(tasks: list[dict[str, int]]) -> int | None:\n    return min((task[\"deadline\"] for task in tasks if task[\"active\"]), default=None)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/scheduler.py",
+          "id": "total-min-with-default",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Pass default=None to handle empty iterables totally"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/scheduler.py",
+              "source": "def earliest_active_deadline(tasks: list[dict[str, int]]) -> int:\n    return min(task[\"deadline\"] for task in tasks if task[\"active\"])\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/scheduler.py",
+          "id": "unguarded-filtered-min",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Calling min() on a filtered generator expression without default= raises ValueError when empty"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-unguarded-next": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/routing.py",
+              "source": "def find_primary_route(routes: list[dict[str, object]]) -> dict[str, object]:\n    return next(route for route in routes if route.get(\"primary\"))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routing.py",
+          "id": "filtered-next-without-default",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Single-argument next() over a filtered generator expression can raise StopIteration"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/routing.py",
+              "source": "def find_primary_route(routes: list[dict[str, object]]) -> dict[str, object]:\n    route = next((route for route in routes if route.get(\"primary\")), None)\n    if route is None:\n        raise ValueError(\"No primary route configured\")\n    return route\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routing.py",
+          "id": "next-with-explicit-default",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Pass an explicit default to next() and handle absence"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-unguarded-split-index": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/auth.py",
+              "source": "def extract_bearer_token(authorization: str) -> str | None:\n    scheme, sep, token = authorization.partition(\" \")\n    if not sep or scheme.casefold() != \"bearer\":\n        return None\n    return token\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/auth.py",
+          "id": "total-partition",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use partition() to destructure into a total 3-tuple"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/auth.py",
+              "source": "def extract_bearer_token(authorization: str) -> str:\n    return authorization.split(\" \", 1)[1]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/auth.py",
+          "id": "unguarded-split-index",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Indexing split()[1] without checking the delimiter raises IndexError on malformed input"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-unimplemented-test-double": {
       "examples": [
         {
@@ -33987,6 +34092,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Replay-named store callable omits duplicate behavior"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:require-bounded-while-loop": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/pagination.py",
+              "source": "MAX_PAGES = 100\n\n\nasync def fetch_all_pages(client) -> list[dict[str, object]]:\n    items: list[dict[str, object]] = []\n    cursor: str | None = \"\"\n    pages = 0\n    while cursor is not None and pages < MAX_PAGES:\n        pages += 1\n        page = await client.list_items(cursor=cursor)\n        items.extend(page.items)\n        cursor = page.next_cursor\n    return items\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/pagination.py",
+          "id": "bounded-pagination-loop",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A pagination while loop enforces an explicit page limit"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/pagination.py",
+              "source": "async def fetch_all_pages(client) -> list[dict[str, object]]:\n    items: list[dict[str, object]] = []\n    cursor: str | None = \"\"\n    while cursor is not None:\n        page = await client.list_items(cursor=cursor)\n        items.extend(page.items)\n        cursor = page.next_cursor\n    return items\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/pagination.py",
+          "id": "unbounded-pagination-loop",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A pagination while loop has no max-pages cap or deadline"
         }
       ],
       "optionsSchemaSource": null
