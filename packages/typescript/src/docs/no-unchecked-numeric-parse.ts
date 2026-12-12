@@ -12,7 +12,7 @@ export const NO_UNCHECKED_NUMERIC_PARSE_DOCUMENTATION = {
   category: "correctness",
   limitations: [
     "Requires type-aware mode (`tsrs`) and checks unshadowed `parseInt`, `Number.parseInt`, `parseFloat`, `Number.parseFloat`, and `Number` calls on unbounded string types.",
-    "Exempts static numeric literals, numeric literal string unions (`'0' | '1'`), inputs proven by a numeric regex test or capture group, `<input type='number'>` change events, and URL search parameter `.get(...)` calls owned by `@sarj/no-numeric-search-param-coercion`.",
+    "Exempts static numeric literals, numeric literal string unions (`'0' | '1'`), numeric formatting round-trips (`Number(x.toFixed(2))`), inputs proven by positive/negated/short-circuit numeric regex guards or regex captures (`exec`, `match`, `matchAll`, `replace`, `new RegExp`), `<input type='number'>` change events, post-arithmetic or `.every`/`.filter` numeric validation, immediate schema `.parse`/`.safeParse`/`Schema.decode*` validation, and URL search parameter `.get(...)` calls owned by `@sarj/no-numeric-search-param-coercion`.",
     "Test files and generated files are excluded.",
   ],
   examples: [
