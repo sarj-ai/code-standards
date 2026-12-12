@@ -336,7 +336,6 @@ const RULES = {
   "@sarj/repeated-wide-object-argument-in-test": "warn",
   "@sarj/require-analytics-position-context": "warn",
   "@sarj/require-each-title-placeholder": "error",
-  "@sarj/require-exhaustive-union-switch": "warn",
   "@sarj/require-ime-safe-enter-handler": "error",
   "@sarj/no-message-origin-string-matching": "error",
   "@sarj/jsx-no-forbidden-nesting": "error",
