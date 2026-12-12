@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "a98f4589b8e22751c80b38bbcebf0aa33d2962b6376c73199ab54d8ece46650b",
-  "cliSha256": "0cafd6c1c49896026eb3d7feedb89dcae1fef6682af6f3f8763df9f1202d1321",
+  "catalogSha256": "410473bc2d4f20607ed67e27230c644b50a3524de8c29dae7078127ff4991371",
+  "cliSha256": "f750ed606ace3c8efc2250cb535e29e8cf1e4cc24befe91af198d235b219b92c",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -582,6 +582,21 @@
           "title": "A boolean flag gates a separate optional payload variable"
         },
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"tls_enabled\" {\n  type    = bool\n  default = false\n}\nvariable \"tls_ca_pem\" {\n  type    = string\n  default = \"\"\n}\nresource \"example_service\" \"app\" {\n  dynamic \"env\" {\n    for_each = var.tls_enabled ? [1] : []\n    content {\n      name  = \"TLS_CA_PEM\"\n      value = var.tls_ca_pem\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "coupled-dynamic-block",
+          "outcome": "reject",
+          "scenarioId": "dynamic-block",
+          "title": "A boolean flag gates an optional payload inside a dynamic block"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -595,6 +610,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Represent the optional feature as one nullable object variable"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"tls\" {\n  type = object({\n    ca_pem = string\n  })\n  default = null\n}\nresource \"example_service\" \"app\" {\n  dynamic \"env\" {\n    for_each = var.tls != null ? [var.tls] : []\n    content {\n      name  = \"TLS_CA_PEM\"\n      value = env.value.ca_pem\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "single-nullable-object-dynamic",
+          "outcome": "accept",
+          "scenarioId": "dynamic-block",
+          "title": "Gate dynamic blocks on a single nullable object variable"
         }
       ],
       "optionsSchemaSource": null
