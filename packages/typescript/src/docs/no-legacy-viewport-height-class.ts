@@ -13,7 +13,7 @@ export const NO_LEGACY_VIEWPORT_HEIGHT_CLASS_DOCUMENTATION = {
   category: "correctness",
   autofix: "suggestion",
   limitations: [
-    "Inspects static Tailwind class tokens in JSX className attributes and cn/clsx/cva/tv calls. Tests, stories, fixtures, and generated files are excluded.",
+    "Inspects static Tailwind viewport-height utilities (h-screen, min-h-screen, max-h-screen, 100vh arbitrary heights, and [height]/[min-height]/[max-height]/[block-size] arbitrary properties) in JSX className attributes (including elements with trailing prop spreads) and cn/clsx/cva/tv calls, excluding print: variants. Tests, stories, fixtures, and generated files are excluded.",
   ],
   examples: [
     {
