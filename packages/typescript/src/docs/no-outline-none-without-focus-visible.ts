@@ -11,7 +11,9 @@ export const NO_OUTLINE_NONE_WITHOUT_FOCUS_VISIBLE_DOCUMENTATION = {
     "Add a focus-visible: ring, outline, or border utility (for example, focus-visible:ring-2 focus-visible:ring-ring) alongside outline-none, or remove outline-none.",
   category: "correctness",
   limitations: [
-    "Inspects static Tailwind class tokens in JSX className attributes and cn/clsx/cva/tv calls. Does not follow classes injected via external variables or stylesheets. Tests, stories, fixtures, and generated files are excluded.",
+    "Inspects static Tailwind class tokens in JSX className attributes (including elements with trailing prop spreads) and cn/clsx/cva/tv calls, covering standard utilities (outline-none, outline-0, outline-hidden) and arbitrary outline suppressions (outline-[0], outline-[none], [outline:none], [outline-style:none], [outline-width:0]).",
+    "Accepts visible ring, outline, border, shadow, background, or underline indicators paired via focus-visible:, focus:, focus-within:, has-[...:focus...]:, data-focus-visible:, or data-highlighted: variants, as well as data-selected:/aria-selected: on selectable item primitives (*.Item, *.Option, or option/menuitem/treeitem roles) and focus-within:/has-[...:focus...]: indicators on enclosing JSX ancestors within the same component.",
+    "Skips disabled:/print: variants, descendant-selector variants (such as [&_.child]:, *:, and **:), elements with negative tabIndex, overlay container primitives (*.Popup, *.Content, *.Positioner, *.Panel, *.List), and test, story, fixture, and generated files. Does not follow classes injected via external variables or stylesheets.",
   ],
   examples: [
     {
@@ -21,7 +23,8 @@ export const NO_OUTLINE_NONE_WITHOUT_FOCUS_VISIBLE_DOCUMENTATION = {
       files: [
         {
           path: "src/button.tsx",
-          source: '<button className="outline-none focus-visible:ring-2 focus-visible:ring-ring" />',
+          source:
+            '<button className="outline-none focus-visible:ring-2 focus-visible:ring-ring" />',
         },
       ],
       focusPath: "src/button.tsx",
