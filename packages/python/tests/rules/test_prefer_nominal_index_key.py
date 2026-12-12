@@ -1,0 +1,175 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from sarj_rule_contracts.examples import verify_native_rule
+
+from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rule_base import Severity
+from sarj_python_lint.rules.prefer_nominal_index_key import PreferNominalIndexKey
+
+
+_RECORDS = """\
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import NewType
+from uuid import UUID
+
+from pydantic import BaseModel
+
+OrderId = NewType("OrderId", UUID)
+RuleCode = NewType("RuleCode", str)
+
+
+class Order(BaseModel):
+    id: OrderId
+    label: str
+    parent_id: UUID
+    previous_id: OrderId | None = None
+
+
+class Owner(BaseModel):
+    order_id: OrderId
+
+
+class Refusal(BaseModel):
+    owner: Owner
+
+
+@dataclass(frozen=True)
+class Draft:
+    rule_code: RuleCode
+"""
+
+
+def _check(body: str) -> list[str]:
+    return [item.message for item in PreferNominalIndexKey().check(Path("app/orders.py"), _RECORDS + body)]
+
+
+def test_documented_examples() -> None:
+    assert verify_native_rule(PreferNominalIndexKey, analyze) == 2
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(
+            "async def load(rows: Sequence[Order]) -> list[Order]:\n"
+            "    orders: dict[UUID, Order] = {order.id: order for order in rows}\n"
+            "    return list(orders.values())\n",
+            id="annotated-local-comprehension",
+        ),
+        pytest.param(
+            "def index(rows: list[Order]) -> dict[UUID, Order]:\n    return {order.id: order for order in rows}\n",
+            id="return-comprehension",
+        ),
+        pytest.param(
+            "def first(refusals: list[Refusal]) -> list[Refusal]:\n"
+            "    by_id: dict[UUID, Refusal] = {}\n"
+            "    for refusal in refusals:\n"
+            "        by_id.setdefault(refusal.owner.order_id, refusal)\n"
+            "    return list(by_id.values())\n",
+            id="setdefault-nested-field",
+        ),
+        pytest.param(
+            "def latest(drafts: list[Draft]) -> list[Draft]:\n"
+            "    kept: Mapping[str, Draft] = {}\n"
+            "    for draft in drafts:\n"
+            "        kept[draft.rule_code] = draft\n"
+            "    return list(kept.values())\n",
+            id="subscript-store-dataclass",
+        ),
+        pytest.param(
+            "class Reader:\n"
+            "    def __init__(self, rows: list[Order]) -> None:\n"
+            "        self.orders: dict[UUID, Order] = {order.id: order for order in rows}\n",
+            id="attribute-comprehension",
+        ),
+    ],
+)
+def test_reports_index_that_erases_the_stored_value_key(body: str) -> None:
+    [message] = _check(body)
+    assert "declare the key as" in message
+
+
+def test_finding_is_a_warning_at_the_annotation() -> None:
+    body = "def index(rows: list[Order]) -> dict[UUID, Order]:\n    return {order.id: order for order in rows}\n"
+    [finding] = PreferNominalIndexKey().check(Path("app/orders.py"), _RECORDS + body)
+    assert finding.severity is Severity.WARNING
+    assert "`OrderId`" in finding.message
+    assert "`order.id`" not in finding.message
+    assert "`id`" in finding.message
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(
+            "def index(rows: list[Order]) -> dict[OrderId, Order]:\n    return {order.id: order for order in rows}\n",
+            id="nominal-key",
+        ),
+        pytest.param(
+            "def index(rows: list[Order]) -> dict[str, Order]:\n    return {order.label: order for order in rows}\n",
+            id="plain-field",
+        ),
+        pytest.param(
+            "def index(rows: list[Order]) -> dict[UUID, Order]:\n"
+            "    return {order.parent_id: order for order in rows}\n",
+            id="raw-uuid-field",
+        ),
+        pytest.param(
+            "def index(rows: list[Order]) -> dict[str, Order]:\n    return {str(order.id): order for order in rows}\n",
+            id="derived-key",
+        ),
+        pytest.param(
+            "def index(rows: list[Order]) -> dict[str, Order]:\n    return {order.id: order for order in rows}\n",
+            id="other-carrier",
+        ),
+        pytest.param(
+            "def index(rows: list[Order]) -> dict[UUID, Order]:\n"
+            "    return {order.previous_id: order for order in rows if order.previous_id}\n",
+            id="optional-field",
+        ),
+        pytest.param(
+            "def index(rows: list[Order]) -> dict[UUID, str]:\n    return {order.id: order.label for order in rows}\n",
+            id="value-is-not-the-record",
+        ),
+        pytest.param(
+            "def index(rows: list[Order], owners: list[Owner]) -> dict[UUID, Order]:\n"
+            "    by_id: dict[UUID, Order] = {}\n"
+            "    for order, owner in zip(rows, owners, strict=True):\n"
+            "        by_id[owner.order_id] = order\n"
+            "    return by_id\n",
+            id="key-from-another-record",
+        ),
+        pytest.param(
+            "def index(rows: list[Order | Owner]) -> dict[UUID, Order | Owner]:\n"
+            "    return {row.id: row for row in rows}\n",
+            id="union-value",
+        ),
+    ],
+)
+def test_skips_indexes_without_an_erased_own_key(body: str) -> None:
+    assert _check(body) == []
+
+
+def test_resolves_records_and_ids_from_other_modules(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "fixture"\n', encoding="utf-8")
+    (tmp_path / "ids.py").write_text(
+        'from typing import NewType\nfrom uuid import UUID\n\nOrderId = NewType("OrderId", UUID)\n', encoding="utf-8"
+    )
+    (tmp_path / "models.py").write_text(
+        "from pydantic import BaseModel\n\nfrom ids import OrderId\n\n\nclass Order(BaseModel):\n    id: OrderId\n",
+        encoding="utf-8",
+    )
+    consumer = tmp_path / "store.py"
+    consumer.write_text(
+        "from uuid import UUID\n\nfrom models import Order\n\n\n"
+        "def index(rows: list[Order]) -> list[Order]:\n"
+        "    orders: dict[UUID, Order] = {order.id: order for order in rows}\n"
+        "    return list(orders.values())\n",
+        encoding="utf-8",
+    )
+    diagnostics = analyze([PreferNominalIndexKey.id], [consumer])
+    assert [(item.path.name, item.line, item.code) for item in diagnostics] == [("store.py", 7, "SARJ603")]

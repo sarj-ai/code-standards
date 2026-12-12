@@ -496,6 +496,7 @@
   "SARJ717": "no-unguarded-next",
   "SARJ718": "no-unguarded-split-index",
   "SARJ719": "no-unguarded-min-max",
+  "SARJ603": "prefer-nominal-index-key",
   "SARJ791": "prefer-literal-over-choice-pattern",
   "SARJ704": "no-naive-cursor-datetime",
   "SARJ705": "no-fail-open-settings",

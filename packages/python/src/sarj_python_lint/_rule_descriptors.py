@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("prefer-nominal-index-key"),
+        module="sarj_python_lint.rules.prefer_nominal_index_key",
+        class_name="PreferNominalIndexKey",
+        code="SARJ603",
+        description="Key an index by the nominal type of the stored value's own identifier field.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("prefer-literal-over-choice-pattern"),
         module="sarj_python_lint.rules.prefer_literal_over_choice_pattern",
         class_name="PreferLiteralOverChoicePattern",
