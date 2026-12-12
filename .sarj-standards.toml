@@ -1,5 +1,5 @@
 # Managed by `code-standards setup`; commit this file.
-bundle = "9.455.0"
+bundle = "9.457.0"
 rule_profile = "all"
 schema = 4
 
@@ -70,7 +70,7 @@ exclude = [
 ]
 
 [devops]
-compose_version = "5.8.0"
+compose_version = "5.8.1"
 
 [repository]
 canonical_config_dir = "packages/standards/src/sarj_standards/configs"

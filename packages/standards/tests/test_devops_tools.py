@@ -106,7 +106,7 @@ def test_native_version_timeout_has_an_owned_tool_error(tmp_path: Path) -> None:
     assert isinstance(caught.value.__cause__, subprocess.TimeoutExpired)
 
 
-@pytest.mark.parametrize("installed_version", ["4.3.2", "4.0.0"])
+@pytest.mark.parametrize("installed_version", ["4.3.3", "4.0.0"])
 def test_timed_out_path_tool_preserves_pinned_mise_fallback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, installed_version: str
 ) -> None:
@@ -136,15 +136,15 @@ def test_timed_out_path_tool_preserves_pinned_mise_fallback(
         assert request.argv == (str(installed), "version", "--short")
         return ProcessOutput(0, f"v{installed_version}\n", "")
 
-    if installed_version == "4.3.2":
+    if installed_version == "4.3.3":
         assert (
             checked_tool("helm", root=tmp_path, runner=RequestExecutor(resolve, ProcessCapabilities())).executable
             == installed
         )
     else:
-        with pytest.raises(NativeToolError, match=r"exact version 4\.3\.2"):
+        with pytest.raises(NativeToolError, match=r"exact version 4\.3\.3"):
             checked_tool("helm", root=tmp_path, runner=RequestExecutor(resolve, ProcessCapabilities()))
-    reference = "aqua:helm/helm@4.3.2"
+    reference = "aqua:helm/helm@4.3.3"
     assert calls == [
         (str(stalled), "version", "--short"),
         (str(mise), "--no-config", "--no-env", "--no-hooks", "where", reference),
@@ -365,7 +365,7 @@ def test_mise_rejects_ambiguous_or_escaping_executable_paths(
         pytest.param("knip", "6.55.0\n", 6, None, id="six-second-exact-knip"),
         pytest.param("knip", "6.42.0\n", 6, "exact version 6.55.0", id="slow-wrong-knip"),
         pytest.param("knip", "6.55.0\n", 16, "timed out after 15", id="knip-exceeds-owned-bound"),
-        pytest.param("helm", "v4.3.2\n", 6, "timed out after 5", id="other-tool-keeps-short-bound"),
+        pytest.param("helm", "v4.3.3\n", 6, "timed out after 5", id="other-tool-keeps-short-bound"),
         pytest.param("docker", '{"version":"v5.6.1"}\n', 6, "timed out after 5", id="compose-keeps-short-bound"),
     ],
 )
