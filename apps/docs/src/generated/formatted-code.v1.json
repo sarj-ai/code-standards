@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "1199955a1b0b5ba6e851fb7b9d92172bf92ac9bfb8a5e139d553435343df00a6",
-  "cliSha256": "5b21f76ce5e22a42bdebd5a958f8406881e17e9ab4ffe6b77c34aaafcab2959f",
+  "catalogSha256": "993386774618d64c97a66413ef3954999550d947af14226f5d340534f6595cda",
+  "cliSha256": "bfa3a387ad15249206b65234ff86ab580dab5dcd13cbddba3b9da325a5180ca4",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -7371,6 +7371,41 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"minimumClasses\": {\n      \"description\": \"Number of unique static classes needed in a matching element.\",\n      \"minimum\": 1,\n      \"type\": \"integer\"\n    },\n    \"minimumCopies\": {\n      \"description\": \"Number of matching loading elements before reporting.\",\n      \"minimum\": 1,\n      \"type\": \"integer\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:no-legacy-viewport-height-class": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/shell.tsx",
+              "source": "<main className=\"min-h-screen flex flex-col\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/shell.tsx",
+          "id": "rejects-legacy-h-screen",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Reject legacy h-screen utility"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/shell.tsx",
+              "source": "<main className=\"min-h-dvh flex flex-col\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/shell.tsx",
+          "id": "uses-dynamic-viewport-height",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use dynamic viewport height"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-length-guard-index-zero": {
       "examples": [
         {
@@ -8227,6 +8262,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Reject open state on a saved preview"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-outline-none-without-focus-visible": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/button.tsx",
+              "source": "<button className=\"outline-none focus-visible:ring-2 focus-visible:ring-ring\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/button.tsx",
+          "id": "paired-focus-visible-ring",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Pair outline-none with focus-visible ring"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/button.tsx",
+              "source": "<button className=\"outline-none rounded-md\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/button.tsx",
+          "id": "rejects-bare-outline-none",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Reject outline-none without focus-visible indicator"
         }
       ],
       "optionsSchemaSource": null
@@ -11334,6 +11404,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not narrate the numeric duration"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-transition-all": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/button.tsx",
+              "source": "<button className=\"transition-all duration-150\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/button.tsx",
+          "id": "rejects-transition-all",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Reject transition-all utility"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/button.tsx",
+              "source": "<button className=\"transition-colors duration-150\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/button.tsx",
+          "id": "uses-targeted-transition",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Transition specific properties"
         }
       ],
       "optionsSchemaSource": null

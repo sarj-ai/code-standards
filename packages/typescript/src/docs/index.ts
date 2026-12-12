@@ -82,6 +82,7 @@ import { NO_JSON_STRINGIFY_ERROR_DOCUMENTATION } from "./no-json-stringify-error
 import { NO_JSON_STRINGIFY_OBJECT_EQUALITY_DOCUMENTATION } from "./no-json-stringify-object-equality.js";
 import { NO_KNOWN_VALUE_WIDENING_DOCUMENTATION } from "./no-known-value-widening.js";
 import { NO_LAYOUT_COPY_IN_LOADING_DOCUMENTATION } from "./no-layout-copy-in-loading.js";
+import { NO_LEGACY_VIEWPORT_HEIGHT_CLASS_DOCUMENTATION } from "./no-legacy-viewport-height-class.js";
 import { NO_LENGTH_GUARD_INDEX_ZERO_DOCUMENTATION } from "./no-length-guard-index-zero.js";
 import { NO_LOG_ONLY_CATCH_DOCUMENTATION } from "./no-log-only-catch.js";
 import { NO_LOGICAL_OR_FALLBACK_DOCUMENTATION } from "./no-logical-or-fallback.js";
@@ -104,6 +105,7 @@ import { NO_OFFSET_PAGINATION_DOCUMENTATION } from "./no-offset-pagination.js";
 import { NO_ONE_SIDED_NORMALIZED_COMPARISON_DOCUMENTATION } from "./no-one-sided-normalized-comparison.js";
 import { NO_OPEN_RECORD_FIXED_KEY_READ_DOCUMENTATION } from "./no-open-record-fixed-key-read.js";
 import { NO_OPEN_STATUS_COMPARISON_DOCUMENTATION } from "./no-open-status-comparison.js";
+import { NO_OUTLINE_NONE_WITHOUT_FOCUS_VISIBLE_DOCUMENTATION } from "./no-outline-none-without-focus-visible.js";
 import { NO_OXLINT_DIRECTIVE_DOCUMENTATION } from "./no-oxlint-directive.js";
 import { NO_PARTIAL_TYPE_PREDICATE_DOCUMENTATION } from "./no-partial-type-predicate.js";
 import { NO_PASS_THROUGH_WRAPPER_COMPONENT_DOCUMENTATION } from "./no-pass-through-wrapper-component.js";
@@ -159,6 +161,7 @@ import { NO_TEST_COMMENTS_DOCUMENTATION } from "./no-test-comments.js";
 import { NO_TEST_METHOD_GRAFTING_DOCUMENTATION } from "./no-test-method-grafting.js";
 import { NO_TIME_DERIVED_LIST_KEY_DOCUMENTATION } from "./no-time-derived-list-key.js";
 import { NO_TRAILING_VALUE_NARRATION_DOCUMENTATION } from "./no-trailing-value-narration.js";
+import { NO_TRANSITION_ALL_DOCUMENTATION } from "./no-transition-all.js";
 import { NO_TRIVIAL_REEXPORT_MODULE_DOCUMENTATION } from "./no-trivial-reexport-module.js";
 import { NO_TYPED_DOC_SECTIONS_DOCUMENTATION } from "./no-typed-doc-sections.js";
 import { NO_UNBOUNDED_PROMISE_ALL_FANOUT_DOCUMENTATION } from "./no-unbounded-promise-all-fanout.js";
@@ -366,6 +369,7 @@ export const RULE_DOCUMENTATION = {
   "no-json-stringify-object-equality": NO_JSON_STRINGIFY_OBJECT_EQUALITY_DOCUMENTATION,
   "no-known-value-widening": NO_KNOWN_VALUE_WIDENING_DOCUMENTATION,
   "no-layout-copy-in-loading": NO_LAYOUT_COPY_IN_LOADING_DOCUMENTATION,
+  "no-legacy-viewport-height-class": NO_LEGACY_VIEWPORT_HEIGHT_CLASS_DOCUMENTATION,
   "no-length-guard-index-zero": NO_LENGTH_GUARD_INDEX_ZERO_DOCUMENTATION,
   "no-log-only-catch": NO_LOG_ONLY_CATCH_DOCUMENTATION,
   "no-logical-or-fallback": NO_LOGICAL_OR_FALLBACK_DOCUMENTATION,
@@ -388,6 +392,7 @@ export const RULE_DOCUMENTATION = {
   "no-one-sided-normalized-comparison": NO_ONE_SIDED_NORMALIZED_COMPARISON_DOCUMENTATION,
   "no-open-record-fixed-key-read": NO_OPEN_RECORD_FIXED_KEY_READ_DOCUMENTATION,
   "no-open-status-comparison": NO_OPEN_STATUS_COMPARISON_DOCUMENTATION,
+  "no-outline-none-without-focus-visible": NO_OUTLINE_NONE_WITHOUT_FOCUS_VISIBLE_DOCUMENTATION,
   "no-oxlint-directive": NO_OXLINT_DIRECTIVE_DOCUMENTATION,
   "no-partial-type-predicate": NO_PARTIAL_TYPE_PREDICATE_DOCUMENTATION,
   "no-pass-through-wrapper-component": NO_PASS_THROUGH_WRAPPER_COMPONENT_DOCUMENTATION,
@@ -443,6 +448,7 @@ export const RULE_DOCUMENTATION = {
   "no-test-method-grafting": NO_TEST_METHOD_GRAFTING_DOCUMENTATION,
   "no-time-derived-list-key": NO_TIME_DERIVED_LIST_KEY_DOCUMENTATION,
   "no-trailing-value-narration": NO_TRAILING_VALUE_NARRATION_DOCUMENTATION,
+  "no-transition-all": NO_TRANSITION_ALL_DOCUMENTATION,
   "no-trivial-reexport-module": NO_TRIVIAL_REEXPORT_MODULE_DOCUMENTATION,
   "no-typed-doc-sections": NO_TYPED_DOC_SECTIONS_DOCUMENTATION,
   "no-unbounded-promise-all-fanout": NO_UNBOUNDED_PROMISE_ALL_FANOUT_DOCUMENTATION,

@@ -5,6 +5,23 @@
   ],
   "rules": {
     "@sarj/no-modern-shorthand-reset": [true, {"severity": "error"}],
+    "@sarj/no-unsafe-outline-none": [true, {"severity": "error"}],
+    "@sarj/require-reduced-motion-guard": [true, {"severity": "warning"}],
+    "alpha-value-notation": [
+      "percentage",
+      {
+        "exceptProperties": [
+          "opacity"
+        ],
+        "severity": "warning"
+      }
+    ],
+    "color-function-notation": [
+      "modern",
+      {
+        "severity": "warning"
+      }
+    ],
     "color-no-invalid-hex": [
       true,
       {
@@ -17,16 +34,40 @@
         "severity": "error"
       }
     ],
+    "declaration-block-no-duplicate-properties": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
     "declaration-block-no-shorthand-property-overrides": [
       true,
       {
         "severity": "error"
       }
     ],
+    "declaration-no-important": [
+      true,
+      {
+        "severity": "warning"
+      }
+    ],
     "declaration-property-value-disallowed-list": [
       {
         "font-size": [
           "/^(?:[1-9][0-9]*(?:\\.[0-9]+)?|0?\\.[0-9]*[1-9][0-9]*)[pP][xX]$/"
+        ],
+        "height": [
+          "/(?:^|[^0-9a-zA-Z_])100vh(?![a-zA-Z0-9_])/i"
+        ],
+        "max-height": [
+          "/(?:^|[^0-9a-zA-Z_])100vh(?![a-zA-Z0-9_])/i"
+        ],
+        "min-height": [
+          "/(?:^|[^0-9a-zA-Z_])100vh(?![a-zA-Z0-9_])/i"
+        ],
+        "transition": [
+          "/(?:^|[,\\s])all(?=$|[,\\s])/i"
         ]
       },
       {
@@ -51,6 +92,12 @@
         "severity": "error"
       }
     ],
+    "hue-degree-notation": [
+      "angle",
+      {
+        "severity": "warning"
+      }
+    ],
     "keyframe-block-no-duplicate-selectors": [
       true,
       {
@@ -61,6 +108,18 @@
       true,
       {
         "severity": "error"
+      }
+    ],
+    "length-zero-no-unit": [
+      true,
+      {
+        "severity": "warning"
+      }
+    ],
+    "media-feature-range-notation": [
+      "context",
+      {
+        "severity": "warning"
       }
     ],
     "media-query-no-invalid": [
@@ -77,6 +136,39 @@
       true,
       {
         "severity": "error"
+      }
+    ],
+    "no-duplicate-selectors": [
+      true,
+      {
+        "severity": "warning"
+      }
+    ],
+    "property-disallowed-list": [
+      [
+        "margin-left",
+        "margin-right",
+        "padding-left",
+        "padding-right",
+        "border-left",
+        "border-right",
+        "/^border-left-/",
+        "/^border-right-/",
+        "border-top-left-radius",
+        "border-top-right-radius",
+        "border-bottom-left-radius",
+        "border-bottom-right-radius",
+        "left",
+        "right"
+      ],
+      {
+        "severity": "warning"
+      }
+    ],
+    "selector-max-id": [
+      0,
+      {
+        "severity": "warning"
       }
     ]
   }
