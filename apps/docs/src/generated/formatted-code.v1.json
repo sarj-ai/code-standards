@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "424b8ed2a7b49706beacfa89b7ff1a8d85b899a2e0915a6424e7ddb1253c4065",
-  "cliSha256": "7d8145c97000f658bc0dcff98dabb7afccd11b149e9f0c6a0feeb1a91b3982f9",
+  "catalogSha256": "81b8f9c4bb99057e68d105d396fdaa5636034fe395fb7084a2b4bffe531444a3",
+  "cliSha256": "505c3acc4476c18b22edd2d61d2697fcb434a66a90d8066f30b349f5b3adcdd7",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -31666,6 +31666,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "One optional nested model holds the fields that travel together"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-optional-slot-composite": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/echo.py",
+              "source": "from dataclasses import dataclass, field\n\n\n@dataclass(frozen=True, slots=True)\nclass _Heard:\n    cycle: int\n    at: float\n\n\n@dataclass(slots=True)\nclass EchoTiming:\n    sent_at: dict[int, float] = field(default_factory=dict)\n    heard: _Heard | None = None\n\n    def hear(self, cycle: int, now: float) -> None:\n        if self.heard is None:\n            self.heard = _Heard(cycle, now)\n\n    def round_trip(self, cycle: int) -> float | None:\n        if self.heard is not None and self.heard.cycle == cycle:\n            return self.heard.at - self.sent_at[cycle]\n        return None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/echo.py",
+          "id": "one-optional-value",
+          "outcome": "accept",
+          "scenarioId": "optional-slot-composite",
+          "title": "One optional frozen value holds the cycle and its timestamp"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/echo.py",
+              "source": "from dataclasses import dataclass, field\n\n\n@dataclass(slots=True)\nclass EchoTiming:\n    sent_at: dict[int, float] = field(default_factory=dict)\n    heard_cycle: int | None = None\n    heard_at: float | None = None\n\n    def hear(self, cycle: int, now: float) -> None:\n        if self.heard_cycle is None:\n            self.heard_cycle = cycle\n            self.heard_at = now\n\n    def round_trip(self, cycle: int) -> float | None:\n        if self.heard_cycle == cycle and self.heard_at is not None:\n            return self.heard_at - self.sent_at[cycle]\n        return None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/echo.py",
+          "id": "slots-set-together",
+          "outcome": "reject",
+          "scenarioId": "optional-slot-composite",
+          "title": "A cycle and its timestamp are set together and re-checked together"
         }
       ],
       "optionsSchemaSource": null

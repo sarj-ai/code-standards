@@ -412,6 +412,7 @@
   "SARJ623": "no-mirror-model",
   "SARJ624": "no-eager-asyncio-task-fanout",
   "SARJ625": "stable-retry-idempotency-key",
+  "SARJ626": "prefer-optional-slot-composite",
   "SARJ631": "preserve-json-merge-patch-nulls",
   "SARJ632": "no-fixed-message-property-on-model",
   "SARJ633": "no-dict-literal-from-dict",

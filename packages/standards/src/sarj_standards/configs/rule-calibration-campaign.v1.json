@@ -5943,6 +5943,12 @@
       "family": "typescript",
       "ruleId": "no-renamed-zod-brand",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/prefer-optional-slot-composite",
+      "family": "python",
+      "ruleId": "prefer-optional-slot-composite",
+      "state": "pending"
     }
   ]
 }

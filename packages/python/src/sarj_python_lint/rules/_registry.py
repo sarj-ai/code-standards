@@ -389,6 +389,7 @@ from sarj_python_lint.rules.prefer_nonempty_collection_contract import PreferNon
 from sarj_python_lint.rules.prefer_openai_sdk_client import PreferOpenaiSdkClient
 from sarj_python_lint.rules.prefer_optional_composite import PreferOptionalComposite
 from sarj_python_lint.rules.prefer_optional_field_group import PreferOptionalFieldGroup
+from sarj_python_lint.rules.prefer_optional_slot_composite import PreferOptionalSlotComposite
 from sarj_python_lint.rules.prefer_outcome_variants import PreferOutcomeVariants
 from sarj_python_lint.rules.prefer_package_for_module_family import PreferPackageForModuleFamily
 from sarj_python_lint.rules.prefer_precise_object_contract import PreferPreciseObjectContract
@@ -438,6 +439,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        PreferOptionalSlotComposite.id: PreferOptionalSlotComposite,
         NoMirrorModel.id: NoMirrorModel,
         NoErasedNumericBound.id: NoErasedNumericBound,
         NoPlaceholderFieldDefault.id: NoPlaceholderFieldDefault,
