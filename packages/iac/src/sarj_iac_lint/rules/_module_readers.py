@@ -4,6 +4,7 @@ import re
 from typing import TYPE_CHECKING
 
 from sarj_iac_lint._hcl import call_arguments, header_comment_lines, literal_string, tokens
+from sarj_iac_lint.rules._literal_policy import balanced_blocks
 from sarj_iac_lint.terraform import is_terraform
 
 
@@ -26,6 +27,24 @@ def authored_hcl(path: Path, source: str) -> bool:
         and not any(part.lower() in _FIXTURE_DIRS for part in path.parts)
         and not _GENERATED.search(" ".join(header_comment_lines(source, leading_only=True)))
     )
+
+
+def file_top_blocks(path: Path, source: str, cached_top: tuple[Block, ...] | None) -> tuple[Block, ...] | None:
+    if cached_top is not None:
+        return cached_top
+    if not authored_hcl(path, source):
+        return None
+    try:
+        return balanced_blocks(source)
+    except ValueError:
+        return None
+
+
+def safe_tokens(value: str) -> tuple[str, ...]:
+    try:
+        return tokens(value)
+    except ValueError:
+        return ()
 
 
 type Expression = tuple[str, Attribute, tuple[str, ...]]
