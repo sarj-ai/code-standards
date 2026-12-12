@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("prefer-optional-slot-composite"),
+        module="sarj_python_lint.rules.prefer_optional_slot_composite",
+        class_name="PreferOptionalSlotComposite",
+        code="SARJ626",
+        description="Hold nullable slots that are always set together as one optional value.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-mirror-model"),
         module="sarj_python_lint.rules.no_mirror_model",
         class_name="NoMirrorModel",
