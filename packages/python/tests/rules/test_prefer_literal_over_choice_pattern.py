@@ -66,7 +66,7 @@ def test_reports_choice_patterns(source: str, words: str) -> None:
     [finding] = _check(source)
 
     assert finding.code == "SARJ791"
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
     assert f"Literal[{words}]" in finding.message
 
 

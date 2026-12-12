@@ -91,7 +91,7 @@ class PreferLiteralOverChoicePattern(Rule):
     id = "prefer-literal-over-choice-pattern"
     code = "SARJ791"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Declare a `Literal` or `StrEnum` instead of a regex pattern that only admits a fixed list of words.",
         rationale=(
             "A `str` constrained by `pattern=r'^(a|b|c)$'` is a closed set the type checker cannot see: the static type "
@@ -155,7 +155,7 @@ class PreferLiteralOverChoicePattern(Rule):
                         node.col_offset + 1,
                         self.code,
                         _message(choices),
-                        severity=Severity.WARNING,
+                        severity=Severity.ERROR,
                     )
                 )
         return findings

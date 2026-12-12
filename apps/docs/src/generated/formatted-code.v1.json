@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "166f67e599d94ee94de8b6b491ca313d8bd0e100711526bb75e77715fb174501",
-  "cliSha256": "d72c87d6867f1d742adc24c10381b547484e48a7ff970fe99df306cda654a7e5",
+  "catalogSha256": "fe77b447b091c5134cc0e491e0cced9dafd64f2b76592b8cf4f492a441088dca",
+  "cliSha256": "f1d254a7db9e6184582110b10fa72239c6b9ca11ae13f86d571e5120fbebc2fb",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
