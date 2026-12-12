@@ -52,7 +52,7 @@ def test_flags_production_assert_narrowing(tmp_path: Path, source: str) -> None:
     findings = analyze([_RULE], [path])
     assert len(findings) == 1
     assert findings[0].code == "SARJ727"
-    assert findings[0].severity is Severity.WARNING
+    assert findings[0].severity is Severity.ERROR
 
 
 @pytest.mark.parametrize(
