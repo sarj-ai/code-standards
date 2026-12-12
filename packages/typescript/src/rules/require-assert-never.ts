@@ -1,18 +1,14 @@
 /**
- * @fileoverview require-assert-never — a switch over a union whose `default` does no runtime work stops being exhaustive the day the union grows.
+ * @fileoverview require-assert-never — a switch over a union whose `default` does no runtime work or returns a silent fallback stops being exhaustive the day the union grows.
  *
- * Port of the 18.x `require-assert-never` rule. Typed: without tsrs type
- * services it skips the file, as the original returns no visitors without a
- * program.
- *
- * The visitor runs the original's syntactic checks and collects the switches
- * they leave; `Program:exit` proves exhaustiveness for all of them at once,
- * in a few batched tsrs requests (discriminant and case types, union members,
- * then literal display names and native unique-symbol identities). The fix helper is
- * `_empty-assertion-fix.ts`.
+ * Port of the 18.x `require-assert-never` rule, extended to catch exhaustive
+ * switches whose `default` silently returns a fallback without a `never`
+ * witness. Typed: without tsrs type services it skips the file.
  */
 
-import { defineRule, type ESTree, type SourceCode } from "../types.js";
+import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
+import { forEachOwnAstChild } from "../utils/ast.js";
+import { nativeTypes } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import type { TsrsFile, TsrsServices, TsrsTypeFlags } from "../utils/tsrs-services.js";
 import { tsrsServices } from "../utils/tsrs-services.js";
@@ -52,9 +48,59 @@ function isCommentOnlyNoopDefault(defaultCase: ESTree.SwitchCase, sourceCode: So
   return false;
 }
 
+/** True when a node already contains a syntactic `never` witness or an explicit `throw`. */
+function hasSyntacticNeverOrThrow(node: Node): boolean {
+  if (node.type === "ThrowStatement" ||
+    (node.type === "TSSatisfiesExpression" && node.typeAnnotation.type === "TSNeverKeyword") ||
+    (node.type === "VariableDeclarator" && node.id.type === "Identifier" &&
+      node.id.typeAnnotation?.typeAnnotation.type === "TSNeverKeyword")) return true;
+  return forEachOwnAstChild(node, hasSyntacticNeverOrThrow);
+}
+
+function collectCalls(node: Node, calls: ESTree.CallExpression[]): void {
+  if (node.type === "CallExpression") calls.push(node);
+  forEachOwnAstChild(node, (child) => {
+    collectCalls(child, calls);
+  });
+}
+
+function unwrapDefaultStatements(defaultCase: ESTree.SwitchCase): readonly ESTree.Statement[] {
+  const only = defaultCase.consequent[0];
+  if (defaultCase.consequent.length === 1 && only?.type === "BlockStatement") return only.body;
+  return defaultCase.consequent;
+}
+
 interface Candidate {
+  readonly kind: "empty" | "silentFallback";
   readonly node: ESTree.SwitchStatement;
   readonly defaultCase: ESTree.SwitchCase;
+  readonly returnArg: ESTree.Expression | null;
+  readonly calls: readonly ESTree.CallExpression[];
+}
+
+function hasTypedNeverWitness(file: TsrsFile, candidate: Candidate): boolean {
+  const native = nativeTypes(file);
+  const neverFlag = native.sync.TypeFlags.Never;
+  if (candidate.returnArg !== null) {
+    const returnTs = native.node(candidate.returnArg);
+    if (returnTs !== undefined) {
+      const [returnType] = native.checker.getTypeAtLocation([returnTs]);
+      if (returnType !== undefined && (returnType.flags & neverFlag) !== 0) return true;
+    }
+  }
+  for (const call of candidate.calls) {
+    const callTs = native.node(call);
+    if (callTs === undefined) continue;
+    const signature = native.checker.getResolvedSignature(callTs);
+    if (signature === undefined) continue;
+    const ret = native.checker.getReturnTypeOfSignature(signature);
+    if ((ret.flags & neverFlag) !== 0) return true;
+    for (const parameter of signature.getParameters()) {
+      const paramType = native.checker.getTypeOfSymbol(parameter);
+      if ((paramType.flags & neverFlag) !== 0) return true;
+    }
+  }
+  return false;
 }
 
 /** Which candidates have explicit cases covering every finite constituent of the discriminant, in batched requests. */
@@ -83,7 +129,7 @@ function exhaustiveSwitches(file: TsrsFile, candidates: readonly Candidate[]): b
   const names = printable.length === 0 ? [] : file.batch(printable.map((type) => file.checker.typeToString.gen(type)));
   const nameOf = new Map(printable.map((type, i) => [type, names[i]]));
   let offset = 0;
-  return candidates.map((_candidate, i) => {
+  return candidates.map((candidate, i) => {
     const caseTypes = finiteTests.slice(offset, offset + (tests[i]?.length ?? 0));
     offset += tests[i]?.length ?? 0;
     if (open[i] === true) return false;
@@ -94,11 +140,13 @@ function exhaustiveSwitches(file: TsrsFile, candidates: readonly Candidate[]): b
       const name = nameOf.get(type);
       return name === undefined ? [] : [name];
     }));
-    return (constituents[i] ?? []).every((member) => {
+    const allCovered = (constituents[i] ?? []).every((member) => {
       if ((member.flags & file.flags.UniqueESSymbol) !== 0) return symbols.has(member.id);
       const name = nameOf.get(member);
       return name !== undefined && handled.has(name);
     });
+    if (!allCovered) return false;
+    return candidate.kind === "empty" || !hasTypedNeverWitness(file, candidate);
   });
 }
 
@@ -112,13 +160,15 @@ export default defineRule({
     type: "problem",
     fixable: "code",
     docs: {
-      description: "Require a never witness in empty switch defaults so discriminated unions remain exhaustive at compile time.",
+      description: "Require a never witness in empty or unreachable fallback switch defaults so discriminated unions remain exhaustive at compile time.",
       url: docsUrl(NAME),
     },
     schema: [],
     messages: {
       missingAssertNever:
         "Empty switch `default` case — add runtime handling or a never witness so the discriminated union is exhaustively checked at compile time.",
+      silentFallbackDefault:
+        "Switch `default` silently returns a fallback even though every union member is already handled — add an `assertNever` call or `satisfies never` witness so future union members fail at compile time.",
     },
   },
   createOnce(context) {
@@ -126,8 +176,12 @@ export default defineRule({
     let candidates: Candidate[] = [];
 
     function report(exhaustive: readonly boolean[]): void {
-      candidates.forEach(({ node, defaultCase }, i) => {
+      candidates.forEach(({ kind, node, defaultCase }, i) => {
         if (exhaustive[i] !== true) return;
+        if (kind === "silentFallback") {
+          context.report({ node: defaultCase, messageId: "silentFallbackDefault" });
+          return;
+        }
         const fix = emptyAssertionFix(context.sourceCode, node, defaultCase);
         context.report({ node: defaultCase, messageId: "missingAssertNever", ...(fix !== null && { fix }) });
       });
@@ -142,17 +196,23 @@ export default defineRule({
       },
       SwitchStatement(node) {
         const defaultIndex = node.cases.findIndex((caseNode) => caseNode.test === null);
-        // Only present no-op defaults opt into this syntactic check.
         if (defaultIndex === -1) return;
         const defaultCase = node.cases[defaultIndex];
         if (defaultCase === undefined) return;
-        // Any runtime work, including assertNever(), handles the default.
-        if (defaultCase.consequent.some(isRuntimeHandlingStatement)) return;
-        // A non-final empty default is handled by its following case.
-        if (isFallthroughDefault(node, defaultIndex)) return;
-        // Comments distinguish deliberate no-ops without requiring type info.
-        if (isCommentOnlyNoopDefault(defaultCase, context.sourceCode)) return;
-        candidates.push({ node, defaultCase });
+        if (!defaultCase.consequent.some(isRuntimeHandlingStatement)) {
+          // A non-final empty default is handled by its following case.
+          if (isFallthroughDefault(node, defaultIndex)) return;
+          // Comments distinguish deliberate no-ops without requiring type info.
+          if (isCommentOnlyNoopDefault(defaultCase, context.sourceCode)) return;
+          candidates.push({ kind: "empty", node, defaultCase, returnArg: null, calls: [] });
+          return;
+        }
+        const statements = unwrapDefaultStatements(defaultCase);
+        const last = statements.at(-1);
+        if (last?.type !== "ReturnStatement" || hasSyntacticNeverOrThrow(defaultCase)) return;
+        const calls: ESTree.CallExpression[] = [];
+        collectCalls(defaultCase, calls);
+        candidates.push({ kind: "silentFallback", node, defaultCase, returnArg: last.argument, calls });
       },
       "Program:exit"() {
         if (tsrs === null || candidates.length === 0) return;

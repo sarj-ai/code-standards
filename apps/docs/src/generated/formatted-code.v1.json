@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "12c2c6febc31ee7a2b55c4e3ba862e2c6a4078175770507c8d36b119b5659e37",
-  "cliSha256": "9db7fc65e51aeb5a16c2a9caf787d7afc42ba770c97e78070dcf10ab0be72225",
+  "catalogSha256": "835ffb70ad8b7a45e29f11ff94f37b75c60f743948b4e881975cfa06985d19cd",
+  "cliSha256": "486d889bdc66887ab9455112222e48eca7c43860fba782aba1ee8a3e64bff8db",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -6219,6 +6219,41 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"attributes\": {\n      \"description\": \"JSX attributes whose value is a condition.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    },\n    \"names\": {\n      \"description\": \"Regular expression matched against the last name of a compared value (for example `model`, `selectedModel`). Add `provider` to also check provider names.\",\n      \"minLength\": 1,\n      \"type\": \"string\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:no-imperative-enum-subset-rejection": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "sync.ts",
+              "source": "type SyncMode = \"create\" | \"update\" | \"restore\";\nexport function runSync(mode: Exclude<SyncMode, \"restore\">): string {\n  return `running:${mode}`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "sync.ts",
+          "id": "narrowed-union-parameter",
+          "outcome": "accept",
+          "scenarioId": "enum-subset-rejection",
+          "title": "The parameter type excludes the unsupported variant at compile time"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "sync.ts",
+              "source": "type SyncMode = \"create\" | \"update\" | \"restore\";\nexport function runSync(mode: SyncMode): string {\n  if (mode === \"restore\") {\n    throw new Error(\"Restore is handled by a dedicated flow\");\n  }\n  return `running:${mode}`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "sync.ts",
+          "id": "runtime-variant-rejection",
+          "outcome": "reject",
+          "scenarioId": "enum-subset-rejection",
+          "title": "A function accepts the full union and throws on an unsupported variant"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-impossible-zod-literal-bounds": {
       "examples": [
         {
@@ -7377,6 +7412,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A missing route can still pass this test"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-non-exhaustive-union-branch": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "label.ts",
+              "source": "type Locale = \"ar\" | \"en\" | \"ur\";\nexport const localeName = (locale: Locale): string =>\n  locale === \"ar\" ? \"Arabic\" : locale === \"ur\" ? \"Urdu\" : \"English\";\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "label.ts",
+          "id": "ternary-absorbs-variant",
+          "outcome": "reject",
+          "scenarioId": "non-exhaustive-union-branch",
+          "title": "A chained ternary silently absorbs an unnamed union member"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "label.ts",
+              "source": "type Locale = \"ar\" | \"en\" | \"ur\";\nconst LOCALE_NAMES = {\n  ar: \"Arabic\",\n  en: \"English\",\n  ur: \"Urdu\",\n} as const satisfies Record<Locale, string>;\nexport const localeName = (locale: Locale): string => LOCALE_NAMES[locale];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "label.ts",
+          "id": "total-record-lookup",
+          "outcome": "accept",
+          "scenarioId": "non-exhaustive-union-branch",
+          "title": "A total record maps every union member explicitly"
         }
       ],
       "optionsSchemaSource": null
@@ -10833,6 +10903,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-unsafe-omit": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "params.ts",
+              "source": "interface QueryParams {\n  readonly cursor: string;\n  readonly limit: number;\n}\nexport type FirstPageParams = Omit<QueryParams, \"curser\">;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "params.ts",
+          "id": "typo-omit-key",
+          "outcome": "reject",
+          "scenarioId": "unsafe-omit",
+          "title": "Built-in Omit silently accepts a misspelled key"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "params.ts",
+              "source": "interface QueryParams {\n  readonly cursor: string;\n  readonly limit: number;\n}\nexport type FirstPageParams = Omit<QueryParams, \"cursor\">;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "params.ts",
+          "id": "valid-omit-key",
+          "outcome": "accept",
+          "scenarioId": "unsafe-omit",
+          "title": "Omit references an existing property key"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-unsafe-test-double-cast": {
       "examples": [
         {
@@ -14143,6 +14248,44 @@
           "files": [
             {
               "path": "label.ts",
+              "source": "import type { State } from \"./states.js\";\nexport const NOTES = {\n  failed: \"Retry required\",\n  passed: undefined,\n  running: undefined,\n} as const satisfies Record<State, string | undefined>;\n"
+            },
+            {
+              "path": "states.ts",
+              "source": "export type State = \"failed\" | \"passed\" | \"running\";\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "label.ts",
+          "id": "partial-record-after",
+          "outcome": "accept",
+          "scenarioId": "partial-record",
+          "title": "A total nullable record forces an explicit entry for every union member"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "label.ts",
+              "source": "import type { State } from \"./states.js\";\nexport const NOTES: Partial<Record<State, string>> = { failed: \"Retry required\" };\n"
+            },
+            {
+              "path": "states.ts",
+              "source": "export type State = \"failed\" | \"passed\" | \"running\";\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "label.ts",
+          "id": "partial-record-before",
+          "outcome": "reject",
+          "scenarioId": "partial-record",
+          "title": "A partial record silently allows new union members to be omitted"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "label.ts",
               "source": "import type { State } from \"./states.js\";\nconst LABELS = {\n  failed: \"Failed\",\n  passed: \"Passed\",\n  running: \"Pending\",\n} as const satisfies Record<State, string>;\nexport const label = (state: State) => LABELS[state];\n"
             },
             {
@@ -14981,6 +15124,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not leave an exhaustive default empty"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/render.ts",
+              "source": "export function label(kind: \"a\" | \"b\"): string {\n  switch (kind) {\n    case \"a\":\n      return \"A\";\n    case \"b\":\n      return \"B\";\n    default:\n      return \"other\";\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/render.ts",
+          "id": "silent-fallback-default",
+          "outcome": "reject",
+          "scenarioId": "silent-fallback",
+          "title": "Do not silently return a fallback when every union member is already handled"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/render.ts",
+              "source": "export function label(kind: \"a\" | \"b\"): string {\n  switch (kind) {\n    case \"a\":\n      return \"A\";\n    case \"b\":\n      return \"B\";\n    default:\n      void (kind satisfies never);\n      return \"other\";\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/render.ts",
+          "id": "silent-fallback-witness",
+          "outcome": "accept",
+          "scenarioId": "silent-fallback",
+          "title": "Keep a never witness before any runtime fallback return"
         }
       ],
       "optionsSchemaSource": null

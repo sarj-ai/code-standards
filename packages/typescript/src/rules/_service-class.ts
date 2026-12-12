@@ -150,19 +150,32 @@ function readTypeReference(annotation: TypeNode | undefined): TypeReference | nu
   }
   if (annotation?.type !== "TSTypeReference") return null;
   const { typeName } = annotation;
-  const rightmost =
-    typeName.type === "Identifier" ? typeName.name : typeName.type === "TSQualifiedName" ? typeName.right.name : null;
+  const rightmost = rightmostName(typeName);
   if (rightmost === null) return null;
   return { typeName: rightmost, display: qualifiedName(typeName) };
 }
 
+function rightmostName(name: ESTree.TSTypeName): string | null {
+  switch (name.type) {
+    case "Identifier":
+      return name.name;
+    case "TSQualifiedName":
+      return name.right.name;
+    case "ThisExpression":
+      return null;
+  }
+}
+
 /** `catalog.Client` -> `"catalog.Client"`; a nested qualifier is flattened the same way. */
 function qualifiedName(name: ESTree.TSTypeName): string {
-  return name.type === "Identifier"
-    ? name.name
-    : name.type === "TSQualifiedName"
-      ? `${qualifiedName(name.left)}.${name.right.name}`
-      : "";
+  switch (name.type) {
+    case "Identifier":
+      return name.name;
+    case "TSQualifiedName":
+      return `${qualifiedName(name.left)}.${name.right.name}`;
+    case "ThisExpression":
+      return "";
+  }
 }
 
 /** Property signatures of a `{ a: A; b: B }` body, keyed by property name. */

@@ -65,6 +65,7 @@ import { NO_HAND_ROLLED_SLEEP_DOCUMENTATION } from "./no-hand-rolled-sleep.js";
 import { NO_HAND_ROLLED_SPINNER_DOCUMENTATION } from "./no-hand-rolled-spinner.js";
 import { NO_HARDCODED_MODEL_ID_LIST_DOCUMENTATION } from "./no-hardcoded-model-id-list.js";
 import { NO_HARDCODED_MODEL_RENDER_CONDITION_DOCUMENTATION } from "./no-hardcoded-model-render-condition.js";
+import { NO_IMPERATIVE_ENUM_SUBSET_REJECTION_DOCUMENTATION } from "./no-imperative-enum-subset-rejection.js";
 import { NO_IMPOSSIBLE_ZOD_LITERAL_BOUNDS_DOCUMENTATION } from "./no-impossible-zod-literal-bounds.js";
 import { NO_IN_OPERATOR_ON_BUILT_IN_COLLECTIONS_DOCUMENTATION } from "./no-in-operator-on-built-in-collections.js";
 import { NO_INLINE_ZOD_REFINEMENT_DOCUMENTATION } from "./no-inline-zod-refinement.js";
@@ -87,6 +88,7 @@ import { NO_MIRRORING_QUERY_DATA_IN_STATE_DOCUMENTATION } from "./no-mirroring-q
 import { NO_MUTATING_CONTAINER_TRANSFORM_DOCUMENTATION } from "./no-mutating-container-transform.js";
 import { NO_MUTATING_INPUT_WITH_RESULT_DOCUMENTATION } from "./no-mutating-input-with-result.js";
 import { NO_NEGATIVE_ONLY_HTTP_STATUS_ASSERTION_DOCUMENTATION } from "./no-negative-only-http-status-assertion.js";
+import { NO_NON_EXHAUSTIVE_UNION_BRANCH_DOCUMENTATION } from "./no-non-exhaustive-union-branch.js";
 import { NO_NULLABLE_DEPENDENCY_FALLBACK_DOCUMENTATION } from "./no-nullable-dependency-fallback.js";
 import { NO_NUMERIC_SEARCH_PARAM_COERCION_DOCUMENTATION } from "./no-numeric-search-param-coercion.js";
 import { NO_OFFSET_PAGINATION_DOCUMENTATION } from "./no-offset-pagination.js";
@@ -152,6 +154,7 @@ import { NO_UNLOCALIZED_TOAST_DOCUMENTATION } from "./no-unlocalized-toast.js";
 import { NO_UNNECESSARY_DIV_WRAPPER_DOCUMENTATION } from "./no-unnecessary-div-wrapper.js";
 import { NO_UNNECESSARY_USE_CLIENT_DOCUMENTATION } from "./no-unnecessary-use-client.js";
 import { NO_UNSAFE_MOCK_CASTING_DOCUMENTATION } from "./no-unsafe-mock-casting.js";
+import { NO_UNSAFE_OMIT_DOCUMENTATION } from "./no-unsafe-omit.js";
 import { NO_UNSAFE_TEST_DOUBLE_CAST_DOCUMENTATION } from "./no-unsafe-test-double-cast.js";
 import { NO_UNSIGNALED_POLL_DOCUMENTATION } from "./no-unsignaled-poll.js";
 import { NO_USE_CLIENT_IN_PAGE_OR_LAYOUT_DOCUMENTATION } from "./no-use-client-in-page-or-layout.js";
@@ -327,6 +330,7 @@ export const RULE_DOCUMENTATION = {
   "no-hand-rolled-spinner": NO_HAND_ROLLED_SPINNER_DOCUMENTATION,
   "no-hardcoded-model-id-list": NO_HARDCODED_MODEL_ID_LIST_DOCUMENTATION,
   "no-hardcoded-model-render-condition": NO_HARDCODED_MODEL_RENDER_CONDITION_DOCUMENTATION,
+  "no-imperative-enum-subset-rejection": NO_IMPERATIVE_ENUM_SUBSET_REJECTION_DOCUMENTATION,
   "no-impossible-zod-literal-bounds": NO_IMPOSSIBLE_ZOD_LITERAL_BOUNDS_DOCUMENTATION,
   "no-in-operator-on-built-in-collections": NO_IN_OPERATOR_ON_BUILT_IN_COLLECTIONS_DOCUMENTATION,
   "no-inline-zod-refinement": NO_INLINE_ZOD_REFINEMENT_DOCUMENTATION,
@@ -349,6 +353,7 @@ export const RULE_DOCUMENTATION = {
   "no-mutating-container-transform": NO_MUTATING_CONTAINER_TRANSFORM_DOCUMENTATION,
   "no-mutating-input-with-result": NO_MUTATING_INPUT_WITH_RESULT_DOCUMENTATION,
   "no-negative-only-http-status-assertion": NO_NEGATIVE_ONLY_HTTP_STATUS_ASSERTION_DOCUMENTATION,
+  "no-non-exhaustive-union-branch": NO_NON_EXHAUSTIVE_UNION_BRANCH_DOCUMENTATION,
   "no-nullable-dependency-fallback": NO_NULLABLE_DEPENDENCY_FALLBACK_DOCUMENTATION,
   "no-numeric-search-param-coercion": NO_NUMERIC_SEARCH_PARAM_COERCION_DOCUMENTATION,
   "no-offset-pagination": NO_OFFSET_PAGINATION_DOCUMENTATION,
@@ -414,6 +419,7 @@ export const RULE_DOCUMENTATION = {
   "no-unnecessary-div-wrapper": NO_UNNECESSARY_DIV_WRAPPER_DOCUMENTATION,
   "no-unnecessary-use-client": NO_UNNECESSARY_USE_CLIENT_DOCUMENTATION,
   "no-unsafe-mock-casting": NO_UNSAFE_MOCK_CASTING_DOCUMENTATION,
+  "no-unsafe-omit": NO_UNSAFE_OMIT_DOCUMENTATION,
   "no-unsafe-test-double-cast": NO_UNSAFE_TEST_DOUBLE_CAST_DOCUMENTATION,
   "no-unsignaled-poll": NO_UNSIGNALED_POLL_DOCUMENTATION,
   "no-use-client-in-page-or-layout": NO_USE_CLIENT_IN_PAGE_OR_LAYOUT_DOCUMENTATION,
