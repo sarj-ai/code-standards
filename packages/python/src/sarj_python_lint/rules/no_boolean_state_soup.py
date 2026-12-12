@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._state_machine_ast import (
+    dataclass_field_defaults,
     is_skipped_stateful_class,
     scope_expressions,
     scope_statements,
@@ -111,8 +112,12 @@ class NoBooleanStateSoup(Rule):
         category=RuleCategory.ARCHITECTURE,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Only inspects non-dataclass classes that do not inherit directly from `BaseModel`, `BaseSettings`, `TypedDict`, `NamedTuple`, `Enum`, `StrEnum`, `IntEnum`, or `Protocol`.",
-            "Requires at least three boolean attributes initialized to `True` or `False` in `__init__` that are each mutated in at least one method outside `__init__`, and at least two methods that inspect two or more of those mutable flags in `if`, conditional expression, or `and`/`or` guards. Immutable configuration and feature-flag classes are skipped.",
+            (
+                "Inspects stateful classes and non-frozen mutable `@dataclass` classes with mutating methods that do "
+                "not inherit directly from `BaseModel`, `BaseSettings`, `TypedDict`, `NamedTuple`, `Enum`, `StrEnum`, "
+                "`IntEnum`, or `Protocol`. Frozen dataclasses and methodless data records are skipped."
+            ),
+            "Requires at least three boolean attributes initialized to `True` or `False` in `__init__` or as mutable `@dataclass` field defaults that are each mutated in at least one method outside `__init__`, and at least two methods that inspect two or more of those mutable flags in `if`, conditional expression, or `and`/`or` guards. Immutable configuration and feature-flag classes are skipped.",
             "Reports at most one diagnostic per class on the class definition line. Tests and generated files are skipped.",
         ),
         examples={
@@ -167,7 +172,7 @@ def _class_evidence(cls: ast.ClassDef) -> _SoupEvidence | None:
     if is_skipped_stateful_class(cls):
         return None
     methods = [item for item in cls.body if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))]
-    init_bools = _init_bool_attrs(methods)
+    init_bools = _init_bool_attrs(cls, methods)
     if len(init_bools) < _MIN_MUTABLE_BOOLS:
         return None
     non_init = [method for method in methods if method.name != "__init__"]
@@ -180,8 +185,14 @@ def _class_evidence(cls: ast.ClassDef) -> _SoupEvidence | None:
     return _SoupEvidence(tuple(sorted(mutated)), guarding_methods)
 
 
-def _init_bool_attrs(methods: list[ast.FunctionDef | ast.AsyncFunctionDef]) -> frozenset[str]:
+def _init_bool_attrs(cls: ast.ClassDef, methods: list[ast.FunctionDef | ast.AsyncFunctionDef]) -> frozenset[str]:
     attrs: set[str] = set()
+    for write in dataclass_field_defaults(cls):
+        match write.value:
+            case ast.Constant(value=bool()):
+                attrs.add(write.attr)
+            case _:
+                pass
     for method in methods:
         if method.name != "__init__":
             continue

@@ -16,7 +16,8 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._ast_names import is_none
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._state_machine_ast import (
-    base_name,
+    dataclass_field_defaults,
+    is_skipped_stateful_class,
     scope_expressions,
     scope_statements,
     self_is_none,
@@ -32,9 +33,6 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
 
-_SKIPPED_BASES: Final = frozenset(
-    {"BaseModel", "BaseSettings", "TypedDict", "NamedTuple", "Enum", "StrEnum", "IntEnum", "Protocol"}
-)
 _EXITS: Final = (ast.Return, ast.Raise, ast.Continue, ast.Break)
 
 _MATCH = """\
@@ -218,7 +216,7 @@ class NoBoolCoupledNullableSlot(Rule):
 
 
 def _class_evidence(cls: ast.ClassDef) -> _Evidence | None:
-    if _is_skipped_class(cls):
+    if is_skipped_stateful_class(cls):
         return None
     methods = [item for item in cls.body if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))]
     non_init = [method for method in methods if method.name != "__init__"]
@@ -236,59 +234,16 @@ def _class_evidence(cls: ast.ClassDef) -> _Evidence | None:
     return min(candidates, key=lambda item: (item.node.lineno, item.node.col_offset))
 
 
-def _is_skipped_class(cls: ast.ClassDef) -> bool:
-    if any(base_name(base) in _SKIPPED_BASES for base in cls.bases):
-        return True
-    return any(_is_frozen_dataclass_decorator(decorator) for decorator in cls.decorator_list)
-
-
-def _is_frozen_dataclass_decorator(decorator: ast.expr) -> bool:
-    if not isinstance(decorator, ast.Call):
-        return False
-    func = decorator.func
-    is_dc = (isinstance(func, ast.Name) and func.id == "dataclass") or (
-        isinstance(func, ast.Attribute) and func.attr == "dataclass"
-    )
-    if not is_dc:
-        return False
-    return any(
-        kw.arg == "frozen" and isinstance(kw.value, ast.Constant) and kw.value.value is True
-        for kw in decorator.keywords
-    )
-
-
 def _init_slots(cls: ast.ClassDef, methods: list[ast.FunctionDef | ast.AsyncFunctionDef]) -> _InitSlots:
     false_flags: set[str] = set()
     true_flags: set[str] = set()
     nullables: set[str] = set()
-    if _is_dataclass(cls):
-        _record_dataclass_slots(cls.body, false_flags, true_flags, nullables)
+    for write in dataclass_field_defaults(cls):
+        _classify_init_value(write.attr, write.value, false_flags, true_flags, nullables)
     for method in methods:
         if method.name == "__init__":
             _record_init_method_slots(method.body, false_flags, true_flags, nullables)
     return _InitSlots(frozenset(false_flags), frozenset(true_flags), frozenset(nullables))
-
-
-def _is_dataclass(cls: ast.ClassDef) -> bool:
-    for decorator in cls.decorator_list:
-        match decorator:
-            case (
-                ast.Name(id="dataclass")
-                | ast.Attribute(attr="dataclass")
-                | ast.Call(func=ast.Name(id="dataclass") | ast.Attribute(attr="dataclass"))
-            ):
-                return True
-            case _:
-                pass
-    return False
-
-
-def _record_dataclass_slots(
-    body: list[ast.stmt], false_flags: set[str], true_flags: set[str], nullables: set[str]
-) -> None:
-    for stmt in body:
-        if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name) and stmt.value is not None:
-            _classify_init_value(stmt.target.id, stmt.value, false_flags, true_flags, nullables)
 
 
 def _record_init_method_slots(
