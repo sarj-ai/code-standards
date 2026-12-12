@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "ac4be631ff0d1754bec169017c937cd042c36c2997afc3f32508d763a5b2bf57",
-  "cliSha256": "d0dcc96ca04000893a69aaaed6ae27333918e2d8651644b437bc66f009d0e117",
+  "catalogSha256": "e0afe01d61133025b13da0f248a87b40c1470dd4bca97b4cf91bab0186ca6647",
+  "cliSha256": "3f879483c4310c2ade761e55fc83a3e85248a76ad1ace4c32ac5ac9e488e275e",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -14435,6 +14435,46 @@
           "outcome": "accept",
           "scenarioId": "two-slot-dialog",
           "title": "Single dialog state union carries selectedItem only when open"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:prefer-readonly-array-parameter": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/pricing.ts",
+              "source": "export type Line = { readonly price: number | null };\nexport function addFree(lines: Line[]): void {\n  lines.push({ price: 0 });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/pricing.ts",
+          "id": "appending-lines",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Keep a parameter the function appends to"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/pricing.ts",
+              "source": "export type Line = { readonly price: number | null };\nexport function hasUnpriced(lines: Line[]): boolean {\n  return lines.some((line) => line.price === null);\n}\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "src/pricing.ts",
+              "source": "export type Line = { readonly price: number | null };\nexport function hasUnpriced(lines: readonly Line[]): boolean {\n  return lines.some((line) => line.price === null);\n}\n"
+            }
+          ],
+          "focusPath": "src/pricing.ts",
+          "id": "read-only-lines",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Declare a read-only line list readonly"
         }
       ],
       "optionsSchemaSource": null

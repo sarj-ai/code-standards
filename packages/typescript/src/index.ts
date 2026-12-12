@@ -223,6 +223,7 @@ import preferNominalIdTypes from "./rules/prefer-nominal-id-types.js";
 import preferNonNullableCollection from "./rules/prefer-non-nullable-collection.js";
 import preferNullishFilterPredicate from "./rules/prefer-nullish-filter-predicate.js";
 import preferReactStateMachine from "./rules/prefer-react-state-machine.js";
+import preferReadonlyArrayParameter from "./rules/prefer-readonly-array-parameter.js";
 import preferReadonlyComponentProps from "./rules/prefer-readonly-component-props.js";
 import preferReadonlyRecordFields from "./rules/prefer-readonly-record-fields.js";
 import preferRequiredConstructorParameters from "./rules/prefer-required-constructor-parameters.js";
@@ -512,6 +513,7 @@ const RULES = {
   "prefer-non-nullable-collection": preferNonNullableCollection,
   "prefer-nullish-filter-predicate": preferNullishFilterPredicate,
   "prefer-react-state-machine": preferReactStateMachine,
+  "prefer-readonly-array-parameter": preferReadonlyArrayParameter,
   "prefer-readonly-component-props": preferReadonlyComponentProps,
   "prefer-readonly-record-fields": preferReadonlyRecordFields,
   "prefer-required-constructor-parameters": preferRequiredConstructorParameters,

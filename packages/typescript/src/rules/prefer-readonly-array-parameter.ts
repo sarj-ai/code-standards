@@ -1,0 +1,191 @@
+/** @fileoverview prefer-readonly-array-parameter — Declare array parameters readonly when the body only reads them. */
+
+import { defineRule, type ESTree, type Node, type SourceCode, tsVariable } from "../types.js";
+import { outerExpression, parentOf } from "../utils/ast.js";
+import { docsUrl } from "../utils/docs-url.js";
+import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { findVariable, getPropertyName } from "../utils/static-string.js";
+
+const NAME = "prefer-readonly-array-parameter";
+const SUMMARY = "Declare array parameters readonly when the function only reads them.";
+const NON_TS_FILE_RE = /\.[cm]?jsx?$|\.d\.[cm]?ts$/i;
+
+/** Array members that neither write the receiver nor hand out a mutable alias of it. */
+const READ_MEMBERS: ReadonlySet<string> = new Set([
+  "at", "concat", "entries", "every", "filter", "find", "findIndex", "findLast", "findLastIndex", "flat", "flatMap",
+  "forEach", "includes", "indexOf", "join", "keys", "lastIndexOf", "length", "map", "reduce", "reduceRight", "slice",
+  "some", "toReversed", "toSorted", "toSpliced", "values", "with",
+]);
+
+/** Unshadowed global calls that only iterate or inspect an array argument. */
+const READ_CALLS: ReadonlySet<string> = new Set(["Array.from", "Array.isArray", "JSON.stringify", "Object.entries", "Object.keys", "Object.values"]);
+const READ_CONSTRUCTORS: ReadonlySet<string> = new Set(["Map", "Set"]);
+
+type FunctionNode = ESTree.Function | ESTree.ArrowFunctionExpression;
+
+export default defineRule({
+  meta: {
+    type: "suggestion",
+    fixable: "code",
+    docs: { description: SUMMARY, url: docsUrl(NAME) },
+    schema: [],
+    messages: {
+      readonlyArrayParameter:
+        "Parameter `{{name}}` is only read here. Declare it `readonly` so callers can pass readonly arrays and this function cannot mutate the caller's array.",
+    },
+  },
+  createOnce(context) {
+    function inspect(fn: FunctionNode): void {
+      if (fn.body === null || fn.body === undefined) return;
+      for (const parameter of fn.params) {
+        const annotation = mutableArrayAnnotation(parameter);
+        if (annotation === null || !onlyReads(parameter, fn, context.sourceCode)) continue;
+        const binding = parameter.type === "AssignmentPattern" ? parameter.left : parameter;
+        context.report({
+          node: annotation,
+          messageId: "readonlyArrayParameter",
+          data: { name: binding.type === "Identifier" ? binding.name : "" },
+          fix: fixer => fixer.insertTextBefore(annotation, "readonly "),
+        });
+      }
+    }
+
+    return {
+      before() {
+        return !NON_TS_FILE_RE.test(context.filename) && !isTestFile(context) && !isGeneratedFile(context, context.sourceCode.text);
+      },
+      FunctionDeclaration: inspect,
+      FunctionExpression: inspect,
+      ArrowFunctionExpression: inspect,
+    };
+  },
+});
+
+function onlyReads(parameter: Node, fn: FunctionNode, source: SourceCode, visiting: Set<Node> = new Set([parameter])): boolean {
+  const binding = parameter.type === "AssignmentPattern" ? parameter.left : parameter;
+  const declared = source.getDeclaredVariables(fn).find(variable => variable.identifiers.includes(binding as ESTree.BindingIdentifier));
+  if (declared === undefined) return false;
+  const references = tsVariable(declared).references.filter(reference => reference.identifier !== binding);
+  return references.length > 0 && references.every(reference =>
+    reference.isValueReference && !reference.isTypeReference && !reference.isWrite() &&
+    readOnlyUse(reference.identifier, source, visiting));
+}
+
+/** Whether one value reference of the parameter only reads the array. */
+function readOnlyUse(identifier: Node, source: SourceCode, visiting: Set<Node>): boolean {
+  const value = outerExpression(identifier);
+  const parent = parentOf(value);
+  switch (parent?.type) {
+    case "MemberExpression": return parent.object === value && readsMember(parent);
+    case "ForOfStatement": return parent.right === value;
+    case "SpreadElement": return parentOf(parent)?.type !== "ObjectExpression";
+    case "VariableDeclarator": return parent.init === value && parent.id.type === "ArrayPattern";
+    case "TemplateLiteral": return true;
+    case "IfStatement":
+    case "ConditionalExpression":
+      return parent.test === value;
+    case "UnaryExpression": return parent.operator === "!" || parent.operator === "typeof";
+    case "BinaryExpression": return ["===", "!==", "==", "!="].includes(parent.operator);
+    case "CallExpression":
+    case "NewExpression":
+      return parent.arguments.includes(value as ESTree.Expression) && (readsCallArgument(parent, source) ||
+        parent.type === "CallExpression" && readsLocalArgument(parent, value, source, visiting));
+    default: return false;
+  }
+}
+
+/** A member read: `xs.length`, `xs[i]` or an invoked read-only method such as `xs.map(f)`. */
+function readsMember(member: ESTree.MemberExpression): boolean {
+  const outer = outerExpression(member);
+  if (writesArray(outer)) return false;
+  if (member.computed) {
+    const key = member.property;
+    return key.type !== "Literal" || typeof key.value === "number";
+  }
+  const name = getPropertyName(member);
+  if (name === null || !READ_MEMBERS.has(name)) return false;
+  if (name === "length") return true;
+  let callee: Node = outer;
+  let parent = parentOf(callee);
+  if (parent?.type === "ChainExpression") {
+    callee = outerExpression(parent);
+    parent = parentOf(callee);
+  }
+  return parent?.type === "CallExpression" && parent.callee === callee;
+}
+
+function writesArray(member: Node): boolean {
+  const parent = parentOf(member);
+  switch (parent?.type) {
+    case "AssignmentExpression": return parent.left === member;
+    case "UpdateExpression": return true;
+    case "UnaryExpression": return parent.operator === "delete";
+    case "ArrayPattern":
+    case "RestElement":
+      return true;
+    case "Property": return parentOf(parent)?.type === "ObjectPattern";
+    case "AssignmentPattern": return parent.left === member;
+    case "ForInStatement":
+    case "ForOfStatement":
+      return parent.left === member;
+    default: return false;
+  }
+}
+
+function readsCallArgument(call: ESTree.CallExpression | ESTree.NewExpression, source: SourceCode): boolean {
+  const callee = call.callee;
+  if (call.type === "NewExpression") return callee.type === "Identifier" && READ_CONSTRUCTORS.has(callee.name) && isGlobal(callee, source);
+  if (callee.type !== "MemberExpression" || callee.computed || !isGlobal(callee.object, source) || callee.object.type !== "Identifier") return false;
+  return READ_CALLS.has(`${callee.object.name}.${getPropertyName(callee) ?? ""}`);
+}
+
+function isGlobal(identifier: Node, source: SourceCode): boolean {
+  return identifier.type === "Identifier" && (findVariable(source.getScope(identifier), identifier.name)?.defs.length ?? 0) === 0;
+}
+
+/** A positional argument of a same-file function whose matching parameter is, or can be, readonly. */
+function readsLocalArgument(call: ESTree.CallExpression, value: Node, source: SourceCode, visiting: Set<Node>): boolean {
+  const fn = localFunction(call.callee, source);
+  const index = call.arguments.indexOf(value as ESTree.Expression);
+  const parameter = fn?.params[index];
+  if (fn === null || parameter === undefined || parameter.type === "RestElement" ||
+    call.arguments.slice(0, index).some(argument => argument.type === "SpreadElement")) return false;
+  if (readonlyArrayAnnotation(parameter)) return true;
+  if (visiting.has(parameter) || mutableArrayAnnotation(parameter) === null) return false;
+  visiting.add(parameter);
+  return onlyReads(parameter, fn, source, visiting);
+}
+
+/** The function a same-file call targets: a function declaration or a const function expression. */
+function localFunction(callee: Node, source: SourceCode): FunctionNode | null {
+  if (callee.type !== "Identifier") return null;
+  const [definition, extra] = findVariable(source.getScope(callee), callee.name)?.defs ?? [];
+  const node = extra === undefined ? definition?.node : undefined;
+  if (node?.type === "FunctionDeclaration") return node;
+  if (node?.type !== "VariableDeclarator") return null;
+  const declaration = parentOf(node);
+  const init = node.init;
+  return declaration?.type === "VariableDeclaration" && declaration.kind === "const" &&
+    (init?.type === "ArrowFunctionExpression" || init?.type === "FunctionExpression") ? init : null;
+}
+
+function readonlyArrayAnnotation(parameter: Node): boolean {
+  const binding = parameter.type === "AssignmentPattern" ? parameter.left : parameter;
+  if (binding.type !== "Identifier") return false;
+  const annotation = binding.typeAnnotation?.typeAnnotation;
+  const types = annotation?.type === "TSUnionType" ? annotation.types : annotation === undefined ? [] : [annotation];
+  return types.some(type => type.type === "TSTypeOperator" && type.operator === "readonly");
+}
+
+/** The mutable `T[]` annotation of a parameter, directly or as the only array member of a nullable union. */
+function mutableArrayAnnotation(parameter: Node): ESTree.TSArrayType | null {
+  const binding = parameter.type === "AssignmentPattern" ? parameter.left : parameter;
+  if (binding.type !== "Identifier") return null;
+  const annotation = binding.typeAnnotation?.typeAnnotation;
+  if (annotation?.type === "TSArrayType") return annotation;
+  if (annotation?.type !== "TSUnionType") return null;
+  const [array, extra] = annotation.types.filter(type => type.type === "TSArrayType");
+  const rest = annotation.types.filter(type => type.type !== "TSArrayType");
+  return array?.type === "TSArrayType" && extra === undefined &&
+    rest.every(type => type.type === "TSNullKeyword" || type.type === "TSUndefinedKeyword") ? array : null;
+}

@@ -270,7 +270,7 @@ export default defineRule({
         (replacer.type === "UnaryExpression" && replacer.operator === "void");
     }
 
-    function isEmptyTruncation(method: string, args: Node[]): boolean {
+    function isEmptyTruncation(method: string, args: readonly Node[]): boolean {
       const [start, end] = args;
       if (end?.type !== "Literal" || typeof end.value !== "number" || !Number.isFinite(end.value)) return false;
       if (method === "substr") return end.value <= 0;

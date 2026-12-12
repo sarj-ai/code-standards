@@ -53,7 +53,7 @@ function lint(kind: string, target: string): Diagnostic[] {
   const output = NextOutputSchema.parse(JSON.parse(result.stdout));
   return output.diagnostics.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 }
-function assertNoCrashes(diagnostics: Diagnostic[]): void {
+function assertNoCrashes(diagnostics: readonly Diagnostic[]): void {
   assert.ok(
     diagnostics.every(({ message }) => !message.includes("Error running JS plugin")),
     JSON.stringify(diagnostics),

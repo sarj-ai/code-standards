@@ -700,6 +700,7 @@
       "prefer-non-nullable-collection",
       "prefer-nullish-filter-predicate",
       "prefer-react-state-machine",
+      "prefer-readonly-array-parameter",
       "prefer-readonly-component-props",
       "prefer-readonly-record-fields",
       "prefer-required-constructor-parameters",
