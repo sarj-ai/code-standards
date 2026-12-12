@@ -11,9 +11,9 @@ export const NO_MISSING_MONEY_AS_ZERO_DOCUMENTATION = {
     "Branch explicitly on `value === null || value === undefined` to skip, surface an unknown/unpriced state, or reject the calculation rather than substituting `0`.",
   category: "correctness",
   limitations: [
-    "Reports `expr ?? 0` and `expr || 0` where `expr` is an identifier or member chain with a monetary name (`cost`, `price`, `amount`, `balance`, `fee`, `cents`, `revenue`, `spend`, `budget`, `subtotal`, `tax`, `discount`, `credit`, currency codes) or an aggregate child (`total`, `value`, `net`, `gross`) of a monetary parent.",
-    "Exempts non-money counters, layout/UI units, and non-numeric types when type information is available.",
-    "Test files and generated files are excluded.",
+    "Reports `?? 0`, `|| 0`, `??= 0`, `||= 0` (and `0n` for bigint), plus equivalent nullish, truthy, or `typeof` ternaries whose non-zero branch matches the tested monetary identifier, member chain, or pure aggregate child (`total`, `value`, `net`, `gross`) of the nearest monetary parent.",
+    "With type information enabled, includes branded numeric intersection types (`number & Brand`, `bigint & Brand`) and exempts non-numeric types, statically non-nullable numbers under `strictNullChecks`, and array pipelines already guarded by `.filter(...)` nullish/numeric exclusion predicates.",
+    "Exempts non-money counters, layout/UI units, clamping ternaries (such as `cost > 0 ? cost : 0`), test files, and generated files.",
   ],
   examples: [
     {
