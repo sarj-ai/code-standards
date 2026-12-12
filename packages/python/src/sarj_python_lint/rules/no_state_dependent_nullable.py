@@ -125,8 +125,8 @@ class NoStateDependentNullable(ProjectRule):
         category=RuleCategory.ARCHITECTURE,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "A raising `or`-chain that rejects the wrong state or a missing field is often one function's precondition on two independent requirements, so it is reported only when the receiver's class, from its annotation or a `not isinstance(...)` term in the same chain, itself tests both fields in one `if` or `assert`. The guard compares `receiver.state` with `is`, `is not`, `==`, `!=`, `in` or `not in` against members of one first-party enum with a direct standard enum base, resolved through imports, or against members of a `Literal[...]` state attribute on `self`. The receiver is a name or an attribute chain on a name, compared by its spelling, and must not be rebound inside the guarded block.",
-            "Six shapes are reported: four raising/asserting guards on any receiver (`or`-chain with negative state and `is None`, `and`-chain with positive state and `is None`, nested `if field is None: raise` or `assert field is not None` inside a positive `if`/`match` on state), plus two stateful-class shapes on `self` when `self.<state>` is mutated across methods: a positive conjunction combining `self.<state>` with `self.<payload> is not None`, and a phase transition that resets `self.<payload>` to `None` (or `''`) for one state while another transition populates it for a different state.",
+            "A raising `or`-chain that rejects the wrong state or a missing field is often one function's precondition on two independent requirements, so it is reported only when the receiver's class, from its annotation or a `not isinstance(...)` term in the same chain, itself tests both fields in one `if` or `assert`. The guard compares `receiver.state` with `is`, `is not`, `==`, `!=`, `in` or `not in` against members of one first-party enum with a direct standard enum base, resolved through imports, or against members of a `Literal[...]` state attribute on `self`, a Pydantic model, or a dataclass. The receiver is a name or an attribute chain on a name, compared by its spelling, and must not be rebound inside the guarded block.",
+            "Seven shapes are reported: five raising/asserting guards on any receiver (`or`-chain with negative state and `is None`, `and`-chain with positive state and `is None`, nested `if field is None: raise` or `assert field is not None` inside a positive `if`/`match` on state, and an early-exit negative state guard clause followed by `if field is None: raise` or `assert field is not None` in the same block), plus two stateful-class shapes on `self` when `self.<state>` is mutated across methods: a positive conjunction combining `self.<state>` with `self.<payload> is not None`, and a phase transition that resets `self.<payload>` to `None` (or `''`) for one state while another transition populates it for a different state.",
             "A None check on a non-`self` receiver that returns, continues or falls back to a default is not reported, because a filter cannot be told apart from a broken invariant. Immutable config attributes on `self` that are never mutated after `__init__`, Pydantic validator methods, tests and generated files are skipped.",
         ),
         examples={
@@ -160,7 +160,7 @@ class NoStateDependentNullable(ProjectRule):
         found: dict[ast.stmt | ast.expr, _Finding] = {}
         for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
             if not _is_pydantic_validator(function, context):
-                for finding in _checks(function.body, contracts):
+                for finding in _checks(function.body, contracts, context):
                     found.setdefault(finding.node, finding)
         for cls in context.nodes(ast.ClassDef):
             for finding in _class_checks(cls, contracts, context):
@@ -200,35 +200,98 @@ def _callee(decorator: ast.expr) -> ast.expr:
             return decorator
 
 
-def _checks(body: list[ast.stmt], contracts: DeclaredContracts) -> Iterator[_Finding]:
-    for statement in scope_statements(body):
+_EXITS = (ast.Return, ast.Raise, ast.Continue, ast.Break)
+
+
+def _checks(body: list[ast.stmt], contracts: DeclaredContracts, context: PythonFileContext) -> Iterator[_Finding]:
+    for block in statement_blocks(body):
+        yield from _block_checks(block, contracts, context)
+
+
+def _block_checks(
+    block: list[ast.stmt], contracts: DeclaredContracts, context: PythonFileContext
+) -> Iterator[_Finding]:
+    for index, statement in enumerate(block):
         match statement:
-            case ast.If(test=test, body=inner):
-                yield from _chain(statement, contracts)
-                for term in _terms(test, ast.And):
-                    if (state := _state_test(term, contracts, positive=True)) and not _rebinds(inner, state.receiver):
-                        yield from _presence(inner, state)
+            case ast.If():
+                yield from _if_statement_checks(statement, block[index + 1 :], contracts, context)
             case ast.Match(subject=ast.Attribute(value=receiver, attr=field), cases=cases) if _receiver(receiver):
-                yield from _match_checks(ast.unparse(receiver), field, cases, contracts)
+                yield from _match_checks(receiver, field, cases, contracts, context)
             case _:
                 pass
 
 
-def _match_checks(
-    receiver: str, field: str, cases: list[ast.match_case], contracts: DeclaredContracts
+def _if_statement_checks(
+    statement: ast.If, remaining: list[ast.stmt], contracts: DeclaredContracts, context: PythonFileContext
 ) -> Iterator[_Finding]:
+    yield from _chain(statement, contracts, context)
+    for term in _terms(statement.test, ast.And):
+        if (state := _state_test(term, contracts, context, positive=True)) and not _rebinds(
+            statement.body, state.receiver
+        ):
+            yield from _presence(statement.body, state)
+    if not statement.orelse and _terminates(statement.body):
+        yield from _guard_clause_checks(
+            statement.test, remaining, contracts, context, is_raise_guard=_raises(statement.body)
+        )
+
+
+def _guard_clause_checks(
+    test: ast.expr,
+    remaining: list[ast.stmt],
+    contracts: DeclaredContracts,
+    context: PythonFileContext,
+    *,
+    is_raise_guard: bool,
+) -> Iterator[_Finding]:
+    if not remaining:
+        return
+    for term in _terms(test, ast.Or):
+        state = _state_test(term, contracts, context, positive=False)
+        if state is None:
+            continue
+        safe_tail = _until_rebound(remaining, state.receiver)
+        if not safe_tail:
+            continue
+        for finding in _presence(safe_tail, state):
+            if not is_raise_guard or _tied([term], state, finding, contracts):
+                yield finding
+
+
+def _until_rebound(statements: list[ast.stmt], receiver: str) -> list[ast.stmt]:
+    collected: list[ast.stmt] = []
+    for stmt in statements:
+        if _rebinds([stmt], receiver):
+            break
+        collected.append(stmt)
+    return collected
+
+
+def _terminates(body: list[ast.stmt]) -> bool:
+    return bool(body) and isinstance(body[-1], _EXITS)
+
+
+def _match_checks(
+    receiver: ast.expr,
+    field: str,
+    cases: list[ast.match_case],
+    contracts: DeclaredContracts,
+    context: PythonFileContext,
+) -> Iterator[_Finding]:
+    receiver_text = ast.unparse(receiver)
+    literals = _receiver_literal_domain(receiver, field, contracts, context)
     for case in cases:
-        members = _enum_patterns(case.pattern, contracts)
-        if members and not _rebinds(case.body, receiver):
-            yield from _presence(case.body, _State(receiver, field, members))
+        members = _enum_or_literal_patterns(case.pattern, contracts, literals)
+        if members and not _rebinds(case.body, receiver_text):
+            yield from _presence(case.body, _State(receiver_text, field, members))
 
 
-def _chain(statement: ast.If, contracts: DeclaredContracts) -> Iterator[_Finding]:
+def _chain(statement: ast.If, contracts: DeclaredContracts, context: PythonFileContext) -> Iterator[_Finding]:
     if not _raises(statement.body):
         return
     for operator, positive in ((ast.Or, False), (ast.And, True)):
         terms = _terms(statement.test, operator)
-        states = [state for term in terms if (state := _state_test(term, contracts, positive=positive))]
+        states = [state for term in terms if (state := _state_test(term, contracts, context, positive=positive))]
         for state in states if len(terms) > 1 else ():
             yield from _chain_findings(terms, state, contracts, positive=positive)
 
@@ -325,7 +388,9 @@ def _rebinds(body: list[ast.stmt], receiver: str) -> bool:
     )
 
 
-def _state_test(node: ast.expr, contracts: DeclaredContracts, *, positive: bool) -> _State | None:
+def _state_test(
+    node: ast.expr, contracts: DeclaredContracts, context: PythonFileContext, *, positive: bool
+) -> _State | None:
     match node:
         case ast.Compare(left=ast.Attribute(value=receiver, attr=field), ops=[operator], comparators=[right]) if (
             _receiver(receiver)
@@ -344,9 +409,111 @@ def _state_test(node: ast.expr, contracts: DeclaredContracts, *, positive: bool)
             members = [right]
         case _:
             return None
-    if not all(_enum_member(member, contracts) for member in members):
+    if all(_enum_member(member, contracts) for member in members):
+        return _State(ast.unparse(receiver), field, _spelled(members))
+    literals = _receiver_literal_domain(receiver, field, contracts, context)
+    if literals and all(
+        isinstance(member, ast.Constant) and isinstance(member.value, (str, int, bool)) and member.value in literals
+        for member in members
+    ):
+        return _State(ast.unparse(receiver), field, _spelled(members))
+    return None
+
+
+def _receiver_literal_domain(
+    receiver: ast.expr, field: str, contracts: DeclaredContracts, context: PythonFileContext
+) -> frozenset[str | int | bool]:
+    if (cls_decl := _resolve_receiver_class(receiver, contracts, context)) is None:
+        return frozenset()
+    cls_node, owner_context_imports = cls_decl
+    if (ann := _class_annotations(cls_node).get(field)) is None:
+        return frozenset()
+    literals = _literal_values_with_imports(ann, owner_context_imports)
+    return literals if len(literals) >= _MIN_LITERAL_STATES else frozenset()
+
+
+def _resolve_receiver_class(
+    receiver: ast.expr, contracts: DeclaredContracts, context: PythonFileContext
+) -> tuple[ast.ClassDef, object] | None:
+    if (declared := contracts.value(receiver)) is not None:
+        return declared.declaration, contracts.imports_for(declared.unit)
+    if not isinstance(receiver, ast.Name):
         return None
-    return _State(ast.unparse(receiver), field, _spelled(members))
+    if (ann := _local_name_annotation(receiver, context)) is None:
+        return None
+    if (type_name := _single_annotation_type_name(ann)) is None or context.tree is None:
+        return None
+    if (local_cls := _find_class_in_tree(context.tree, type_name)) is not None:
+        return local_cls, context.imports
+    return _project_class_by_annotation(ann, contracts)
+
+
+def _find_class_in_tree(tree: ast.Module, name: str) -> ast.ClassDef | None:
+    return next((node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == name), None)
+
+
+def _project_class_by_annotation(ann: ast.expr, contracts: DeclaredContracts) -> tuple[ast.ClassDef, object] | None:
+    if contracts.unit is None or (summary := contracts.project.class_for(contracts.unit, ann)) is None:
+        return None
+    provider = contracts.project.source_unit(summary.symbol.module)
+    if provider is None or provider.tree is None:
+        return None
+    if (found := _find_class_in_tree(provider.tree, summary.symbol.name)) is None:
+        return None
+    return found, contracts.imports_for(provider)
+
+
+def _local_name_annotation(name_node: ast.Name, context: PythonFileContext) -> ast.expr | None:
+    current: ast.AST | None = context.parents.get(name_node)
+    while current is not None:
+        if isinstance(current, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for arg in (*current.args.posonlyargs, *current.args.args, *current.args.kwonlyargs):
+                if arg.arg == name_node.id and arg.annotation is not None:
+                    return arg.annotation
+            for stmt in current.body:
+                if (
+                    isinstance(stmt, ast.AnnAssign)
+                    and isinstance(stmt.target, ast.Name)
+                    and stmt.target.id == name_node.id
+                ):
+                    return stmt.annotation
+            return None
+        current = context.parents.get(current)
+    return None
+
+
+def _single_annotation_type_name(annotation: ast.expr) -> str | None:
+    match annotation:
+        case ast.Name(id=name) | ast.Attribute(attr=name):
+            return name
+        case ast.BinOp(op=ast.BitOr(), left=left, right=right):
+            parts = [p for p in (left, right) if not is_none(p)]
+            return _single_annotation_type_name(parts[0]) if len(parts) == 1 else None
+        case _:
+            return None
+
+
+def _literal_values_with_imports(annotation: ast.expr, imports: object) -> frozenset[str | int | bool]:
+    from sarj_python_lint.rules._imports import ImportIndex  # ruff: ignore[import-outside-top-level] -- type-narrow dynamic import index.
+
+    if not isinstance(imports, ImportIndex):
+        return frozenset()
+    match annotation:
+        case ast.Subscript(value=value, slice=slice_node) if (
+            imports.resolved_symbol(value, sources=_TYPING) == "Literal"
+        ):
+            pass
+        case _:
+            return frozenset()
+    elements = _slice_elements(slice_node)
+    values: set[str | int | bool] = set()
+    for element in elements:
+        match element:
+            case ast.Constant(value=str() | int() | bool() as val):
+                values.add(val)
+            case _:
+                return frozenset()
+    return frozenset(values)
 
 
 def _none_test(node: ast.expr, *, is_none: bool) -> _Read | None:
@@ -366,16 +533,25 @@ def _none_test(node: ast.expr, *, is_none: bool) -> _Read | None:
             return None
 
 
-def _enum_patterns(pattern: ast.pattern, contracts: DeclaredContracts) -> str | None:
+def _enum_or_literal_patterns(
+    pattern: ast.pattern, contracts: DeclaredContracts, literals: frozenset[str | int | bool]
+) -> str | None:
     match pattern:
         case ast.MatchOr(patterns=patterns):
             pass
         case _:
             patterns = [pattern]
     values = [item.value for item in patterns if isinstance(item, ast.MatchValue)]
-    if len(values) != len(patterns) or not all(_enum_member(value, contracts) for value in values):
+    if len(values) != len(patterns):
         return None
-    return _spelled(values)
+    if all(_enum_member(value, contracts) for value in values):
+        return _spelled(values)
+    if literals and all(
+        isinstance(value, ast.Constant) and isinstance(value.value, (str, int, bool)) and value.value in literals
+        for value in values
+    ):
+        return _spelled(values)
+    return None
 
 
 def _spelled(members: list[ast.expr]) -> str:

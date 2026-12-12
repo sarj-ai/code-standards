@@ -22,7 +22,7 @@ class SelfWrite(NamedTuple):
 def is_skipped_stateful_class(cls: ast.ClassDef) -> bool:
     if any(_is_dataclass_decorator(decorator) for decorator in cls.decorator_list):
         return True
-    return any(_base_name(base) in _SKIPPED_BASES for base in cls.bases)
+    return any(base_name(base) in _SKIPPED_BASES for base in cls.bases)
 
 
 def _is_dataclass_decorator(decorator: ast.expr) -> bool:
@@ -37,12 +37,12 @@ def _is_dataclass_decorator(decorator: ast.expr) -> bool:
             return False
 
 
-def _base_name(base: ast.expr) -> str:
+def base_name(base: ast.expr) -> str:
     match base:
         case ast.Name(id=name) | ast.Attribute(attr=name):
             return name
         case ast.Subscript(value=inner):
-            return _base_name(inner)
+            return base_name(inner)
         case _:
             return ""
 

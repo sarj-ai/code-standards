@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "7dc0824e8755e4bcb39b2a2e6ad1431563fcaa96b34ede32991236594386b2d0",
-  "cliSha256": "9db7fc65e51aeb5a16c2a9caf787d7afc42ba770c97e78070dcf10ab0be72225",
+  "catalogSha256": "dd8f0f98c86fdf2e84bf39a6952816bfb28eaebd1dabc439df979e808e8a3226",
+  "cliSha256": "85fc475396f6dc7b6325db287f2b6b57518729d2d0d62b8b92557edae0f5ed28",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -6219,6 +6219,41 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"attributes\": {\n      \"description\": \"JSX attributes whose value is a condition.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    },\n    \"names\": {\n      \"description\": \"Regular expression matched against the last name of a compared value (for example `model`, `selectedModel`). Add `provider` to also check provider names.\",\n      \"minLength\": 1,\n      \"type\": \"string\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:no-imperative-enum-subset-rejection": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "sync.ts",
+              "source": "type SyncMode = \"create\" | \"update\" | \"restore\";\nexport function runSync(mode: Exclude<SyncMode, \"restore\">): string {\n  return `running:${mode}`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "sync.ts",
+          "id": "narrowed-union-parameter",
+          "outcome": "accept",
+          "scenarioId": "enum-subset-rejection",
+          "title": "The parameter type excludes the unsupported variant at compile time"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "sync.ts",
+              "source": "type SyncMode = \"create\" | \"update\" | \"restore\";\nexport function runSync(mode: SyncMode): string {\n  if (mode === \"restore\") {\n    throw new Error(\"Restore is handled by a dedicated flow\");\n  }\n  return `running:${mode}`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "sync.ts",
+          "id": "runtime-variant-rejection",
+          "outcome": "reject",
+          "scenarioId": "enum-subset-rejection",
+          "title": "A function accepts the full union and throws on an unsupported variant"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-impossible-zod-literal-bounds": {
       "examples": [
         {
@@ -7377,6 +7412,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A missing route can still pass this test"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-non-exhaustive-union-branch": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "label.ts",
+              "source": "type Locale = \"ar\" | \"en\" | \"ur\";\nexport const localeName = (locale: Locale): string =>\n  locale === \"ar\" ? \"Arabic\" : locale === \"ur\" ? \"Urdu\" : \"English\";\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "label.ts",
+          "id": "ternary-absorbs-variant",
+          "outcome": "reject",
+          "scenarioId": "non-exhaustive-union-branch",
+          "title": "A chained ternary silently absorbs an unnamed union member"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "label.ts",
+              "source": "type Locale = \"ar\" | \"en\" | \"ur\";\nconst LOCALE_NAMES = {\n  ar: \"Arabic\",\n  en: \"English\",\n  ur: \"Urdu\",\n} as const satisfies Record<Locale, string>;\nexport const localeName = (locale: Locale): string => LOCALE_NAMES[locale];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "label.ts",
+          "id": "total-record-lookup",
+          "outcome": "accept",
+          "scenarioId": "non-exhaustive-union-branch",
+          "title": "A total record maps every union member explicitly"
         }
       ],
       "optionsSchemaSource": null
@@ -10833,6 +10903,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-unsafe-omit": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "params.ts",
+              "source": "interface QueryParams {\n  readonly cursor: string;\n  readonly limit: number;\n}\nexport type FirstPageParams = Omit<QueryParams, \"curser\">;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "params.ts",
+          "id": "typo-omit-key",
+          "outcome": "reject",
+          "scenarioId": "unsafe-omit",
+          "title": "Built-in Omit silently accepts a misspelled key"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "params.ts",
+              "source": "interface QueryParams {\n  readonly cursor: string;\n  readonly limit: number;\n}\nexport type FirstPageParams = Omit<QueryParams, \"cursor\">;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "params.ts",
+          "id": "valid-omit-key",
+          "outcome": "accept",
+          "scenarioId": "unsafe-omit",
+          "title": "Omit references an existing property key"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-unsafe-test-double-cast": {
       "examples": [
         {
@@ -14143,6 +14248,44 @@
           "files": [
             {
               "path": "label.ts",
+              "source": "import type { State } from \"./states.js\";\nexport const NOTES = {\n  failed: \"Retry required\",\n  passed: undefined,\n  running: undefined,\n} as const satisfies Record<State, string | undefined>;\n"
+            },
+            {
+              "path": "states.ts",
+              "source": "export type State = \"failed\" | \"passed\" | \"running\";\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "label.ts",
+          "id": "partial-record-after",
+          "outcome": "accept",
+          "scenarioId": "partial-record",
+          "title": "A total nullable record forces an explicit entry for every union member"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "label.ts",
+              "source": "import type { State } from \"./states.js\";\nexport const NOTES: Partial<Record<State, string>> = { failed: \"Retry required\" };\n"
+            },
+            {
+              "path": "states.ts",
+              "source": "export type State = \"failed\" | \"passed\" | \"running\";\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "label.ts",
+          "id": "partial-record-before",
+          "outcome": "reject",
+          "scenarioId": "partial-record",
+          "title": "A partial record silently allows new union members to be omitted"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "label.ts",
               "source": "import type { State } from \"./states.js\";\nconst LABELS = {\n  failed: \"Failed\",\n  passed: \"Passed\",\n  running: \"Pending\",\n} as const satisfies Record<State, string>;\nexport const label = (state: State) => LABELS[state];\n"
             },
             {
@@ -14981,6 +15124,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not leave an exhaustive default empty"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/render.ts",
+              "source": "export function label(kind: \"a\" | \"b\"): string {\n  switch (kind) {\n    case \"a\":\n      return \"A\";\n    case \"b\":\n      return \"B\";\n    default:\n      return \"other\";\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/render.ts",
+          "id": "silent-fallback-default",
+          "outcome": "reject",
+          "scenarioId": "silent-fallback",
+          "title": "Do not silently return a fallback when every union member is already handled"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/render.ts",
+              "source": "export function label(kind: \"a\" | \"b\"): string {\n  switch (kind) {\n    case \"a\":\n      return \"A\";\n    case \"b\":\n      return \"B\";\n    default:\n      void (kind satisfies never);\n      return \"other\";\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/render.ts",
+          "id": "silent-fallback-witness",
+          "outcome": "accept",
+          "scenarioId": "silent-fallback",
+          "title": "Keep a never witness before any runtime fallback return"
         }
       ],
       "optionsSchemaSource": null
@@ -18453,6 +18626,46 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Values are part of the message"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-check-then-subscript": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/headers.py",
+              "source": "def lookup_header(headers: dict[str, str], key: str) -> str:\n    if key in headers:\n        return headers[key]\n    return \"\"\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/headers.py",
+              "source": "def lookup_header(headers: dict[str, str], key: str) -> str:\n    if (value := headers.get(key)) is not None:\n        return value\n    return \"\"\n"
+            }
+          ],
+          "focusPath": "app/headers.py",
+          "id": "check-then-subscript-read",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Membership check followed by repeated dict subscript"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/headers.py",
+              "source": "def lookup_header(headers: dict[str, str], key: str) -> str:\n    if (value := headers.get(key)) is not None:\n        return value\n    return \"\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/headers.py",
+          "id": "walrus-get-lookup",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Single lookup binds the value witness via .get()"
         }
       ],
       "optionsSchemaSource": null
@@ -22663,6 +22876,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-nullable-tenant-scope": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/document_store.py",
+              "source": "from dataclasses import dataclass\nfrom typing import NewType\n\nOrganizationId = NewType(\"OrganizationId\", str)\n\n\n@dataclass(frozen=True, slots=True)\nclass SingleOrganizationScope:\n    organization_id: OrganizationId\n\n\n@dataclass(frozen=True, slots=True)\nclass AllOrganizationsScope:\n    pass\n\n\ntype TenantScope = SingleOrganizationScope | AllOrganizationsScope\n\n\nclass DocumentStore:\n    def delete_many(self, scope: TenantScope) -> int:\n        match scope:\n            case SingleOrganizationScope():\n                return 1\n            case AllOrganizationsScope():\n                return 0\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/document_store.py",
+          "id": "explicit-tenant-scope-union",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Store method requires an explicit TenantScope sum type"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/document_store.py",
+              "source": "from typing import NewType\n\nOrganizationId = NewType(\"OrganizationId\", str)\n\n\nclass DocumentStore:\n    def delete_many(self, organization_id: OrganizationId | None) -> int:\n        return 0 if organization_id is None else 1\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/document_store.py",
+          "id": "nullable-org-scope",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Store method accepts nullable OrganizationId that fails open across tenants"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-offset-pagination": {
       "examples": [
         {
@@ -23129,6 +23377,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Public function returns a positional record"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-production-assert-narrowing": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/users.py",
+              "source": "def format_user(name: str | None) -> str:\n    assert name is not None\n    return name.upper()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/users.py",
+          "id": "assert-is-not-none-narrowing",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Production function uses assert is not None to silence a nullable contract"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/users.py",
+              "source": "def format_user(name: str) -> str:\n    return name.upper()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/users.py",
+          "id": "narrowed-parameter-type",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Function accepts the narrowed non-null contract directly"
         }
       ],
       "optionsSchemaSource": null
@@ -29220,6 +29503,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:prefer-nonempty-collection-contract": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/batch.py",
+              "source": "from collections.abc import Sequence\n\n\ndef first_item(first: str, rest: Sequence[str] = ()) -> str:\n    _ = rest\n    return first\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/batch.py",
+          "id": "head-and-tail-contract",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Non-emptiness is represented directly in the signature"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/batch.py",
+              "source": "from collections.abc import Sequence\n\n\ndef first_item(items: Sequence[str]) -> str:\n    return items[0]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/batch.py",
+          "id": "unguarded-first-index",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Sequence parameter is indexed at [0] without an emptiness check"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:prefer-openai-sdk-client": {
       "examples": [
         {
@@ -31189,6 +31507,41 @@
           "outcome": "reject",
           "scenarioId": "command-annotations",
           "title": "Typer still needs parameter annotations"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-typed-range-object": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/metrics.py",
+              "source": "from datetime import date\n\n\ndef fetch_metrics(from_date: date, to_date: date) -> int:\n    return (to_date - from_date).days\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/metrics.py",
+          "id": "loose-date-pair",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Function takes loose from_date and to_date bounds"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/metrics.py",
+              "source": "from dataclasses import dataclass\nfrom datetime import date\n\n\n@dataclass(frozen=True, slots=True)\nclass DateRange:\n    from_date: date\n    to_date: date\n\n    def __post_init__(self) -> None:\n        if self.from_date > self.to_date:\n            raise ValueError(\"from_date must not exceed to_date\")\n\n\ndef fetch_metrics(window: DateRange) -> int:\n    return (window.to_date - window.from_date).days\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/metrics.py",
+          "id": "validated-date-range",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Function takes a validated DateRange value object"
         }
       ],
       "optionsSchemaSource": null
@@ -35653,6 +36006,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "sql:no-empty-string-default-sql": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "supabase/migrations/001_group.sql",
+              "source": "CREATE TABLE team_group (\n  id UUID PRIMARY KEY,\n  description TEXT NOT NULL DEFAULT ''\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_group.sql",
+          "id": "empty-string-default",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Empty string default hides missing descriptions behind a sentinel"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "supabase/migrations/001_group.sql",
+              "source": "CREATE TABLE team_group (id UUID PRIMARY KEY, description TEXT);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_group.sql",
+          "id": "nullable-text-without-sentinel",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Nullable text column represents absence with NULL instead of ''"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "sql:no-file-metadata-outside-files-table": {
       "examples": [
         {
@@ -36238,6 +36626,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "sql:no-unscoped-unique-on-soft-delete-table": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "supabase/migrations/001_users.sql",
+              "source": "CREATE TABLE app_user (\n  id UUID PRIMARY KEY,\n  email TEXT NOT NULL,\n  deleted_at TIMESTAMPTZ\n);\n\nCREATE UNIQUE INDEX idx_app_user_email_active ON app_user (email)\nWHERE\n  deleted_at IS NULL;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_users.sql",
+          "id": "partial-unique-index-on-soft-delete",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Partial unique index scopes uniqueness to active rows where deleted_at IS NULL"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "supabase/migrations/001_users.sql",
+              "source": "CREATE TABLE app_user (\n  id UUID PRIMARY KEY,\n  email TEXT NOT NULL UNIQUE,\n  deleted_at TIMESTAMPTZ\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_users.sql",
+          "id": "unscoped-unique-on-soft-delete",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Unscoped UNIQUE on email permanently blocks re-creating a soft-deleted user"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "sql:prefer-constrained-status": {
       "examples": [
         {
@@ -36329,6 +36752,36 @@
           "outcome": "reject",
           "scenarioId": "joint-lifecycle",
           "title": "Multiple CHECKs jointly restrict three lifecycle observations"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "supabase/migrations/001_pipeline.sql",
+              "source": "CREATE TABLE media_item (\n  id UUID PRIMARY KEY,\n  status TEXT NOT NULL DEFAULT 'pending' CHECK (\n    status IN (\n      'pending',\n      'preprocessed',\n      'transcribed',\n      'aligned'\n    )\n  )\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_pipeline.sql",
+          "id": "single-pipeline-status",
+          "outcome": "accept",
+          "scenarioId": "unguarded-lifecycle",
+          "title": "A constrained status column replaces multi-boolean pipeline flags"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "supabase/migrations/001_pipeline.sql",
+              "source": "CREATE TABLE media_item (\n  id UUID PRIMARY KEY,\n  is_preprocessed BOOLEAN NOT NULL DEFAULT FALSE,\n  is_transcribed BOOLEAN NOT NULL DEFAULT FALSE,\n  is_aligned BOOLEAN NOT NULL DEFAULT FALSE\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_pipeline.sql",
+          "id": "unguarded-lifecycle-booleans",
+          "outcome": "reject",
+          "scenarioId": "unguarded-lifecycle",
+          "title": "Three unguarded lifecycle-stage booleans allow impossible stage combinations"
         }
       ],
       "optionsSchemaSource": null
@@ -36533,6 +36986,76 @@
       ],
       "optionsSchemaSource": null
     },
+    "sql:require-check-on-defaulted-status-text": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "supabase/migrations/001_job.sql",
+              "source": "CREATE TABLE job (\n  id UUID PRIMARY KEY,\n  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'running', 'completed'))\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_job.sql",
+          "id": "constrained-status-default",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "CHECK constraint enforces the closed set of allowed status values"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "supabase/migrations/001_job.sql",
+              "source": "CREATE TABLE job (\n  id UUID PRIMARY KEY,\n  status TEXT NOT NULL DEFAULT 'pending'\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_job.sql",
+          "id": "unconstrained-status-default",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Status text column with a literal default has no CHECK constraint"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "sql:require-explicit-nulls-in-unique": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "supabase/migrations/001_integration.sql",
+              "source": "CREATE TABLE integration (\n  id UUID PRIMARY KEY,\n  organization_id UUID NOT NULL,\n  channel_id TEXT,\n  UNIQUE (organization_id, channel_id)\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_integration.sql",
+          "id": "ambiguous-nullable-unique",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Multi-column UNIQUE with a nullable column allows duplicate NULL rows"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "supabase/migrations/001_integration.sql",
+              "source": "CREATE TABLE integration (\n  id UUID PRIMARY KEY,\n  organization_id UUID NOT NULL,\n  channel_id TEXT,\n  UNIQUE NULLS NOT DISTINCT (organization_id, channel_id)\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_integration.sql",
+          "id": "explicit-nulls-not-distinct",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "NULLS NOT DISTINCT makes duplicate NULL semantics explicit"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "sql:require-fk-index": {
       "examples": [
         {
@@ -36599,6 +37122,76 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Foreign key without a delete action"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "sql:require-not-null-with-default": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "supabase/migrations/001_account.sql",
+              "source": "CREATE TABLE account (\n  id UUID PRIMARY KEY,\n  is_active BOOLEAN NOT NULL DEFAULT TRUE\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_account.sql",
+          "id": "not-null-boolean-with-default",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "NOT NULL pairs with DEFAULT to guarantee a two-state boolean column"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "supabase/migrations/001_account.sql",
+              "source": "CREATE TABLE account (\n  id UUID PRIMARY KEY,\n  is_active BOOLEAN DEFAULT TRUE\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_account.sql",
+          "id": "nullable-boolean-with-default",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Boolean column with a non-null DEFAULT but no NOT NULL allows accidental tri-state NULL"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "sql:require-ordered-range-check": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "supabase/migrations/001_session.sql",
+              "source": "CREATE TABLE session (\n  id UUID PRIMARY KEY,\n  started_at TIMESTAMPTZ NOT NULL,\n  ended_at TIMESTAMPTZ,\n  CHECK (\n    ended_at IS NULL\n    OR ended_at >= started_at\n  )\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_session.sql",
+          "id": "checked-time-range",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Table-level CHECK prevents ended_at from preceding started_at"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "supabase/migrations/001_session.sql",
+              "source": "CREATE TABLE session (\n  id UUID PRIMARY KEY,\n  started_at TIMESTAMPTZ NOT NULL,\n  ended_at TIMESTAMPTZ\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_session.sql",
+          "id": "unchecked-time-range",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Paired started_at and ended_at columns without an ordering CHECK allow inverted intervals"
         }
       ],
       "optionsSchemaSource": null

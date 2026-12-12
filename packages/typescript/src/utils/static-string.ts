@@ -220,7 +220,7 @@ function unaryValue(node: UnaryNode): Static {
     case "!": return { value: !value };
     case "~": return { value: ~value };
     case "typeof": return { value: typeof value };
-    default: return null;
+    default: void (node.operator satisfies never); return null;
   }
 }
 

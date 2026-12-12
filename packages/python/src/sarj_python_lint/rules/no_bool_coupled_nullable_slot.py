@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ast
-from typing import TYPE_CHECKING, NamedTuple, final, override
+from typing import TYPE_CHECKING, Final, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -16,7 +16,7 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._ast_names import is_none
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._state_machine_ast import (
-    is_skipped_stateful_class,
+    base_name,
     scope_expressions,
     scope_statements,
     self_is_none,
@@ -31,6 +31,11 @@ if TYPE_CHECKING:
 
     from sarj_python_lint._file_context import PythonFileContext
 
+
+_SKIPPED_BASES: Final = frozenset(
+    {"BaseModel", "BaseSettings", "TypedDict", "NamedTuple", "Enum", "StrEnum", "IntEnum", "Protocol"}
+)
+_EXITS: Final = (ast.Return, ast.Raise, ast.Continue, ast.Break)
 
 _MATCH = """\
 class Ownership:
@@ -92,13 +97,19 @@ class Ownership:
 
 
 class _InitSlots(NamedTuple):
-    flags: frozenset[str]
+    false_flags: frozenset[str]
+    true_flags: frozenset[str]
     nullables: frozenset[str]
 
 
 class _LiveActivity(NamedTuple):
-    set_true_flags: frozenset[str]
+    live_false_flags: frozenset[str]
+    live_true_flags: frozenset[str]
     populated_nullables: frozenset[str]
+
+    @property
+    def all_flags(self) -> frozenset[str]:
+        return self.live_false_flags | self.live_true_flags
 
 
 class _BlockWrites(NamedTuple):
@@ -127,9 +138,9 @@ class NoBoolCoupledNullableSlot(Rule):
         default_level=Severity.ERROR,
         summary="Replace a boolean flag coupled to a nullable slot with a tagged state union.",
         rationale=(
-            "A stateful class that pairs a `False`-initialized boolean flag on `self` with a `None`-initialized "
-            "sibling slot and toggles them together or guards them jointly allows illegal combinations such as "
-            "`(flag=True, payload=None)` or `(flag=False, payload=value)`."
+            "A stateful class that pairs a `False`- or `True`-initialized boolean flag on `self` with a "
+            "`None`-initialized sibling slot and toggles them together or guards them jointly allows illegal "
+            "combinations such as `(flag=True, payload=None)` or `(flag=False, payload=value)`."
         ),
         remediation=(
             "Replace the `(bool, T | None)` pair with a single `self._state` union of "
@@ -139,8 +150,19 @@ class NoBoolCoupledNullableSlot(Rule):
         category=RuleCategory.ARCHITECTURE,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Only inspects non-dataclass classes that do not inherit directly from `BaseModel`, `BaseSettings`, `TypedDict`, `NamedTuple`, `Enum`, `StrEnum`, `IntEnum`, or `Protocol`.",
-            "Requires a `False`-initialized boolean attribute `self.<flag>` and a `None`-initialized sibling `self.<payload>` in `__init__`, plus direct coupling evidence in methods: setting `self.<flag> = True` while clearing `self.<payload> = None` in the same block, toggling `self.<flag> = True` with non-`None` payload in one block and `self.<flag> = False` with `None` payload in another, guarding `self.<flag>` or `not self.<flag>` alongside `self.<payload> is not None` in an `and` expression, or guarding `self.<flag>` or `not self.<flag>` alongside `self.<payload> is None` in an `or` expression.",
+            (
+                "Inspects stateful classes and non-frozen mutable `@dataclass` classes with mutating methods that do "
+                "not inherit directly from `BaseModel`, `BaseSettings`, `TypedDict`, `NamedTuple`, `Enum`, `StrEnum`, "
+                "`IntEnum`, or `Protocol`. Frozen dataclasses and methodless data records are skipped."
+            ),
+            (
+                "Requires a `False`- or `True`-initialized boolean attribute `self.<flag>` (flipped in a method) and "
+                "a `None`-initialized sibling `self.<payload>` (populated in a method), plus direct coupling evidence "
+                "in methods: flipping `self.<flag>` while clearing `self.<payload> = None` in the same block, toggling "
+                "the flag and payload in opposite directions across blocks, guarding `self.<flag>` or `not self.<flag>` "
+                "alongside `self.<payload> is not None` (`and`) or `self.<payload> is None` (`or`), or a sequential "
+                "early-exit flag guard followed by `assert self.<payload> is not None` or `if self.<payload> is None: raise`."
+            ),
             "Reports at most one diagnostic per class on the first evidence site. Tests and generated files are skipped.",
         ),
         examples={
@@ -196,17 +218,17 @@ class NoBoolCoupledNullableSlot(Rule):
 
 
 def _class_evidence(cls: ast.ClassDef) -> _Evidence | None:
-    if is_skipped_stateful_class(cls):
+    if _is_skipped_class(cls):
         return None
     methods = [item for item in cls.body if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))]
-    init_slots = _init_slots(methods)
-    if not init_slots.flags or not init_slots.nullables:
-        return None
     non_init = [method for method in methods if method.name != "__init__"]
     if not non_init:
         return None
+    init_slots = _init_slots(cls, methods)
+    if not (init_slots.false_flags or init_slots.true_flags) or not init_slots.nullables:
+        return None
     activity = _live_activity(non_init, init_slots)
-    if not activity.set_true_flags or not activity.populated_nullables:
+    if not activity.all_flags or not activity.populated_nullables:
         return None
     candidates = list(_collect_evidence(non_init, activity))
     if not candidates:
@@ -214,47 +236,122 @@ def _class_evidence(cls: ast.ClassDef) -> _Evidence | None:
     return min(candidates, key=lambda item: (item.node.lineno, item.node.col_offset))
 
 
-def _init_slots(methods: list[ast.FunctionDef | ast.AsyncFunctionDef]) -> _InitSlots:
-    flags: set[str] = set()
+def _is_skipped_class(cls: ast.ClassDef) -> bool:
+    if any(base_name(base) in _SKIPPED_BASES for base in cls.bases):
+        return True
+    return any(_is_frozen_dataclass_decorator(decorator) for decorator in cls.decorator_list)
+
+
+def _is_frozen_dataclass_decorator(decorator: ast.expr) -> bool:
+    if not isinstance(decorator, ast.Call):
+        return False
+    func = decorator.func
+    is_dc = (isinstance(func, ast.Name) and func.id == "dataclass") or (
+        isinstance(func, ast.Attribute) and func.attr == "dataclass"
+    )
+    if not is_dc:
+        return False
+    return any(
+        kw.arg == "frozen" and isinstance(kw.value, ast.Constant) and kw.value.value is True
+        for kw in decorator.keywords
+    )
+
+
+def _init_slots(cls: ast.ClassDef, methods: list[ast.FunctionDef | ast.AsyncFunctionDef]) -> _InitSlots:
+    false_flags: set[str] = set()
+    true_flags: set[str] = set()
     nullables: set[str] = set()
+    if _is_dataclass(cls):
+        _record_dataclass_slots(cls.body, false_flags, true_flags, nullables)
     for method in methods:
-        if method.name != "__init__":
-            continue
-        for statement in scope_statements(method.body):
-            for write in self_writes(statement):
-                if _is_bool_const(write.value, expected=False):
-                    flags.add(write.attr)
-                elif is_none(write.value):
-                    nullables.add(write.attr)
-    return _InitSlots(frozenset(flags), frozenset(nullables))
+        if method.name == "__init__":
+            _record_init_method_slots(method.body, false_flags, true_flags, nullables)
+    return _InitSlots(frozenset(false_flags), frozenset(true_flags), frozenset(nullables))
+
+
+def _is_dataclass(cls: ast.ClassDef) -> bool:
+    for decorator in cls.decorator_list:
+        match decorator:
+            case (
+                ast.Name(id="dataclass")
+                | ast.Attribute(attr="dataclass")
+                | ast.Call(func=ast.Name(id="dataclass") | ast.Attribute(attr="dataclass"))
+            ):
+                return True
+            case _:
+                pass
+    return False
+
+
+def _record_dataclass_slots(
+    body: list[ast.stmt], false_flags: set[str], true_flags: set[str], nullables: set[str]
+) -> None:
+    for stmt in body:
+        if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name) and stmt.value is not None:
+            _classify_init_value(stmt.target.id, stmt.value, false_flags, true_flags, nullables)
+
+
+def _record_init_method_slots(
+    body: list[ast.stmt], false_flags: set[str], true_flags: set[str], nullables: set[str]
+) -> None:
+    for statement in scope_statements(body):
+        for write in self_writes(statement):
+            _classify_init_value(write.attr, write.value, false_flags, true_flags, nullables)
+
+
+def _classify_init_value(
+    attr: str, value: ast.expr, false_flags: set[str], true_flags: set[str], nullables: set[str]
+) -> None:
+    if _is_bool_const(value, expected=False):
+        false_flags.add(attr)
+    elif _is_bool_const(value, expected=True):
+        true_flags.add(attr)
+    elif is_none(value):
+        nullables.add(attr)
 
 
 def _live_activity(methods: list[ast.FunctionDef | ast.AsyncFunctionDef], init_slots: _InitSlots) -> _LiveActivity:
-    set_true_flags: set[str] = set()
+    live_false_flags: set[str] = set()
+    live_true_flags: set[str] = set()
     populated_nullables: set[str] = set()
     for method in methods:
         for statement in scope_statements(method.body):
             for write in self_writes(statement):
-                if write.attr in init_slots.flags and _is_bool_const(write.value, expected=True):
-                    set_true_flags.add(write.attr)
+                if write.attr in init_slots.false_flags and _is_bool_const(write.value, expected=True):
+                    live_false_flags.add(write.attr)
+                elif write.attr in init_slots.true_flags and _is_bool_const(write.value, expected=False):
+                    live_true_flags.add(write.attr)
                 elif write.attr in init_slots.nullables and not is_none(write.value):
                     populated_nullables.add(write.attr)
-    return _LiveActivity(frozenset(set_true_flags), frozenset(populated_nullables))
+    return _LiveActivity(frozenset(live_false_flags), frozenset(live_true_flags), frozenset(populated_nullables))
+
+
+class _ToggleState:
+    __slots__ = ("false_with_none", "false_with_value", "true_with_none", "true_with_value")
+
+    def __init__(self) -> None:
+        self.true_with_value: dict[_Pair, ast.stmt] = {}
+        self.false_with_none: set[_Pair] = set()
+        self.false_with_value: dict[_Pair, ast.stmt] = {}
+        self.true_with_none: set[_Pair] = set()
 
 
 def _collect_evidence(
     methods: list[ast.FunctionDef | ast.AsyncFunctionDef], activity: _LiveActivity
 ) -> Iterator[_Evidence]:
-    true_with_value: dict[_Pair, ast.stmt] = {}
-    false_with_none: set[_Pair] = set()
+    toggles = _ToggleState()
     for method in methods:
         yield from _guard_evidence(method.body, activity)
         for block in statement_blocks(method.body):
+            yield from _sequential_guard_evidence(block, activity)
             writes = _block_writes(block, activity)
-            yield from _true_clears_evidence(block, writes)
-            _record_paired_toggles(block, writes, true_with_value, false_with_none)
-    for pair, anchor in true_with_value.items():
-        if pair in false_with_none:
+            yield from _flip_clears_evidence(block, writes, activity)
+            _record_paired_toggles(block, writes, toggles)
+    for pair, anchor in toggles.true_with_value.items():
+        if pair in toggles.false_with_none:
+            yield _Evidence(anchor, pair.flag, pair.payload)
+    for pair, anchor in toggles.false_with_value.items():
+        if pair in toggles.true_with_none:
             yield _Evidence(anchor, pair.flag, pair.payload)
 
 
@@ -269,6 +366,65 @@ def _guard_evidence(body: list[ast.stmt], activity: _LiveActivity) -> Iterator[_
                 pass
 
 
+def _sequential_guard_evidence(block: list[ast.stmt], activity: _LiveActivity) -> Iterator[_Evidence]:
+    for index, stmt in enumerate(block):
+        guarded_flags = _terminating_flag_guard(stmt, activity.all_flags)
+        if guarded_flags:
+            yield from _tail_presence_evidence(block[index + 1 :], guarded_flags, activity.populated_nullables)
+
+
+def _terminating_flag_guard(stmt: ast.stmt, all_flags: frozenset[str]) -> list[str]:
+    if not (isinstance(stmt, ast.If) and not stmt.orelse and stmt.body and isinstance(stmt.body[-1], _EXITS)):
+        return []
+    return [flag for term in _or_terms(stmt.test) if (flag := _self_flag_read(term, all_flags)) is not None]
+
+
+def _tail_presence_evidence(
+    tail: list[ast.stmt], guarded_flags: list[str], nullables: frozenset[str]
+) -> Iterator[_Evidence]:
+    written_attrs: set[str] = set()
+    for later in tail:
+        yield from _statement_presence_evidence(later, guarded_flags, nullables, written_attrs)
+        written_attrs.update(write.attr for s in scope_statements([later]) for write in self_writes(s))
+
+
+def _statement_presence_evidence(
+    stmt: ast.stmt, guarded_flags: list[str], nullables: frozenset[str], written_attrs: set[str]
+) -> Iterator[_Evidence]:
+    for payload, anchor in _payload_presence_checks(stmt, nullables):
+        if payload in written_attrs:
+            continue
+        for flag in guarded_flags:
+            if flag not in written_attrs:
+                yield _Evidence(anchor, flag, payload)
+
+
+def _or_terms(node: ast.expr) -> list[ast.expr]:
+    if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or):
+        return list(node.values)
+    return [node]
+
+
+def _payload_presence_checks(stmt: ast.stmt, nullables: frozenset[str]) -> Iterator[tuple[str, ast.stmt | ast.expr]]:
+    match stmt:
+        case ast.Assert(test=test):
+            for term in _and_terms(test):
+                if (payload := self_is_not_none(term, nullables)) is not None:
+                    yield payload, stmt
+        case ast.If(test=test, body=body, orelse=[]) if body and isinstance(body[-1], ast.Raise):
+            for term in _or_terms(test):
+                if (payload := self_is_none(term, nullables)) is not None:
+                    yield payload, stmt
+        case _:
+            pass
+
+
+def _and_terms(node: ast.expr) -> list[ast.expr]:
+    if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.And):
+        return list(node.values)
+    return [node]
+
+
 def _bool_guard_evidence(
     expr: ast.expr,
     terms: list[ast.expr],
@@ -276,7 +432,7 @@ def _bool_guard_evidence(
     *,
     slot_check: Callable[[ast.expr, frozenset[str]], str | None],
 ) -> Iterator[_Evidence]:
-    flags = [attr for term in terms if (attr := _self_flag_read(term, activity.set_true_flags))]
+    flags = [attr for term in terms if (attr := _self_flag_read(term, activity.all_flags))]
     payloads = [attr for term in terms if (attr := slot_check(term, activity.populated_nullables))]
     for flag in flags:
         for payload in payloads:
@@ -300,7 +456,7 @@ def _block_writes(block: list[ast.stmt], activity: _LiveActivity) -> _BlockWrite
     cleared_nullables: list[str] = []
     for statement in block:
         for write in self_writes(statement):
-            if write.attr in activity.set_true_flags:
+            if write.attr in activity.all_flags:
                 if _is_bool_const(write.value, expected=True):
                     true_flags.append(write.attr)
                 elif _is_bool_const(write.value, expected=False):
@@ -313,9 +469,19 @@ def _block_writes(block: list[ast.stmt], activity: _LiveActivity) -> _BlockWrite
     return _BlockWrites(true_flags, false_flags, populated_nullables, cleared_nullables)
 
 
-def _true_clears_evidence(block: list[ast.stmt], writes: _BlockWrites) -> Iterator[_Evidence]:
+def _flip_clears_evidence(block: list[ast.stmt], writes: _BlockWrites, activity: _LiveActivity) -> Iterator[_Evidence]:
     for flag in writes.true_flags:
+        if flag not in activity.live_false_flags:
+            continue
         anchor = _first_flag_statement(block, flag, expected=True)
+        if anchor is None:
+            continue
+        for payload in writes.cleared_nullables:
+            yield _Evidence(anchor, flag, payload)
+    for flag in writes.false_flags:
+        if flag not in activity.live_true_flags:
+            continue
+        anchor = _first_flag_statement(block, flag, expected=False)
         if anchor is None:
             continue
         for payload in writes.cleared_nullables:
@@ -325,17 +491,20 @@ def _true_clears_evidence(block: list[ast.stmt], writes: _BlockWrites) -> Iterat
 def _record_paired_toggles(
     block: list[ast.stmt],
     writes: _BlockWrites,
-    true_with_value: dict[_Pair, ast.stmt],
-    false_with_none: set[_Pair],
+    toggles: _ToggleState,
 ) -> None:
     for flag in writes.true_flags:
         anchor = _first_flag_statement(block, flag, expected=True)
-        if anchor is None:
-            continue
-        for payload in writes.populated_nullables:
-            true_with_value.setdefault(_Pair(flag, payload), anchor)
+        if anchor is not None:
+            for payload in writes.populated_nullables:
+                toggles.true_with_value.setdefault(_Pair(flag, payload), anchor)
+        toggles.true_with_none.update(_Pair(flag, payload) for payload in writes.cleared_nullables)
     for flag in writes.false_flags:
-        false_with_none.update(_Pair(flag, payload) for payload in writes.cleared_nullables)
+        anchor = _first_flag_statement(block, flag, expected=False)
+        if anchor is not None:
+            for payload in writes.populated_nullables:
+                toggles.false_with_value.setdefault(_Pair(flag, payload), anchor)
+        toggles.false_with_none.update(_Pair(flag, payload) for payload in writes.cleared_nullables)
 
 
 def _first_flag_statement(block: list[ast.stmt], flag: str, *, expected: bool) -> ast.stmt | None:

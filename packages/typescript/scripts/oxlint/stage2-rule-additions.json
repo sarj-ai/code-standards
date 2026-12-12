@@ -862,6 +862,15 @@
     },
     "@sarj/prefer-strict-request-schema": {
       "level": "warn"
+    },
+    "@sarj/no-imperative-enum-subset-rejection": {
+      "level": "warn"
+    },
+    "@sarj/no-non-exhaustive-union-branch": {
+      "level": "warn"
+    },
+    "@sarj/no-unsafe-omit": {
+      "level": "warn"
     }
   },
   "later": {}

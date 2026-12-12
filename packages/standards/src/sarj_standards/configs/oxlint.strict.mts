@@ -323,6 +323,9 @@ const RULES = {
   "@sarj/require-ime-safe-enter-handler": "error",
   "@sarj/no-message-origin-string-matching": "error",
   "@sarj/jsx-no-forbidden-nesting": "error",
+  "@sarj/no-imperative-enum-subset-rejection": "warn",
+  "@sarj/no-non-exhaustive-union-branch": "warn",
+  "@sarj/no-unsafe-omit": "warn",
   // ESLint core (native).
   "array-callback-return": ["error", {"allowImplicit": false, "checkForEach": false, "allowVoid": false}],
   "arrow-body-style": ["error", "as-needed"],
