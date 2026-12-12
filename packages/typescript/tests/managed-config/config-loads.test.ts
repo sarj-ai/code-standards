@@ -105,11 +105,18 @@ const FILES: Readonly<Record<string, string>> = {
   "src/mixed-condition.ts": 'export function display(value: number | string): string {\n  return value ? String(value) : "none";\n}\n',
   "src/nullable-conditions.ts": [
     "export function summary(name: string | undefined, count: number | undefined, done: boolean | undefined): string {",
-    '  if (!name || !count) return "";',
+    '  if (!name || count === undefined) return "";',
     "  return done ? name : `${name} (${String(count)})`;",
     "}",
     "",
   ].join("\n"),
+  "src/number-condition.ts": [
+    "export function label(count: number | undefined): string {",
+    '  return count ? String(count) : "none";',
+    "}",
+    "",
+  ].join("\n"),
+  "src/inferrable-type.ts": "export const limit: number = 10;\n",
   "src/promise-statics.js": "export const value = new Promise.resolve(1);\n",
   "src/promise-statics-valid.js": "export const value = Promise.resolve(1);\n",
   "src/live-binding.ts": "export let count = 0;\nexport function increment(): void {\n  count += 1;\n}\n",
@@ -332,9 +339,14 @@ describe("the managed Oxlint config in a consumer", () => {
     expect(codesOf("src/named-default.ts")).not.toContain("import(no-anonymous-default-export)");
   });
 
-  it("reports mixed-type union conditions and allows nullable primitive conditions", () => {
+  it("reports mixed-type and numeric conditions and allows nullable string/boolean conditions", () => {
     expect(codesOf("src/mixed-condition.ts")).toContain("typescript(strict-boolean-expressions)");
+    expect(codesOf("src/number-condition.ts")).toContain("typescript(strict-boolean-expressions)");
     expect(codesOf("src/nullable-conditions.ts")).not.toContain("typescript(strict-boolean-expressions)");
+  });
+
+  it("reports inferrable primitive type annotations", () => {
+    expect(codesOf("src/inferrable-type.ts")).toContain("typescript(no-inferrable-types)");
   });
 
   it("reports method shorthand and accepts function properties and class methods", () => {

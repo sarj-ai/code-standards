@@ -60,7 +60,9 @@ NPM_ARTIFACT_PATHS = MappingProxyType(
         "@sarj/tsconfig": (
             "packages/tsconfig/LICENSE",
             "packages/tsconfig/base.json",
+            "packages/tsconfig/next.json",
             "packages/tsconfig/package.json",
+            "packages/tsconfig/react.json",
             "packages/tsconfig/strict.json",
         ),
     }

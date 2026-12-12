@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "a981748073a634e4267bebabb9c8817560febbb3cabdd96314029717ab387988",
-  "cliSha256": "d9f7d43e2673c6f48dda52a7c861812cd050968fddc23eb5517893bb4e3c83b6",
+  "catalogSha256": "e4ec15d410780f42b2643b142df187ebef575ed0380e7a9562a5ffb0ca3814ff",
+  "cliSha256": "1bcb22407ea6b33ab64d606959276cf0ed94e54dc677ba570a33e83b27d8fb67",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -8201,6 +8201,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-open-record-in-domain-model": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/order.ts",
+              "source": "export type JsonObject = Readonly<Record<string, unknown>>;\nexport interface OrderPayload {\n  readonly id: string;\n  readonly metadata: JsonObject;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/order.ts",
+          "id": "accepts-explicit-domain-contract-or-named-json-helper",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use explicit domain fields or a named JsonObject helper"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/order.ts",
+              "source": "export interface OrderPayload {\n  readonly id: string;\n  readonly attributes: Record<string, unknown>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/order.ts",
+          "id": "rejects-open-record-in-exported-interface",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not expose Record<string, unknown> in exported domain interfaces"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-open-status-comparison": {
       "examples": [
         {
@@ -11993,6 +12028,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-unvalidated-json-response-cast": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/client.ts",
+              "source": "export interface Schema<T> {\n  readonly parse: (value: unknown) => T;\n}\nexport async function fetchUser<T>(response: Response, schema: Schema<T>): Promise<T> {\n  const raw: unknown = await response.json();\n  return schema.parse(raw);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/client.ts",
+          "id": "accepts-zod-validated-response",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Validate response.json() with a Zod schema"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/client.ts",
+              "source": "export interface User {\n  readonly id: string;\n}\nexport async function fetchUser(response: Response): Promise<User> {\n  return (await response.json()) as User;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/client.ts",
+          "id": "rejects-unvalidated-response-json-cast",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not cast response.json() directly to a domain type"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-use-client-in-page-or-layout": {
       "examples": [
         {
@@ -14404,6 +14474,46 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-readonly-component-props": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/button.tsx",
+              "source": "export interface ButtonProps {\n  readonly label: string;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/button.tsx",
+          "id": "accepts-readonly-component-props",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Declare component prop properties as readonly"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/button.tsx",
+              "source": "export interface ButtonProps {\n  label: string;\n}\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "src/button.tsx",
+              "source": "export interface ButtonProps {\n  readonly label: string;\n}\n"
+            }
+          ],
+          "focusPath": "src/button.tsx",
+          "id": "rejects-mutable-component-props",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not declare mutable properties on exported component Props"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-readonly-record-fields": {
       "examples": [
         {
@@ -16419,6 +16529,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Show the row name in the test result"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:require-exhaustive-union-switch": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/status.ts",
+              "source": "function assertNever(value: never): never {\n  throw new Error(`Unexpected status: ${String(value)}`);\n}\nexport function label(status: \"open\" | \"closed\"): string {\n  switch (status) {\n    case \"open\":\n      return \"Open\";\n    case \"closed\":\n      return \"Closed\";\n    default:\n      return assertNever(status);\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/status.ts",
+          "id": "accepts-exhaustive-default-with-assert-never",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Guard finite union switches with assertNever"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/status.ts",
+              "source": "export function label(status: \"open\" | \"closed\"): string {\n  switch (status) {\n    case \"open\":\n      return \"Open\";\n    case \"closed\":\n      return \"Closed\";\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/status.ts",
+          "id": "rejects-union-switch-without-default",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not omit default in a finite union switch"
         }
       ],
       "optionsSchemaSource": null
@@ -39588,6 +39733,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "A function name and help output carry the intent"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:no-tsconfig-strictness-relaxation": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tsconfig.json",
+              "source": "{\n  \"extends\": \"@sarj/tsconfig/react.json\",\n  \"compilerOptions\": {\n    \"paths\": { \"@/*\": [\"./src/*\"] }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tsconfig.json",
+          "id": "preserved-strict-flags",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Preserve all strictness flags inherited from @sarj/tsconfig"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tsconfig.json",
+              "source": "{\n  \"extends\": \"@sarj/tsconfig/react.json\",\n  \"compilerOptions\": {\n    \"strictNullChecks\": false\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tsconfig.json",
+          "id": "relaxed-strict-flag",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not disable strictness flags when extending @sarj/tsconfig"
         }
       ],
       "optionsSchemaSource": null

@@ -259,6 +259,7 @@
   "typescript/no-generated-empty-object-type": "Disallow type operations that resolve to the \"empty object\" type",
   "typescript/no-implied-eval": "Disallow the use of `eval()`-like functions",
   "typescript/no-import-type-side-effects": "Enforce the use of top-level import type qualifier when an import only has specifiers with inline type qualifiers",
+  "typescript/no-inferrable-types": "Disallow explicit type declarations for variables or parameters initialized to a number, string, or boolean",
   "typescript/no-invalid-void-type": "Disallow `void` type outside of generic or return types",
   "typescript/no-meaningless-void-operator": "Disallow the `void` operator except when used to discard a value",
   "typescript/no-misused-new": "Enforce valid definition of `new` and `constructor`",

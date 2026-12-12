@@ -117,7 +117,8 @@ export default defineRule({
         for (const statement of body) {
           if (isStringDirective(statement)) continue;
 
-          switch (classifyStatement(statement)) {
+          const kind = classifyStatement(statement);
+          switch (kind) {
             case "reexport":
               continue;
             case "body":
@@ -134,6 +135,8 @@ export default defineRule({
                 });
               }
               continue;
+            default:
+              void (kind satisfies never);
           }
         }
       },

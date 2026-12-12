@@ -2,7 +2,7 @@
 
 # @sarj/tsconfig
 
-Ultra-strict TypeScript configs for sarj-ai projects — strict.json + base.json
+Ultra-strict TypeScript configs for sarj-ai projects — base.json, strict.json, react.json, and next.json
 
 ```bash
 npm install --save-dev @sarj/tsconfig

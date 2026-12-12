@@ -7,6 +7,8 @@ import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { z } from "zod";
+
 export const PACKAGE_DIR = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 export const PORT_PLUGIN = join(PACKAGE_DIR, "dist/index.js");
 const OXLINT_BIN = join(PACKAGE_DIR, "node_modules/.bin/oxlint");
@@ -63,17 +65,25 @@ interface OxlintOptions {
   readonly env?: Readonly<Record<string, string>>;
 }
 
-interface OxlintDiagnostic {
-  readonly filename: string;
-  readonly code?: string;
-  readonly message: string;
-  readonly labels?: readonly { readonly span?: { readonly offset?: number } }[];
-}
+const OxlintDiagnosticSchema = z.object({
+  filename: z.string(),
+  code: z.string().optional(),
+  message: z.string(),
+  labels: z
+    .array(
+      z.object({
+        span: z.object({ offset: z.number().int().nonnegative().optional() }).optional(),
+      }),
+    )
+    .optional(),
+});
 
-interface OxlintOutput {
-  readonly diagnostics: readonly OxlintDiagnostic[];
-  readonly "number_of_files": number;
-}
+const OxlintOutputSchema = z.object({
+  diagnostics: z.array(OxlintDiagnosticSchema),
+  "number_of_files": z.number(),
+});
+
+const RuleSettingsSchema = z.record(z.string(), z.union([z.string(), z.array(z.unknown())]));
 
 // Platform keeps oxlint-suppressions.json at its root, and Oxlint reads that
 // file from the working directory, so Platform is linted one folder at a time.
@@ -198,7 +208,7 @@ function cleanEnv(extra: Readonly<Record<string, string>>): Record<string, strin
 
 /** Split Oxlint JSON output into findings, plugin crashes and parse errors. */
 export function parseJson(stdout: string): ParsedOutput {
-  const data = JSON.parse(stdout) as OxlintOutput;
+  const data = OxlintOutputSchema.parse(JSON.parse(stdout));
   const findings: Finding[] = [];
   const crashes: Problem[] = [];
   const parseErrors: Problem[] = [];
@@ -275,9 +285,9 @@ async function exists(path: string): Promise<boolean> {
  */
 export async function readRuleSettings(value: string | undefined): Promise<RuleSettings> {
   if (value === undefined || value === "") return {};
-  const raw = JSON.parse(
-    value.trimStart().startsWith("{") ? value : await readFile(value, "utf8"),
-  ) as RuleSettings;
+  const raw = RuleSettingsSchema.parse(
+    JSON.parse(value.trimStart().startsWith("{") ? value : await readFile(value, "utf8")),
+  );
   return Object.fromEntries(
     Object.entries(raw).map(([name, setting]) => [name.replace(/^@sarj\//, ""), setting]),
   );

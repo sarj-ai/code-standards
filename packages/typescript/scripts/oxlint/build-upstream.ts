@@ -15,8 +15,25 @@ import { dirname, join, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 
 import { build, type Plugin } from "esbuild";
+import { z } from "zod";
 
 import { PACKAGE_DIR } from "./lib.ts";
+
+const SnapshotManifestSchema = z.object({
+  files: z.record(z.string(), z.string()),
+  sourceLockSha256: z.string(),
+});
+
+const UpstreamPackageSchema = z.object({
+  name: z.string(),
+  version: z.string(),
+});
+
+const UpstreamMetadataSchema = z.object({
+  name: z.string(),
+  version: z.string(),
+  license: z.string(),
+});
 
 const SNAPSHOTS = join(PACKAGE_DIR, "src/upstream");
 const PLUGINS = [
@@ -38,10 +55,9 @@ const PLUGINS = [
 // packages and their required ESLint peers belong only to the refresh fixture.
 const { values } = parseArgs({ options: { refresh: { type: "boolean", default: false } } });
 if (!values.refresh) {
-  const manifest = JSON.parse(await readFile(join(SNAPSHOTS, "manifest.json"), "utf8")) as {
-    files: Record<string, string>;
-    sourceLockSha256: string;
-  };
+  const manifest = SnapshotManifestSchema.parse(
+    JSON.parse(await readFile(join(SNAPSHOTS, "manifest.json"), "utf8")),
+  );
   const sourceLock = await readFile(join(SNAPSHOTS, "sources.lock.json"));
   if (hash("sha256", sourceLock) !== manifest.sourceLockSha256)
     throw new Error("Upstream snapshot source lock integrity mismatch");
@@ -207,10 +223,9 @@ for (const [alias, name, subpath] of PLUGINS) {
     return `import rule${String(index)} from ${JSON.stringify(join(root, alias === "react-js" ? "lib/rules" : "rules", `${filename}.js`))};`;
   });
   const rawRules = `{${rules.map((rule, index) => `${JSON.stringify(rule)}:rule${String(index)}`).join(",")}}`;
-  const upstream = JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8")) as {
-    name: string;
-    version: string;
-  };
+  const upstream = UpstreamPackageSchema.parse(
+    JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8")),
+  );
   const conversion =
     alias === "unicorn-js"
       ? `import toEslintRules from ${JSON.stringify(join(root, "rules/rule/to-eslint-rules.js"))};\nconst rules=toEslintRules(${rawRules});`
@@ -271,11 +286,9 @@ const notices: string[] = [
   "These notices apply to the respective upstream components; Sarj-authored code retains its own license.",
 ];
 for (const packageRoot of [...bundledPackages].sort()) {
-  const metadata = JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8")) as {
-    name: string;
-    version: string;
-    license: string;
-  };
+  const metadata = UpstreamMetadataSchema.parse(
+    JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8")),
+  );
   const licenseFiles = (await readdir(packageRoot, { withFileTypes: true }))
     .filter((entry) => entry.isFile() && /^(?:licen[sc]e|copying|notice)(?:[._-].*)?$/iu.test(entry.name))
     .map((entry) => entry.name)

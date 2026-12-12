@@ -180,6 +180,8 @@ function collectDirectiveAreas(sourceCode: SourceCode): DirectiveAreas {
         disable(comment, { line: line + 1, column: 0 }, ruleIds, "line");
         enable(comment, { line: line + 2, column: -1 }, ruleIds, "line");
         break;
+      default:
+        void (directive.type satisfies never);
     }
   }
   return { areas, duplicateDisables, unusedEnables, closedDisables };

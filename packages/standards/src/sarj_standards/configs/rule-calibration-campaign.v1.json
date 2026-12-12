@@ -5873,6 +5873,36 @@
       "state": "pending",
       "evidence": "Unit tests, executable documentation examples, and repository dogfooding pass with zero false positives across TypeScript files. Flags outline-none and outline-0 utilities when the same class expression lacks a focus-visible ring or outline indicator.",
       "outcome": "Ship at WARNING without autofix. Eligible for promotion after a clean warning release."
+    },
+    {
+      "task": "rule-audit/typescript/no-unvalidated-json-response-cast",
+      "family": "typescript",
+      "ruleId": "no-unvalidated-json-response-cast",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/require-exhaustive-union-switch",
+      "family": "typescript",
+      "ruleId": "require-exhaustive-union-switch",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/prefer-readonly-component-props",
+      "family": "typescript",
+      "ruleId": "prefer-readonly-component-props",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-open-record-in-domain-model",
+      "family": "typescript",
+      "ruleId": "no-open-record-in-domain-model",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/text/no-tsconfig-strictness-relaxation",
+      "family": "text",
+      "ruleId": "no-tsconfig-strictness-relaxation",
+      "state": "pending"
     }
   ]
 }

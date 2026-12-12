@@ -6,6 +6,8 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { z } from "zod";
+
 import { PACKAGE_DIR } from "./lib.ts";
 
 const source = process.env["SARJ_UPSTREAM_SOURCE"];
@@ -18,12 +20,28 @@ assert.deepEqual(
 );
 const root = await mkdtemp(join(tmpdir(), "sarj-next-parity-"));
 const ruleId = "no-location-assign-relative-destination";
-interface Diagnostic {
-  message: string;
-  code?: string;
-  filename?: string;
-  labels?: unknown;
-}
+const NextDiagnosticLabelSchema = z.object({
+  label: z.string().nullish(),
+  span: z.object({
+    offset: z.number().int().nonnegative(),
+    length: z.number().int().nonnegative(),
+    line: z.number().int().nonnegative().optional(),
+    column: z.number().int().nonnegative().optional(),
+  }),
+});
+
+const NextDiagnosticSchema = z.object({
+  message: z.string(),
+  code: z.string().optional(),
+  filename: z.string().optional(),
+  labels: z.array(NextDiagnosticLabelSchema).optional(),
+});
+
+const NextOutputSchema = z.object({
+  diagnostics: z.array(NextDiagnosticSchema),
+});
+
+type Diagnostic = z.infer<typeof NextDiagnosticSchema>;
 function lint(kind: string, target: string): Diagnostic[] {
   const result = spawnSync(
     join(PACKAGE_DIR, "node_modules/.bin/oxlint"),
@@ -32,7 +50,7 @@ function lint(kind: string, target: string): Diagnostic[] {
   );
   if (result.error) throw result.error;
   assert.ok(result.status === 0 || result.status === 1, result.stderr);
-  const output = JSON.parse(result.stdout) as { diagnostics: Diagnostic[] };
+  const output = NextOutputSchema.parse(JSON.parse(result.stdout));
   return output.diagnostics.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 }
 function assertNoCrashes(diagnostics: Diagnostic[]): void {
