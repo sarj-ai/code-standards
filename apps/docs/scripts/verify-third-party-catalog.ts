@@ -204,7 +204,7 @@ function verifySource() {
   return ruleCounts;
 }
 
-function exactFields(value: object, expected: string[], label: string) {
+function exactFields(value: object, expected: readonly string[], label: string) {
   assert.deepEqual(
     Object.keys(value).sort(),
     [...expected].sort(),

@@ -340,7 +340,7 @@ async function formatExample(rule: Rule, example: RuleExample) {
   };
 }
 
-function flattenCommands(commands: CliCommand[]): CliCommand[] {
+function flattenCommands(commands: readonly CliCommand[]): CliCommand[] {
   return commands.flatMap((command) => [
     command,
     ...flattenCommands(command.commands),
