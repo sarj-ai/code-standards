@@ -54,7 +54,7 @@ class NoMissingMoneyAsZero(ProjectRule):
     id = "no-missing-money-as-zero"
     code = "SARJ707"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Branch on a missing money amount instead of reading it as zero.",
         rationale=(
             "An amount, balance, limit, fee or price declared `| None` is None when it was not reported. "
@@ -142,7 +142,7 @@ class NoMissingMoneyAsZero(ProjectRule):
             ),
         ]
         return [
-            Diagnostic(context.path, node.lineno, node.col_offset + 1, self.code, message, severity=Severity.WARNING)
+            Diagnostic(context.path, node.lineno, node.col_offset + 1, self.code, message, severity=Severity.ERROR)
             for node, message in findings
             if not context.suppressions.is_suppressed(node.lineno, self.code)
         ]
