@@ -5761,6 +5761,24 @@
       "family": "python",
       "ruleId": "no-mutable-module-state",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/iac/require-closed-string-enum-validation",
+      "family": "iac",
+      "ruleId": "require-closed-string-enum-validation",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/iac/no-coupled-bool-payload-variables",
+      "family": "iac",
+      "ruleId": "no-coupled-bool-payload-variables",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/iac/no-nullable-boolean-variable",
+      "family": "iac",
+      "ruleId": "no-nullable-boolean-variable",
+      "state": "pending"
     }
   ]
 }

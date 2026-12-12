@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "b140ada0b482d79188a79d02efc1ce6eb458992f7c7da1cc537ea336c30b7e20",
-  "cliSha256": "bbc531982fc93283b72dd3585fca64af95705494ade5aa6a1d48e4d3d55f770b",
+  "catalogSha256": "8943a95a6dc700b13a4beddf18d3d8f9f325e324f8d270c7ac56657ecdddd2bd",
+  "cliSha256": "73b604d489b591119230f59a6c51bf2e7ecd35df113378c2f4e23c4a7cde9c80",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -560,6 +560,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The container repeats run_as_non_root = true"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:no-coupled-bool-payload-variables": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"public_access_enabled\" {\n  type    = bool\n  default = false\n}\nvariable \"authorized_networks\" {\n  type    = list(string)\n  default = []\n}\nlocals {\n  networks = var.public_access_enabled ? var.authorized_networks : []\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "coupled-bool-and-payload",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A boolean flag gates a separate optional payload variable"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"public_access\" {\n  type = object({\n    authorized_networks = list(string)\n  })\n  default = null\n}\nlocals {\n  networks = var.public_access != null ? var.public_access.authorized_networks : []\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "single-nullable-object",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Represent the optional feature as one nullable object variable"
         }
       ],
       "optionsSchemaSource": null
@@ -1487,6 +1522,41 @@
           "outcome": "accept",
           "scenarioId": "closed-literal-selection",
           "title": "The selected literal is already explicit"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:no-nullable-boolean-variable": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"audio_filter_mode\" {\n  type    = string\n  default = \"auto\"\n  validation {\n    condition     = contains([\"auto\", \"enabled\", \"disabled\"], var.audio_filter_mode)\n    error_message = \"audio_filter_mode must be auto, enabled, or disabled.\"\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "concrete-bool-default",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use a concrete boolean default or a closed-set string mode"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"audio_filter_enabled\" {\n  type    = bool\n  default = null\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "nullable-bool-variable",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A boolean variable with default = null creates an implicit tri-state input"
         }
       ],
       "optionsSchemaSource": null
@@ -2579,6 +2649,21 @@
     "iac:require-bounded-terraform-version": {
       "examples": [
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "terraform {\n  required_providers {\n    google = {\n      source  = \"hashicorp/google\"\n      version = \"~> 6.0\"\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "bounded-provider",
+          "outcome": "accept",
+          "scenarioId": "required-providers",
+          "title": "Bound provider versions with ~> or an upper < constraint"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -2594,6 +2679,21 @@
           "title": "A floor accepts every future release"
         },
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "terraform {\n  required_providers {\n    google = {\n      source  = \"hashicorp/google\"\n      version = \">= 6.0\"\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "floor-only-provider",
+          "outcome": "reject",
+          "scenarioId": "required-providers",
+          "title": "A floor-only provider version accepts every future major release"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -2607,6 +2707,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "A pessimistic constraint pins the series"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:require-closed-string-enum-validation": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"routing_mode\" {\n  type    = string\n  default = \"direct\"\n  validation {\n    condition     = contains([\"direct\", \"proxy\"], var.routing_mode)\n    error_message = \"routing_mode must be direct or proxy.\"\n  }\n}\nlocals {\n  use_proxy = var.routing_mode == \"proxy\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "closed-set-validated-mode-string",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Close the allowed string domain with a contains() validation block"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"routing_mode\" {\n  type    = string\n  default = \"direct\"\n}\nlocals {\n  use_proxy = var.routing_mode == \"proxy\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "unvalidated-mode-string",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A string mode variable compared to literals without a validation block"
         }
       ],
       "optionsSchemaSource": null
@@ -2828,7 +2963,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "variable \"posthog_enabled\" {\n  type    = bool\n  default = false\n}\nlocals {\n  mount_key = var.posthog_enabled\n  env       = tostring(var.posthog_enabled)\n}\n"
+              "source": "variable \"telemetry_enabled\" {\n  type    = bool\n  default = false\n}\nlocals {\n  mount_key = var.telemetry_enabled\n  env       = tostring(var.telemetry_enabled)\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -2843,7 +2978,22 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "variable \"posthog_enabled\" {\n  type    = string\n  default = \"false\"\n}\nlocals {\n  mount_key = var.posthog_enabled == \"true\"\n}\n"
+              "source": "variable \"items\" {\n  type = list(any)\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "nested-any-and-omitted-type",
+          "outcome": "reject",
+          "scenarioId": "wildcard-any",
+          "title": "A composite type using nested any hides the element schema"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"telemetry_enabled\" {\n  type    = string\n  default = \"false\"\n}\nlocals {\n  mount_key = var.telemetry_enabled == \"true\"\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -2852,6 +3002,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A boolean held as a string is compared with \"true\""
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"items\" {\n  type = list(string)\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "typed-composite",
+          "outcome": "accept",
+          "scenarioId": "wildcard-any",
+          "title": "Declare the concrete element or object field type"
         }
       ],
       "optionsSchemaSource": null

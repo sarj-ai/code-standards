@@ -431,6 +431,7 @@
       "no-comment-cruft",
       "no-constant-count",
       "no-container-run-as-non-root-override",
+      "no-coupled-bool-payload-variables",
       "no-dead-environment-input",
       "no-duplicate-deployment-literal",
       "no-environment-conditional",
@@ -444,6 +445,7 @@
       "no-managed-service-account-key",
       "no-mocked-terraform-test-oracle",
       "no-nested-conditional",
+      "no-nullable-boolean-variable",
       "no-plaintext-secret-env",
       "no-project-basic-privilege",
       "no-project-privileged-role-for-service-account",
@@ -462,6 +464,7 @@
       "prefer-write-only-secret",
       "redundant-depends-on",
       "require-bounded-terraform-version",
+      "require-closed-string-enum-validation",
       "require-cloud-sql-encrypted-connections",
       "require-computed-pod-template-annotations",
       "require-deletion-protection",
@@ -1227,7 +1230,10 @@
       "SARJ250",
       "SARJ251",
       "SARJ252",
-      "SARJ253"
+      "SARJ253",
+      "SARJ254",
+      "SARJ255",
+      "SARJ256"
     ],
     "text": [
       "SARJ300",

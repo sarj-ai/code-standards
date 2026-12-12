@@ -1,6 +1,10 @@
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import (
+    asdict,  # ruff: ignore[banned-api] -- serialize benchmark CLI dataclass reports directly to JSON output.
+    dataclass,
+    field,
+)
 import hashlib
 import json
 from os.path import commonpath
