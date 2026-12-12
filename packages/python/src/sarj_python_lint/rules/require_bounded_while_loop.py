@@ -1,4 +1,5 @@
 import ast
+from dataclasses import dataclass, field
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
@@ -14,14 +15,49 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._nonempty_guards import enclosing_function
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
+from sarj_python_lint.rules._suite_flow import following_statements
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
 
+_WHILE_STMT_RE: Final = re.compile(r"^[ \t\ufeff]*while\b", re.MULTILINE)
+_IO_IMPORT_RE: Final = re.compile(
+    r"^[ \t]*(?:from|import)\b.*\b(?:asyncio|httpx|requests|subprocess|time|urllib)\b",
+    re.MULTILINE,
+)
+_IO_SOURCE_TOKENS: Final = (
+    "await",
+    "sleep",
+    "httpx",
+    "requests",
+    "subprocess",
+    "urllib",
+    ".communicate",
+    ".delete",
+    ".execute",
+    ".fetchall",
+    ".fetchmany",
+    ".fetchone",
+    ".patch",
+    ".poll",
+    ".post",
+    ".put",
+    ".recv",
+    ".recvfrom",
+    ".request",
+    ".sendall",
+)
+_IO_IMPORT_TOKENS: Final = ("sleep", "httpx", "requests", "subprocess", "urllib")
+_HTTP_GET_KWARGS: Final = frozenset(
+    {"allow_redirects", "auth", "cookies", "follow_redirects", "headers", "params", "timeout"}
+)
+_HTTP_GET_KWARG_RE: Final = re.compile(
+    r"\b(?:allow_redirects|auth|cookies|follow_redirects|headers|params|timeout)\s*="
+)
 _SYNC_IO_METHODS: Final = frozenset(
     {
         "communicate",
@@ -42,24 +78,39 @@ _SYNC_IO_METHODS: Final = frozenset(
 )
 _IO_MODULES: Final = frozenset({"httpx", "requests", "subprocess", "urllib.request"})
 _SLEEP_SOURCES: Final = frozenset({"asyncio", "time"})
+_ASYNCIO_SOURCES: Final = frozenset({"asyncio"})
+_TYPING_SOURCES: Final = frozenset({"typing", "typing_extensions"})
+_NEVER_SYMBOLS: Final = frozenset({"Never", "NoReturn"})
 _TIMEOUT_CONTEXTS: Final = frozenset({"fail_after", "move_on_after", "timeout", "timeout_at"})
-_CLOCK_CALLS: Final = frozenset({"monotonic", "monotonic_ns", "now", "perf_counter", "perf_counter_ns", "time"})
+_CLOCK_CALLS: Final = frozenset(
+    {"clock", "monotonic", "monotonic_ns", "now", "perf_counter", "perf_counter_ns", "time"}
+)
 _DEADLINE_NAME_RE: Final = re.compile(
     r"(?:^|_)(?:deadline|timeout|expires?|expiry|elapsed|duration|max_wait|budget|until|wait_s|cutoff)(?:$|_)",
     re.IGNORECASE,
 )
 _STOP_SIGNAL_RE: Final = re.compile(
-    r"(?:^|_)(?:stop|stopped|stopping|cancel|cancelled|canceled|close|closed|closing|shut|shutdown|shutting|"
-    r"terminate|terminated|running|serving|alive|connected|is_set|exit|exiting)(?:$|_)",
+    r"(?:^|_)(?:stop|stopped|stopping|cancel|cancelled|canceled|cancellation|cancelling|canceling|"
+    r"close|closed|closing|shut|shutdown|shutting|terminate|terminated|running|serving|alive|"
+    r"connected|is_set|exit|exiting)(?:$|_)",
     re.IGNORECASE,
 )
 _DAEMON_FUNC_RE: Final = re.compile(
-    r"(?:^|_)(?:serve|serve_forever|run_forever|listen|daemon|worker_loop|event_loop|main_loop|interval_loop|heartbeat)(?:$|_)",
+    r"(?:^|_)(?:serve|forever|listen|daemon|heartbeat|keep_alive|keepalive|"
+    r"(?:worker|event|main|interval|watch|poll|flush|prompting)_loop)(?:$|_)|^_?loop$",
     re.IGNORECASE,
 )
 _WAIT_ONLY_METHODS: Final = frozenset({"wait"})
+_GROW_METHODS: Final = frozenset({"append", "extend", "update"})
 _SHRINK_METHODS: Final = frozenset({"clear", "pop", "popitem", "popleft"})
 _EXIT_STMTS: Final = (ast.Break, ast.Return, ast.Raise)
+_OUTER_EXIT_STMTS: Final = (ast.Return, ast.Raise)
+_ORDER_COMPARE_OPS: Final = (ast.Lt, ast.LtE, ast.Gt, ast.GtE)
+_COUNTER_COMPARE_OPS: Final = (ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.Eq, ast.NotEq)
+_DEADLINE_COMPARE_OPS: Final = (ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.Eq, ast.NotEq, ast.Is, ast.IsNot)
+_SENTINEL_COMPARE_OPS: Final = (ast.Is, ast.IsNot, ast.Eq, ast.NotEq)
+_ANEXT_MIN_DEFAULT_ARGS: Final = 2
+_WAIT_FOR_MIN_POS_ARGS: Final = 2
 
 _BAD_EXAMPLE = """\
 async def fetch_all_pages(client) -> list[dict[str, object]]:
@@ -89,6 +140,28 @@ async def fetch_all_pages(client) -> list[dict[str, object]]:
 """
 
 
+@dataclass(frozen=True, slots=True)
+class _FileHints:
+    has_io_import: bool
+    has_never: bool
+    has_import_alias: bool
+    has_shield: bool
+    has_wait_for: bool
+
+
+@dataclass(slots=True)
+class _LoopFacts:
+    has_anext: bool = False
+    anext_default_targets: dict[str, str | None] = field(default_factory=dict)
+    counters: set[str] = field(default_factory=set)
+    deadline_names: set[str] = field(default_factory=set)
+    added_sets: set[str] = field(default_factory=set)
+    grown_cols: set[str] = field(default_factory=set)
+    shrunk_cols: set[str] = field(default_factory=set)
+    catches_stop_async: bool = False
+    exiting_ifs: list[ast.If] = field(default_factory=list)
+
+
 @final
 class RequireBoundedWhileLoop(Rule):
     id = "require-bounded-while-loop"
@@ -108,9 +181,9 @@ class RequireBoundedWhileLoop(Rule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Inspects `while` loops inside production functions and methods that execute `await`, `sleep`, or recognized HTTP/DB/subprocess I/O calls.",
-            "Exempts loops bounded by a monotonic/clock deadline, `asyncio.timeout`, a modified counter checked in the condition or an exiting branch, a `len(...)` cap, a visited-set cycle check, a shrinking collection drain (`pop`/`popleft`/`clear`), a pure condition-variable `.wait()`, or a lifecycle stop/cancel/shutdown/running signal.",
-            "Test files, test-support modules, and generated files are excluded.",
+            "Inspects `while` loops inside production functions and methods that execute `await`, `sleep`, or recognized HTTP/DB/subprocess I/O calls (including HTTP `.get(...)` calls with request keywords).",
+            "Exempts loops bounded by a monotonic/clock deadline, `asyncio.timeout`, private helpers whose every same-module call site is wrapped in `asyncio.timeout` or `asyncio.wait_for`, `-> Never`/`NoReturn` and daemon-named functions, modified or derived counters checked in the condition or an exiting branch (including `else:` exits and inverted `continue` + trailing exit), grown-collection `len(...)` caps, visited-set cycle checks, shrinking collection drains (`pop`/`popleft`/`clear`/slice), `anext(...)` drain loops, pure `.wait()` / `asyncio.shield(...)` waits, or lifecycle stop/cancel/shutdown/running signals.",
+            "Inner `break` statements inside nested `for`/`while` loops do not exempt an outer `while` loop. Test files, test-support modules, and generated files are excluded.",
         ),
         examples={
             "unbounded-pagination-loop": RuleExample(
@@ -135,22 +208,35 @@ class RequireBoundedWhileLoop(Rule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        source = context.source
         if (
-            context.tree is None
-            or context.generated
-            or is_test_path(context.path)
+            is_test_path(context.path)
             or is_test_support_path(context.path)
-            or "while" not in context.source
+            or not _source_has_candidate_while_loop(source)
+            or context.generated
+            or context.tree is None
         ):
             return []
+        hints = _FileHints(
+            has_io_import=(
+                any(tok in source for tok in _IO_IMPORT_TOKENS) and _IO_IMPORT_RE.search(source) is not None
+            ),
+            has_never="Never" in source or "NoReturn" in source,
+            has_import_alias=" as " in source,
+            has_shield="shield" in source,
+            has_wait_for="wait_for" in source,
+        )
+        bounded_helpers: dict[ast.FunctionDef | ast.AsyncFunctionDef, bool] = {}
         diagnostics: list[Diagnostic] = []
         for node in context.nodes(ast.While):
+            if not _loop_performs_io(node, context, hints):
+                continue
             func = enclosing_function(node, context)
-            if func is None or _DAEMON_FUNC_RE.search(func.name):
+            if func is None or _DAEMON_FUNC_RE.search(func.name) or _returns_never(func, context, hints):
                 continue
-            if not _loop_performs_io(node, context):
+            if _loop_has_termination_bound(node, _collect_loop_facts(node, context), context):
                 continue
-            if _loop_has_termination_bound(node, context):
+            if _is_private_helper_bounded(func, context, hints, bounded_helpers):
                 continue
             diagnostics.append(
                 Diagnostic(
@@ -168,74 +254,238 @@ class RequireBoundedWhileLoop(Rule):
         return diagnostics
 
 
-def _iter_loop_nodes(node: ast.AST) -> Iterator[ast.AST]:
-    stack = [node]
-    while stack:
-        current = stack.pop()
-        yield current
-        for child in ast.iter_child_nodes(current):
-            if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda):
-                continue
-            stack.append(child)
+def _source_has_candidate_while_loop(source: str) -> bool:
+    return "while" in source and _WHILE_STMT_RE.search(source) is not None and _source_may_perform_io(source)
 
 
-def _loop_performs_io(loop: ast.While, context: PythonFileContext) -> bool:
-    awaits: list[ast.Await] = []
-    has_sync_io = False
-    for sub in _iter_loop_nodes(loop):
-        if isinstance(sub, ast.Await):
-            awaits.append(sub)
-        elif isinstance(sub, ast.Call) and _is_sync_io_call(sub, context):
-            has_sync_io = True
-    if has_sync_io:
-        return True
-    if not awaits:
-        return False
-    return not all(_is_wait_only_await(item) for item in awaits)
-
-
-def _is_wait_only_await(node: ast.Await) -> bool:
-    return (
-        isinstance(node.value, ast.Call)
-        and isinstance(node.value.func, ast.Attribute)
-        and node.value.func.attr in _WAIT_ONLY_METHODS
+def _source_may_perform_io(source: str) -> bool:
+    return any(tok in source for tok in _IO_SOURCE_TOKENS) or (
+        ".get(" in source and _HTTP_GET_KWARG_RE.search(source) is not None
     )
 
 
-def _is_sync_io_call(call: ast.Call, context: PythonFileContext) -> bool:
+def _returns_never(
+    func: ast.FunctionDef | ast.AsyncFunctionDef,
+    context: PythonFileContext,
+    hints: _FileHints,
+) -> bool:
+    if not hints.has_never or func.returns is None:
+        return False
+    match func.returns:
+        case ast.Constant(value=str() as text):
+            return text.rpartition(".")[-1] in _NEVER_SYMBOLS
+        case ast.Name(id=name) as ret:
+            return name in _NEVER_SYMBOLS or (
+                hints.has_import_alias
+                and context.annotation_imports.resolved_symbol(ret, sources=_TYPING_SOURCES) in _NEVER_SYMBOLS
+            )
+        case ast.Attribute(attr=attr) as ret:
+            return attr in _NEVER_SYMBOLS or (
+                hints.has_import_alias
+                and context.annotation_imports.resolved_symbol(ret, sources=_TYPING_SOURCES) in _NEVER_SYMBOLS
+            )
+        case _:
+            return False
+
+
+def _loop_performs_io(loop: ast.While, context: PythonFileContext, hints: _FileHints) -> bool:
+    stack: list[ast.AST] = [loop.test, *loop.body]
+    while stack:
+        sub = stack.pop()
+        if isinstance(sub, ast.Await):
+            if not _is_wait_only_await(sub, context, hints):
+                return True
+        elif isinstance(sub, ast.Call) and _is_sync_io_call(sub, context, hints):
+            return True
+        for child in ast.iter_child_nodes(sub):
+            if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda):
+                continue
+            stack.append(child)
+    return False
+
+
+def _collect_loop_facts(loop: ast.While, context: PythonFileContext) -> _LoopFacts:
+    facts = _LoopFacts()
+    arith_assigns: list[tuple[str, ast.expr]] = []
+    stack: list[tuple[ast.AST, bool]] = [(loop.test, False), *((stmt, False) for stmt in loop.body)]
+    while stack:
+        sub, in_nested = stack.pop()
+        _record_loop_node(sub, facts, arith_assigns, context, in_nested=in_nested)
+        child_nested = in_nested or isinstance(sub, ast.While | ast.For | ast.AsyncFor)
+        for child in ast.iter_child_nodes(sub):
+            if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda):
+                continue
+            stack.append((child, child_nested))
+    if facts.counters and arith_assigns:
+        for key, rhs in arith_assigns:
+            if _operand_keys(rhs) & facts.counters:
+                facts.counters.add(key)
+    return facts
+
+
+def _record_loop_node(
+    sub: ast.AST,
+    facts: _LoopFacts,
+    arith_assigns: list[tuple[str, ast.expr]],
+    context: PythonFileContext,
+    *,
+    in_nested: bool,
+) -> None:
+    match sub:
+        case ast.Await():
+            _record_anext_await(sub, facts, context)
+        case ast.Call():
+            _record_call(sub, facts)
+        case ast.AugAssign(target=target, op=ast.Add() | ast.Sub()):
+            if (key := _expr_key(target)) is not None:
+                facts.counters.add(key)
+                if isinstance(sub.op, ast.Add):
+                    facts.grown_cols.add(key)
+        case ast.Assign(targets=[target], value=value):
+            _record_assignment(target, value, facts, arith_assigns)
+        case ast.AnnAssign(target=target, value=ast.expr() as value):
+            _record_assignment(target, value, facts, arith_assigns)
+        case ast.ExceptHandler():
+            if _catches_stop_async_iteration(sub.type) and _stmts_exit_loop(sub.body, nested_loop=in_nested):
+                facts.catches_stop_async = True
+        case ast.If():
+            if _if_exits_loop(sub, context, nested_loop=in_nested):
+                facts.exiting_ifs.append(sub)
+        case _:
+            pass
+
+
+def _record_call(call: ast.Call, facts: _LoopFacts) -> None:
+    if not isinstance(call.func, ast.Attribute) or (key := _expr_key(call.func.value)) is None:
+        return
+    attr = call.func.attr
+    if attr == "add":
+        facts.added_sets.add(key)
+        facts.grown_cols.add(key)
+    elif attr in _GROW_METHODS:
+        facts.grown_cols.add(key)
+    elif attr in _SHRINK_METHODS:
+        facts.shrunk_cols.add(key)
+
+
+def _record_assignment(
+    target: ast.expr,
+    value: ast.expr,
+    facts: _LoopFacts,
+    arith_assigns: list[tuple[str, ast.expr]],
+) -> None:
+    if (key := _expr_key(target)) is None:
+        return
+    if _expr_has_stop_or_deadline(value):
+        facts.deadline_names.add(key)
+    match value:
+        case ast.BinOp(left=lhs, op=ast.Add() | ast.Sub()):
+            if _expr_key(lhs) == key:
+                facts.counters.add(key)
+                if isinstance(value.op, ast.Add):
+                    facts.grown_cols.add(key)
+            else:
+                arith_assigns.append((key, value))
+        case ast.Subscript(value=rhs, slice=ast.Slice()) if _expr_key(rhs) == key:
+            facts.shrunk_cols.add(key)
+        case _:
+            pass
+
+
+def _record_anext_await(await_node: ast.Await, facts: _LoopFacts, context: PythonFileContext) -> None:
+    if (anext_call := _extract_anext_call(await_node.value)) is None:
+        return
+    facts.has_anext = True
+    if len(anext_call.args) < _ANEXT_MIN_DEFAULT_ARGS:
+        return
+    default_arg = anext_call.args[1]
+    if isinstance(default_arg, ast.Constant) and default_arg.value is None:
+        sentinel_key: str | None = None
+    elif (sentinel_key := _expr_key(default_arg)) is None:
+        return
+    target = _assigned_target(await_node, context)
+    if target is not None and (key := _expr_key(target)) is not None:
+        facts.anext_default_targets[key] = sentinel_key
+
+
+def _extract_anext_call(expr: ast.expr) -> ast.Call | None:
+    if not isinstance(expr, ast.Call):
+        return None
+    if isinstance(expr.func, ast.Name) and expr.func.id == "anext":
+        return expr
+    if _is_wait_for_expr(expr) and expr.args:
+        first = expr.args[0]
+        if isinstance(first, ast.Call) and isinstance(first.func, ast.Name) and first.func.id == "anext":
+            return first
+    return None
+
+
+def _assigned_target(expr: ast.expr, context: PythonFileContext) -> ast.expr | None:
+    match context.parents.get(expr):
+        case ast.Assign(targets=[target], value=value) if value is expr:
+            return target
+        case ast.AnnAssign(target=target, value=value) if value is expr:
+            return target
+        case ast.NamedExpr(target=target, value=value) if value is expr:
+            return target
+        case _:
+            return None
+
+
+def _is_wait_only_await(node: ast.Await, context: PythonFileContext, hints: _FileHints) -> bool:
+    if not isinstance(node.value, ast.Call):
+        return False
+    func = node.value.func
+    if isinstance(func, ast.Attribute) and func.attr in _WAIT_ONLY_METHODS:
+        return True
+    return hints.has_shield and context.imports.resolves(func, sources=_ASYNCIO_SOURCES, symbol="shield")
+
+
+def _is_sync_io_call(call: ast.Call, context: PythonFileContext, hints: _FileHints) -> bool:
+    if isinstance(call.func, ast.Attribute):
+        attr = call.func.attr
+        if attr in _SYNC_IO_METHODS:
+            return True
+        if attr == "get" and any(kw.arg in _HTTP_GET_KWARGS for kw in call.keywords):
+            return True
+    if not hints.has_io_import:
+        return False
     if context.imports.resolves(call.func, sources=_SLEEP_SOURCES, symbol="sleep"):
         return True
     qualified = context.imports.resolved_qualified_name(call.func)
-    if qualified is not None and (
+    return qualified is not None and (
         qualified.rpartition(".")[0] in _IO_MODULES or qualified.startswith(("requests.", "httpx.", "subprocess."))
+    )
+
+
+def _loop_has_termination_bound(loop: ast.While, facts: _LoopFacts, context: PythonFileContext) -> bool:
+    if (
+        _enclosed_in_timeout_context(loop, context)
+        or _expr_has_stop_or_deadline(loop.test)
+        or _is_sentinel_stream_loop(loop.test)
+        or _drains_condition_collection(loop, facts.shrunk_cols)
     ):
         return True
-    return isinstance(call.func, ast.Attribute) and call.func.attr in _SYNC_IO_METHODS
+    if (
+        _has_len_cap(loop.test, facts.grown_cols)
+        or _has_cycle_seen_guard(loop, facts)
+        or _expr_compares_any(loop.test, facts.counters, _COUNTER_COMPARE_OPS)
+        or _expr_compares_any(loop.test, facts.deadline_names, _DEADLINE_COMPARE_OPS)
+    ):
+        return True
+    if facts.has_anext and (facts.catches_stop_async or _enclosed_in_stop_async_try(loop, context)):
+        return True
+    return any(_exiting_if_bounds_loop(sub.test, facts) for sub in facts.exiting_ifs)
 
 
-def _loop_has_termination_bound(loop: ast.While, context: PythonFileContext) -> bool:
-    if _enclosed_in_timeout_context(loop, context):
-        return True
-    if _expr_has_stop_or_deadline(loop.test):
-        return True
-    if _is_sentinel_stream_loop(loop.test):
-        return True
-    if _drains_condition_collection(loop):
-        return True
-    if _has_len_cap(loop.test):
-        return True
-    if _has_cycle_seen_guard(loop):
-        return True
-    bounded_names = _modified_counter_names(loop) | _deadline_derived_names(loop)
-    if bounded_names and _expr_compares_any(loop.test, bounded_names):
-        return True
-    for sub in _iter_loop_nodes(loop):
-        if isinstance(sub, ast.If) and _body_exits_loop(sub.body):
-            if _expr_has_stop_or_deadline(sub.test) or _has_len_cap(sub.test):
-                return True
-            if bounded_names and _expr_compares_any(sub.test, bounded_names):
-                return True
-    return False
+def _exiting_if_bounds_loop(test: ast.expr, facts: _LoopFacts) -> bool:
+    return (
+        _expr_has_stop_or_deadline(test)
+        or _has_len_cap(test, facts.grown_cols)
+        or _expr_compares_any(test, facts.counters, _COUNTER_COMPARE_OPS)
+        or _expr_compares_any(test, facts.deadline_names, _DEADLINE_COMPARE_OPS)
+        or _is_anext_sentinel_exit(test, facts.anext_default_targets)
+    )
 
 
 def _is_sentinel_stream_loop(test: ast.expr) -> bool:
@@ -264,59 +514,116 @@ def _expr_key(node: ast.expr) -> str | None:
             return None
 
 
-def _modified_counter_names(loop: ast.While) -> set[str]:
-    counters: set[str] = set()
-    for sub in _iter_loop_nodes(loop):
-        match sub:
-            case ast.AugAssign(target=target, op=ast.Add() | ast.Sub()):
-                if (key := _expr_key(target)) is not None:
-                    counters.add(key)
-            case ast.Assign(
-                targets=[target],
-                value=ast.BinOp(left=lhs, op=ast.Add() | ast.Sub()),
-            ):
-                if (key := _expr_key(target)) is not None and _expr_key(lhs) == key:
-                    counters.add(key)
+def _operand_keys(expr: ast.expr) -> set[str]:
+    keys: set[str] = set()
+    stack: list[ast.expr] = [expr]
+    while stack:
+        current = stack.pop()
+        if (key := _expr_key(current)) is not None:
+            keys.add(key)
+            continue
+        match current:
+            case ast.BinOp(left=left, right=right):
+                stack.extend((left, right))
+            case ast.UnaryOp(operand=operand):
+                stack.append(operand)
+            case ast.NamedExpr(target=target, value=value):
+                stack.extend((target, value))
             case _:
                 pass
-    return counters
+    return keys
 
 
-def _deadline_derived_names(loop: ast.While) -> set[str]:
-    names: set[str] = set()
-    for sub in _iter_loop_nodes(loop):
-        match sub:
-            case ast.Assign(targets=[target], value=value) if _expr_has_stop_or_deadline(value):
-                if (key := _expr_key(target)) is not None:
-                    names.add(key)
-            case ast.AnnAssign(target=target, value=ast.expr() as value) if _expr_has_stop_or_deadline(value):
-                if (key := _expr_key(target)) is not None:
-                    names.add(key)
-            case _:
-                pass
-    return names
-
-
-def _expr_compares_any(expr: ast.expr, targets: set[str]) -> bool:
-    for node in ast.walk(expr):
-        if isinstance(node, ast.Compare):
-            for sub in ast.walk(node):
-                if isinstance(sub, ast.Name | ast.Attribute) and _expr_key(sub) in targets:
+def _expr_compares_any(
+    expr: ast.expr,
+    targets: set[str],
+    ops_allowed: tuple[type[ast.cmpop], ...],
+) -> bool:
+    if not targets:
+        return False
+    stack: list[ast.expr] = [expr]
+    while stack:
+        node = stack.pop()
+        match node:
+            case ast.BoolOp(values=values):
+                stack.extend(values)
+            case ast.UnaryOp(op=ast.Not(), operand=operand):
+                stack.append(operand)
+            case ast.Compare(left=left, ops=ops, comparators=comparators):
+                if any(isinstance(op, ops_allowed) for op in ops) and (
+                    bool(_operand_keys(left) & targets) or any(_operand_keys(comp) & targets for comp in comparators)
+                ):
                     return True
-        elif isinstance(node, ast.Name | ast.Attribute) and node is expr and _expr_key(node) in targets:
-            return True
+            case ast.Name() | ast.Attribute():
+                if _expr_key(node) in targets:
+                    return True
+            case _:
+                pass
     return False
 
 
-def _enclosed_in_timeout_context(loop: ast.While, context: PythonFileContext) -> bool:
+def _is_anext_sentinel_exit(expr: ast.expr, anext_targets: dict[str, str | None]) -> bool:
+    if not anext_targets:
+        return False
+    stack: list[ast.expr] = [expr]
+    while stack:
+        match stack.pop():
+            case ast.BoolOp(values=values):
+                stack.extend(values)
+            case ast.UnaryOp(op=ast.Not(), operand=operand):
+                stack.append(operand)
+            case ast.Compare(left=left, ops=[op], comparators=[right]) if isinstance(op, _SENTINEL_COMPARE_OPS):
+                if _pair_matches_anext_sentinel(left, right, anext_targets) or _pair_matches_anext_sentinel(
+                    right, left, anext_targets
+                ):
+                    return True
+            case _:
+                pass
+    return False
+
+
+def _pair_matches_anext_sentinel(
+    target_expr: ast.expr,
+    sentinel_expr: ast.expr,
+    anext_targets: dict[str, str | None],
+) -> bool:
+    key = _expr_key(target_expr)
+    if key is None or key not in anext_targets:
+        return False
+    expected = anext_targets[key]
+    if expected is None:
+        return isinstance(sentinel_expr, ast.Constant) and sentinel_expr.value is None
+    return _expr_key(sentinel_expr) == expected
+
+
+def _enclosed_in_timeout_context(node: ast.AST, context: PythonFileContext) -> bool:
+    current: ast.AST = node
+    while (parent := context.parents.get(current)) is not None:
+        if isinstance(parent, ast.FunctionDef | ast.AsyncFunctionDef):
+            return False
+        if (
+            isinstance(parent, ast.With | ast.AsyncWith)
+            and isinstance(current, ast.stmt)
+            and current in parent.body
+            and any(_is_timeout_call(item.context_expr) for item in parent.items)
+        ):
+            return True
+        current = parent
+    return False
+
+
+def _enclosed_in_stop_async_try(loop: ast.While, context: PythonFileContext) -> bool:
     current: ast.AST = loop
     while (parent := context.parents.get(current)) is not None:
         if isinstance(parent, ast.FunctionDef | ast.AsyncFunctionDef):
             return False
-        if isinstance(parent, ast.With | ast.AsyncWith):
-            for item in parent.items:
-                if _is_timeout_call(item.context_expr):
-                    return True
+        if (
+            isinstance(parent, ast.Try | ast.TryStar)
+            and isinstance(current, ast.stmt)
+            and current in parent.body
+            and any(_catches_stop_async_iteration(handler.type) for handler in parent.handlers)
+        ):
+            return True
         current = parent
     return False
 
@@ -338,85 +645,192 @@ def _expr_has_stop_or_deadline(expr: ast.expr) -> bool:
                 return True
             case ast.Attribute(attr=attr) if _DEADLINE_NAME_RE.search(attr) or _STOP_SIGNAL_RE.search(attr):
                 return True
-            case ast.Call(func=ast.Name(id=name) | ast.Attribute(attr=name)) if name in _CLOCK_CALLS:
+            case ast.Call(func=ast.Name(id=name) | ast.Attribute(attr=name)) if name.lstrip("_") in _CLOCK_CALLS:
                 return True
             case _:
                 pass
     return False
 
 
-def _has_len_cap(expr: ast.expr) -> bool:
-    for node in ast.walk(expr):
-        if isinstance(node, ast.Compare):
-            operands = (node.left, *node.comparators)
-            if any(
-                isinstance(op, ast.Call) and isinstance(op.func, ast.Name) and op.func.id == "len" for op in operands
-            ):
-                return True
+def _has_len_cap(expr: ast.expr, grown_cols: set[str]) -> bool:
+    if not grown_cols:
+        return False
+    stack: list[ast.expr] = [expr]
+    while stack:
+        match stack.pop():
+            case ast.BoolOp(values=values):
+                stack.extend(values)
+            case ast.UnaryOp(op=ast.Not(), operand=operand):
+                stack.append(operand)
+            case ast.Compare(left=left, ops=ops, comparators=comparators):
+                if any(isinstance(op, _ORDER_COMPARE_OPS) for op in ops) and (
+                    _expr_has_grown_len(left, grown_cols)
+                    or any(_expr_has_grown_len(comp, grown_cols) for comp in comparators)
+                ):
+                    return True
+            case _:
+                pass
     return False
 
 
-def _drains_condition_collection(loop: ast.While) -> bool:
+def _expr_has_grown_len(expr: ast.expr, grown_cols: set[str]) -> bool:
+    stack: list[ast.expr] = [expr]
+    while stack:
+        match stack.pop():
+            case ast.Call(func=ast.Name(id="len"), args=[col], keywords=[]):
+                if (key := _expr_key(col)) is not None and key in grown_cols:
+                    return True
+            case ast.BinOp(left=left, right=right):
+                stack.extend((left, right))
+            case ast.UnaryOp(operand=operand):
+                stack.append(operand)
+            case ast.NamedExpr(value=value):
+                stack.append(value)
+            case _:
+                pass
+    return False
+
+
+def _drains_condition_collection(loop: ast.While, shrunk_cols: set[str]) -> bool:
+    if not shrunk_cols:
+        return False
     target: str | None = None
     match loop.test:
         case ast.Name() | ast.Attribute():
-            target = ast.dump(loop.test)
+            target = _expr_key(loop.test)
         case ast.Compare(
             left=ast.Call(func=ast.Name(id="len"), args=[col]),
             ops=[ast.Gt() | ast.GtE() | ast.NotEq()],
         ):
-            target = ast.dump(col)
+            target = _expr_key(col)
         case _:
             return False
-    for sub in _iter_loop_nodes(loop):
-        match sub:
-            case ast.Call(func=ast.Attribute(value=receiver, attr=attr)) if (
-                attr in _SHRINK_METHODS and ast.dump(receiver) == target
-            ):
-                return True
-            case ast.Assign(targets=[lhs], value=ast.Subscript(value=rhs, slice=ast.Slice())) if (
-                ast.dump(lhs) == target and ast.dump(rhs) == target
-            ):
-                return True
-            case _:
-                pass
-    return False
+    return target is not None and target in shrunk_cols
 
 
-def _has_cycle_seen_guard(loop: ast.While) -> bool:
-    added_sets = _sets_added_in_loop(loop)
-    if not added_sets:
+def _has_cycle_seen_guard(loop: ast.While, facts: _LoopFacts) -> bool:
+    if not facts.added_sets:
         return False
-    if _expr_tests_membership(loop.test, added_sets, ast.NotIn):
+    if _expr_tests_membership(loop.test, facts.added_sets, (ast.NotIn,)):
         return True
-    return any(
-        _expr_tests_membership(sub.test, added_sets, ast.In)
-        for sub in _iter_loop_nodes(loop)
-        if isinstance(sub, ast.If) and _body_exits_loop(sub.body)
-    )
+    return any(_expr_tests_membership(sub.test, facts.added_sets, (ast.In, ast.NotIn)) for sub in facts.exiting_ifs)
 
 
-def _sets_added_in_loop(loop: ast.While) -> set[str]:
-    return {
-        sub.func.value.id
-        for sub in _iter_loop_nodes(loop)
-        if isinstance(sub, ast.Call)
-        and isinstance(sub.func, ast.Attribute)
-        and sub.func.attr == "add"
-        and isinstance(sub.func.value, ast.Name)
-    }
-
-
-def _expr_tests_membership(expr: ast.expr, names: set[str], op_type: type[ast.cmpop]) -> bool:
+def _expr_tests_membership(
+    expr: ast.expr,
+    names: set[str],
+    op_types: tuple[type[ast.cmpop], ...],
+) -> bool:
     for node in ast.walk(expr):
         if (
             isinstance(node, ast.Compare)
-            and any(isinstance(op, op_type) for op in node.ops)
-            and any(isinstance(comp, ast.Name) and comp.id in names for comp in node.comparators)
+            and any(isinstance(op, op_types) for op in node.ops)
+            and any(_expr_key(comp) in names for comp in node.comparators)
         ):
             return True
     return False
 
 
-def _body_exits_loop(body: list[ast.stmt]) -> bool:
-    return any(isinstance(stmt, _EXIT_STMTS) for stmt in body)
+def _catches_stop_async_iteration(exc_type: ast.expr | None) -> bool:
+    match exc_type:
+        case ast.Name(id="StopAsyncIteration"):
+            return True
+        case ast.Tuple(elts=elts):
+            return any(isinstance(elt, ast.Name) and elt.id == "StopAsyncIteration" for elt in elts)
+        case _:
+            return False
+
+
+def _stmts_exit_loop(body: Sequence[ast.stmt], *, nested_loop: bool) -> bool:
+    exit_types = _OUTER_EXIT_STMTS if nested_loop else _EXIT_STMTS
+    return any(isinstance(stmt, exit_types) for stmt in body)
+
+
+def _if_exits_loop(node: ast.If, context: PythonFileContext, *, nested_loop: bool) -> bool:
+    if _stmts_exit_loop(node.body, nested_loop=nested_loop) or _stmts_exit_loop(node.orelse, nested_loop=nested_loop):
+        return True
+    if nested_loop or node.orelse or not node.body or not isinstance(node.body[-1], ast.Continue):
+        return False
+    if (parent := context.parents.get(node)) is None:
+        return False
+    return _stmts_exit_loop(following_statements(node, parent), nested_loop=False)
+
+
+def _is_private_helper_bounded(
+    func: ast.FunctionDef | ast.AsyncFunctionDef,
+    context: PythonFileContext,
+    hints: _FileHints,
+    cache: dict[ast.FunctionDef | ast.AsyncFunctionDef, bool],
+) -> bool:
+    if (cached := cache.get(func)) is not None:
+        return cached
+    result = _private_helper_bounded_at_all_callers(func, context, hints)
+    cache[func] = result
+    return result
+
+
+def _private_helper_bounded_at_all_callers(
+    func: ast.FunctionDef | ast.AsyncFunctionDef,
+    context: PythonFileContext,
+    hints: _FileHints,
+) -> bool:
+    name = func.name
+    if not name.startswith("_") or (name.startswith("__") and name.endswith("__")):
+        return False
+    refs = _collect_helper_references(func, name, context)
+    if not refs:
+        return False
+    calls: list[ast.Call] = []
+    for ref in refs:
+        parent = context.parents.get(ref)
+        if not isinstance(parent, ast.Call) or parent.func is not ref:
+            return False
+        calls.append(parent)
+    return all(
+        _enclosed_in_timeout_context(call, context) or _is_wrapped_in_wait_for(call, context, hints) for call in calls
+    )
+
+
+def _collect_helper_references(
+    func: ast.FunctionDef | ast.AsyncFunctionDef,
+    name: str,
+    context: PythonFileContext,
+) -> list[ast.expr]:
+    if isinstance(context.parents.get(func), ast.ClassDef):
+        return [attr for attr in context.nodes(ast.Attribute) if attr.attr == name]
+    if (enclosing := enclosing_function(func, context)) is not None:
+        return [node for node in ast.walk(enclosing) if isinstance(node, ast.Name) and node.id == name]
+    return [node for node in context.nodes(ast.Name) if node.id == name]
+
+
+def _is_wrapped_in_wait_for(call: ast.Call, context: PythonFileContext, hints: _FileHints) -> bool:
+    if not hints.has_wait_for:
+        return False
+    parent = context.parents.get(call)
+    if not isinstance(parent, ast.Call):
+        return False
+    is_coro_arg = (bool(parent.args) and parent.args[0] is call) or any(
+        kw.arg == "fut" and kw.value is call for kw in parent.keywords
+    )
+    if not is_coro_arg or not _wait_for_has_timeout(parent):
+        return False
+    return _is_wait_for_expr(parent) or context.imports.resolves(
+        parent.func, sources=_ASYNCIO_SOURCES, symbol="wait_for"
+    )
+
+
+def _is_wait_for_expr(call: ast.Call) -> bool:
+    match call.func:
+        case ast.Name(id="wait_for") | ast.Attribute(attr="wait_for"):
+            return True
+        case _:
+            return False
+
+
+def _wait_for_has_timeout(call: ast.Call) -> bool:
+    if len(call.args) >= _WAIT_FOR_MIN_POS_ARGS:
+        return not (isinstance(call.args[1], ast.Constant) and call.args[1].value is None)
+    return any(
+        kw.arg == "timeout" and not (isinstance(kw.value, ast.Constant) and kw.value.value is None)
+        for kw in call.keywords
+    )
