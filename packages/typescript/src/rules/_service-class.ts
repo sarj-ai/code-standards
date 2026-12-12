@@ -163,6 +163,9 @@ function rightmostName(name: ESTree.TSTypeName): string | null {
       return name.right.name;
     case "ThisExpression":
       return null;
+    default:
+      void (name satisfies never);
+      return null;
   }
 }
 
@@ -174,6 +177,9 @@ function qualifiedName(name: ESTree.TSTypeName): string {
     case "TSQualifiedName":
       return `${qualifiedName(name.left)}.${name.right.name}`;
     case "ThisExpression":
+      return "";
+    default:
+      void (name satisfies never);
       return "";
   }
 }

@@ -240,6 +240,7 @@ function falsyWitness(kind: PrimitiveKind): Primitive {
     case "number": return 0;
     case "bigint": return 0n;
     case "boolean": return false;
+    default: throw new Error(`Unexpected primitive kind: ${String(kind satisfies never)}`);
   }
 }
 

@@ -1,18 +1,22 @@
 {
   "name": "@sarj/tsconfig",
-  "version": "0.2.8",
+  "version": "0.3.0",
   "packageManager": "npm@12.2.3",
-  "description": "Ultra-strict TypeScript configs for sarj-ai projects — strict.json + base.json",
+  "description": "Ultra-strict TypeScript configs for sarj-ai projects — base.json, strict.json, react.json, and next.json",
   "type": "module",
   "files": [
     "strict.json",
     "base.json",
+    "react.json",
+    "next.json",
     "LICENSE",
     "README.md"
   ],
   "exports": {
     "./strict.json": "./strict.json",
     "./base.json": "./base.json",
+    "./react.json": "./react.json",
+    "./next.json": "./next.json",
     "./package.json": "./package.json"
   },
   "publishConfig": {

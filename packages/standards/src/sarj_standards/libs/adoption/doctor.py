@@ -2305,7 +2305,14 @@ _TS_BELOW_PRESET_FLAGS: Final = (
     "noPropertyAccessFromIndexSignature",
     "erasableSyntaxOnly",
 )
-_MANAGED_TSCONFIGS: Final = frozenset({"@sarj/tsconfig/base.json", "@sarj/tsconfig/strict.json"})
+_MANAGED_TSCONFIGS: Final = frozenset(
+    {
+        "@sarj/tsconfig/base.json",
+        "@sarj/tsconfig/strict.json",
+        "@sarj/tsconfig/react.json",
+        "@sarj/tsconfig/next.json",
+    }
+)
 
 
 class _TsConfig(BaseModel):

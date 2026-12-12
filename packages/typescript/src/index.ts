@@ -108,6 +108,7 @@ import noNumericSearchParamCoercion from "./rules/no-numeric-search-param-coerci
 import noOffsetPagination from "./rules/no-offset-pagination.js";
 import noOneSidedNormalizedComparison from "./rules/no-one-sided-normalized-comparison.js";
 import noOpenRecordFixedKeyRead from "./rules/no-open-record-fixed-key-read.js";
+import noOpenRecordInDomainModel from "./rules/no-open-record-in-domain-model.js";
 import noOpenStatusComparison from "./rules/no-open-status-comparison.js";
 import noOutlineNoneWithoutFocusVisible from "./rules/no-outline-none-without-focus-visible.js";
 import noOxlintDirective from "./rules/no-oxlint-directive.js";
@@ -180,6 +181,7 @@ import noUnsafeMockCasting from "./rules/no-unsafe-mock-casting.js";
 import noUnsafeOmit from "./rules/no-unsafe-omit.js";
 import noUnsafeTestDoubleCast from "./rules/no-unsafe-test-double-cast.js";
 import noUnsignaledPoll from "./rules/no-unsignaled-poll.js";
+import noUnvalidatedJsonResponseCast from "./rules/no-unvalidated-json-response-cast.js";
 import noUseClientInPageOrLayout from "./rules/no-use-client-in-page-or-layout.js";
 import noVagueSuppressionDescription from "./rules/no-vague-suppression-description.js";
 import noWideInterface from "./rules/no-wide-interface.js";
@@ -222,6 +224,7 @@ import preferNominalIdTypes from "./rules/prefer-nominal-id-types.js";
 import preferNonNullableCollection from "./rules/prefer-non-nullable-collection.js";
 import preferNullishFilterPredicate from "./rules/prefer-nullish-filter-predicate.js";
 import preferReactStateMachine from "./rules/prefer-react-state-machine.js";
+import preferReadonlyComponentProps from "./rules/prefer-readonly-component-props.js";
 import preferReadonlyRecordFields from "./rules/prefer-readonly-record-fields.js";
 import preferRequiredConstructorParameters from "./rules/prefer-required-constructor-parameters.js";
 import preferRequiredPrerequisite from "./rules/prefer-required-prerequisite.js";
@@ -266,6 +269,7 @@ import requireCamelcaseProperties from "./rules/require-camelcase-properties.js"
 import requireConstrainedSchemaInteger from "./rules/require-constrained-schema-integer.js";
 import requireDraggableKeyboardAlternative from "./rules/require-draggable-keyboard-alternative.js";
 import requireEachTitlePlaceholder from "./rules/require-each-title-placeholder.js";
+import requireExhaustiveUnionSwitch from "./rules/require-exhaustive-union-switch.js";
 import requireExplicitContractImplementation from "./rules/require-explicit-contract-implementation.js";
 import requireExplicitServiceContract from "./rules/require-explicit-service-contract.js";
 import requireFetchTimeout from "./rules/require-fetch-timeout.js";
@@ -395,6 +399,7 @@ const RULES = {
   "no-offset-pagination": noOffsetPagination,
   "no-one-sided-normalized-comparison": noOneSidedNormalizedComparison,
   "no-open-record-fixed-key-read": noOpenRecordFixedKeyRead,
+  "no-open-record-in-domain-model": noOpenRecordInDomainModel,
   "no-open-status-comparison": noOpenStatusComparison,
   "no-outline-none-without-focus-visible": noOutlineNoneWithoutFocusVisible,
   "no-oxlint-directive": noOxlintDirective,
@@ -467,6 +472,7 @@ const RULES = {
   "no-unsafe-omit": noUnsafeOmit,
   "no-unsafe-test-double-cast": noUnsafeTestDoubleCast,
   "no-unsignaled-poll": noUnsignaledPoll,
+  "no-unvalidated-json-response-cast": noUnvalidatedJsonResponseCast,
   "no-use-client-in-page-or-layout": noUseClientInPageOrLayout,
   "no-vague-suppression-description": noVagueSuppressionDescription,
   "no-wide-interface": noWideInterface,
@@ -509,6 +515,7 @@ const RULES = {
   "prefer-non-nullable-collection": preferNonNullableCollection,
   "prefer-nullish-filter-predicate": preferNullishFilterPredicate,
   "prefer-react-state-machine": preferReactStateMachine,
+  "prefer-readonly-component-props": preferReadonlyComponentProps,
   "prefer-readonly-record-fields": preferReadonlyRecordFields,
   "prefer-required-constructor-parameters": preferRequiredConstructorParameters,
   "prefer-required-prerequisite": preferRequiredPrerequisite,
@@ -553,6 +560,7 @@ const RULES = {
   "require-constrained-schema-integer": requireConstrainedSchemaInteger,
   "require-draggable-keyboard-alternative": requireDraggableKeyboardAlternative,
   "require-each-title-placeholder": requireEachTitlePlaceholder,
+  "require-exhaustive-union-switch": requireExhaustiveUnionSwitch,
   "require-explicit-contract-implementation": requireExplicitContractImplementation,
   "require-explicit-service-contract": requireExplicitServiceContract,
   "require-fetch-timeout": requireFetchTimeout,

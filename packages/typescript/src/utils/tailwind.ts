@@ -171,7 +171,13 @@ function visitClassObject(
   for (const property of node.properties) {
     if (property.type !== "Property") continue;
     if (objectKeys) {
-      if (property.value.type === "Literal" && !property.value.value && !("regex" in property.value)) continue;
+      if (
+        property.value.type === "Literal" &&
+        isFalsyLiteralValue(property.value.value) &&
+        !("regex" in property.value)
+      ) {
+        continue;
+      }
       if (!property.computed && property.key.type === "Literal") {
         visitClassExpression(property.key, onFragment, false);
       }
@@ -181,4 +187,17 @@ function visitClassObject(
     if (keyName === "defaultVariants") continue;
     visitClassExpression(property.value, onFragment, false);
   }
+}
+
+function isFalsyLiteralValue(
+  value: string | number | bigint | boolean | RegExp | null | undefined,
+): boolean {
+  return (
+    value === false ||
+    value === null ||
+    value === undefined ||
+    value === "" ||
+    value === 0 ||
+    value === 0n
+  );
 }
