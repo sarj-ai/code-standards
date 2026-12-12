@@ -11,8 +11,8 @@ export const NO_NONE_PASSTHROUGH_PARAMETER_DOCUMENTATION = {
     "Type the parameter as non-nullish `T`, remove the leading early return, and check for absence at the call site before invoking the helper.",
   category: "maintainability",
   limitations: [
-    "Reports functions and methods whose first statement is an `if` without `else` that checks a nullable/optional parameter and returns `void`, `null`, `undefined`, or `\"\"` (for string parameters), while the rest of the body uses the parameter strictly as non-nullish.",
-    "Exempts React components (JSX bodies or PascalCase `.tsx` functions), React hooks (`use*`), inline callbacks, local functions passed as callback references, `override` methods, and self-recursive functions.",
+    "Reports functions and methods whose first statement is an `if` without `else` returning `void`, `null`, or `undefined`, or whose body is a single conditional (ternary) expression returning `null` or `undefined`, when the guard covers all nullish types declared on the parameter and the remaining body or branch uses the parameter strictly as non-nullish.",
+    "Skips absence-to-default mappings (including `\"\"`), React components (JSX bodies or PascalCase `.tsx`/`.jsx` functions), React hooks (`use*`), inline callbacks, functions passed as callback references (local or exported), `override`, inherited, and interface-implemented methods, and self-recursive functions and methods.",
     "Test files and generated files are excluded.",
   ],
   examples: [
@@ -33,6 +33,24 @@ export const NO_NONE_PASSTHROUGH_PARAMETER_DOCUMENTATION = {
       focusPath: "src/format.ts",
       expectedCount: 1,
       public: true,
+    },
+    {
+      id: "passthrough-ternary-parameter",
+      title: "Arrow helper accepts null only to return null in a ternary",
+      outcome: "match",
+      files: [
+        {
+          path: "src/notice.ts",
+          source:
+            "type Status = \"open\" | \"closed\";\n" +
+            "const LABELS: Record<Status, string> = { open: \"Open\", closed: \"Closed\" };\n" +
+            "export const statusLabel = (status: Status | null): string | null =>\n" +
+            "  status === null ? null : LABELS[status];\n",
+        },
+      ],
+      focusPath: "src/notice.ts",
+      expectedCount: 1,
+      public: false,
     },
     {
       id: "required-parameter",

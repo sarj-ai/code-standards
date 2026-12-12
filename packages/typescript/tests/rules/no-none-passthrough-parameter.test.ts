@@ -25,6 +25,22 @@ ruleTester({ lang: "tsx" }).run("no-none-passthrough-parameter", rule, {
       `,
     },
     {
+      filename: "src/mapped-empty-string.ts",
+      code: `
+        export function uppercase(text: string | null): string {
+          if (text === null) return "";
+          return text.toUpperCase();
+        }
+      `,
+    },
+    {
+      filename: "src/mapped-empty-string-ternary.ts",
+      code: `
+        export const byActor = (actor: string | null): string =>
+          actor === null ? "" : \` by \${actor}\`;
+      `,
+    },
+    {
       filename: "src/boolean-flag.ts",
       code: `
         export function describeFlag(enabled: boolean | undefined): string | null {
@@ -40,6 +56,13 @@ ruleTester({ lang: "tsx" }).run("no-none-passthrough-parameter", rule, {
           if (props === null) return null;
           return <span>{props.label}</span>;
         }
+      `,
+    },
+    {
+      filename: "src/react-ternary-jsx.tsx",
+      code: `
+        export const renderBadge = (label: string | null) =>
+          label === null ? null : <span>{label}</span>;
       `,
     },
     {
@@ -65,12 +88,102 @@ ruleTester({ lang: "tsx" }).run("no-none-passthrough-parameter", rule, {
       `,
     },
     {
+      filename: "src/exported-callback-ref.ts",
+      code: `
+        interface EventPayload { readonly path: string; }
+        function redact(path: string): string { return path.trim(); }
+        export const hooks = [sanitizeEvent];
+        export function sanitizeEvent(event: EventPayload | null): EventPayload | null {
+          if (event === null) return null;
+          return { ...event, path: redact(event.path) };
+        }
+      `,
+    },
+    {
+      filename: "src/ternary-callback-ref.ts",
+      code: `
+        const convert = (item: string | null): string | null =>
+          item === null ? null : item.trim();
+        export const cleaned = ["a", null].map(convert);
+      `,
+    },
+    {
+      filename: "src/interface-method.ts",
+      code: `
+        export interface AssetStore {
+          cacheAvatar(id: string, rawUrl: string | null): Promise<string | null>;
+        }
+        export class RemoteAssetStore implements AssetStore {
+          async cacheAvatar(id: string, rawUrl: string | null): Promise<string | null> {
+            if (!rawUrl) return null;
+            return Promise.resolve(\`\${id}:\${rawUrl}\`);
+          }
+        }
+      `,
+    },
+    {
+      filename: "src/subclass-method.ts",
+      code: `
+        class BaseFormatter {
+          format(value: string | null): string | null {
+            return value;
+          }
+        }
+        export class UpperFormatter extends BaseFormatter {
+          format(value: string | null): string | null {
+            if (value === null) return null;
+            return value.toUpperCase();
+          }
+        }
+      `,
+    },
+    {
+      filename: "src/partial-nullish-guard.ts",
+      code: `
+        function renderMaybeUndefined(value: string | undefined): string | null {
+          return value ?? null;
+        }
+        export function formatOptional(value: string | null | undefined): string | null {
+          if (value === null) return null;
+          return renderMaybeUndefined(value);
+        }
+      `,
+    },
+    {
+      filename: "src/compound-ternary-predicate.ts",
+      code: `
+        export const maybeTrim = (value: string | null, enabled: boolean): string | null =>
+          value !== null && enabled ? value.trim() : null;
+      `,
+    },
+    {
       filename: "src/recursive.ts",
       code: `
-        interface Node { readonly next: Node | null; readonly name: string; }
-        export function tailName(node: Node | null): string | null {
+        interface ListNode { readonly next: ListNode | null; readonly name: string; }
+        export function tailName(node: ListNode | null): string | null {
           if (node === null) return null;
           return node.next === null ? node.name : tailName(node.next);
+        }
+      `,
+    },
+    {
+      filename: "src/recursive-class-method.ts",
+      code: `
+        interface ListNode { readonly next: ListNode | null; readonly name: string; }
+        export class LinkedList {
+          tailName(node: ListNode | null): string | null {
+            if (node === null) return null;
+            return node.next === null ? node.name : this.tailName(node.next);
+          }
+
+          #privateTailName(node: ListNode | null): string | null {
+            if (node === null) return null;
+            return node.next === null ? node.name : this.#privateTailName(node.next);
+          }
+
+          read(node: ListNode | null): string | null {
+            return this.#privateTailName(node);
+          }
         }
       `,
     },
@@ -126,11 +239,70 @@ ruleTester({ lang: "tsx" }).run("no-none-passthrough-parameter", rule, {
       errors: [{ messageId: "noNonePassthroughParameter" }],
     },
     {
-      filename: "src/passthrough-empty-string.ts",
+      filename: "src/passthrough-ternary-absence.ts",
       code: `
-        export function uppercase(text: string | null): string {
-          if (text === null) return "";
-          return text.toUpperCase();
+        type Status = "open" | "closed";
+        const NOTICES: Record<Status, string> = { open: "Open", closed: "Closed" };
+        export const statusNotice = (status: Status | null): string | null =>
+          status === null ? null : NOTICES[status];
+      `,
+      errors: [{ messageId: "noNonePassthroughParameter" }],
+    },
+    {
+      filename: "src/passthrough-ternary-presence.ts",
+      code: `
+        interface Item { readonly title: string; }
+        function toSummary(item: Item): string { return item.title; }
+        export const defaultItem = (item: Item | null): string | null =>
+          item ? toSummary(item) : null;
+      `,
+      errors: [{ messageId: "noNonePassthroughParameter" }],
+    },
+    {
+      filename: "src/passthrough-block-ternary.ts",
+      code: `
+        type Reason = "expired" | "revoked";
+        const LABELS: Record<Reason, string> = { expired: "Expired", revoked: "Revoked" };
+        export function staleLabel(reason: Reason | undefined): string | null {
+          return reason === undefined ? null : LABELS[reason];
+        }
+      `,
+      errors: [{ messageId: "noNonePassthroughParameter" }],
+    },
+    {
+      filename: "src/passthrough-export-specifier.ts",
+      code: `
+        function formatValue(value: string | null): string | null {
+          if (value === null) return null;
+          return value.trim();
+        }
+        export { formatValue };
+      `,
+      errors: [{ messageId: "noNonePassthroughParameter" }],
+    },
+    {
+      filename: "src/passthrough-private-method-on-implements.ts",
+      code: `
+        interface SomeContract { run(): void; }
+        export class Worker implements SomeContract {
+          run(): void {
+            this.#normalize(null);
+          }
+
+          #normalize(value: string | null): string | null {
+            if (value === null) return null;
+            return value.trim();
+          }
+        }
+      `,
+      errors: [{ messageId: "noNonePassthroughParameter" }],
+    },
+    {
+      filename: "src/passthrough-combined-typeof-null.ts",
+      code: `
+        export function cleanInput(value: (string | null) | undefined): string | null {
+          if (typeof value === "undefined" || value === null) return null;
+          return value.trim();
         }
       `,
       errors: [{ messageId: "noNonePassthroughParameter" }],
