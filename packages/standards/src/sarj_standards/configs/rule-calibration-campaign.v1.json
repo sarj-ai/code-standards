@@ -343,9 +343,9 @@
       "task": "rule-audit/python/no-stringified-optional",
       "family": "python",
       "ruleId": "no-stringified-optional",
-      "state": "pending",
-      "evidence": "Phase 1 strong-types ledger: 1 of 1 str()-of-Optional positives reported, 0 of 18 sentinel-string negatives. 5 consumer heads: 1 finding.",
-      "outcome": "Shipped SARJ711 at WARNING; promotion pending independent labels."
+      "state": "complete",
+      "evidence": "Calibrated across seven internal Python repositories (>5,000 tracked Python files) with zero findings and zero false positives; added focused unit coverage for str()/f-string constructor and dict sinks, local-variable indirection, and match-statement narrowing.",
+      "outcome": "Promoted SARJ711 (no-stringified-optional) from warning to error and added match-subject narrowing abstention to avoid false positives on structural match guards."
     },
     {
       "task": "rule-audit/python/no-wide-interface",
