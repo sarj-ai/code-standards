@@ -714,7 +714,7 @@ def test_mobile_config_parse_failures_return_a_failed_tool_report(tmp_path: Path
     callback_state = _CallbackState(invoked=False)
 
     def runner(
-        argv: Sequence[str],  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
+        argv: Sequence[str],  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
         *,
         cwd: Path,
     ) -> ProcessOutput:
@@ -895,9 +895,9 @@ def test_shellcheck_rejects_reported_paths_outside_repository(tmp_path: Path) ->
 
 def test_shellcheck_exact_version_is_attested(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     def old_version(
-        argv: Sequence[str],  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
+        argv: Sequence[str],  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
         *,
-        cwd: Path,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
+        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
     ) -> ProcessOutput:
         return ProcessOutput(0, "ShellCheck\nversion: 0.10.0\n", "")
 
@@ -1391,9 +1391,9 @@ def test_signal_terminated_tool_is_an_execution_failure(tmp_path: Path) -> None:
     source.write_text("value = 1\n", encoding="utf-8")
 
     def terminated(
-        argv: Sequence[str],  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
+        argv: Sequence[str],  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
         *,
-        cwd: Path,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
+        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
     ) -> ProcessOutput:
         return ProcessOutput(-9, "[]", "")
 
@@ -1412,7 +1412,7 @@ def test_finding_exit_without_diagnostics_fails_the_external_protocol(tmp_path: 
     def empty_finding_exit(
         argv: Sequence[str],
         *,
-        cwd: Path,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
+        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
     ) -> ProcessOutput:
         payload = '{"generalDiagnostics":[]}' if argv[0] == "basedpyright" else "[]"
         return ProcessOutput(1, payload, "")
@@ -1471,9 +1471,9 @@ def test_malformed_nested_json_becomes_a_bounded_tool_failure(tmp_path: Path) ->
     source.write_text("value = 1\n", encoding="utf-8")
 
     def nested(
-        argv: Sequence[str],  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
+        argv: Sequence[str],  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
         *,
-        cwd: Path,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
+        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
     ) -> ProcessOutput:
         return ProcessOutput(0, "[" * 100_000, "")
 
@@ -1488,7 +1488,7 @@ def test_external_failure_redacts_secrets_and_absolute_paths(tmp_path: Path) -> 
     source.write_text("value = 1\n", encoding="utf-8")
 
     def failed(
-        argv: Sequence[str],  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
+        argv: Sequence[str],  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
         *,
         cwd: Path,
     ) -> ProcessOutput:
@@ -1517,7 +1517,7 @@ def test_python_external_tools_use_structured_output_without_uv(tmp_path: Path, 
     def runner(
         argv: Sequence[str],
         *,
-        cwd: Path,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
+        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
     ) -> ProcessOutput:
         seen.append(tuple(argv))
         if argv[0] == "ruff":
@@ -1737,7 +1737,7 @@ def test_basedpyright_uses_the_project_environment_for_import_resolution(tmp_pat
     def runner(
         argv: Sequence[str],
         *,
-        cwd: Path,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
+        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
     ) -> ProcessOutput:
         seen.append(tuple(argv))
         payload = "[]" if argv[0] == "ruff" else '{"generalDiagnostics":[]}'
@@ -1760,7 +1760,7 @@ def test_python_type_check_can_be_left_to_repository_ci(tmp_path: Path) -> None:
     def runner(
         argv: Sequence[str],
         *,
-        cwd: Path,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
+        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
     ) -> ProcessOutput:
         seen.append(Path(argv[0]).name)
         return ProcessOutput(0, "[]", "")
@@ -1809,7 +1809,7 @@ def test_basedpyright_selects_files_and_filters_unselected_diagnostics(tmp_path:
     def runner(
         argv: Sequence[str],
         *,
-        cwd: Path,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
+        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
     ) -> ProcessOutput:
         seen.append(tuple(argv))
         if argv[0] == "ruff":
@@ -1889,7 +1889,7 @@ def test_external_analyzer_cannot_leak_a_path_outside_repository(tmp_path: Path)
     def runner(
         argv: Sequence[str],
         *,
-        cwd: Path,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
+        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
     ) -> ProcessOutput:
         if argv[0] == "ruff":
             return ProcessOutput(

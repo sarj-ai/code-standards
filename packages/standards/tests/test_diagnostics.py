@@ -826,7 +826,7 @@ def test_disabled_external_capabilities_are_not_executed(monkeypatch: pytest.Mon
     def forbidden(
         _argv: Sequence[str],
         *,
-        cwd: Path,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
+        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
     ) -> external_module.ProcessOutput:
         called.append("external")
         return external_module.ProcessOutput(0, "[]", "")

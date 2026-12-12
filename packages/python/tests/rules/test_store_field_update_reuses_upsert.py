@@ -21,7 +21,7 @@ class UserStore:
         await self.cursor.execute("INSERT INTO users (id, name) VALUES (%s, %s) ON CONFLICT (id) DO UPDATE SET {conflict}", (data.id, data.name))
     async def set_name(self, id_: str, name: str) -> User:
         await self.cursor.execute({update!r}, (name, id_))
-"""  # ruff: ignore[hardcoded-sql-expression] -- constructs synthetic linter input; no SQL is executed.
+"""  # ruff: ignore[suspicious-sql-string-construction] -- constructs synthetic linter input; no SQL is executed.
 
 
 def _check(source: str) -> list[Diagnostic]:
@@ -319,7 +319,7 @@ def test_distinct_timestamp_policy_is_preserved(update: str, conflict: str) -> N
 
 @pytest.mark.parametrize("returning", ["id", "name, id", "name AS value", "*"])
 def test_distinct_returning_projection_is_preserved(returning: str) -> None:
-    source = _source(f"UPDATE users SET name = %s WHERE id = %s RETURNING {returning}")  # ruff: ignore[hardcoded-sql-expression] -- synthetic SQL input is parsed by the rule, never executed.
+    source = _source(f"UPDATE users SET name = %s WHERE id = %s RETURNING {returning}")  # ruff: ignore[suspicious-sql-string-construction] -- synthetic SQL input is parsed by the rule, never executed.
     source = source.replace('name = EXCLUDED.name"', 'name = EXCLUDED.name RETURNING id, name"')
     assert _check(source) == []
 

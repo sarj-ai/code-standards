@@ -19,7 +19,9 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
 
-_FORBIDDEN = re.compile(r"(?:^|[,:\s\[])\s*(?:N803|invalid-argument-name)(?=$|[,\]\s])", re.IGNORECASE)
+_FORBIDDEN = re.compile(
+    r"(?:^|[,:\s\[])\s*(?:N803|invalid-argument-name|non-lowercase-parameter-name)(?=$|[,\]\s])", re.IGNORECASE
+)
 
 
 @final

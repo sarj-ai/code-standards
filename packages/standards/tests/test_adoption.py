@@ -94,7 +94,7 @@ def test_doctor_leaves_maintainer_repository_policy_to_maintain_check(
     def sync_cleanly(
         _args: _Args,
         *,
-        next_steps: bool,  # ruff: ignore[unused-function-argument] -- The sync dispatcher fixes this keyword.
+        next_steps: bool,  # ruff: ignore[unused-function-parameter] -- The sync dispatcher fixes this keyword.
     ) -> int:
         return 0
 

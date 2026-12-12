@@ -602,7 +602,7 @@ def test_import_proven_cursor_parameters_do_not_hide_free_sql_ownership(cursor_t
     source = f"""from psycopg import {cursor_type}
 async def read_row(cursor: {cursor_type}[dict[str, object]]):
     await cursor.execute("SELECT id FROM scenario_version WHERE id = %s", (1,))
-"""  # ruff: ignore[hardcoded-sql-expression] -- a fixed parser fixture, never executed.
+"""  # ruff: ignore[suspicious-sql-string-construction] -- a fixed parser fixture, never executed.
     findings = _check(source, "app/stores/version_rows.py")
     assert len(findings) == 1
     assert findings[0].code == "SARJ415"

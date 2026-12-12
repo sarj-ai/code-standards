@@ -59,7 +59,7 @@ def analyze_groups(
             raise
         try:
             _attach_worker_outcomes(failure, submitted, root)
-        except BaseException:  # ruff: ignore[blind-except] -- preserve the original worker failure if cleanup detail formatting fails or is interrupted.
+        except BaseException:  # ruff: ignore[catch-exception-or-base-exception] -- preserve the original worker failure if cleanup detail formatting fails or is interrupted.
             failure.add_note("Worker cleanup evidence could not be fully collected; cleanup remains unconfirmed.")
         raise
     else:
@@ -89,15 +89,15 @@ def _finish_interruption(
     cancellation.set()
     try:
         workers.shutdown(wait=True, cancel_futures=True)
-    except BaseException as cleanup_error:  # ruff: ignore[blind-except] -- preserve the original caller interruption if joining fails or is interrupted again.
+    except BaseException as cleanup_error:  # ruff: ignore[catch-exception-or-base-exception] -- preserve the original caller interruption if joining fails or is interrupted again.
         interruption.add_note("Analysis worker shutdown was interrupted or failed; remaining cleanup is unconfirmed.")
         try:
             _attach_worker_error(interruption, cleanup_error, "worker shutdown", root)
-        except BaseException:  # ruff: ignore[blind-except] -- malformed custom exception details cannot replace the original interruption.
+        except BaseException:  # ruff: ignore[catch-exception-or-base-exception] -- malformed custom exception details cannot replace the original interruption.
             interruption.add_note("Worker shutdown failure details could not be fully collected.")
     try:
         _attach_worker_outcomes(interruption, submitted, root)
-    except BaseException:  # ruff: ignore[blind-except] -- preserve interruption even if formatting fails or collection is interrupted again.
+    except BaseException:  # ruff: ignore[catch-exception-or-base-exception] -- preserve interruption even if formatting fails or collection is interrupted again.
         interruption.add_note("Worker cleanup evidence could not be fully collected; cleanup remains unconfirmed.")
 
 

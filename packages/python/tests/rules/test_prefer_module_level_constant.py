@@ -33,7 +33,7 @@ def test_public_accept_example_is_immutable_and_preserves_unhashable_membership(
     source = example.focus_source
     namespace: dict[str, object] = {}
 
-    exec(  # ruff: ignore[exec-builtin] - executable rule fixture
+    exec(  # ruff: ignore[exec] - executable rule fixture
         compile(  # sarj-noqa: SARJ557 -- Compile reviewed fixtures to validate compiler behavior and transformation equivalence.
             source, str(example.focus_path), "exec"
         ),
@@ -185,7 +185,7 @@ def test_dictionary_hoisting_recommends_final_without_claiming_frozen_contents()
 def test_public_final_dictionary_example_preserves_lookup_and_satisfies_both_rules() -> None:
     example = _PUBLIC_EXAMPLES["final-module-lookup"]
     namespace: dict[str, object] = {}
-    exec(  # ruff: ignore[exec-builtin] - executable rule fixture
+    exec(  # ruff: ignore[exec] - executable rule fixture
         compile(  # sarj-noqa: SARJ557 -- Compile reviewed fixtures to validate compiler behavior and transformation equivalence.
             example.focus_source, str(example.focus_path), "exec"
         ),

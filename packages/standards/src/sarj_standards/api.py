@@ -1191,7 +1191,7 @@ def _with_repository_analysis(root: Path, native: AnalysisReport, *, staged: boo
 
     try:
         repository = analyze_repository(root, staged=staged)
-    except Exception as exc:  # ruff: ignore[blind-except] -- dependency contract failures must fail closed.
+    except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] -- dependency contract failures must fail closed.
         issue = ExecutionIssue(
             "repo-standards",
             "integration-failure",

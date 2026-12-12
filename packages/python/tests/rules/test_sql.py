@@ -144,7 +144,7 @@ def test_postgres_unicode_dollar_tags_keep_values_opaque(tag: str) -> None:
 
 @pytest.mark.parametrize("prefix", ["α", "😀", "a\u0301"])
 def test_unicode_identifier_dollars_do_not_hide_following_sql(prefix: str) -> None:
-    source = f"SELECT {prefix}$body$ FROM docs; CREATE FUNCTION visible()"  # ruff: ignore[hardcoded-sql-expression] -- fixed lexical fixtures are never executed.
+    source = f"SELECT {prefix}$body$ FROM docs; CREATE FUNCTION visible()"  # ruff: ignore[suspicious-sql-string-construction] -- fixed lexical fixtures are never executed.
     assert strip_sql_noise(source) == source
 
 
