@@ -123,8 +123,9 @@ function contentModelAncestor(tag: string, ancestors: readonly string[], isInter
 }
 
 function inScope(ancestors: readonly string[], targets: readonly string[], boundaries: ReadonlySet<string>): string | undefined {
+  const targetSet = new Set(targets);
   for (const ancestor of ancestors) {
-    if (targets.includes(ancestor)) return ancestor;
+    if (targetSet.has(ancestor)) return ancestor;
     if (boundaries.has(ancestor)) return undefined;
   }
   return undefined;

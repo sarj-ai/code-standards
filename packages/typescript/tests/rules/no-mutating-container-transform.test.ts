@@ -22,7 +22,10 @@ TESTER.run("no-mutating-container-transform", rule, {
     { name: "unknown array implementation", code: "function order(values: DomainValues): number[] { values.sort(); return values.list(); }" },
     { name: "custom Array contract", code: "interface Array<T> { sort(): void; } function order(values: Array<number>): Array<number> { values.sort(); return values; }" },
     { name: "generic array element", code: "function order<T>(values: T[]): T[] { values.sort(); return values; }" },
-    { name: "unsupported loop contract", code: "function order(values: number[]): number[] { for (const value of values) { values.push(value); } return values; }" },
+    { name: "copy before loop mutation", code: "function appendAll(values: number[], extra: number[]): number[] { const copy = [...values]; for (const item of extra) { copy.push(item); } return copy; }" },
+    { name: "copy before switch mutation", code: "function arrange(values: number[], mode: string): number[] { const copy = [...values]; switch (mode) { case 'asc': copy.sort(); break; default: copy.reverse(); break; } return copy; }" },
+    { name: "rebind in loop clears post-loop provenance", code: "function maybeCopy(values: number[], extra: number[]): number[] { for (const _ of extra) { values = [...values]; } values.sort(); return values; }" },
+    { name: "unsupported try statement", code: "function order(values: number[]): number[] { try { values.sort(); } catch {} return values; }" },
     { name: "generated artifact", filename: "src/order.generated.ts", code: "function ordered(values: number[]): number[] { values.sort(); return values; }" },
   ],
   invalid: [
@@ -41,6 +44,9 @@ TESTER.run("no-mutating-container-transform", rule, {
       ["conditional mutation", "function order(values: number[], enabled: boolean): number[] { if (enabled) { values.sort(); } return values; }"],
       ["alias survives source rebind", "function order(values: number[]): number[] { const original = values; values = []; original.sort(); return values; }"],
       ["one finding per transform", "function order(values: number[]): number[] { values.sort(); values.push(1); return values; }"],
+      ["mutation inside for-of loop", "function appendAll(values: number[], extra: number[]): number[] { for (const value of extra) { values.push(value); } return values; }"],
+      ["mutation inside switch case", "function arrange(values: number[], mode: string): number[] { switch (mode) { case 'asc': values.sort(); break; case 'desc': values.reverse(); break; } return values; }"],
+      ["mutation inside classic for loop", "function pad(values: number[], count: number): number[] { for (let i = 0; i < count; i++) { values.push(0); } return values; }"],
     ].map(([name, code]) => ({ name, code, errors: [{ messageId: "borrowedMutation" as const }] })),
   ],
 });

@@ -302,19 +302,30 @@ async function formatFile(file: ExampleFile, context: string) {
   };
 }
 
+async function mapChunked<T, R>(
+  items: readonly T[],
+  mapper: (item: T, index: number) => Promise<R>,
+  batchSize = 16,
+): Promise<R[]> {
+  const results: R[] = [];
+  for (let start = 0; start < items.length; start += batchSize) {
+    const batch = items.slice(start, start + batchSize);
+    results.push(...(await Promise.all(batch.map((item, offset) => mapper(item, start + offset)))));
+  }
+  return results;
+}
+
 async function formatJson() {
   const request: unknown = JSON.parse(await readStreamText(process.stdin));
   assert(Array.isArray(request), "format JSON input must be a file array");
-  const files = await Promise.all(
-    request.map((value: unknown, index: number) => {
-      const file = record(value, `format JSON file ${String(index)}`);
-      assert.deepEqual(Object.keys(file).sort(), ["path", "source"]);
-      const path = text(file["path"], "format JSON path");
-      const source = text(file["source"], "format JSON source");
+  const files = await mapChunked(request, (value: unknown, index: number) => {
+    const file = record(value, `format JSON file ${String(index)}`);
+    assert.deepEqual(Object.keys(file).sort(), ["path", "source"]);
+    const path = text(file["path"], "format JSON path");
+    const source = text(file["source"], "format JSON source");
 
-      return formatFile({ path, source: source === "" ? "\n" : source }, "format JSON");
-    }),
-  );
+    return formatFile({ path, source: source === "" ? "\n" : source }, "format JSON");
+  });
   process.stdout.write(render(files));
 }
 
@@ -322,13 +333,9 @@ async function formatExample(rule: Rule, example: RuleExample) {
   const context = `${rule.key}/${example.id}/${example.outcome}`;
   return {
     ...example,
-    files: await Promise.all(
-      example.files.map((file) => formatFile(file, `${context}/files`)),
-    ),
-    fixedFiles: await Promise.all(
-      example.fixedFiles.map((file) =>
-        formatFile(file, `${context}/fixedFiles`),
-      ),
+    files: await mapChunked(example.files, (file) => formatFile(file, `${context}/files`)),
+    fixedFiles: await mapChunked(example.fixedFiles, (file) =>
+      formatFile(file, `${context}/fixedFiles`),
     ),
   };
 }
@@ -374,9 +381,7 @@ else {
     0,
   );
   for (const rule of catalog.rules) {
-    const examples = await Promise.all(
-      rule.examples.map((example) => formatExample(rule, example)),
-    );
+    const examples = await mapChunked(rule.examples, (example) => formatExample(rule, example));
     formattedFileCount += examples.reduce(
       (count, example) =>
         count + example.files.length + example.fixedFiles.length,

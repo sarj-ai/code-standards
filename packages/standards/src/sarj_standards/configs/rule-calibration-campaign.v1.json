@@ -5707,6 +5707,36 @@
       "family": "typescript",
       "ruleId": "no-tailwind-important",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-zod-empty-string-default",
+      "family": "typescript",
+      "ruleId": "no-zod-empty-string-default",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/prefer-zod-email-field",
+      "family": "typescript",
+      "ruleId": "prefer-zod-email-field",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/require-request-schema-length-bounds",
+      "family": "typescript",
+      "ruleId": "require-request-schema-length-bounds",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-unbounded-promise-all-fanout",
+      "family": "typescript",
+      "ruleId": "no-unbounded-promise-all-fanout",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-quadratic-lookup-in-loop",
+      "family": "typescript",
+      "ruleId": "no-quadratic-lookup-in-loop",
+      "state": "pending"
     }
   ]
 }

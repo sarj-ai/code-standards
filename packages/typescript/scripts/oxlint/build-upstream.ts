@@ -280,9 +280,12 @@ for (const packageRoot of [...bundledPackages].sort()) {
     .filter((entry) => entry.isFile() && /^(?:licen[sc]e|copying|notice)(?:[._-].*)?$/iu.test(entry.name))
     .map((entry) => entry.name)
     .sort();
-  let texts = await Promise.all(
-    licenseFiles.map(async (file) => `${file}\n${await readFile(join(packageRoot, file), "utf8")}`),
-  );
+  let texts: string[] = [];
+  const batchSize = 8;
+  for (let index = 0; index < licenseFiles.length; index += batchSize) {
+    const batch = licenseFiles.slice(index, index + batchSize);
+    texts.push(...(await Promise.all(batch.map(async (file) => `${file}\n${await readFile(join(packageRoot, file), "utf8")}`))));
+  }
   if (texts.length === 0) {
     // https://github.com/vercel/next.js/blob/54b876b6b161b0ecda19562eb264bec637e60d6d/license.md
     // This npm release omits its license. Preserve the matching upstream tag's

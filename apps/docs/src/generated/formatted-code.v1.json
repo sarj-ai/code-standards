@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "20dfa1a5569b8f576d3cef8d161cf477d8050c42d7933ec4d1d2bfdf2238b343",
-  "cliSha256": "85fc475396f6dc7b6325db287f2b6b57518729d2d0d62b8b92557edae0f5ed28",
+  "catalogSha256": "85bb48687df1debc08ee3ab24dbf52d1e508a836b85926baeca0a529227e3c00",
+  "cliSha256": "94179938f7695ab41112cff2da1590bd2f93327516f2739ae0cc607cd3604d32",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -8248,6 +8248,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-quadratic-lookup-in-loop": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/filter.ts",
+              "source": "export function filterAllowed(\n  items: readonly string[],\n  allowed: readonly string[],\n): string[] {\n  const allowedSet = new Set(allowed);\n  return items.filter((item) => allowedSet.has(item));\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/filter.ts",
+          "id": "quadratic-lookup-after",
+          "outcome": "accept",
+          "scenarioId": "quadratic-lookup",
+          "title": "Hoisted Set membership lookup"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/filter.ts",
+              "source": "export function filterAllowed(\n  items: readonly string[],\n  allowed: readonly string[],\n): string[] {\n  return items.filter((item) => allowed.includes(item));\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/filter.ts",
+          "id": "quadratic-lookup-before",
+          "outcome": "reject",
+          "scenarioId": "quadratic-lookup",
+          "title": "Linear array lookup inside a loop"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-raw-env": {
       "examples": [
         {
@@ -10998,6 +11033,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-unbounded-promise-all-fanout": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/users.ts",
+              "source": "export async function loadUsers(\n  userIds: readonly string[],\n  fetchUser: (id: string) => Promise<string>,\n  limit: <T>(fn: () => Promise<T>) => Promise<T>,\n): Promise<string[]> {\n  return Promise.all(userIds.map((id) => limit(() => fetchUser(id))));\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/users.ts",
+          "id": "unbounded-promise-all-after",
+          "outcome": "accept",
+          "scenarioId": "unbounded-promise-all",
+          "title": "Concurrency-limited Promise.all fanout"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/users.ts",
+              "source": "export async function loadUsers(\n  userIds: readonly string[],\n  fetchUser: (id: string) => Promise<string>,\n): Promise<string[]> {\n  return Promise.all(userIds.map(async (id) => fetchUser(id)));\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/users.ts",
+          "id": "unbounded-promise-all-before",
+          "outcome": "reject",
+          "scenarioId": "unbounded-promise-all",
+          "title": "Unbounded Promise.all fanout over dynamic IDs"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-union-in-comment": {
       "examples": [
         {
@@ -11544,6 +11614,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Object schema leaves a payload field unvalidated with z.unknown()"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-zod-empty-string-default": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/config.ts",
+              "source": "import { z } from \"zod\";\nexport const ConfigSchema = z.object({ webhookSecret: z.string().min(1).optional() });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/config.ts",
+          "id": "empty-string-default-after",
+          "outcome": "accept",
+          "scenarioId": "empty-string-default",
+          "title": "Explicit optional string preserves absence"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/config.ts",
+              "source": "import { z } from \"zod\";\nexport const ConfigSchema = z.object({\n  webhookSecret: z.string().optional().default(\"\"),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/config.ts",
+          "id": "empty-string-default-before",
+          "outcome": "reject",
+          "scenarioId": "empty-string-default",
+          "title": "Empty string default hides absence"
         }
       ],
       "optionsSchemaSource": null
@@ -14997,6 +15102,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-zod-email-field": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "import { z } from \"zod\";\nexport const InviteSchema = z.object({ email: z.email() });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "prefer-zod-email-field-after",
+          "outcome": "accept",
+          "scenarioId": "prefer-zod-email-field-contract",
+          "title": "Email field validates address syntax at the boundary"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "import { z } from \"zod\";\nexport const InviteSchema = z.object({ email: z.string().min(1) });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "prefer-zod-email-field-before",
+          "outcome": "reject",
+          "scenarioId": "prefer-zod-email-field-contract",
+          "title": "Unvalidated email field accepts arbitrary strings"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-zod-enum-validator": {
       "examples": [
         {
@@ -16014,6 +16154,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Implement the service port"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:require-request-schema-length-bounds": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "import { z } from \"zod\";\nexport const CreateProjectRequestSchema = z.strictObject({\n  name: z.string().min(1).max(120),\n  tags: z.array(z.string().max(32)).max(20),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "request-schema-bounds-after",
+          "outcome": "accept",
+          "scenarioId": "request-schema-bounds",
+          "title": "Inbound request schema bounds string and array lengths"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "import { z } from \"zod\";\nexport const CreateProjectRequestSchema = z.strictObject({\n  name: z.string().min(1),\n  tags: z.array(z.string().max(32)),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "request-schema-bounds-before",
+          "outcome": "reject",
+          "scenarioId": "request-schema-bounds",
+          "title": "Inbound request schema accepts unbounded strings and arrays"
         }
       ],
       "optionsSchemaSource": null

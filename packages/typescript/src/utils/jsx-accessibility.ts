@@ -149,6 +149,7 @@ export function childrenNameStatus(
   source: SourceCode,
   iconModules: readonly string[],
 ): NameStatus {
+  const iconModuleSet = new Set(iconModules);
   const states = children.map((child): NameStatus => {
     if (child.type === "JSXText") return child.value.trim() === "" ? "empty" : "named";
     if (child.type === "JSXExpressionContainer") {
@@ -161,7 +162,7 @@ export function childrenNameStatus(
     if (isHidden(opening, source)) return "empty";
     const imported = importedComponent(opening.name, source);
     const intrinsic = opening.name.type === "JSXIdentifier" && /^[a-z]/u.test(opening.name.name);
-    if (!intrinsic && (imported === null || !iconModules.includes(imported.module))) return "unknown";
+    if (!intrinsic && (imported === null || !iconModuleSet.has(imported.module))) return "unknown";
     const named = attributeNameStatus(opening);
     if (named !== "empty") return named;
     if (opening.name.type === "JSXIdentifier" && opening.name.name === "img") {
