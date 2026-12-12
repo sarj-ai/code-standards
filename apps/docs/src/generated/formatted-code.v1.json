@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "b6e23a3860753282bee73799e09ec58ab5abd1d4be7e662ded5a66be8cc1f111",
-  "cliSha256": "90bc43ba514d9587ad54f332b888beadb34e433c014492aaa8c5c4fb072a1d30",
+  "catalogSha256": "d67611e49c9ec2dac7c7d266b959e6c5ad713f523ec7074876dff3310fc17a9f",
+  "cliSha256": "c960fee31f3b6fbf7819d348bf024d92ee9c7672f8f1e951ef836e90df40efaa",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -7682,6 +7682,76 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-pass-through-wrapper-component": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/user-button.tsx",
+              "source": "import { Button, type ButtonProps } from \"./button\";\nexport function UserButton(props: ButtonProps) {\n  return <Button variant=\"secondary\" {...props} />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/user-button.tsx",
+          "id": "adds-defaults",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Add domain defaults or styling in a wrapper"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/user-button.tsx",
+              "source": "import { Button, type ButtonProps } from \"./button\";\nexport function UserButton(props: ButtonProps) {\n  return <Button {...props} />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/user-button.tsx",
+          "id": "pure-pass-through",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not wrap a component only to forward all props"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-pass-through-wrapper-function": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/users.ts",
+              "source": "import { fetchUser } from \"./api\";\nexport const getUser = (id: string) => fetchUser(id);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/users.ts",
+          "id": "pure-forwarding",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not wrap a function only to forward identical parameters"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/users.ts",
+              "source": "import { fetchUser } from \"./api\";\nexport const getActiveUser = (id: string) => fetchUser(id, { activeOnly: true });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/users.ts",
+          "id": "transforms-argument",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Transform inputs or handle errors in a helper"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-password-get-form": {
       "examples": [
         {
@@ -8397,6 +8467,41 @@
           "outcome": "reject",
           "scenarioId": "reducer-aliases",
           "title": "Retain fresh seed and accumulator identities — before"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-redundant-cn-wrapper": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/badge.tsx",
+              "source": "import { cn } from \"./cn\";\nexport function Badge({ active, disabled }: { active: boolean; disabled: boolean }) {\n  return (\n    <button className={cn(\"px-2\", active && \"font-bold\")} disabled={disabled}>\n      Save\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/badge.tsx",
+          "id": "direct-classes-and-props",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use direct class literals, && guards, and boolean props"
+        },
+        {
+          "expectedCount": 3,
+          "files": [
+            {
+              "path": "src/badge.tsx",
+              "source": "import { cn } from \"./cn\";\nexport function Badge({ active, disabled }: { active: boolean; disabled: boolean }) {\n  return (\n    <button\n      className={cn(\"flex items-center\")}\n      disabled={disabled ? true : false}\n      data-cls={cn(active ? \"font-bold\" : \"\")}\n    >\n      Save\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/badge.tsx",
+          "id": "redundant-cn-and-boolean-ternary",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Remove redundant cn wrappers and boolean ternaries"
         }
       ],
       "optionsSchemaSource": null
@@ -10249,6 +10354,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-trivial-reexport-module": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/components/button.ts",
+              "source": "export function Button() {\n  return \"button\";\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/components/button.ts",
+          "id": "defines-or-combines",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Define exports directly instead of aliasing a single sibling"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/components/button-alias.ts",
+              "source": "export { Button } from \"./button\";\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/components/button-alias.ts",
+          "id": "single-sibling-reexport",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not re-export solely from one sibling file"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-typed-doc-sections": {
       "examples": [
         {
@@ -10423,6 +10563,41 @@
         }
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allowText\": {\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    },\n    \"enabled\": { \"type\": \"boolean\" },\n    \"functions\": {\n      \"items\": {\n        \"additionalProperties\": false,\n        \"properties\": {\n          \"export\": { \"minLength\": 1, \"type\": \"string\" },\n          \"module\": { \"minLength\": 1, \"type\": \"string\" }\n        },\n        \"required\": [\"module\", \"export\"],\n        \"type\": \"object\"\n      },\n      \"type\": \"array\"\n    },\n    \"methods\": {\n      \"description\": \"Toast method names whose user-visible messages require localization.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    },\n    \"translationComponents\": {\n      \"items\": {\n        \"additionalProperties\": false,\n        \"properties\": {\n          \"export\": { \"minLength\": 1, \"type\": \"string\" },\n          \"module\": { \"minLength\": 1, \"type\": \"string\" }\n        },\n        \"required\": [\"module\", \"export\"],\n        \"type\": \"object\"\n      },\n      \"type\": \"array\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
+    "oxlint:no-unnecessary-div-wrapper": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/panel.tsx",
+              "source": "export function Panel() {\n  return (\n    <div>\n      <article>Content</article>\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/panel.tsx",
+          "id": "bare-div-wrapper",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Remove bare div wrapping a single element"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/panel.tsx",
+              "source": "export function Panel() {\n  return (\n    <section className=\"p-4\">\n      <article>Content</article>\n    </section>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/panel.tsx",
+          "id": "styled-or-direct",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Render the child directly or style the wrapper"
+        }
+      ],
+      "optionsSchemaSource": null
     },
     "oxlint:no-unnecessary-use-client": {
       "examples": [
@@ -16851,7 +17026,7 @@
           "files": [
             {
               "path": "app/routes.py",
-              "source": "from fastapi import APIRouter, Security\n\nrouter = APIRouter()\n\n\n@router.get(\n    \"/items\", dependencies=[Security(require_permission(Permission.ITEMS_READ))]\n)\ndef items() -> Items: ...\n"
+              "source": "from fastapi import APIRouter, Security\n\nrouter = APIRouter()\n\n\n@router.post(\n    \"/items\", dependencies=[Security(require_permission(Permission.ITEMS_WRITE))]\n)\ndef create() -> Item: ...\n"
             }
           ],
           "fixedFiles": [],
@@ -16866,7 +17041,7 @@
           "files": [
             {
               "path": "app/routes.py",
-              "source": "from fastapi import APIRouter, Depends\n\nrouter = APIRouter()\n\n\n@router.get(\"/items\", dependencies=[Depends(require_user)])\ndef items() -> Items: ...\n"
+              "source": "from fastapi import Depends, FastAPI\n\napp = FastAPI()\n\n\n@app.post(\"/items\", dependencies=[Depends(require_user)])\ndef create() -> Item: ...\n"
             }
           ],
           "fixedFiles": [],
@@ -16881,7 +17056,7 @@
           "files": [
             {
               "path": "app/routes.py",
-              "source": "from fastapi import APIRouter, FastAPI, Security\n\nrouter = APIRouter()\n\n\n@router.get(\"/items\")\ndef items(): ...\n\n\napp = FastAPI(dependencies=[Security(require_user)])\napp.include_router(router)\n"
+              "source": "from fastapi import APIRouter, FastAPI, Security\n\nrouter = APIRouter()\n\n\n@router.post(\"/items\")\ndef create(): ...\n\n\napp = FastAPI(dependencies=[Security(require_user)])\napp.include_router(router)\n"
             }
           ],
           "fixedFiles": [],
@@ -16896,7 +17071,7 @@
           "files": [
             {
               "path": "app/routes.py",
-              "source": "from fastapi import APIRouter, FastAPI\n\nrouter = APIRouter()\n\n\n@router.get(\"/items\")\ndef items(): ...\n\n\napp = FastAPI()\napp.include_router(router)\n"
+              "source": "from fastapi import APIRouter, FastAPI\n\nrouter = APIRouter()\n\n\n@router.post(\"/items\")\ndef create(): ...\n\n\napp = FastAPI()\napp.include_router(router)\n"
             }
           ],
           "fixedFiles": [],
@@ -33240,7 +33415,7 @@
           "files": [
             {
               "path": "app/reports.py",
-              "source": "from fastapi import APIRouter\nfrom pydantic import BaseModel, Field\n\nrouter = APIRouter()\n\n\nclass RenameReport(BaseModel):\n    name: str = Field(min_length=1, max_length=200)\n\n\n@router.post(\"/reports/{report_id}/name\")\ndef rename(report_id: str, body: RenameReport) -> None: ...\n"
+              "source": "from fastapi import APIRouter\nfrom pydantic import BaseModel, Field\n\nrouter = APIRouter()\n\n\nclass RenameReport(BaseModel):\n    name: str = Field(max_length=200)\n\n\n@router.post(\"/reports/{report_id}/name\")\ndef rename(report_id: str, body: RenameReport) -> None: ...\n"
             }
           ],
           "fixedFiles": [],

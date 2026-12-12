@@ -818,6 +818,35 @@
     },
     "@sarj/prefer-use-over-promise-effect": {
       "level": "warn"
+    },
+    "@sarj/no-pass-through-wrapper-component": {
+      "level": "warn"
+    },
+    "@sarj/no-pass-through-wrapper-function": {
+      "level": "warn"
+    },
+    "@sarj/no-redundant-cn-wrapper": {
+      "level": "error"
+    },
+    "@sarj/no-trivial-reexport-module": {
+      "level": "warn"
+    },
+    "@sarj/no-unnecessary-div-wrapper": {
+      "level": "warn"
+    },
+    "unicorn/no-useless-undefined": {
+      "level": "error",
+      "note": "Remove redundant explicit undefined arguments, returns, and state initializers."
+    },
+    "max-lines": {
+      "level": "warn",
+      "files": "TSX app sources only",
+      "note": "Keep React component modules concise and decomposed (<= 400 non-blank, non-comment lines)."
+    },
+    "max-lines-per-function": {
+      "level": "warn",
+      "files": "TSX app sources only",
+      "note": "Prevent React god components and oversized render functions (<= 180 non-blank, non-comment lines)."
     }
   },
   "later": {}

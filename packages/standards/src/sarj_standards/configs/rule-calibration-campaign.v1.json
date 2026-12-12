@@ -5474,6 +5474,36 @@
       "family": "typescript",
       "ruleId": "prefer-use-over-promise-effect",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-pass-through-wrapper-component",
+      "family": "typescript",
+      "ruleId": "no-pass-through-wrapper-component",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-pass-through-wrapper-function",
+      "family": "typescript",
+      "ruleId": "no-pass-through-wrapper-function",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-redundant-cn-wrapper",
+      "family": "typescript",
+      "ruleId": "no-redundant-cn-wrapper",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-unnecessary-div-wrapper",
+      "family": "typescript",
+      "ruleId": "no-unnecessary-div-wrapper",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-trivial-reexport-module",
+      "family": "typescript",
+      "ruleId": "no-trivial-reexport-module",
+      "state": "pending"
     }
   ]
 }

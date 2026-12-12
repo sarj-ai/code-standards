@@ -93,6 +93,8 @@ import { NO_OPEN_RECORD_FIXED_KEY_READ_DOCUMENTATION } from "./no-open-record-fi
 import { NO_OPEN_STATUS_COMPARISON_DOCUMENTATION } from "./no-open-status-comparison.js";
 import { NO_OXLINT_DIRECTIVE_DOCUMENTATION } from "./no-oxlint-directive.js";
 import { NO_PARTIAL_TYPE_PREDICATE_DOCUMENTATION } from "./no-partial-type-predicate.js";
+import { NO_PASS_THROUGH_WRAPPER_COMPONENT_DOCUMENTATION } from "./no-pass-through-wrapper-component.js";
+import { NO_PASS_THROUGH_WRAPPER_FUNCTION_DOCUMENTATION } from "./no-pass-through-wrapper-function.js";
 import { NO_PASSWORD_GET_FORM_DOCUMENTATION } from "./no-password-get-form.js";
 import { NO_PER_CALL_CLIENT_DOCUMENTATION } from "./no-per-call-client.js";
 import { NO_PLACEHOLDER_ANALYTICS_ID_DOCUMENTATION } from "./no-placeholder-analytics-id.js";
@@ -106,6 +108,7 @@ import { NO_REACT_FC_DOCUMENTATION } from "./no-react-fc.js";
 import { NO_READONLY_PROP_STATE_DOCUMENTATION } from "./no-readonly-prop-state.js";
 import { NO_REDECLARED_ZOD_BRAND_DOCUMENTATION } from "./no-redeclared-zod-brand.js";
 import { NO_REDUCE_ACCUMULATOR_COPY_DOCUMENTATION } from "./no-reduce-accumulator-copy.js";
+import { NO_REDUNDANT_CN_WRAPPER_DOCUMENTATION } from "./no-redundant-cn-wrapper.js";
 import { NO_REDUNDANT_CONSUMER_UNION_DOCUMENTATION } from "./no-redundant-consumer-union.js";
 import { NO_REDUNDANT_LOCAL_ALIAS_DOCUMENTATION } from "./no-redundant-local-alias.js";
 import { NO_REDUNDANT_OPTIONAL_ARRAY_DEFAULT_DOCUMENTATION } from "./no-redundant-optional-array-default.js";
@@ -136,11 +139,13 @@ import { NO_TEST_COMMENTS_DOCUMENTATION } from "./no-test-comments.js";
 import { NO_TEST_METHOD_GRAFTING_DOCUMENTATION } from "./no-test-method-grafting.js";
 import { NO_TIME_DERIVED_LIST_KEY_DOCUMENTATION } from "./no-time-derived-list-key.js";
 import { NO_TRAILING_VALUE_NARRATION_DOCUMENTATION } from "./no-trailing-value-narration.js";
+import { NO_TRIVIAL_REEXPORT_MODULE_DOCUMENTATION } from "./no-trivial-reexport-module.js";
 import { NO_TYPED_DOC_SECTIONS_DOCUMENTATION } from "./no-typed-doc-sections.js";
 import { NO_UNION_IN_COMMENT_DOCUMENTATION } from "./no-union-in-comment.js";
 import { NO_UNLOCALIZED_JSX_ATTRIBUTES_DOCUMENTATION } from "./no-unlocalized-jsx-attributes.js";
 import { NO_UNLOCALIZED_JSX_TEXT_DOCUMENTATION } from "./no-unlocalized-jsx-text.js";
 import { NO_UNLOCALIZED_TOAST_DOCUMENTATION } from "./no-unlocalized-toast.js";
+import { NO_UNNECESSARY_DIV_WRAPPER_DOCUMENTATION } from "./no-unnecessary-div-wrapper.js";
 import { NO_UNNECESSARY_USE_CLIENT_DOCUMENTATION } from "./no-unnecessary-use-client.js";
 import { NO_UNSAFE_MOCK_CASTING_DOCUMENTATION } from "./no-unsafe-mock-casting.js";
 import { NO_UNSAFE_TEST_DOUBLE_CAST_DOCUMENTATION } from "./no-unsafe-test-double-cast.js";
@@ -345,6 +350,8 @@ export const RULE_DOCUMENTATION = {
   "no-open-status-comparison": NO_OPEN_STATUS_COMPARISON_DOCUMENTATION,
   "no-oxlint-directive": NO_OXLINT_DIRECTIVE_DOCUMENTATION,
   "no-partial-type-predicate": NO_PARTIAL_TYPE_PREDICATE_DOCUMENTATION,
+  "no-pass-through-wrapper-component": NO_PASS_THROUGH_WRAPPER_COMPONENT_DOCUMENTATION,
+  "no-pass-through-wrapper-function": NO_PASS_THROUGH_WRAPPER_FUNCTION_DOCUMENTATION,
   "no-password-get-form": NO_PASSWORD_GET_FORM_DOCUMENTATION,
   "no-per-call-client": NO_PER_CALL_CLIENT_DOCUMENTATION,
   "no-placeholder-analytics-id": NO_PLACEHOLDER_ANALYTICS_ID_DOCUMENTATION,
@@ -358,6 +365,7 @@ export const RULE_DOCUMENTATION = {
   "no-readonly-prop-state": NO_READONLY_PROP_STATE_DOCUMENTATION,
   "no-redeclared-zod-brand": NO_REDECLARED_ZOD_BRAND_DOCUMENTATION,
   "no-reduce-accumulator-copy": NO_REDUCE_ACCUMULATOR_COPY_DOCUMENTATION,
+  "no-redundant-cn-wrapper": NO_REDUNDANT_CN_WRAPPER_DOCUMENTATION,
   "no-redundant-consumer-union": NO_REDUNDANT_CONSUMER_UNION_DOCUMENTATION,
   "no-redundant-local-alias": NO_REDUNDANT_LOCAL_ALIAS_DOCUMENTATION,
   "no-redundant-optional-array-default": NO_REDUNDANT_OPTIONAL_ARRAY_DEFAULT_DOCUMENTATION,
@@ -388,11 +396,13 @@ export const RULE_DOCUMENTATION = {
   "no-test-method-grafting": NO_TEST_METHOD_GRAFTING_DOCUMENTATION,
   "no-time-derived-list-key": NO_TIME_DERIVED_LIST_KEY_DOCUMENTATION,
   "no-trailing-value-narration": NO_TRAILING_VALUE_NARRATION_DOCUMENTATION,
+  "no-trivial-reexport-module": NO_TRIVIAL_REEXPORT_MODULE_DOCUMENTATION,
   "no-typed-doc-sections": NO_TYPED_DOC_SECTIONS_DOCUMENTATION,
   "no-union-in-comment": NO_UNION_IN_COMMENT_DOCUMENTATION,
   "no-unlocalized-jsx-attributes": NO_UNLOCALIZED_JSX_ATTRIBUTES_DOCUMENTATION,
   "no-unlocalized-jsx-text": NO_UNLOCALIZED_JSX_TEXT_DOCUMENTATION,
   "no-unlocalized-toast": NO_UNLOCALIZED_TOAST_DOCUMENTATION,
+  "no-unnecessary-div-wrapper": NO_UNNECESSARY_DIV_WRAPPER_DOCUMENTATION,
   "no-unnecessary-use-client": NO_UNNECESSARY_USE_CLIENT_DOCUMENTATION,
   "no-unsafe-mock-casting": NO_UNSAFE_MOCK_CASTING_DOCUMENTATION,
   "no-unsafe-test-double-cast": NO_UNSAFE_TEST_DOUBLE_CAST_DOCUMENTATION,
