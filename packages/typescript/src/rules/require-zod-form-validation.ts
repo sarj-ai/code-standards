@@ -125,10 +125,9 @@ export default defineRule({
       let scope: Scope | null = context.sourceCode.getScope(node);
       while (scope !== null) {
         const variable = scope.set.get(node.name);
-        if (variable !== undefined && variable.defs.length === 1) {
-          const def = variable.defs[0];
+        const [def, extraDef] = variable?.defs ?? [];
+        if (def !== undefined && extraDef === undefined) {
           if (
-            def !== undefined &&
             def.type === "Variable" &&
             def.node.type === "VariableDeclarator" &&
             def.node.init !== null

@@ -103,8 +103,9 @@ export default defineRule({
             // The selected parameter's annotation is the candidate's consumer annotation.
             const reportNode = consumerAnnotation(candidate, true);
             if (reportNode === undefined) continue;
+            const unusedSet = new Set(unused);
             const removed = annotation.members.filter((member) => ast.isPropertySignatureDeclaration(member) && member.name &&
-              (ast.isIdentifier(member.name) || ast.isStringLiteralLikeNode(member.name)) && unused.includes(member.name.text))
+              (ast.isIdentifier(member.name) || ast.isStringLiteralLikeNode(member.name)) && unusedSet.has(member.name.text))
               .map((member) => ({ start: member.getStart(native.source), end: member.getEnd() }));
             const fix = validConsumerFixCalls(native, candidate, consumer.parameter, sourceCode)
               ? minimalConsumerFix(sourceCode, reportNode, removed) : null;

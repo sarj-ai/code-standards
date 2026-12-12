@@ -28,7 +28,8 @@ if TYPE_CHECKING:
     from typing import Literal
 
 
-type _TableUse = Literal["indexed", "sparse", "qualified-index", "opaque"]
+type _TableUse = Literal["indexed", "sparse", "get-read", "qualified-index", "opaque"]
+type _TableAccess = Literal["indexed", "get-read", "unobserved"]
 
 
 _WRAPPERS = frozenset({"typing.Final", "typing_extensions.Final", "typing.ClassVar", "typing_extensions.ClassVar"})
@@ -43,7 +44,7 @@ _MAPPINGS = _READONLY_CONSTRUCTORS | {
     "typing.OrderedDict",
 }
 _ENUM_BASES = frozenset({"enum.Enum", "enum.IntEnum", "enum.StrEnum"})
-_SPARSE_METHODS = frozenset({"get", "items", "keys", "values"})
+_SPARSE_METHODS = frozenset({"items", "keys", "values"})
 _MIN_LITERAL_KEYS = 2
 _EXAMPLE_TYPES = (
     "from enum import StrEnum\nfrom typing import Final, Literal\n\n"
@@ -66,7 +67,7 @@ class RequireTotalEnumMapping(ProjectRule):
         limitations=(
             "Checks direct module and class assignments with a dict display or a resolved read-only wrapper. Test files and generated sources are excluded.",
             "Resolves direct standard enum declarations with static string or integer values, or uniform auto() values, and string Literal domains.",
-            "Skips ambiguous declarations, computed or spread keys, mutable or escaping tables, and tables used only for guarded lookups or enumeration. A lookup is guarded when a `match` or exiting `not in` literal-set check on the key parameter covers it, or when a same-function `key in TABLE` test (an `if` body, conditional expression or `and` operand, or an exiting `key not in TABLE` check) on the same table and key dominates it.",
+            "Skips ambiguous declarations, computed or spread keys, mutable or escaping tables, and tables used only for guarded subscript lookups or enumeration (`.items()`, `.keys()`, `.values()`, membership checks). Sparse enum/Literal mappings read via `.get()` emit a warning to narrow the key type or include explicit `None` entries; total enum mappings read via `.get(key, ...)` where `key` is annotated as that exact enum emit an error to prefer total subscript lookup `TABLE[key]`.",
         ),
         examples={
             "missing-acceptance": RuleExample(
@@ -107,7 +108,10 @@ class RequireTotalEnumMapping(ProjectRule):
         if not candidates or context.has_wildcard_import or context.dynamic_namespace:
             return []
         facts = AnnotationOrigins(context)
-        return [finding for node in candidates if (finding := _finding(node, facts)) is not None]
+        findings: list[Diagnostic] = []
+        for node in candidates:
+            findings.extend(_findings(node, facts))
+        return findings
 
 
 def _table_assignment(node: ast.AnnAssign, context: PythonFileContext) -> bool:
@@ -122,13 +126,13 @@ def _table_assignment(node: ast.AnnAssign, context: PythonFileContext) -> bool:
     return owner is context.tree
 
 
-def _finding(node: ast.AnnAssign, facts: AnnotationOrigins) -> Diagnostic | None:
+def _findings(node: ast.AnnAssign, facts: AnnotationOrigins) -> list[Diagnostic]:
     target = node.target
     if not isinstance(target, ast.Name) or facts.binding(target.id, target) is not target:
-        return None
+        return []
     key = _mapping_key(node.annotation, facts)
     if key is None:
-        return None
+        return []
     value = node.value
     if not isinstance(value, ast.Dict):
         match value:
@@ -137,19 +141,40 @@ def _finding(node: ast.AnnAssign, facts: AnnotationOrigins) -> Diagnostic | None
             ):
                 value = entries
             case _:
-                return None
-    missing = _missing_keys(key, node.annotation, value, facts)
-    if not missing or (indexed := _indexed_table(target, value, facts)) is None:
-        return None
-    use = " A subscript read in this module requires the key to be present." if indexed else ""
-    return Diagnostic(
-        path=facts.context.path,
-        line=node.annotation.lineno,
-        col=node.annotation.col_offset + 1,
-        code=RequireTotalEnumMapping.code,
-        message=f"Mapping {target.id!r} omits declared keys {', '.join(missing)}. Add entries or narrow the key type.{use}",
-        severity=Severity.ERROR,
-    )
+                return []
+    if (domain := _resolve_key_domain(key, node.annotation, value, facts)) is None:
+        return []
+    if domain.missing:
+        if (access := _table_access(target, value, facts)) is None:
+            return []
+        if access == "get-read":
+            return [
+                Diagnostic(
+                    path=facts.context.path,
+                    line=node.annotation.lineno,
+                    col=node.annotation.col_offset + 1,
+                    code=RequireTotalEnumMapping.code,
+                    message=(
+                        f"Mapping {target.id!r} omits declared keys {', '.join(domain.missing)} and is read via `.get()`. "
+                        "Narrow the key type to `Literal[...]` or make the mapping total (e.g. with explicit `None` entries) so new members force a decision."
+                    ),
+                    severity=Severity.WARNING,
+                )
+            ]
+        use = " A subscript read in this module requires the key to be present." if access == "indexed" else ""
+        return [
+            Diagnostic(
+                path=facts.context.path,
+                line=node.annotation.lineno,
+                col=node.annotation.col_offset + 1,
+                code=RequireTotalEnumMapping.code,
+                message=f"Mapping {target.id!r} omits declared keys {', '.join(domain.missing)}. Add entries or narrow the key type.{use}",
+                severity=Severity.ERROR,
+            )
+        ]
+    if domain.enum_reference is None or domain.enum_name is None:
+        return []
+    return _redundant_total_get_findings(target, value, domain.enum_reference, domain.enum_name, facts)
 
 
 def _mapping_key(annotation: ast.expr, facts: AnnotationOrigins) -> ast.expr | None:
@@ -189,19 +214,29 @@ class _Declaration:
     facts: AnnotationOrigins
 
 
-def _missing_keys(key: ast.expr, at: ast.expr, entries: ast.Dict, facts: AnnotationOrigins) -> list[str]:
+@dataclass(frozen=True, slots=True)
+class _KeyDomain:
+    missing: list[str]
+    enum_reference: ast.AST | SymbolRef | None = None
+    enum_name: str | None = None
+
+
+def _resolve_key_domain(key: ast.expr, at: ast.expr, entries: ast.Dict, facts: AnnotationOrigins) -> _KeyDomain | None:
     match key:
         case ast.Subscript():
-            return _missing_strings(key, at, entries, facts)
+            missing = _missing_strings(key, at, entries, facts)
+            return _KeyDomain(missing=missing) if missing else None
         case ast.Name() | ast.Attribute():
             pass
         case _:
-            return []
+            return None
     reference = _reference(key, at, facts)
     match _declaration(reference, facts):
         case _Declaration(node=ast.ClassDef() as enum, facts=origin):
             if members := _enum_members(enum, origin):
-                return _missing_enum_members(entries, members, reference, facts)
+                if (missing := _missing_enum_members(entries, members, reference, facts)) is None:
+                    return None
+                return _KeyDomain(missing=missing, enum_reference=reference, enum_name=enum.name)
         case _Declaration(node=ast.Name() as alias, facts=origin):
             value = origin.alias_value(alias, alias)
             match origin.context.parents.get(alias):
@@ -211,12 +246,13 @@ def _missing_keys(key: ast.expr, at: ast.expr, entries: ast.Dict, facts: Annotat
                     pass
             match value:
                 case ast.Subscript():
-                    return _missing_strings(value, value, entries, origin)
+                    missing = _missing_strings(value, value, entries, origin)
+                    return _KeyDomain(missing=missing) if missing else None
                 case _:
                     pass
         case _:
             pass
-    return []
+    return None
 
 
 def _declaration(reference: ast.AST | SymbolRef | None, facts: AnnotationOrigins) -> _Declaration | None:
@@ -310,7 +346,7 @@ def _missing_enum_members(
     members: dict[str, str | int | ast.Call],
     reference: ast.AST | SymbolRef | None,
     facts: AnnotationOrigins,
-) -> list[str]:
+) -> list[str] | None:
     covered: set[str | int | ast.Call] = set()
     for key in entries.keys:
         if (
@@ -318,7 +354,7 @@ def _missing_enum_members(
             or key.attr not in members
             or _reference(key.value, key, facts) != reference
         ):
-            return []
+            return None
         covered.add(members[key.attr])
     missing: list[str] = []
     for name, value in members.items():
@@ -328,15 +364,84 @@ def _missing_enum_members(
     return sorted(missing)
 
 
-def _indexed_table(target: ast.Name, entries: ast.Dict, facts: AnnotationOrigins) -> bool | None:
+def _table_access(target: ast.Name, entries: ast.Dict, facts: AnnotationOrigins) -> _TableAccess | None:
     if target.id in facts.provenance.external_bindings:
         return None
     uses = {_table_use(read, entries, facts) for read in _table_reads(target, facts)}
     if "opaque" in uses:
         return None
     if "indexed" in uses:
-        return True
-    return None if "sparse" in uses or _only_enumerated_by_importers(target, facts) else False
+        return "indexed"
+    if "get-read" in uses:
+        return "get-read"
+    return None if "sparse" in uses or _only_enumerated_by_importers(target, facts) else "unobserved"
+
+
+def _redundant_total_get_findings(
+    target: ast.Name,
+    entries: ast.Dict,
+    enum_reference: ast.AST | SymbolRef,
+    enum_name: str,
+    facts: AnnotationOrigins,
+) -> list[Diagnostic]:
+    if target.id in facts.provenance.external_bindings:
+        return []
+    reads = list(_table_reads(target, facts))
+    if any(_table_use(read, entries, facts) == "opaque" for read in reads):
+        return []
+    diagnostics: list[Diagnostic] = []
+    for read in reads:
+        parent = facts.context.parents.get(read)
+        if not (isinstance(parent, ast.Attribute) and parent.value is read and parent.attr == "get"):
+            continue
+        call = facts.context.parents.get(parent)
+        if not (isinstance(call, ast.Call) and call.func is parent and call.args):
+            continue
+        if _expr_has_exact_enum_type(call.args[0], enum_reference, facts):
+            diagnostics.append(
+                Diagnostic(
+                    path=facts.context.path,
+                    line=call.lineno,
+                    col=call.col_offset + 1,
+                    code=RequireTotalEnumMapping.code,
+                    message=(
+                        f"Mapping {target.id!r} already covers every `{enum_name}` member; "
+                        f"use total subscript `{target.id}[...]` instead of `.get()`."
+                    ),
+                    severity=Severity.ERROR,
+                )
+            )
+    return diagnostics
+
+
+def _expr_has_exact_enum_type(
+    expression: ast.expr, enum_reference: ast.AST | SymbolRef, facts: AnnotationOrigins
+) -> bool:
+    if not isinstance(expression, ast.Name):
+        return False
+    scope = facts.provenance.scope(expression)
+    if not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef):
+        return False
+    bindings = facts.context.runtime_bindings.lookup(scope, expression.id)
+    if not bindings or len(bindings) != 1:
+        return False
+    binding = bindings[0]
+    annotation: ast.expr | None = None
+    match binding:
+        case ast.arg(annotation=ann):
+            annotation = ann
+        case ast.Name():
+            parent = facts.context.parents.get(binding)
+            if isinstance(parent, ast.AnnAssign) and parent.target is binding:
+                annotation = parent.annotation
+        case _:
+            pass
+    if annotation is None:
+        return False
+    parsed = facts.context.annotation_semantics.parse(annotation)
+    if not isinstance(parsed, ast.Name | ast.Attribute):
+        return False
+    return _reference(parsed, annotation, facts) == enum_reference
 
 
 def _table_use(read: ast.Name | ast.Attribute, entries: ast.Dict, facts: AnnotationOrigins) -> _TableUse:
@@ -353,6 +458,9 @@ def _table_use(read: ast.Name | ast.Attribute, entries: ast.Dict, facts: Annotat
             | ast.Compare(comparators=[receiver], ops=[ast.In() | ast.NotIn()])
         ) if receiver is read:
             return "sparse"
+        case ast.Attribute() as method if method.value is read and method.attr == "get":
+            parent = facts.context.parents.get(method)
+            return "get-read" if isinstance(parent, ast.Call) and parent.func is method else "opaque"
         case ast.Attribute() as method if _sparse_method(read, method):
             return "sparse"
         case _:

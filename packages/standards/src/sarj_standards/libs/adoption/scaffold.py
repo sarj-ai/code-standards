@@ -166,7 +166,7 @@ DEFAULT_CI_RUNNER: Final = "ubuntu-latest"
 _BLACKSMITH_X64_UBUNTU_RUNNER: Final = re.compile(r"blacksmith-\d+vcpu-ubuntu-(?P<release>\d{4})")
 _BLACKSMITH_UBUNTU_RUNNER: Final = re.compile(r"blacksmith-\d+vcpu-ubuntu-\d{4}(?:-arm)?")
 _ACTIONS_CHECKOUT: Final = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1"
-_BLACKSMITH_CHECKOUT: Final = "useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1.8.1"
+_BLACKSMITH_CHECKOUT: Final = "useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3"
 
 _PYRIGHT_CONFIG: Final = "pyrightconfig.json"
 _PYRIGHT_POLICY_PARENT: Final = ".basedpyright-strict.json"
@@ -2438,7 +2438,7 @@ def github_ci_workflow(root: Path, *, ecosystems: Ecosystems | None = None) -> s
         lines.extend(
             (
                 "      - name: Harden the runner",
-                "        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0",
+                "        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0",
                 "        with:",
                 "          egress-policy: audit",
             )
@@ -2462,7 +2462,7 @@ def github_ci_workflow(root: Path, *, ecosystems: Ecosystems | None = None) -> s
         )
     lines.extend(
         (
-            "      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0",
+            "      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2",
             "        with:",
             _setup_uv_version(root, ecosystems.python_root),
             "          enable-cache: true",
@@ -2604,7 +2604,7 @@ def _append_javascript_ci(
     if ecosystems.client is not PackageManager.BUN or configured_runner:
         lines.extend(
             (
-                "      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0",
+                "      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0",
                 "        with:",
                 "          node-version: 24",
             )
@@ -2782,7 +2782,7 @@ def commit_policy_github_workflow(runner: str = DEFAULT_CI_RUNNER) -> str:
     harden = (
         """\
       - name: Harden the runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
 """

@@ -492,7 +492,20 @@
   "SARJ713": "prefer-model-validate-json",
   "SARJ714": "no-future-annotations-py314",
   "SARJ715": "require-explicit-pydantic-model-config",
+  "SARJ716": "require-bounded-while-loop",
+  "SARJ717": "no-unguarded-next",
+  "SARJ718": "no-unguarded-split-index",
+  "SARJ719": "no-unguarded-min-max",
   "SARJ704": "no-naive-cursor-datetime",
   "SARJ705": "no-fail-open-settings",
-  "SARJ711": "no-stringified-optional"
+  "SARJ711": "no-stringified-optional",
+  "SARJ723": "prefer-typed-range-object",
+  "SARJ724": "no-check-then-subscript",
+  "SARJ725": "no-nullable-tenant-scope",
+  "SARJ726": "prefer-nonempty-collection-contract",
+  "SARJ727": "no-production-assert-narrowing",
+  "SARJ728": "no-mutable-field-on-frozen-model",
+  "SARJ729": "no-logical-or-fallback",
+  "SARJ732": "no-impure-value-model-or-property",
+  "SARJ733": "no-mutable-module-state"
 }

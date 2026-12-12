@@ -22,7 +22,7 @@ class SelfWrite(NamedTuple):
 def is_skipped_stateful_class(cls: ast.ClassDef) -> bool:
     if any(_is_dataclass_decorator(decorator) for decorator in cls.decorator_list):
         return True
-    return any(_base_name(base) in _SKIPPED_BASES for base in cls.bases)
+    return any(base_name(base) in _SKIPPED_BASES for base in cls.bases)
 
 
 def _is_dataclass_decorator(decorator: ast.expr) -> bool:
@@ -37,24 +37,32 @@ def _is_dataclass_decorator(decorator: ast.expr) -> bool:
             return False
 
 
-def _base_name(base: ast.expr) -> str:
+def base_name(base: ast.expr) -> str:
     match base:
         case ast.Name(id=name) | ast.Attribute(attr=name):
             return name
         case ast.Subscript(value=inner):
-            return _base_name(inner)
+            return base_name(inner)
         case _:
             return ""
 
 
 def self_is_not_none(node: ast.expr, slots: frozenset[str]) -> str | None:
+    return _self_none_compare(node, slots, op=ast.IsNot)
+
+
+def self_is_none(node: ast.expr, slots: frozenset[str]) -> str | None:
+    return _self_none_compare(node, slots, op=ast.Is)
+
+
+def _self_none_compare(node: ast.expr, slots: frozenset[str], *, op: type[ast.Is | ast.IsNot]) -> str | None:
     match node:
         case ast.Compare(
             left=ast.Attribute(value=ast.Name(id="self"), attr=attr)
             | ast.NamedExpr(value=ast.Attribute(value=ast.Name(id="self"), attr=attr)),
-            ops=[ast.IsNot()],
+            ops=[cmp_op],
             comparators=[ast.Constant(value=None)],
-        ) if attr in slots:
+        ) if isinstance(cmp_op, op) and attr in slots:
             return attr
         case _:
             return None

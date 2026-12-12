@@ -112,7 +112,6 @@ def test_missing_declared_key(table: str, indexed: bool) -> None:
         ),
         pytest.param("dict = CustomMapping\n" + _TABLE, id="shadowed-mapping"),
         pytest.param("from elsewhere import Status\n" + _TABLE, id="rebound-enum"),
-        pytest.param(_TABLE + "def lookup(key: Status):\n    return TABLE.get(key, 'fallback')\n", id="sparse-get"),
         pytest.param(
             _TABLE + "def lookup(rows: list[Status]):\n"
             "    for row in rows:\n        if row in TABLE:\n            emit(TABLE[row])\n",
@@ -211,3 +210,46 @@ def test_membership_guard_must_dominate_the_same_lookup(lookup: str) -> None:
     [finding] = RequireTotalEnumMapping().check(Path("dispatch.py"), _STATES + "OTHER = {}\n" + _TABLE + lookup)
 
     assert "subscript read" in finding.message
+
+
+def test_warns_on_sparse_enum_mapping_read_via_get() -> None:
+    source = _STATES + _TABLE + "def lookup(key: Status) -> str:\n    return TABLE.get(key, 'fallback')\n"
+    [finding] = RequireTotalEnumMapping().check(Path("dispatch.py"), source)
+
+    assert finding.severity is Severity.WARNING
+    assert "CLOSED" in finding.message
+    assert "`.get()`" in finding.message
+    assert "Literal" in finding.message
+
+
+def test_errors_on_redundant_get_against_total_enum_mapping() -> None:
+    source = (
+        _STATES
+        + "from typing import Final\n"
+        + "TABLE: Final[dict[Status, str]] = {Status.OPEN: 'open', Status.CLOSED: 'closed'}\n"
+        + "def lookup(key: Status) -> str:\n    return TABLE.get(key, 'fallback')\n"
+    )
+    [finding] = RequireTotalEnumMapping().check(Path("dispatch.py"), source)
+
+    assert finding.severity is Severity.ERROR
+    assert finding.line == 8
+    assert "TABLE[...]" in finding.message
+
+
+@pytest.mark.parametrize(
+    "signature",
+    [
+        "def lookup(key: Status | None) -> str:",
+        "def lookup(key: str) -> str:",
+        "def lookup(key) -> str:",
+    ],
+    ids=["optional", "str", "untyped"],
+)
+def test_allows_get_on_total_enum_mapping_when_key_is_not_strictly_enum(signature: str) -> None:
+    source = (
+        _STATES
+        + "from typing import Final\n"
+        + "TABLE: Final[dict[Status, str]] = {Status.OPEN: 'open', Status.CLOSED: 'closed'}\n"
+        + f"{signature}\n    return TABLE.get(key, 'fallback')\n"
+    )
+    assert not RequireTotalEnumMapping().check(Path("dispatch.py"), source)

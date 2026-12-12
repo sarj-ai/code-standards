@@ -22,6 +22,7 @@ from sarj_sql_lint.rules.no_comment_cruft import NoCommentCruft
 from sarj_sql_lint.rules.no_create_trigger import NoCreateTrigger
 from sarj_sql_lint.rules.no_database_functions import NoDatabaseFunctions
 from sarj_sql_lint.rules.no_duplicate_index import NoDuplicateIndex
+from sarj_sql_lint.rules.no_empty_string_default_sql import NoEmptyStringDefaultSql
 from sarj_sql_lint.rules.no_file_metadata_outside_files_table import NoFileMetadataOutsideFilesTable
 from sarj_sql_lint.rules.no_migration_comments import NoMigrationComments
 from sarj_sql_lint.rules.no_noop_migration_down import NoNoopMigrationDown
@@ -30,13 +31,18 @@ from sarj_sql_lint.rules.no_offset_pagination import NoOffsetPagination
 from sarj_sql_lint.rules.no_pg_enum import NoPgEnum
 from sarj_sql_lint.rules.no_redundant_nullability import NoRedundantNullability
 from sarj_sql_lint.rules.no_transaction_clock_after_lock import NoTransactionClockAfterLock
+from sarj_sql_lint.rules.no_unscoped_unique_on_soft_delete_table import NoUnscopedUniqueOnSoftDeleteTable
 from sarj_sql_lint.rules.prefer_constrained_status import PreferConstrainedStatus
 from sarj_sql_lint.rules.prefer_jsonb import PreferJsonb
 from sarj_sql_lint.rules.prefer_text_over_varchar import PreferTextOverVarchar
 from sarj_sql_lint.rules.prefer_timestamp_range_predicate import PreferTimestampRangePredicate
 from sarj_sql_lint.rules.prefer_uuidv7_default import PreferUuidv7Default
+from sarj_sql_lint.rules.require_check_on_defaulted_status_text import RequireCheckOnDefaultedStatusText
+from sarj_sql_lint.rules.require_explicit_nulls_in_unique import RequireExplicitNullsInUnique
 from sarj_sql_lint.rules.require_fk_index import RequireFkIndex
 from sarj_sql_lint.rules.require_fk_on_delete import RequireFkOnDelete
+from sarj_sql_lint.rules.require_not_null_with_default import RequireNotNullWithDefault
+from sarj_sql_lint.rules.require_ordered_range_check import RequireOrderedRangeCheck
 from sarj_sql_lint.rules.require_org_column_on_child import RequireOrgColumnOnChild
 from sarj_sql_lint.rules.require_org_composite_fk import RequireOrgCompositeFk
 
@@ -49,6 +55,12 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoUnscopedUniqueOnSoftDeleteTable.id: NoUnscopedUniqueOnSoftDeleteTable,
+        NoEmptyStringDefaultSql.id: NoEmptyStringDefaultSql,
+        RequireOrderedRangeCheck.id: RequireOrderedRangeCheck,
+        RequireExplicitNullsInUnique.id: RequireExplicitNullsInUnique,
+        RequireCheckOnDefaultedStatusText.id: RequireCheckOnDefaultedStatusText,
+        RequireNotNullWithDefault.id: RequireNotNullWithDefault,
         RequireOrgColumnOnChild.id: RequireOrgColumnOnChild,
         RequireOrgCompositeFk.id: RequireOrgCompositeFk,
         RequireFkOnDelete.id: RequireFkOnDelete,

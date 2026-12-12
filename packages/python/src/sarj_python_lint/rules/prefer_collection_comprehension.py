@@ -125,6 +125,11 @@ class PreferCollectionComprehension(Rule):
                 "one bounded projection. Validation, logging, exceptions, multiple guards, and secondary mutation "
                 "remain imperative."
             ),
+            (
+                "Imperative boolean-search loops (`found = False; for x in xs: if cond: found = True; break` and "
+                "`for x in xs: if cond: return True; return False`, plus their `all(...)` duals) are reported as "
+                "warnings and remain review-only."
+            ),
         ),
         examples={
             "prepared-ordered-filters": RuleExample(
@@ -245,6 +250,26 @@ class PreferCollectionComprehension(Rule):
                 focus_path="app/service.py",
                 expected_count=1,
             ),
+            "boolean-flag-search-loop": RuleExample(
+                scenario="boolean-search",
+                title="A loop sets a boolean flag and breaks instead of using any()",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "app/checks.py": "def has_expired(items):\n    found = False\n    for item in items:\n        if item.expired:\n            found = True\n            break\n    return found\n"
+                },
+                focus_path="app/checks.py",
+                expected_count=1,
+                public=True,
+            ),
+            "boolean-any-expression": RuleExample(
+                scenario="boolean-search",
+                title="any() expresses the boolean search declaratively",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/checks.py": "def has_expired(items):\n    return any(item.expired for item in items)\n"},
+                focus_path="app/checks.py",
+                expected_count=0,
+                public=True,
+            ),
         },
     )
     description = documentation.summary
@@ -262,6 +287,7 @@ class PreferCollectionComprehension(Rule):
         comments = comment_line_numbers(context.source)
         diagnostics: list[Diagnostic] = []
         set_shadowed = _set_is_shadowed(tree, node_index=context.node_index)
+        any_all_shadowed = _names_are_shadowed(tree, frozenset({"any", "all"}), node_index=context.node_index)
         namespace_observers = _namespace_observer_calls(context)
         for owner in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
             for finding, loop in _owner_candidates(
@@ -280,7 +306,225 @@ class PreferCollectionComprehension(Rule):
                     )
                 )
             diagnostics.extend(_prepared_list_findings(context, owner, comments, namespace_observers, diagnostics))
+            diagnostics.extend(
+                _boolean_search_findings(
+                    context,
+                    owner,
+                    comments,
+                    namespace_observers,
+                    any_all_shadowed=any_all_shadowed,
+                    existing=diagnostics,
+                )
+            )
         return sorted(diagnostics, key=lambda diagnostic: (diagnostic.line, diagnostic.col))
+
+
+def _boolean_search_findings(
+    context: PythonFileContext,
+    owner: _Callable,
+    comments: frozenset[int],
+    namespace_observers: frozenset[int],
+    *,
+    any_all_shadowed: bool,
+    existing: list[Diagnostic],
+) -> Iterator[Diagnostic]:
+    if any_all_shadowed:
+        return
+    occupied = {finding.line for finding in existing}
+    bindings: _OwnerBindings | None = None
+    for block in _statement_blocks(owner.body):
+        for first, second in pairwise(block):
+            candidate = _boolean_pair_candidate(first, second, occupied=occupied, context=context)
+            if candidate is None:
+                continue
+            bindings = bindings or _owner_bindings(owner, namespace_observers)
+            diagnostic = _evaluate_boolean_candidate(candidate, bindings=bindings, comments=comments, context=context)
+            if diagnostic is not None:
+                occupied.add(diagnostic.line)
+                yield diagnostic
+
+
+@dataclass(frozen=True, slots=True)
+class _FlagSearchMatch:
+    init_stmt: _Init
+    loop: ast.For
+    flag_name: str
+    init_value: bool
+    test: ast.expr
+
+
+@dataclass(frozen=True, slots=True)
+class _ReturnSearchMatch:
+    loop: ast.For
+    ret_stmt: ast.Return
+    inside_value: bool
+    test: ast.expr
+
+
+def _boolean_pair_candidate(
+    first: ast.stmt, second: ast.stmt, *, occupied: set[int], context: PythonFileContext
+) -> _FlagSearchMatch | _ReturnSearchMatch | None:
+    if (flag_match := _flag_break_match(first, second)) is not None:
+        return (
+            None
+            if flag_match.loop.lineno in occupied
+            or context.suppressions.is_suppressed(flag_match.loop.lineno, "SARJ430")
+            else flag_match
+        )
+    if (return_match := _return_bool_match(first, second)) is not None:
+        return (
+            None
+            if return_match.loop.lineno in occupied
+            or context.suppressions.is_suppressed(return_match.loop.lineno, "SARJ430")
+            else return_match
+        )
+    return None
+
+
+def _evaluate_boolean_candidate(
+    candidate: _FlagSearchMatch | _ReturnSearchMatch,
+    *,
+    bindings: _OwnerBindings,
+    comments: frozenset[int],
+    context: PythonFileContext,
+) -> Diagnostic | None:
+    if isinstance(candidate, _FlagSearchMatch):
+        if not _valid_boolean_flag_loop(
+            candidate.init_stmt,
+            candidate.loop,
+            candidate.flag_name,
+            candidate.test,
+            bindings=bindings,
+            comments=comments,
+        ):
+            return None
+        return Diagnostic(
+            context.path,
+            candidate.loop.lineno,
+            candidate.loop.col_offset + 1,
+            "SARJ430",
+            _boolean_flag_message(candidate.flag_name, is_any=not candidate.init_value),
+            severity=Severity.WARNING,
+        )
+    if not _valid_boolean_return_loop(candidate.loop, candidate.ret_stmt, candidate.test, bindings, comments):
+        return None
+    return Diagnostic(
+        context.path,
+        candidate.loop.lineno,
+        candidate.loop.col_offset + 1,
+        "SARJ430",
+        _boolean_return_message(is_any=candidate.inside_value),
+        severity=Severity.WARNING,
+    )
+
+
+def _flag_break_match(first: ast.stmt, second: ast.stmt) -> _FlagSearchMatch | None:
+    if not isinstance(first, _Init) or not isinstance(second, ast.For) or second.orelse:
+        return None
+    match first:
+        case (
+            ast.Assign(targets=[ast.Name(id=flag_name)], value=ast.Constant(value=init_value))
+            | ast.AnnAssign(target=ast.Name(id=flag_name), value=ast.Constant(value=init_value), simple=1)
+        ) if type(init_value) is bool:
+            pass
+        case _:
+            return None
+    match second.body:
+        case [
+            ast.If(
+                test=test,
+                body=[
+                    ast.Assign(targets=[ast.Name(id=updated)], value=ast.Constant(value=new_value)),
+                    ast.Break(),
+                ],
+                orelse=[],
+            )
+        ] if updated == flag_name and type(new_value) is bool and new_value is not init_value:
+            return _FlagSearchMatch(first, second, flag_name, init_value, test)
+        case _:
+            return None
+
+
+def _return_bool_match(first: ast.stmt, second: ast.stmt) -> _ReturnSearchMatch | None:
+    if not isinstance(first, ast.For) or first.orelse:
+        return None
+    if (
+        not isinstance(second, ast.Return)
+        or not isinstance(second.value, ast.Constant)
+        or type(second.value.value) is not bool
+    ):
+        return None
+    after_value = second.value.value
+    match first.body:
+        case [
+            ast.If(
+                test=test,
+                body=[ast.Return(value=ast.Constant(value=inside_value))],
+                orelse=[],
+            )
+        ] if type(inside_value) is bool and inside_value is not after_value:
+            return _ReturnSearchMatch(first, second, inside_value, test)
+        case _:
+            return None
+
+
+def _valid_boolean_flag_loop(
+    init_stmt: _Init,
+    loop: ast.For,
+    flag_name: str,
+    test: ast.expr,
+    *,
+    bindings: _OwnerBindings,
+    comments: frozenset[int],
+) -> bool:
+    if bindings.observes_namespace or flag_name in bindings.captured | bindings.external:
+        return False
+    bound_names = _bound_names(loop.target)
+    if not bound_names or _contains_starred(loop.target) or flag_name in bound_names:
+        return False
+    if _target_binding_is_observable(bindings, bound_names, loop) or _has_comment(init_stmt, loop, comments):
+        return False
+    return not (
+        _loads_name(loop.iter, flag_name)
+        or _loads_name(test, flag_name)
+        or _contains_prohibited_expression(loop.iter)
+        or _contains_prohibited_expression(test)
+    )
+
+
+def _valid_boolean_return_loop(
+    loop: ast.For,
+    ret_stmt: ast.Return,
+    test: ast.expr,
+    bindings: _OwnerBindings,
+    comments: frozenset[int],
+) -> bool:
+    if bindings.observes_namespace:
+        return False
+    bound_names = _bound_names(loop.target)
+    if not bound_names or _contains_starred(loop.target):
+        return False
+    if _target_binding_is_observable(bindings, bound_names, loop):
+        return False
+    end_line = ret_stmt.end_lineno or ret_stmt.lineno
+    if any(loop.lineno <= line <= end_line for line in comments):
+        return False
+    return not _contains_prohibited_expression(loop.iter) and not _contains_prohibited_expression(test)
+
+
+def _boolean_flag_message(name: str, *, is_any: bool) -> str:
+    if is_any:
+        return f"This loop only searches for a match to set boolean flag {name!r} — prefer `{name} = any(...)`."
+    return (
+        f"This loop only checks every item to set boolean flag {name!r} — prefer `{name} = all(...)` "
+        "(or `not any(...)`)."
+    )
+
+
+def _boolean_return_message(*, is_any: bool) -> str:
+    if is_any:
+        return "This loop only searches for a match to return a boolean — prefer `return any(...)`."
+    return "This loop only checks every item to return a boolean — prefer `return all(...)` (or `return not any(...)`)."
 
 
 def _prepared_list_findings(
@@ -915,22 +1159,28 @@ def _comprehension_local_nodes(nodes: Iterable[ast.AST], names: frozenset[str]) 
 
 
 def _set_is_shadowed(tree: ast.Module, *, node_index: NodeIndex | None = None) -> bool:
+    return _names_are_shadowed(tree, frozenset({"set"}), node_index=node_index)
+
+
+def _names_are_shadowed(tree: ast.Module, targets: frozenset[str], *, node_index: NodeIndex | None = None) -> bool:
     for node in walk_ast(tree, index=node_index):
         match node:
+            case ast.arg(arg=name) if name in targets:
+                return True
+            case ast.Name(id=name, ctx=ast.Store()) if name in targets:
+                return True
             case (
-                ast.arg(arg="set")
-                | ast.Name(id="set", ctx=ast.Store())
-                | ast.ExceptHandler(name="set")
-                | ast.MatchAs(name="set")
-                | ast.MatchStar(name="set")
-                | ast.MatchMapping(rest="set")
-                | ast.FunctionDef(name="set")
-                | ast.AsyncFunctionDef(name="set")
-                | ast.ClassDef(name="set")
-            ):
+                ast.ExceptHandler(name=name)
+                | ast.MatchAs(name=name)
+                | ast.MatchStar(name=name)
+                | ast.MatchMapping(rest=name)
+                | ast.FunctionDef(name=name)
+                | ast.AsyncFunctionDef(name=name)
+                | ast.ClassDef(name=name)
+            ) if name in targets:
                 return True
             case ast.Import(names=names) | ast.ImportFrom(names=names) if any(
-                (alias.asname or alias.name) == "set" for alias in names
+                (alias.asname or alias.name) in targets for alias in names
             ):
                 return True
             case _:

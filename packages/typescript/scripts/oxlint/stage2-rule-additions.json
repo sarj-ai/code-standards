@@ -314,6 +314,10 @@
       "findings": "Platform 264 outside JSX files (60 non-test)",
       "note": "off in JSX files because React 19 ReactNode includes Promise, so inferred component and render-callback returns read as promises; --fix adds async only where every return is a Promise, turning synchronous throws into rejections"
     },
+    "typescript/no-for-in-array": {
+      "level": "error",
+      "note": "Prevents iterating array indices as strings (and inherited prototype keys) via for..in."
+    },
     "typescript/strict-boolean-expressions": {
       "level": "error",
       "findings": "Platform 44 (4 real bugs, all mixed-type unions)",
@@ -852,7 +856,7 @@
       "level": "warn"
     },
     "@sarj/no-stuck-busy-flag": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-inverted-type-predicate": {
       "level": "warn"
@@ -862,6 +866,107 @@
     },
     "@sarj/prefer-strict-request-schema": {
       "level": "warn"
+    },
+    "@sarj/no-imperative-enum-subset-rejection": {
+      "level": "warn"
+    },
+    "@sarj/no-non-exhaustive-union-branch": {
+      "level": "warn"
+    },
+    "@sarj/no-unsafe-omit": {
+      "level": "warn"
+    },
+    "@sarj/no-arbitrary-tailwind-values": {
+      "level": "warn",
+      "note": "Disallow unscaled arbitrary bracket Tailwind utility values outside design tokens."
+    },
+    "@sarj/no-bloated-classname": {
+      "level": "warn",
+      "note": "Warn when a single className string grows overly long or dense outside design-system primitives."
+    },
+    "@sarj/no-magic-z-index": {
+      "level": "warn",
+      "note": "Disallow arbitrary z-index bracket utilities and high inline zIndex values outside overlays."
+    },
+    "@sarj/no-redundant-or-conflicting-tailwind": {
+      "level": "warn",
+      "note": "Disallow duplicate or mutually conflicting Tailwind utility classes on the same variant."
+    },
+    "@sarj/no-space-between-utilities": {
+      "level": "warn",
+      "note": "Prefer flex/grid gap utilities over legacy space-x-* and space-y-* margin utilities."
+    },
+    "@sarj/no-static-inline-style": {
+      "level": "warn",
+      "note": "Disallow JSX style objects containing only static literal values."
+    },
+    "@sarj/no-tailwind-important": {
+      "level": "warn",
+      "note": "Disallow Tailwind important modifiers (!utility and utility!) overriding design-system primitives."
+    },
+    "@sarj/no-zod-empty-string-default": {
+      "level": "warn"
+    },
+    "@sarj/prefer-zod-email-field": {
+      "level": "warn"
+    },
+    "@sarj/require-request-schema-length-bounds": {
+      "level": "warn"
+    },
+    "@sarj/no-unbounded-promise-all-fanout": {
+      "level": "warn"
+    },
+    "@sarj/no-quadratic-lookup-in-loop": {
+      "level": "warn"
+    },
+    "@sarj/no-bool-or-state-coupled-nullable": {
+      "level": "warn"
+    },
+    "@sarj/no-error-message-dispatch": {
+      "level": "warn"
+    },
+    "@sarj/no-length-guard-index-zero": {
+      "level": "warn"
+    },
+    "@sarj/no-map-has-then-get": {
+      "level": "warn"
+    },
+    "@sarj/no-missing-money-as-zero": {
+      "level": "warn"
+    },
+    "@sarj/no-none-passthrough-parameter": {
+      "level": "warn"
+    },
+    "@sarj/no-unchecked-numeric-parse": {
+      "level": "warn"
+    },
+    "@sarj/no-legacy-viewport-height-class": {
+      "level": "warn",
+      "note": "Prefer dynamic or small viewport height utilities (dvh/svh) over legacy h-screen/100vh."
+    },
+    "@sarj/no-transition-all": {
+      "level": "warn",
+      "note": "Avoid transition-all in Tailwind classes; transition specific properties instead."
+    },
+    "@sarj/no-outline-none-without-focus-visible": {
+      "level": "warn",
+      "note": "Pair outline-none/outline-0 with a visible focus-visible indicator."
+    },
+    "jsx-a11y/click-events-have-key-events": {
+      "level": "warn",
+      "note": "Modern Web Guidance: native accessibility check."
+    },
+    "jsx-a11y/no-redundant-roles": {
+      "level": "error",
+      "note": "Modern Web Guidance: native accessibility check."
+    },
+    "jsx-a11y/no-static-element-interactions": {
+      "level": "warn",
+      "note": "Modern Web Guidance: native accessibility check."
+    },
+    "jsx-a11y/prefer-tag-over-role": {
+      "level": "warn",
+      "note": "Modern Web Guidance: native accessibility check."
     }
   },
   "later": {}

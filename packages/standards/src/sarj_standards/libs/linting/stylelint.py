@@ -16,21 +16,33 @@ if TYPE_CHECKING:
 RULES = MappingProxyType(
     {
         "@sarj/no-modern-shorthand-reset": "Declare animation timelines/ranges and discrete transition behavior after resetting shorthands.",
+        "@sarj/no-unsafe-outline-none": "Avoid removing focus outlines without providing a visible focus-visible indicator.",
+        "@sarj/require-reduced-motion-guard": "Pair custom keyframes and infinite animations with a prefers-reduced-motion media query.",
+        "alpha-value-notation": "Use percentage notation for alpha values in color functions.",
+        "color-function-notation": "Use modern space-separated CSS color function notation.",
         "color-no-invalid-hex": "Use syntactically valid hexadecimal colors.",
         "custom-property-no-missing-var-function": "Read custom property values through var().",
-        "font-family-no-duplicate-names": "Avoid duplicate font families.",
-        "function-calc-no-unspaced-operator": "Separate CSS calculation operators with required whitespace.",
-        "function-linear-gradient-no-nonstandard-direction": "Use standard linear-gradient directions.",
-        "keyframe-block-no-duplicate-selectors": "Avoid duplicate selectors within one keyframe definition.",
-        "keyframe-declaration-no-important": "Avoid ignored important declarations in keyframes.",
-        "media-query-no-invalid": "Use syntactically valid media queries.",
-        "named-grid-areas-no-invalid": "Use rectangular and complete named grid areas.",
+        "declaration-block-no-duplicate-properties": "Avoid duplicate CSS properties in the same declaration block.",
         "declaration-block-no-shorthand-property-overrides": (
             "Keep a shorthand from silently resetting an earlier longhand, including ordinary animation longhands."
         ),
+        "declaration-no-important": "Avoid !important declarations in stylesheets.",
         "declaration-property-value-disallowed-list": (
-            "Prefer scalable typography over a plain nonzero pixel font size; preserve mixed-unit expressions."
+            "Prefer scalable typography over plain pixel font sizes, targeted transitions over transition: all, and dvh/svh over 100vh."
         ),
+        "font-family-no-duplicate-names": "Avoid duplicate font families.",
+        "function-calc-no-unspaced-operator": "Separate CSS calculation operators with required whitespace.",
+        "function-linear-gradient-no-nonstandard-direction": "Use standard linear-gradient directions.",
+        "hue-degree-notation": "Use explicit angle units for hue values in color functions.",
+        "keyframe-block-no-duplicate-selectors": "Avoid duplicate selectors within one keyframe definition.",
+        "keyframe-declaration-no-important": "Avoid ignored important declarations in keyframes.",
+        "length-zero-no-unit": "Omit length units on zero values.",
+        "media-feature-range-notation": "Use modern range context notation in media queries.",
+        "media-query-no-invalid": "Use syntactically valid media queries.",
+        "named-grid-areas-no-invalid": "Use rectangular and complete named grid areas.",
+        "no-duplicate-selectors": "Avoid repeating the same selector across rules in a stylesheet.",
+        "property-disallowed-list": "Prefer logical CSS properties (inline-start/inline-end) over physical left/right properties.",
+        "selector-max-id": "Avoid ID selectors in CSS rules.",
     }
 )
 

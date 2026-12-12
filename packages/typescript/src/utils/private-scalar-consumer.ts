@@ -52,20 +52,20 @@ export function optionalMember(ast: NativeAst, member: TsAstNode): boolean {
 }
 
 export function consumerAnnotation(node: ScalarConsumerNode, auxiliaryScalars = false): Node | undefined {
-  if (node.params.length !== 1) {
+  const [parameter, extraParameter] = node.params;
+  if (parameter === undefined || extraParameter !== undefined) {
     if (!auxiliaryScalars) return undefined;
     let annotation: Node | undefined;
-    for (const parameter of node.params) {
-      if (parameter.type !== "Identifier" && parameter.type !== "ObjectPattern") continue;
-      const current = annotationOf(parameter);
+    for (const candidate of node.params) {
+      if (candidate.type !== "Identifier" && candidate.type !== "ObjectPattern") continue;
+      const current = annotationOf(candidate);
       if (current?.type !== "TSTypeLiteral") continue;
       if (annotation) return undefined;
       annotation = current;
     }
     return annotation;
   }
-  const parameter = node.params[0];
-  return parameter?.type === "Identifier" || parameter?.type === "ObjectPattern" ? annotationOf(parameter) : undefined;
+  return parameter.type === "Identifier" || parameter.type === "ObjectPattern" ? annotationOf(parameter) : undefined;
 }
 
 function annotationOf(parameter: Node): Node | undefined {

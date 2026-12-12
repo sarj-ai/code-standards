@@ -25,7 +25,12 @@ async function isSharedModuleGraphTest(file: string): Promise<boolean> {
 
 async function sharedModuleGraphTests(): Promise<string[]> {
   const testFiles = (await readdir(TEST_DIRECTORY, { recursive: true })).filter((file) => file.endsWith(".test.ts"));
-  const marked = await Promise.all(testFiles.map(isSharedModuleGraphTest));
+  const marked: boolean[] = [];
+  const batchSize = 32;
+  for (let index = 0; index < testFiles.length; index += batchSize) {
+    const batch = testFiles.slice(index, index + batchSize);
+    marked.push(...(await Promise.all(batch.map(isSharedModuleGraphTest))));
+  }
   return testFiles.filter((_, index) => marked[index]).map((file) => `tests/${file.replaceAll("\\", "/")}`);
 }
 

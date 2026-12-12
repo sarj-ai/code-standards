@@ -88,12 +88,19 @@ async function writeContentSecurityPolicyHeader(dir: URL, assetRoot: URL): Promi
   const htmlPaths = (await readdir(dir, { recursive: true }))
     .filter((path) => path.endsWith(".html"))
     .sort();
-  const documents = await Promise.all(
-    htmlPaths.map(
-      async (path) =>
-        [path, await readFile(new URL(path, dir), "utf8")] as const,
-    ),
-  );
+  const documents: (readonly [string, string])[] = [];
+  const batchSize = 32;
+  for (let index = 0; index < htmlPaths.length; index += batchSize) {
+    const batch = htmlPaths.slice(index, index + batchSize);
+    documents.push(
+      ...(await Promise.all(
+        batch.map(
+          async (path) =>
+            [path, await readFile(new URL(path, dir), "utf8")] as const,
+        ),
+      )),
+    );
+  }
   const generatedPolicy = contentSecurityPolicy(documents[0]?.[1] ?? "");
   if (generatedPolicy === undefined) {
     throw new Error("Astro did not emit a Content Security Policy");
@@ -111,12 +118,15 @@ async function writeContentSecurityPolicyHeader(dir: URL, assetRoot: URL): Promi
     );
   }
 
-  await Promise.all(
-    documents.map(async ([path, document]) => {
-      const updated = document.replace(contentSecurityPolicyPattern(), "");
-      await writeFile(new URL(path, dir), updated, "utf8");
-    }),
-  );
+  for (let index = 0; index < documents.length; index += batchSize) {
+    const batch = documents.slice(index, index + batchSize);
+    await Promise.all(
+      batch.map(async ([path, document]) => {
+        const updated = document.replace(contentSecurityPolicyPattern(), "");
+        await writeFile(new URL(path, dir), updated, "utf8");
+      }),
+    );
+  }
 
   const headersUrl = new URL("_headers", dir);
   const headers = await readFile(headersUrl, "utf8");

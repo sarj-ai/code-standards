@@ -1,6 +1,11 @@
 from __future__ import annotations
 
-from dataclasses import InitVar, asdict, dataclass, fields
+from dataclasses import (
+    InitVar,
+    asdict,  # ruff: ignore[banned-api] -- test specifically verifies dataclasses.asdict behavior on InitVar fields.
+    dataclass,
+    fields,
+)
 from pathlib import Path
 
 import pytest

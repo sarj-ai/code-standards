@@ -233,8 +233,12 @@ export default defineRule({
             exports: exportedSymbols(native, native.source),
             candidateAnnotations: candidates.flatMap((node) => consumerAnnotation(node) ?? []),
             fieldsOf(type) {
-              if (!surfaces.has(type)) surfaces.set(type, scalarFields(native, type));
-              return surfaces.get(type) ?? null;
+              let surface = surfaces.get(type);
+              if (surface === undefined) {
+                surface = scalarFields(native, type);
+                surfaces.set(type, surface);
+              }
+              return surface;
             },
           };
           return candidates.flatMap((candidate) => redundantAlternative(facts, candidate) ?? []);

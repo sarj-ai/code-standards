@@ -10,7 +10,7 @@ export const NO_MUTATING_CONTAINER_TRANSFORM_DOCUMENTATION = {
   category: "correctness",
   limitations: [
     "Checks explicit array-valued return annotations and primitive-element array parameters, including Array<T> and Promise<Array<T>> forms. Untyped JavaScript, named application types, arbitrary objects, nested descendants, generic elements and scalar-returning command APIs remain outside the rule.",
-    "Tracks direct aliases and rebindings in linear statements and structured if branches. Unknown joins discard provenance; literal false branches are ignored. Loops, try blocks, nested functions and opaque statement forms cause the function to be excluded.",
+    "Tracks direct aliases and rebindings in linear statements, structured if branches, loops, and switch statements. Unknown joins discard provenance; literal false branches are ignored. Try blocks, nested functions and opaque statement forms cause the function to be excluded.",
     "Reports direct indexed/length writes, indexed deletion and standard array mutator calls. Unknown helper calls and reflective mutation are not inferred; fresh local copies are preserved. Generated/vendor files are excluded. No automatic ownership-changing rewrite is offered.",
   ],
   examples: [
