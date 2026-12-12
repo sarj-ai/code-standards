@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "85bb48687df1debc08ee3ab24dbf52d1e508a836b85926baeca0a529227e3c00",
-  "cliSha256": "bbc531982fc93283b72dd3585fca64af95705494ade5aa6a1d48e4d3d55f770b",
+  "catalogSha256": "8943a95a6dc700b13a4beddf18d3d8f9f325e324f8d270c7ac56657ecdddd2bd",
+  "cliSha256": "976ce1782bdd93bc8c0d4edff37279df8562016f2e8c46b3e3357d99ed483c9d",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -560,6 +560,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The container repeats run_as_non_root = true"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:no-coupled-bool-payload-variables": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"public_access_enabled\" {\n  type    = bool\n  default = false\n}\nvariable \"authorized_networks\" {\n  type    = list(string)\n  default = []\n}\nlocals {\n  networks = var.public_access_enabled ? var.authorized_networks : []\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "coupled-bool-and-payload",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A boolean flag gates a separate optional payload variable"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"public_access\" {\n  type = object({\n    authorized_networks = list(string)\n  })\n  default = null\n}\nlocals {\n  networks = var.public_access != null ? var.public_access.authorized_networks : []\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "single-nullable-object",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Represent the optional feature as one nullable object variable"
         }
       ],
       "optionsSchemaSource": null
@@ -1487,6 +1522,41 @@
           "outcome": "accept",
           "scenarioId": "closed-literal-selection",
           "title": "The selected literal is already explicit"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:no-nullable-boolean-variable": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"audio_filter_mode\" {\n  type    = string\n  default = \"auto\"\n  validation {\n    condition     = contains([\"auto\", \"enabled\", \"disabled\"], var.audio_filter_mode)\n    error_message = \"audio_filter_mode must be auto, enabled, or disabled.\"\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "concrete-bool-default",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use a concrete boolean default or a closed-set string mode"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"audio_filter_enabled\" {\n  type    = bool\n  default = null\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "nullable-bool-variable",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A boolean variable with default = null creates an implicit tri-state input"
         }
       ],
       "optionsSchemaSource": null
@@ -2579,6 +2649,21 @@
     "iac:require-bounded-terraform-version": {
       "examples": [
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "terraform {\n  required_providers {\n    google = {\n      source  = \"hashicorp/google\"\n      version = \"~> 6.0\"\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "bounded-provider",
+          "outcome": "accept",
+          "scenarioId": "required-providers",
+          "title": "Bound provider versions with ~> or an upper < constraint"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -2594,6 +2679,21 @@
           "title": "A floor accepts every future release"
         },
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "terraform {\n  required_providers {\n    google = {\n      source  = \"hashicorp/google\"\n      version = \">= 6.0\"\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "floor-only-provider",
+          "outcome": "reject",
+          "scenarioId": "required-providers",
+          "title": "A floor-only provider version accepts every future major release"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -2607,6 +2707,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "A pessimistic constraint pins the series"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:require-closed-string-enum-validation": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"routing_mode\" {\n  type    = string\n  default = \"direct\"\n  validation {\n    condition     = contains([\"direct\", \"proxy\"], var.routing_mode)\n    error_message = \"routing_mode must be direct or proxy.\"\n  }\n}\nlocals {\n  use_proxy = var.routing_mode == \"proxy\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "closed-set-validated-mode-string",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Close the allowed string domain with a contains() validation block"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"routing_mode\" {\n  type    = string\n  default = \"direct\"\n}\nlocals {\n  use_proxy = var.routing_mode == \"proxy\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "unvalidated-mode-string",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A string mode variable compared to literals without a validation block"
         }
       ],
       "optionsSchemaSource": null
@@ -2828,7 +2963,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "variable \"posthog_enabled\" {\n  type    = bool\n  default = false\n}\nlocals {\n  mount_key = var.posthog_enabled\n  env       = tostring(var.posthog_enabled)\n}\n"
+              "source": "variable \"telemetry_enabled\" {\n  type    = bool\n  default = false\n}\nlocals {\n  mount_key = var.telemetry_enabled\n  env       = tostring(var.telemetry_enabled)\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -2843,7 +2978,22 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "variable \"posthog_enabled\" {\n  type    = string\n  default = \"false\"\n}\nlocals {\n  mount_key = var.posthog_enabled == \"true\"\n}\n"
+              "source": "variable \"items\" {\n  type = list(any)\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "nested-any-and-omitted-type",
+          "outcome": "reject",
+          "scenarioId": "wildcard-any",
+          "title": "A composite type using nested any hides the element schema"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"telemetry_enabled\" {\n  type    = string\n  default = \"false\"\n}\nlocals {\n  mount_key = var.telemetry_enabled == \"true\"\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -2852,6 +3002,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A boolean held as a string is compared with \"true\""
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"items\" {\n  type = list(string)\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "typed-composite",
+          "outcome": "accept",
+          "scenarioId": "wildcard-any",
+          "title": "Declare the concrete element or object field type"
         }
       ],
       "optionsSchemaSource": null
@@ -22146,6 +22311,71 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-impure-value-model-or-property": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/clock.py",
+              "source": "from datetime import UTC, datetime\n\n\ndef stamp() -> datetime:\n    return datetime.now(UTC)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/clock.py",
+          "id": "aware-datetime-now",
+          "outcome": "accept",
+          "scenarioId": "naive-now",
+          "title": "Explicit UTC timezone keeps timestamps aware"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/token.py",
+              "source": "from datetime import UTC, datetime\nfrom dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass AccessToken:\n    expires_at: datetime\n\n    @property\n    def is_expired(self) -> bool:\n        return datetime.now(UTC) >= self.expires_at\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/token.py",
+          "id": "clock-in-property",
+          "outcome": "reject",
+          "scenarioId": "impure-property",
+          "title": "A property reads the ambient wall clock"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/token.py",
+              "source": "from datetime import datetime\nfrom dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass AccessToken:\n    expires_at: datetime\n\n    def is_expired_at(self, now: datetime) -> bool:\n        return now >= self.expires_at\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/token.py",
+          "id": "explicit-clock-parameter",
+          "outcome": "accept",
+          "scenarioId": "impure-property",
+          "title": "A method accepts the reference timestamp explicitly"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/clock.py",
+              "source": "from datetime import datetime\n\n\ndef stamp() -> datetime:\n    return datetime.now()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/clock.py",
+          "id": "naive-datetime-now",
+          "outcome": "reject",
+          "scenarioId": "naive-now",
+          "title": "Naive datetime.now() drops timezone awareness"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-injected-dependency-close": {
       "examples": [
         {
@@ -22680,6 +22910,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-logical-or-fallback": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/timeouts.py",
+              "source": "def resolve_timeout(within: float | None, default_seconds: float) -> float:\n    return default_seconds if within is None else within\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/timeouts.py",
+          "id": "explicit-none-timeout-fallback",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Explicit None check preserves 0.0 overrides"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/timeouts.py",
+              "source": "def resolve_timeout(within: float | None, default_seconds: float) -> float:\n    return within or default_seconds\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/timeouts.py",
+          "id": "falsy-zero-timeout-fallback",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Logical or silently drops a 0.0 timeout override"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-loguru-exc-info": {
       "examples": [
         {
@@ -22991,6 +23256,136 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A scenario update preserves a calling window by testing field presence"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-mutable-field-on-frozen-model": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/flags.py",
+              "source": "from pydantic import BaseModel, ConfigDict\n\n\nclass FeatureFlags(BaseModel):\n    model_config = ConfigDict(frozen=True)\n    enabled_names: frozenset[str]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/flags.py",
+          "id": "immutable-frozenset-on-frozen-pydantic-model",
+          "outcome": "accept",
+          "scenarioId": "frozen-pydantic",
+          "title": "A frozen Pydantic model stores an immutable frozenset field"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/orders.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass OrderSummary:\n    order_id: str\n    item_ids: tuple[str, ...]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/orders.py",
+          "id": "immutable-tuple-on-frozen-dataclass",
+          "outcome": "accept",
+          "scenarioId": "frozen-dataclass",
+          "title": "A frozen dataclass stores an immutable tuple field"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/orders.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass OrderSummary:\n    order_id: str\n    item_ids: list[str]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/orders.py",
+          "id": "mutable-list-on-frozen-dataclass",
+          "outcome": "reject",
+          "scenarioId": "frozen-dataclass",
+          "title": "A frozen dataclass exposes a mutable list field"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/flags.py",
+              "source": "from pydantic import BaseModel, ConfigDict\n\n\nclass FeatureFlags(BaseModel):\n    model_config = ConfigDict(frozen=True)\n    enabled_names: set[str]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/flags.py",
+          "id": "mutable-set-on-frozen-pydantic-model",
+          "outcome": "reject",
+          "scenarioId": "frozen-pydantic",
+          "title": "A frozen Pydantic model exposes a mutable set field"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-mutable-module-state": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/client.py",
+              "source": "_active_client: object | None = None\n\n\ndef configure(client: object) -> None:\n    global _active_client\n    _active_client = client\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/client.py",
+          "id": "global-statement",
+          "outcome": "reject",
+          "scenarioId": "global-statement",
+          "title": "A function rebinds module-level state via global"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/client.py",
+              "source": "class ClientRegistry:\n    def __init__(self, client: object) -> None:\n        self._client = client\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/client.py",
+          "id": "injected-state-owner",
+          "outcome": "accept",
+          "scenarioId": "global-statement",
+          "title": "A dedicated collaborator owns the state explicitly"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/cache.py",
+              "source": "class ResponseCache:\n    def __init__(self) -> None:\n        self._entries: dict[str, str] = {}\n\n    def remember(self, key: str, value: str) -> None:\n        self._entries[key] = value\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/cache.py",
+          "id": "instance-owned-dict",
+          "outcome": "accept",
+          "scenarioId": "module-container",
+          "title": "An instance owns the mutable dictionary"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/cache.py",
+              "source": "_cache: dict[str, str] = {}\n\n\ndef remember(key: str, value: str) -> None:\n    _cache[key] = value\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/cache.py",
+          "id": "mutated-module-dict",
+          "outcome": "reject",
+          "scenarioId": "module-container",
+          "title": "A module-level dictionary is mutated from a function"
         }
       ],
       "optionsSchemaSource": null
@@ -27416,6 +27811,36 @@
           "expectedCount": 0,
           "files": [
             {
+              "path": "app/checks.py",
+              "source": "def has_expired(items):\n    return any(item.expired for item in items)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/checks.py",
+          "id": "boolean-any-expression",
+          "outcome": "accept",
+          "scenarioId": "boolean-search",
+          "title": "any() expresses the boolean search declaratively"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/checks.py",
+              "source": "def has_expired(items):\n    found = False\n    for item in items:\n        if item.expired:\n            found = True\n            break\n    return found\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/checks.py",
+          "id": "boolean-flag-search-loop",
+          "outcome": "reject",
+          "scenarioId": "boolean-search",
+          "title": "A loop sets a boolean flag and breaks instead of using any()"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
               "path": "app/intervals.py",
               "source": "def clipped(items, bounds):\n    return [value for item in items if (value := item.clipped(bounds)) is not None]\n"
             }
@@ -27756,6 +28181,21 @@
           "expectedCount": 0,
           "files": [
             {
+              "path": "app/tally.py",
+              "source": "from collections import Counter\n\n\ndef tally(items):\n    return dict(Counter(items))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/tally.py",
+          "id": "declarative-counter",
+          "outcome": "accept",
+          "scenarioId": "frequency-counter",
+          "title": "collections.Counter tallies frequencies directly"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
               "path": "app/group.py",
               "source": "from collections import defaultdict\n\n\ndef group(rows):\n    groups = defaultdict(list)\n    for key, value in rows:\n        groups[key].append(value)\n    return dict(groups)\n"
             }
@@ -27766,6 +28206,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The accumulator declares one list factory"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/tags.py",
+              "source": "from collections import defaultdict\n\n\ndef index_tags(rows):\n    tags = defaultdict(set)\n    for key, tag in rows:\n        tags[key].add(tag)\n    return dict(tags)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/tags.py",
+          "id": "declared-set-factory",
+          "outcome": "accept",
+          "scenarioId": "set-grouping",
+          "title": "defaultdict(set) declares the bucket factory once"
         },
         {
           "expectedCount": 1,
@@ -27781,6 +28236,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A loop repeats the list default"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/tally.py",
+              "source": "def tally(items):\n    counts = {}\n    for item in items:\n        counts[item] = counts.get(item, 0) + 1\n    return dict(counts)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/tally.py",
+          "id": "manual-frequency-counter",
+          "outcome": "reject",
+          "scenarioId": "frequency-counter",
+          "title": "A loop manually increments counts with dict.get(key, 0)"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/tags.py",
+              "source": "def index_tags(rows):\n    tags = {}\n    for key, tag in rows:\n        tags.setdefault(key, set()).add(tag)\n    return dict(tags)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/tags.py",
+          "id": "set-grouping",
+          "outcome": "reject",
+          "scenarioId": "set-grouping",
+          "title": "A loop repeats setdefault(key, set())"
         }
       ],
       "optionsSchemaSource": null

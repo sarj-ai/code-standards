@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass, field
+from dataclasses import (
+    asdict,  # ruff: ignore[banned-api] -- serialize internal CLI diagnostic report dataclass to JSON output.
+    dataclass,
+    field,
+)
 from datetime import timedelta
 from enum import StrEnum
 from functools import lru_cache, partial

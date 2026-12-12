@@ -314,6 +314,10 @@
       "findings": "Platform 264 outside JSX files (60 non-test)",
       "note": "off in JSX files because React 19 ReactNode includes Promise, so inferred component and render-callback returns read as promises; --fix adds async only where every return is a Promise, turning synchronous throws into rejections"
     },
+    "typescript/no-for-in-array": {
+      "level": "error",
+      "note": "Prevents iterating array indices as strings (and inherited prototype keys) via for..in."
+    },
     "typescript/strict-boolean-expressions": {
       "level": "error",
       "findings": "Platform 44 (4 real bugs, all mixed-type unions)",

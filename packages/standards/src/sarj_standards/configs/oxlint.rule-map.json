@@ -6799,7 +6799,7 @@
     },
     "options": [
       {
-        "disallowArithmeticOperators": false
+        "disallowArithmeticOperators": true
       }
     ]
   },
