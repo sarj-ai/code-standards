@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "7dc0824e8755e4bcb39b2a2e6ad1431563fcaa96b34ede32991236594386b2d0",
-  "cliSha256": "96d15e7f6e0a4abf2971a94fff8336c24c0e946e3eca6daa26e81d3e6ea577a6",
+  "catalogSha256": "12c2c6febc31ee7a2b55c4e3ba862e2c6a4078175770507c8d36b119b5659e37",
+  "cliSha256": "9db7fc65e51aeb5a16c2a9caf787d7afc42ba770c97e78070dcf10ab0be72225",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -35653,6 +35653,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "sql:no-empty-string-default-sql": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "supabase/migrations/001_group.sql",
+              "source": "CREATE TABLE team_group (\n  id UUID PRIMARY KEY,\n  description TEXT NOT NULL DEFAULT ''\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_group.sql",
+          "id": "empty-string-default",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Empty string default hides missing descriptions behind a sentinel"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "supabase/migrations/001_group.sql",
+              "source": "CREATE TABLE team_group (id UUID PRIMARY KEY, description TEXT);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_group.sql",
+          "id": "nullable-text-without-sentinel",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Nullable text column represents absence with NULL instead of ''"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "sql:no-file-metadata-outside-files-table": {
       "examples": [
         {
@@ -36238,6 +36273,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "sql:no-unscoped-unique-on-soft-delete-table": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "supabase/migrations/001_users.sql",
+              "source": "CREATE TABLE app_user (\n  id UUID PRIMARY KEY,\n  email TEXT NOT NULL,\n  deleted_at TIMESTAMPTZ\n);\n\nCREATE UNIQUE INDEX idx_app_user_email_active ON app_user (email)\nWHERE\n  deleted_at IS NULL;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_users.sql",
+          "id": "partial-unique-index-on-soft-delete",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Partial unique index scopes uniqueness to active rows where deleted_at IS NULL"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "supabase/migrations/001_users.sql",
+              "source": "CREATE TABLE app_user (\n  id UUID PRIMARY KEY,\n  email TEXT NOT NULL UNIQUE,\n  deleted_at TIMESTAMPTZ\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_users.sql",
+          "id": "unscoped-unique-on-soft-delete",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Unscoped UNIQUE on email permanently blocks re-creating a soft-deleted user"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "sql:prefer-constrained-status": {
       "examples": [
         {
@@ -36329,6 +36399,36 @@
           "outcome": "reject",
           "scenarioId": "joint-lifecycle",
           "title": "Multiple CHECKs jointly restrict three lifecycle observations"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "supabase/migrations/001_pipeline.sql",
+              "source": "CREATE TABLE media_item (\n  id UUID PRIMARY KEY,\n  status TEXT NOT NULL DEFAULT 'pending' CHECK (\n    status IN (\n      'pending',\n      'preprocessed',\n      'transcribed',\n      'aligned'\n    )\n  )\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_pipeline.sql",
+          "id": "single-pipeline-status",
+          "outcome": "accept",
+          "scenarioId": "unguarded-lifecycle",
+          "title": "A constrained status column replaces multi-boolean pipeline flags"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "supabase/migrations/001_pipeline.sql",
+              "source": "CREATE TABLE media_item (\n  id UUID PRIMARY KEY,\n  is_preprocessed BOOLEAN NOT NULL DEFAULT FALSE,\n  is_transcribed BOOLEAN NOT NULL DEFAULT FALSE,\n  is_aligned BOOLEAN NOT NULL DEFAULT FALSE\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_pipeline.sql",
+          "id": "unguarded-lifecycle-booleans",
+          "outcome": "reject",
+          "scenarioId": "unguarded-lifecycle",
+          "title": "Three unguarded lifecycle-stage booleans allow impossible stage combinations"
         }
       ],
       "optionsSchemaSource": null
@@ -36533,6 +36633,76 @@
       ],
       "optionsSchemaSource": null
     },
+    "sql:require-check-on-defaulted-status-text": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "supabase/migrations/001_job.sql",
+              "source": "CREATE TABLE job (\n  id UUID PRIMARY KEY,\n  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'running', 'completed'))\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_job.sql",
+          "id": "constrained-status-default",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "CHECK constraint enforces the closed set of allowed status values"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "supabase/migrations/001_job.sql",
+              "source": "CREATE TABLE job (\n  id UUID PRIMARY KEY,\n  status TEXT NOT NULL DEFAULT 'pending'\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_job.sql",
+          "id": "unconstrained-status-default",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Status text column with a literal default has no CHECK constraint"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "sql:require-explicit-nulls-in-unique": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "supabase/migrations/001_integration.sql",
+              "source": "CREATE TABLE integration (\n  id UUID PRIMARY KEY,\n  organization_id UUID NOT NULL,\n  channel_id TEXT,\n  UNIQUE (organization_id, channel_id)\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_integration.sql",
+          "id": "ambiguous-nullable-unique",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Multi-column UNIQUE with a nullable column allows duplicate NULL rows"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "supabase/migrations/001_integration.sql",
+              "source": "CREATE TABLE integration (\n  id UUID PRIMARY KEY,\n  organization_id UUID NOT NULL,\n  channel_id TEXT,\n  UNIQUE NULLS NOT DISTINCT (organization_id, channel_id)\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_integration.sql",
+          "id": "explicit-nulls-not-distinct",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "NULLS NOT DISTINCT makes duplicate NULL semantics explicit"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "sql:require-fk-index": {
       "examples": [
         {
@@ -36599,6 +36769,76 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Foreign key without a delete action"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "sql:require-not-null-with-default": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "supabase/migrations/001_account.sql",
+              "source": "CREATE TABLE account (\n  id UUID PRIMARY KEY,\n  is_active BOOLEAN NOT NULL DEFAULT TRUE\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_account.sql",
+          "id": "not-null-boolean-with-default",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "NOT NULL pairs with DEFAULT to guarantee a two-state boolean column"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "supabase/migrations/001_account.sql",
+              "source": "CREATE TABLE account (\n  id UUID PRIMARY KEY,\n  is_active BOOLEAN DEFAULT TRUE\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_account.sql",
+          "id": "nullable-boolean-with-default",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Boolean column with a non-null DEFAULT but no NOT NULL allows accidental tri-state NULL"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "sql:require-ordered-range-check": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "supabase/migrations/001_session.sql",
+              "source": "CREATE TABLE session (\n  id UUID PRIMARY KEY,\n  started_at TIMESTAMPTZ NOT NULL,\n  ended_at TIMESTAMPTZ,\n  CHECK (\n    ended_at IS NULL\n    OR ended_at >= started_at\n  )\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_session.sql",
+          "id": "checked-time-range",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Table-level CHECK prevents ended_at from preceding started_at"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "supabase/migrations/001_session.sql",
+              "source": "CREATE TABLE session (\n  id UUID PRIMARY KEY,\n  started_at TIMESTAMPTZ NOT NULL,\n  ended_at TIMESTAMPTZ\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_session.sql",
+          "id": "unchecked-time-range",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Paired started_at and ended_at columns without an ordering CHECK allow inverted intervals"
         }
       ],
       "optionsSchemaSource": null
