@@ -29,6 +29,7 @@ import noBarrelIconImport from "./rules/no-barrel-icon-import.js";
 import noBespokeApiCaseConversion from "./rules/no-bespoke-api-case-conversion.js";
 import noBlockedInputPaste from "./rules/no-blocked-input-paste.js";
 import noBooleanSelectorParameter from "./rules/no-boolean-selector-parameter.js";
+import noBooleanStateSoup from "./rules/no-boolean-state-soup.js";
 import noBroadReturnType from "./rules/no-broad-return-type.js";
 import noBrowserBlockingDialogs from "./rules/no-browser-blocking-dialogs.js";
 import noClientServerActionErrorInspection from "./rules/no-client-server-action-error-inspection.js";
@@ -37,6 +38,7 @@ import noCommentCruft from "./rules/no-comment-cruft.js";
 import noConditionalEmptyObjectSpread from "./rules/no-conditional-empty-object-spread.js";
 import noContradictoryOverloadReturn from "./rules/no-contradictory-overload-return.js";
 import noContradictoryTypePredicate from "./rules/no-contradictory-type-predicate.js";
+import noCopiedGeneratedEnum from "./rules/no-copied-generated-enum.js";
 import noCorsWildcardWithCredentials from "./rules/no-cors-wildcard-with-credentials.js";
 import noCredentialInBrowserStorage from "./rules/no-credential-in-browser-storage.js";
 import noDangerouslyAllowSvg from "./rules/no-dangerously-allow-svg.js";
@@ -44,6 +46,7 @@ import noDeclarationCommentWall from "./rules/no-declaration-comment-wall.js";
 import noDefaultOnNullableOverride from "./rules/no-default-on-nullable-override.js";
 import noDefaultRetryOnPostClient from "./rules/no-default-retry-on-post-client.js";
 import noDeleteFromObjectCopy from "./rules/no-delete-from-object-copy.js";
+import noDeprecatedZodV3Api from "./rules/no-deprecated-zod-v3-api.js";
 import noDetachedGlobalFetch from "./rules/no-detached-global-fetch.js";
 import noDiscardedTaggedOutcome from "./rules/no-discarded-tagged-outcome.js";
 import noDiscardedValidationResult from "./rules/no-discarded-validation-result.js";
@@ -73,6 +76,7 @@ import noInsecureRandomId from "./rules/no-insecure-random-id.js";
 import noInvalidTypedMutation from "./rules/no-invalid-typed-mutation.js";
 import noInvalidWebResourceHints from "./rules/no-invalid-web-resource-hints.js";
 import noInvalidZodCustomParse from "./rules/no-invalid-zod-custom-parse.js";
+import noInvertedTypePredicate from "./rules/no-inverted-type-predicate.js";
 import noJsonStringifyError from "./rules/no-json-stringify-error.js";
 import noJsonStringifyObjectEquality from "./rules/no-json-stringify-object-equality.js";
 import noKnownValueWidening from "./rules/no-known-value-widening.js";
@@ -81,7 +85,9 @@ import noLogOnlyCatch from "./rules/no-log-only-catch.js";
 import noLogicalOrFallback from "./rules/no-logical-or-fallback.js";
 import noLongComment from "./rules/no-long-comment.js";
 import noMagicArithmetic from "./rules/no-magic-arithmetic.js";
+import noManualAsyncStateTriplet from "./rules/no-manual-async-state-triplet.js";
 import noMessageOriginStringMatching from "./rules/no-message-origin-string-matching.js";
+import noMirroringQueryDataInState from "./rules/no-mirroring-query-data-in-state.js";
 import noMutatingContainerTransform from "./rules/no-mutating-container-transform.js";
 import noMutatingInputWithResult from "./rules/no-mutating-input-with-result.js";
 import noNegativeOnlyHttpStatusAssertion from "./rules/no-negative-only-http-status-assertion.js";
@@ -93,6 +99,8 @@ import noOpenRecordFixedKeyRead from "./rules/no-open-record-fixed-key-read.js";
 import noOpenStatusComparison from "./rules/no-open-status-comparison.js";
 import noOxlintDirective from "./rules/no-oxlint-directive.js";
 import noPartialTypePredicate from "./rules/no-partial-type-predicate.js";
+import noPassThroughWrapperComponent from "./rules/no-pass-through-wrapper-component.js";
+import noPassThroughWrapperFunction from "./rules/no-pass-through-wrapper-function.js";
 import noPasswordGetForm from "./rules/no-password-get-form.js";
 import noPerCallClient from "./rules/no-per-call-client.js";
 import noPlaceholderAnalyticsId from "./rules/no-placeholder-analytics-id.js";
@@ -100,20 +108,24 @@ import noPositionalTupleReturn from "./rules/no-positional-tuple-return.js";
 import noProductionBrowserSourceMaps from "./rules/no-production-browser-source-maps.js";
 import noRawEnv from "./rules/no-raw-env.js";
 import noRawFetchOutsideClients from "./rules/no-raw-fetch-outside-clients.js";
+import noRawHistorySearchManipulation from "./rules/no-raw-history-search-manipulation.js";
 import noRawSqlInTests from "./rules/no-raw-sql-in-tests.js";
 import noReactFc from "./rules/no-react-fc.js";
 import noReadonlyPropState from "./rules/no-readonly-prop-state.js";
 import noRedeclaredZodBrand from "./rules/no-redeclared-zod-brand.js";
 import noReduceAccumulatorCopy from "./rules/no-reduce-accumulator-copy.js";
+import noRedundantCnWrapper from "./rules/no-redundant-cn-wrapper.js";
 import noRedundantConsumerUnion from "./rules/no-redundant-consumer-union.js";
 import noRedundantLocalAlias from "./rules/no-redundant-local-alias.js";
 import noRedundantOptionalArrayDefault from "./rules/no-redundant-optional-array-default.js";
+import noRenamedDefaultImport from "./rules/no-renamed-default-import.js";
 import noRepeatedStringLiteral from "./rules/no-repeated-string-literal.js";
 import noRestatedComment from "./rules/no-restated-comment.js";
 import noRestatedJsdoc from "./rules/no-restated-jsdoc.js";
 import noRestrictedLibraryLoad from "./rules/no-restricted-library-load.js";
 import noReturnDisposedResource from "./rules/no-return-disposed-resource.js";
 import noRouterRefreshPolling from "./rules/no-router-refresh-polling.js";
+import noRscSequentialDataWaterfalls from "./rules/no-rsc-sequential-data-waterfalls.js";
 import noRuntimeTypeof from "./rules/no-runtime-typeof.js";
 import noSearchParamFilterReadOutsideParser from "./rules/no-search-param-filter-read-outside-parser.js";
 import noSecretInLog from "./rules/no-secret-in-log.js";
@@ -128,23 +140,28 @@ import noSleepInTestBody from "./rules/no-sleep-in-test-body.js";
 import noStaleSearchParamsInTimer from "./rules/no-stale-search-params-in-timer.js";
 import noStorageInStatelessModules from "./rules/no-storage-in-stateless-modules.js";
 import noStringConcatInLoop from "./rules/no-string-concat-in-loop.js";
+import noStuckBusyFlag from "./rules/no-stuck-busy-flag.js";
 import noSwapPronePositionalParameters from "./rules/no-swap-prone-positional-parameters.js";
 import noTautologicalExpect from "./rules/no-tautological-expect.js";
 import noTestComments from "./rules/no-test-comments.js";
 import noTestMethodGrafting from "./rules/no-test-method-grafting.js";
 import noTimeDerivedListKey from "./rules/no-time-derived-list-key.js";
 import noTrailingValueNarration from "./rules/no-trailing-value-narration.js";
+import noTrivialReexportModule from "./rules/no-trivial-reexport-module.js";
 import noTypedDocSections from "./rules/no-typed-doc-sections.js";
 import noUnionInComment from "./rules/no-union-in-comment.js";
 import noUnlocalizedJsxAttributes from "./rules/no-unlocalized-jsx-attributes.js";
 import noUnlocalizedJsxText from "./rules/no-unlocalized-jsx-text.js";
 import noUnlocalizedToast from "./rules/no-unlocalized-toast.js";
+import noUnnecessaryDivWrapper from "./rules/no-unnecessary-div-wrapper.js";
 import noUnnecessaryUseClient from "./rules/no-unnecessary-use-client.js";
 import noUnsafeMockCasting from "./rules/no-unsafe-mock-casting.js";
 import noUnsafeTestDoubleCast from "./rules/no-unsafe-test-double-cast.js";
 import noUnsignaledPoll from "./rules/no-unsignaled-poll.js";
+import noUseClientInPageOrLayout from "./rules/no-use-client-in-page-or-layout.js";
 import noVagueSuppressionDescription from "./rules/no-vague-suppression-description.js";
 import noWideInterface from "./rules/no-wide-interface.js";
+import noZodAnyUnknownField from "./rules/no-zod-any-unknown-field.js";
 import noZodNativeEnum from "./rules/no-zod-native-enum.js";
 import noZodParseTypedObject from "./rules/no-zod-parse-typed-object.js";
 import noZustandUnselectedStore from "./rules/no-zustand-unselected-store.js";
@@ -181,6 +198,7 @@ import preferNominalIdMembers from "./rules/prefer-nominal-id-members.js";
 import preferNominalIdTypes from "./rules/prefer-nominal-id-types.js";
 import preferNonNullableCollection from "./rules/prefer-non-nullable-collection.js";
 import preferNullishFilterPredicate from "./rules/prefer-nullish-filter-predicate.js";
+import preferReactStateMachine from "./rules/prefer-react-state-machine.js";
 import preferReadonlyRecordFields from "./rules/prefer-readonly-record-fields.js";
 import preferRequiredConstructorParameters from "./rules/prefer-required-constructor-parameters.js";
 import preferRequiredPrerequisite from "./rules/prefer-required-prerequisite.js";
@@ -193,12 +211,15 @@ import preferShadcnPrimitives from "./rules/prefer-shadcn-primitives.js";
 import preferShadcnSurfaces from "./rules/prefer-shadcn-surfaces.js";
 import preferSharedNonemptyStringSchema from "./rules/prefer-shared-nonempty-string-schema.js";
 import preferSharedZodEnum from "./rules/prefer-shared-zod-enum.js";
+import preferStrictRequestSchema from "./rules/prefer-strict-request-schema.js";
 import preferStubEnvInTests from "./rules/prefer-stub-env-in-tests.js";
 import preferSwitchForRepeatedEquality from "./rules/prefer-switch-for-repeated-equality.js";
 import preferTestFixtureReuse from "./rules/prefer-test-fixture-reuse.js";
 import preferTotalUnionRecord from "./rules/prefer-total-union-record.js";
 import preferTypedCli from "./rules/prefer-typed-cli.js";
 import preferTypedReflection from "./rules/prefer-typed-reflection.js";
+import preferUrlSearchParamsForViewState from "./rules/prefer-url-search-params-for-view-state.js";
+import preferUseOverPromiseEffect from "./rules/prefer-use-over-promise-effect.js";
 import preferWholeObjectAssertion from "./rules/prefer-whole-object-assertion.js";
 import preferZodArrayParse from "./rules/prefer-zod-array-parse.js";
 import preferZodDiscriminatedUnion from "./rules/prefer-zod-discriminated-union.js";
@@ -270,6 +291,7 @@ const RULES = {
   "no-bespoke-api-case-conversion": noBespokeApiCaseConversion,
   "no-blocked-input-paste": noBlockedInputPaste,
   "no-boolean-selector-parameter": noBooleanSelectorParameter,
+  "no-boolean-state-soup": noBooleanStateSoup,
   "no-broad-return-type": noBroadReturnType,
   "no-browser-blocking-dialogs": noBrowserBlockingDialogs,
   "no-client-server-action-error-inspection": noClientServerActionErrorInspection,
@@ -278,6 +300,7 @@ const RULES = {
   "no-conditional-empty-object-spread": noConditionalEmptyObjectSpread,
   "no-contradictory-overload-return": noContradictoryOverloadReturn,
   "no-contradictory-type-predicate": noContradictoryTypePredicate,
+  "no-copied-generated-enum": noCopiedGeneratedEnum,
   "no-cors-wildcard-with-credentials": noCorsWildcardWithCredentials,
   "no-credential-in-browser-storage": noCredentialInBrowserStorage,
   "no-dangerously-allow-svg": noDangerouslyAllowSvg,
@@ -285,6 +308,7 @@ const RULES = {
   "no-default-on-nullable-override": noDefaultOnNullableOverride,
   "no-default-retry-on-post-client": noDefaultRetryOnPostClient,
   "no-delete-from-object-copy": noDeleteFromObjectCopy,
+  "no-deprecated-zod-v3-api": noDeprecatedZodV3Api,
   "no-detached-global-fetch": noDetachedGlobalFetch,
   "no-discarded-tagged-outcome": noDiscardedTaggedOutcome,
   "no-discarded-validation-result": noDiscardedValidationResult,
@@ -314,6 +338,7 @@ const RULES = {
   "no-invalid-typed-mutation": noInvalidTypedMutation,
   "no-invalid-web-resource-hints": noInvalidWebResourceHints,
   "no-invalid-zod-custom-parse": noInvalidZodCustomParse,
+  "no-inverted-type-predicate": noInvertedTypePredicate,
   "no-json-stringify-error": noJsonStringifyError,
   "no-json-stringify-object-equality": noJsonStringifyObjectEquality,
   "no-known-value-widening": noKnownValueWidening,
@@ -322,7 +347,9 @@ const RULES = {
   "no-logical-or-fallback": noLogicalOrFallback,
   "no-long-comment": noLongComment,
   "no-magic-arithmetic": noMagicArithmetic,
+  "no-manual-async-state-triplet": noManualAsyncStateTriplet,
   "no-message-origin-string-matching": noMessageOriginStringMatching,
+  "no-mirroring-query-data-in-state": noMirroringQueryDataInState,
   "no-mutating-container-transform": noMutatingContainerTransform,
   "no-mutating-input-with-result": noMutatingInputWithResult,
   "no-negative-only-http-status-assertion": noNegativeOnlyHttpStatusAssertion,
@@ -334,6 +361,8 @@ const RULES = {
   "no-open-status-comparison": noOpenStatusComparison,
   "no-oxlint-directive": noOxlintDirective,
   "no-partial-type-predicate": noPartialTypePredicate,
+  "no-pass-through-wrapper-component": noPassThroughWrapperComponent,
+  "no-pass-through-wrapper-function": noPassThroughWrapperFunction,
   "no-password-get-form": noPasswordGetForm,
   "no-per-call-client": noPerCallClient,
   "no-placeholder-analytics-id": noPlaceholderAnalyticsId,
@@ -341,20 +370,24 @@ const RULES = {
   "no-production-browser-source-maps": noProductionBrowserSourceMaps,
   "no-raw-env": noRawEnv,
   "no-raw-fetch-outside-clients": noRawFetchOutsideClients,
+  "no-raw-history-search-manipulation": noRawHistorySearchManipulation,
   "no-raw-sql-in-tests": noRawSqlInTests,
   "no-react-fc": noReactFc,
   "no-readonly-prop-state": noReadonlyPropState,
   "no-redeclared-zod-brand": noRedeclaredZodBrand,
   "no-reduce-accumulator-copy": noReduceAccumulatorCopy,
+  "no-redundant-cn-wrapper": noRedundantCnWrapper,
   "no-redundant-consumer-union": noRedundantConsumerUnion,
   "no-redundant-local-alias": noRedundantLocalAlias,
   "no-redundant-optional-array-default": noRedundantOptionalArrayDefault,
+  "no-renamed-default-import": noRenamedDefaultImport,
   "no-repeated-string-literal": noRepeatedStringLiteral,
   "no-restated-comment": noRestatedComment,
   "no-restated-jsdoc": noRestatedJsdoc,
   "no-restricted-library-load": noRestrictedLibraryLoad,
   "no-return-disposed-resource": noReturnDisposedResource,
   "no-router-refresh-polling": noRouterRefreshPolling,
+  "no-rsc-sequential-data-waterfalls": noRscSequentialDataWaterfalls,
   "no-runtime-typeof": noRuntimeTypeof,
   "no-search-param-filter-read-outside-parser": noSearchParamFilterReadOutsideParser,
   "no-secret-in-log": noSecretInLog,
@@ -369,23 +402,28 @@ const RULES = {
   "no-stale-search-params-in-timer": noStaleSearchParamsInTimer,
   "no-storage-in-stateless-modules": noStorageInStatelessModules,
   "no-string-concat-in-loop": noStringConcatInLoop,
+  "no-stuck-busy-flag": noStuckBusyFlag,
   "no-swap-prone-positional-parameters": noSwapPronePositionalParameters,
   "no-tautological-expect": noTautologicalExpect,
   "no-test-comments": noTestComments,
   "no-test-method-grafting": noTestMethodGrafting,
   "no-time-derived-list-key": noTimeDerivedListKey,
   "no-trailing-value-narration": noTrailingValueNarration,
+  "no-trivial-reexport-module": noTrivialReexportModule,
   "no-typed-doc-sections": noTypedDocSections,
   "no-union-in-comment": noUnionInComment,
   "no-unlocalized-jsx-attributes": noUnlocalizedJsxAttributes,
   "no-unlocalized-jsx-text": noUnlocalizedJsxText,
   "no-unlocalized-toast": noUnlocalizedToast,
+  "no-unnecessary-div-wrapper": noUnnecessaryDivWrapper,
   "no-unnecessary-use-client": noUnnecessaryUseClient,
   "no-unsafe-mock-casting": noUnsafeMockCasting,
   "no-unsafe-test-double-cast": noUnsafeTestDoubleCast,
   "no-unsignaled-poll": noUnsignaledPoll,
+  "no-use-client-in-page-or-layout": noUseClientInPageOrLayout,
   "no-vague-suppression-description": noVagueSuppressionDescription,
   "no-wide-interface": noWideInterface,
+  "no-zod-any-unknown-field": noZodAnyUnknownField,
   "no-zod-native-enum": noZodNativeEnum,
   "no-zod-parse-typed-object": noZodParseTypedObject,
   "no-zustand-unselected-store": noZustandUnselectedStore,
@@ -422,6 +460,7 @@ const RULES = {
   "prefer-nominal-id-types": preferNominalIdTypes,
   "prefer-non-nullable-collection": preferNonNullableCollection,
   "prefer-nullish-filter-predicate": preferNullishFilterPredicate,
+  "prefer-react-state-machine": preferReactStateMachine,
   "prefer-readonly-record-fields": preferReadonlyRecordFields,
   "prefer-required-constructor-parameters": preferRequiredConstructorParameters,
   "prefer-required-prerequisite": preferRequiredPrerequisite,
@@ -434,12 +473,15 @@ const RULES = {
   "prefer-shadcn-surfaces": preferShadcnSurfaces,
   "prefer-shared-nonempty-string-schema": preferSharedNonemptyStringSchema,
   "prefer-shared-zod-enum": preferSharedZodEnum,
+  "prefer-strict-request-schema": preferStrictRequestSchema,
   "prefer-stub-env-in-tests": preferStubEnvInTests,
   "prefer-switch-for-repeated-equality": preferSwitchForRepeatedEquality,
   "prefer-test-fixture-reuse": preferTestFixtureReuse,
   "prefer-total-union-record": preferTotalUnionRecord,
   "prefer-typed-cli": preferTypedCli,
   "prefer-typed-reflection": preferTypedReflection,
+  "prefer-url-search-params-for-view-state": preferUrlSearchParamsForViewState,
+  "prefer-use-over-promise-effect": preferUseOverPromiseEffect,
   "prefer-whole-object-assertion": preferWholeObjectAssertion,
   "prefer-zod-array-parse": preferZodArrayParse,
   "prefer-zod-discriminated-union": preferZodDiscriminatedUnion,

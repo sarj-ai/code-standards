@@ -25,7 +25,7 @@ class NoPydanticValidationOptOut(Rule):
     id = "no-pydantic-validation-opt-out"
     code = "SARJ614"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Report Pydantic strict-validation opt-outs.",
         rationale="Lax field, schema, or call settings can coerce a value even when the surrounding Pydantic model uses strict validation.",
         remediation=(

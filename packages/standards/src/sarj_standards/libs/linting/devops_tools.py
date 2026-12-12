@@ -78,7 +78,7 @@ _MANAGED_TOOL_SPECS: Final = (
         mise_ref="github:kucherenko/jscpd",
     ),
     _ManagedToolSpec(
-        tool=NativeTool("knip", "6.48.0", ("--version",), r"^(?P<version>\d+\.\d+\.\d+)$", frozenset()),
+        tool=NativeTool("knip", "6.55.0", ("--version",), r"^(?P<version>\d+\.\d+\.\d+)$", frozenset()),
         mise_ref="npm:knip",
     ),
     _ManagedToolSpec(

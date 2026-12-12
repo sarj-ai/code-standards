@@ -111,6 +111,9 @@ class AnalysisMode(StrEnum):
     RAW = "raw"
 
 
+_POLICY_OR_OBSERVE_MODES = frozenset({AnalysisMode.POLICY, AnalysisMode.OBSERVE})
+
+
 def _native_python_workers(group_jobs: int) -> int:
     if group_jobs == 1:
         return 1
@@ -407,7 +410,7 @@ class Standards:
                 rule_selection=rule_selection,
                 python_jobs=_native_python_workers(jobs),
                 staged=staged,
-                use_guard_contracts=normalized_mode in {AnalysisMode.POLICY, AnalysisMode.OBSERVE},
+                use_guard_contracts=normalized_mode in _POLICY_OR_OBSERVE_MODES,
                 module_summaries=adopted is not None and adopted.terraform_module_summaries,
             )
             if rule_selection is None:
@@ -428,7 +431,7 @@ class Standards:
                 root=self.root,
                 policy=selection_policy,
                 rule_selection=rule_selection,
-                use_guard_contracts=normalized_mode in {AnalysisMode.POLICY, AnalysisMode.OBSERVE},
+                use_guard_contracts=normalized_mode in _POLICY_OR_OBSERVE_MODES,
                 module_summaries=adopted is not None and adopted.terraform_module_summaries,
                 revision={(self.root / path).resolve(): raw for path, raw in blobs.items()},
             )
@@ -443,7 +446,7 @@ class Standards:
                 self.root, combined, baseline_budget, staged=staged, trusted=normalized_trust is TrustMode.TRUSTED
             )
             _native_typescript_coverage(selected_groups, adopted, rule_selection, coverage)
-            if normalized_mode in {AnalysisMode.POLICY, AnalysisMode.OBSERVE}:
+            if normalized_mode in _POLICY_OR_OBSERVE_MODES:
                 combined = _with_warning_severity(combined, _warning_rule_keys(normalized_mode, rule_selection))
             return _validated_initial_import(
                 _with_coverage(
@@ -514,7 +517,7 @@ class Standards:
         combined = _with_warning_severity(
             combined,
             _warning_rule_keys(normalized_mode, rule_selection)
-            if normalized_mode in {AnalysisMode.POLICY, AnalysisMode.OBSERVE}
+            if normalized_mode in _POLICY_OR_OBSERVE_MODES
             else frozenset(),
             upstream_rules=upstream_rules,
         )

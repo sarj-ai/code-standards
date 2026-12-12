@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_TOTAL_UNION_RECORD_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Declare a total record for closed registries indexed by a finite string union.",
   rationale: "A string index permits a table to omit a union member, so adding a state can silently reach a fallback.",
   remediation: "Use satisfies Record<Key, Value> with the domain union, and supply an entry for each member. Review any fallback separately.",

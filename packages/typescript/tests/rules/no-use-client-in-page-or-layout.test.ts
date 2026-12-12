@@ -1,0 +1,65 @@
+import { expect, it } from "vitest";
+
+import { RULES } from "../../src/catalog.js";
+import rule from "../../src/rules/no-use-client-in-page-or-layout.js";
+import { verifyRuleExamples } from "../../src/verify-rule-examples.js";
+import { ruleTester } from "./_tester.js";
+
+ruleTester().run("no-use-client-in-page-or-layout", rule, {
+  valid: [
+    {
+      name: "Server Component page.tsx",
+      filename: "src/app/calls/page.tsx",
+      code: "export default async function Page() { return <main />; }",
+    },
+    {
+      name: "Server Component layout.tsx",
+      filename: "src/app/layout.tsx",
+      code: "export default function Layout({ children }: { children: React.ReactNode }) { return <div>{children}</div>; }",
+    },
+    {
+      name: "Client Component leaf in app directory",
+      filename: "src/app/calls/calls-table.tsx",
+      code: "'use client';\nexport function CallsTable() { return <div />; }",
+    },
+    {
+      name: "error.tsx requires use client",
+      filename: "src/app/calls/error.tsx",
+      code: "'use client';\nexport default function ErrorView() { return <div />; }",
+    },
+    {
+      name: "non-app page.tsx file",
+      filename: "src/components/page.tsx",
+      code: "'use client';\nexport function Page() { return <div />; }",
+    },
+    {
+      name: "test file matching app/page.tsx",
+      filename: "tests/app/page.tsx",
+      code: "'use client';\nexport default function Page() { return <div />; }",
+    },
+  ],
+  invalid: [
+    {
+      name: "use client in nested app page.tsx",
+      filename: "src/app/calls/page.tsx",
+      code: "'use client';\nexport default function CallsPage() { return <div />; }",
+      errors: [{ messageId: "noUseClientInPageOrLayout" }],
+    },
+    {
+      name: "use client in root app layout.tsx",
+      filename: "src/app/layout.tsx",
+      code: '"use client";\nexport default function RootLayout({ children }: { children: React.ReactNode }) { return <html><body>{children}</body></html>; }',
+      errors: [{ messageId: "noUseClientInPageOrLayout" }],
+    },
+    {
+      name: "use client in route group page.tsx",
+      filename: "app/(dashboard)/scenarios/page.tsx",
+      code: "'use client';\nexport default function ScenariosPage() { return <section />; }",
+      errors: [{ messageId: "noUseClientInPageOrLayout" }],
+    },
+  ],
+});
+
+it("executes the documented examples", async () => {
+  await expect(verifyRuleExamples(RULES["no-use-client-in-page-or-layout"])).resolves.toBeGreaterThan(0);
+});

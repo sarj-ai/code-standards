@@ -155,7 +155,7 @@ def _model_config_opt_outs(context: PythonFileContext, code: str) -> Iterator[Di
 
 
 def _diagnostic(context: PythonFileContext, node: ast.expr, code: str, message: str) -> Diagnostic:
-    return Diagnostic(context.path, node.lineno, node.col_offset + 1, code, message, severity=Severity.WARNING)
+    return Diagnostic(context.path, node.lineno, node.col_offset + 1, code, message, severity=Severity.ERROR)
 
 
 def _factory_opt_out(call: ast.Call, context: PythonFileContext) -> str | None:

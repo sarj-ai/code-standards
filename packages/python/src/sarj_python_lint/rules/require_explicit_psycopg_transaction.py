@@ -43,7 +43,7 @@ class RequireExplicitPsycopgTransaction(Rule):
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
         default_level=Severity.WARNING,
         summary="Make Psycopg locking reads and related writes explicitly transactional.",
-        rationale="Pool checkout does not start a transaction in autocommit mode. Locks can expire before use and earlier writes can survive a later failure.",
+        rationale="Pool checkout does not start a transaction in autocommit mode, and a commit between statements ends the transaction. Locks can then expire before use and earlier writes can survive a later failure.",
         remediation="Enclose the complete atomic operation in the same connection's transaction() context, or use one atomic SQL statement. Document intentionally independent writes with an exact suppression.",
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
@@ -51,8 +51,9 @@ class RequireExplicitPsycopgTransaction(Rule):
             "Reports import-proven Psycopg connections and cursors from typed parameters or constructor-injected pools. Dynamic factories, interprocedural SQL, and untyped ownership are not inferred.",
             "Inspects literal SQL, simple local/module constants, and psycopg.sql.SQL wrappers. Dynamic SQL and unsupported SQL syntax are excluded.",
             "A locking SELECT followed by a write on the same connection outside transaction() is reported; a single statement containing a mutation is treated as atomic. Multiple writes on a reachable local path are a warning because independent writes can be intentional.",
-            "Loops, exception handlers, match statements, comprehensions, and nested closures are not analyzed as execution paths. Manual BEGIN/commit protocols are not inferred. Tests, support fixtures, and generated files are excluded.",
-            "Non-autocommit connections can already provide implicit transaction protection. A manual commit is not itself evidence of a defect or of safety in autocommit mode; document the proven connection configuration when retaining that protocol. The rule cannot prove isolation level, database constraints, or application-level atomicity; fault-injection integration tests remain necessary.",
+            "A later commit() on the same connection is taken as proof of an implicit non-autocommit transaction and exempts the preceding statements; a write after a commit that followed an earlier write or lock is reported. Autocommit configured elsewhere cannot be seen, so a needless commit() on an autocommit connection is missed.",
+            "Loops, exception handlers, match statements, comprehensions, and nested closures are not analyzed as execution paths. Manual BEGIN statements are not inferred. Tests, support fixtures, and generated files are excluded.",
+            "The rule cannot prove isolation level, database constraints, or application-level atomicity; fault-injection integration tests remain necessary.",
         ),
         examples={
             "unprotected-lock": RuleExample(
@@ -100,7 +101,9 @@ class RequireExplicitPsycopgTransaction(Rule):
             analysis = _Analysis(
                 imports, {name: value for name, value in constants.items() if name not in parameter_names}, findings
             )
-            analysis.block(function.body, _State(bindings=bindings))
+            final = analysis.block(function.body, _State(bindings=bindings))
+            if final is not None:
+                analysis.flush(final)
         return [
             Diagnostic(
                 path=context.path,
@@ -128,6 +131,8 @@ class _State:
     locks: dict[int, ast.Call] = field(default_factory=dict)
     transactions: set[int] = field(default_factory=set)
     constants: dict[str, ast.expr] = field(default_factory=dict)
+    pending: dict[int, ast.Call] = field(default_factory=dict)
+    committed: set[int] = field(default_factory=set)
 
     def copy(self) -> _State:
         return _State(
@@ -136,6 +141,8 @@ class _State:
             locks=self.locks.copy(),
             transactions=self.transactions.copy(),
             constants=self.constants.copy(),
+            pending=self.pending.copy(),
+            committed=self.committed.copy(),
         )
 
 
@@ -242,6 +249,7 @@ class _Analysis:
                     result = self.branches(statement, state)
                 case ast.Return() | ast.Raise():
                     self.executions(statement, state)
+                    self.flush(state)
                     return None
                 case ast.Expr() | ast.Assign() | ast.AnnAssign():
                     self.simple(statement, state)
@@ -249,6 +257,7 @@ class _Analysis:
                 case ast.Pass():
                     result = state
                 case _:
+                    self.flush(state)
                     result = _State(transactions=state.transactions.copy())
             if result is None:
                 return None
@@ -285,6 +294,8 @@ class _Analysis:
             locks=left.locks | right.locks,
             transactions=left.transactions & right.transactions,
             constants={key: value for key, value in left.constants.items() if right.constants.get(key) is value},
+            pending=left.pending | right.pending,
+            committed=left.committed | right.committed,
         )
 
     def simple(self, statement: ast.stmt, state: _State) -> None:
@@ -317,25 +328,47 @@ class _Analysis:
         if not state.bindings:
             return
         for node in _eager_nodes(statement):
-            if (
-                not isinstance(node, ast.Call)
-                or not isinstance(node.func, ast.Attribute)
-                or node.func.attr not in {"execute", "executemany"}
-            ):
+            match node:
+                case ast.Call(func=ast.Attribute(value=receiver, attr=method)) as call:
+                    binding = state.bindings.get(_key(receiver))
+                case _:
+                    continue
+            if not binding or binding.kind == "pool" or binding.connection in state.transactions:
                 continue
-            binding = state.bindings.get(_key(node.func.value))
-            if not binding or binding.kind == "pool" or binding.connection in state.transactions or not node.args:
-                continue
-            sql = self.sql(node.args[0], state, frozenset())
-            if sql is None:
-                continue
-            effects = _sql_effects(sql)
-            if effects.mutation and (binding.connection in state.writes or binding.connection in state.locks):
-                self.findings.setdefault(binding.connection, state.locks.get(binding.connection, node))
-            if effects.locking and not effects.mutation:
-                state.locks.setdefault(binding.connection, node)
-            if effects.mutation:
-                state.writes.add(binding.connection)
+            match method:
+                case "commit" if binding.kind == "connection":
+                    self.commit(binding.connection, state)
+                case "execute" | "executemany" if call.args:
+                    self.execute(call, binding.connection, state)
+                case _:
+                    pass
+
+    def execute(self, node: ast.Call, connection: int, state: _State) -> None:
+        sql = self.sql(node.args[0], state, frozenset())
+        if sql is None:
+            return
+        effects = _sql_effects(sql)
+        if effects.mutation and (connection in state.writes or connection in state.locks):
+            first = state.locks.get(connection, node)
+            if connection in state.committed:
+                self.findings.setdefault(connection, first)
+            else:
+                state.pending.setdefault(connection, first)
+        if effects.locking and not effects.mutation:
+            state.locks.setdefault(connection, node)
+        if effects.mutation:
+            state.writes.add(connection)
+
+    @staticmethod
+    def commit(connection: int, state: _State) -> None:
+        state.pending.pop(connection, None)
+        if connection in state.writes or connection in state.locks:
+            state.committed.add(connection)
+
+    def flush(self, state: _State) -> None:
+        for connection, node in state.pending.items():
+            self.findings.setdefault(connection, node)
+        state.pending.clear()
 
     def sql(self, node: ast.expr, state: _State, seen: frozenset[str]) -> str | None:
         match node:

@@ -4,7 +4,7 @@ import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_DISCRIMINATED_UNION_DOCUMENTATION = {
   summary: "Preserve produced state relationships and give declared record variants a literal tag.",
-  defaultLevel: "warning",
+  defaultLevel: "error",
   rationale: "A flat object with optional branch data loses the relationship between a tag and its payload. Callers cannot narrow to the required fields, and the type permits incomplete or contradictory combinations.",
   remediation: "If the variants are mutually exclusive, represent each with a literal tag and its required payload. For predicates over one current state, consider returning that authoritative state instead of storing multiple derived flags. Preserve every valid state, independent dimension, shared field, payload value type and nullability. For a producer returning a subset of a broader wire contract, give the producer a precise domain return type after validation.",
   category: "correctness",
