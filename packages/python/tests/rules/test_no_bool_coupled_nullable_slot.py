@@ -143,6 +143,51 @@ def _lines(root: Path, body: str, *, name: str = "app/state.py") -> list[int]:
             "        assert self._conn is not None\n"
             "        return self._conn\n"
         ),
+        (
+            "class Closer:\n"
+            "    def __init__(self) -> None:\n"
+            "        self._closed = False\n"
+            "        self._closing_task: object | None = None\n"
+            "    def close(self, task: object) -> object:\n"
+            "        if self._closing_task is None:\n"
+            "            self._closed = True\n"
+            "            self._closing_task = task\n"
+            "        return self._closing_task\n"
+        ),
+        (
+            "class Starter:\n"
+            "    def __init__(self) -> None:\n"
+            "        self._started = False\n"
+            "        self._worker: object | None = None\n"
+            "    def start(self, worker: object) -> None:\n"
+            "        if not self._started:\n"
+            "            self._started = True\n"
+            "            self._worker = worker\n"
+        ),
+        (
+            "class Finalizer:\n"
+            "    def __init__(self) -> None:\n"
+            "        self._finalized = False\n"
+            "        self._result: object | None = None\n"
+            "    def finalize(self, summary: object) -> object | None:\n"
+            "        if self._finalized:\n"
+            "            return self._result\n"
+            "        self._finalized = True\n"
+            "        self._result = summary\n"
+            "        return summary\n"
+        ),
+        (
+            "class Cache:\n"
+            "    def __init__(self) -> None:\n"
+            "        self._loaded = False\n"
+            "        self._value: object | None = None\n"
+            "    def load(self, value: object) -> object:\n"
+            "        if self._value is not None:\n"
+            "            return self._value\n"
+            "        self._loaded = True\n"
+            "        self._value = value\n"
+            "        return value\n"
+        ),
     ],
     ids=[
         "true-clears-nullable",
@@ -155,6 +200,10 @@ def _lines(root: Path, body: str, *, name: str = "app/state.py") -> list[int]:
         "true-initialized-flag-paired-toggle",
         "mutable-dataclass-with-mutating-methods",
         "sequential-early-return-guard-assert",
+        "nested-payload-none-latch",
+        "nested-flag-latch",
+        "early-exit-flag-latch",
+        "early-exit-payload-latch",
     ],
 )
 def test_reports_bool_coupled_nullable_slot(tmp_path: Path, body: str) -> None:
