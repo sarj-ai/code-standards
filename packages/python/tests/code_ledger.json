@@ -508,5 +508,6 @@
   "SARJ728": "no-mutable-field-on-frozen-model",
   "SARJ729": "no-logical-or-fallback",
   "SARJ732": "no-impure-value-model-or-property",
-  "SARJ733": "no-mutable-module-state"
+  "SARJ733": "no-mutable-module-state",
+  "SARJ602": "prefer-named-state-transition"
 }

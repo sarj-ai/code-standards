@@ -5897,6 +5897,12 @@
       "family": "python",
       "ruleId": "prefer-literal-over-choice-pattern",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/prefer-named-state-transition",
+      "family": "python",
+      "ruleId": "prefer-named-state-transition",
+      "state": "pending"
     }
   ]
 }
