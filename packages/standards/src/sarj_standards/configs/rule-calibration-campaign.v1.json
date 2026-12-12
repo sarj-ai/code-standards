@@ -5891,6 +5891,12 @@
       "family": "text",
       "ruleId": "no-tsconfig-strictness-relaxation",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/prefer-literal-over-choice-pattern",
+      "family": "python",
+      "ruleId": "prefer-literal-over-choice-pattern",
+      "state": "pending"
     }
   ]
 }

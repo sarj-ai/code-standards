@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "f2fef89ebf6f245652bf6768e407a236ee8898304a7ac584e6ed1c85642afba0",
-  "cliSha256": "61b33fe0337dd99bce0342cc04f6cd1b6fce903afea8ef1d4e1be3001d566fa0",
+  "catalogSha256": "3c10fa5f17e2d0a5cb2ddb8f8fd75f3580cafbcb94cdbb10597ca1adb542c4ae",
+  "cliSha256": "e94cc323f9e9535470e8d8b678248119d7d64a6df2d4c4eaae782b2cc8a60fdf",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -29792,6 +29792,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Test uses the maintained AWS fake"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-literal-over-choice-pattern": {
+      "examples": [
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from typing import Annotated\n\nfrom pydantic import BaseModel, Field, StringConstraints\n\n\ndef _one_of(*codes: str) -> StringConstraints:\n    return StringConstraints(pattern=f\"^({'|'.join(codes)})$\")\n\n\ntype HoldOutcome = Annotated[str, _one_of(\"released\", \"dropped\", \"kept\")]\n\n\nclass TrunkSettings(BaseModel):\n    transport: str = Field(default=\"udp\", pattern=r\"^(udp|tcp|tls)$\")\n    outcome: HoldOutcome\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "choice-patterns",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A field and a helper-built alias spell closed sets as regex alternations"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from typing import Annotated, Literal\n\nfrom pydantic import BaseModel, StringConstraints\n\ntype HoldOutcome = Literal[\"released\", \"dropped\", \"kept\"]\ntype Clock = Annotated[str, StringConstraints(pattern=r\"^([01]\\d|2[0-3]):([0-5]\\d)$\")]\n\n\nclass TrunkSettings(BaseModel):\n    transport: Literal[\"udp\", \"tcp\", \"tls\"] = \"udp\"\n    outcome: HoldOutcome\n    opens_at: Clock\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "literal-choices",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The closed sets are Literal types; a structured clock pattern stays a pattern"
         }
       ],
       "optionsSchemaSource": null

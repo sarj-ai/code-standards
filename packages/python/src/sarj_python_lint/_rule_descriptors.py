@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("prefer-literal-over-choice-pattern"),
+        module="sarj_python_lint.rules.prefer_literal_over_choice_pattern",
+        class_name="PreferLiteralOverChoicePattern",
+        code="SARJ791",
+        description="Declare a `Literal` or `StrEnum` instead of a regex pattern that only admits a fixed list of words.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-unguarded-min-max"),
         module="sarj_python_lint.rules.no_unguarded_min_max",
         class_name="NoUnguardedMinMax",
