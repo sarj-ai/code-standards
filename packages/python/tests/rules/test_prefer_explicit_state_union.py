@@ -157,3 +157,45 @@ def test_skips_tests(tmp_path: Path) -> None:
         "        self._b = val\n"
     )
     assert _lines(tmp_path, body, name="tests/test_lifecycle.py") == []
+
+
+def test_flags_tuple_unpacking_slot_transition(tmp_path: Path) -> None:
+    body = (
+        "class Handoff:\n"
+        "    def __init__(self) -> None:\n"
+        "        self._mode: str | None = None\n"
+        "        self._route: str | None = None\n"
+        "        self._source: str | None = None\n"
+        "    def start(self, route: str, source: str) -> None:\n"
+        "        self._mode = None\n"
+        "        self._route, self._source = route, source\n"
+        "    def set_mode(self, mode: str) -> None:\n"
+        "        self._mode = mode\n"
+    )
+    assert _lines(tmp_path, body) == [7]
+
+
+def test_flags_single_statement_tuple_swap_transition(tmp_path: Path) -> None:
+    body = (
+        "class Runner:\n"
+        "    def __init__(self) -> None:\n"
+        "        self._queued: object | None = None\n"
+        "        self._running: object | None = None\n"
+        "    def queue(self, handle: object) -> None:\n"
+        "        self._queued = handle\n"
+        "    def start(self, task: object) -> None:\n"
+        "        self._queued, self._running = None, task\n"
+    )
+    assert _lines(tmp_path, body) == [8]
+
+
+def test_ignores_starred_tuple_unpacking_without_raising(tmp_path: Path) -> None:
+    body = (
+        "class Runner:\n"
+        "    def __init__(self) -> None:\n"
+        "        self._a: object | None = None\n"
+        "        self._b: object | None = None\n"
+        "    def load(self, items: list[object]) -> None:\n"
+        "        self._a, *rest = items\n"
+    )
+    assert _lines(tmp_path, body) == []

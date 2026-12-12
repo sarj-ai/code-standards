@@ -72,15 +72,28 @@ def self_writes(statement: ast.stmt) -> Iterator[SelfWrite]:
     match statement:
         case ast.Assign(targets=targets, value=value):
             for target in targets:
-                match target:
-                    case ast.Attribute(value=ast.Name(id="self"), attr=attr):
-                        yield SelfWrite(attr, value)
-                    case _:
-                        pass
+                yield from _target_self_writes(target, value)
         case ast.AnnAssign(target=ast.Attribute(value=ast.Name(id="self"), attr=attr), value=value) if (
             value is not None
         ):
             yield SelfWrite(attr, value)
+        case _:
+            pass
+
+
+def _target_self_writes(target: ast.expr, value: ast.expr) -> Iterator[SelfWrite]:
+    match target:
+        case ast.Attribute(value=ast.Name(id="self"), attr=attr):
+            yield SelfWrite(attr, value)
+        case ast.Tuple(elts=target_elts) | ast.List(elts=target_elts):
+            match value:
+                case ast.Tuple(elts=value_elts) | ast.List(elts=value_elts) if len(target_elts) == len(
+                    value_elts
+                ) and not any(isinstance(elt, ast.Starred) for elt in (*target_elts, *value_elts)):
+                    for inner_target, inner_value in zip(target_elts, value_elts, strict=True):
+                        yield from _target_self_writes(inner_target, inner_value)
+                case _:
+                    pass
         case _:
             pass
 
