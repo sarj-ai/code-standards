@@ -39,7 +39,7 @@ class NoEmptyNominalId(Rule):
     id = "no-empty-nominal-id"
     code = "SARJ706"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="A nominal id must not be built from an empty string or display text.",
         rationale=(
             "An empty string or a label with spaces is never a valid id, but wrapping it in a NewType makes it "
@@ -126,7 +126,7 @@ class NoEmptyNominalId(Rule):
                     call.col_offset + 1,
                     self.code,
                     message,
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return findings

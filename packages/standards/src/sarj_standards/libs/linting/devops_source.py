@@ -59,7 +59,6 @@ SUPPORTED: Final = frozenset({"actionlint", "hadolint", "terraform", "tflint", "
 _ACTION_FORMAT: Final = "{{json .}}"
 _CONFIGS: Final = Path(__file__).resolve().parents[2] / "configs"
 _GOOGLE_PLUGIN: Final = re.compile(r"ruleset.google \(0\.41\.0\)")
-_TFLINT_WARNING_RULES: Final = frozenset({"terraform_documented_outputs", "terraform_documented_variables"})
 _MISSING_TERRAFORM_INPUTS: Final = frozenset(
     {"Missing required provider", "Module not installed", "Required plugins are not installed"}
 )
@@ -360,7 +359,6 @@ def parse_tflint(payload: str, root: Path, *, cwd: Path | None = None) -> tuple[
                 line=_integer(point, "line"),
                 column=_integer(point, "column"),
                 byte_column=True,
-                severity=Severity.WARNING if rule.get("name") in _TFLINT_WARNING_RULES else Severity.ERROR,
             )
         )
     return tuple(diagnostics)

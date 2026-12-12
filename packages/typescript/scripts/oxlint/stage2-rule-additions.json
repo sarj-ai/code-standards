@@ -582,7 +582,7 @@
       "level": "warn"
     },
     "@sarj/no-redeclared-zod-brand": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-silent-zod-recovery": {
       "level": "warn"

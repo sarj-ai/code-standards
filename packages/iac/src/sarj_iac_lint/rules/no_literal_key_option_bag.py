@@ -41,7 +41,7 @@ class NoLiteralKeyOptionBag(Rule):
     id = "no-literal-key-option-bag"
     code = "SARJ250"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Declare the keys of a map read by hand-typed keys as object attributes.",
         rationale=(
             'lookup(var.bag, "key", default), contains(keys(var.bag), "key") and try(var.bag["key"], default) '
@@ -110,7 +110,7 @@ class NoLiteralKeyOptionBag(Rule):
                         f'{subject} is read by the hand-typed key "{key}" with a fallback, so a misspelt key '
                         f"silently takes the default; declare the keys as object({{ {key} = optional(...) }}) "
                         "attributes or index without a fallback",
-                        severity=DefaultLevel.WARNING,
+                        severity=DefaultLevel.ERROR,
                     )
         return list(findings.values())
 
