@@ -1,16 +1,16 @@
-/** @fileoverview prefer-collection-projection — Build a returned array with a direct collection projection. */
+/** @fileoverview prefer-collection-projection — Build returned collections and simple searches with direct functional operations. */
 
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_COLLECTION_PROJECTION_DOCUMENTATION = {
   defaultLevel: "error",
-  summary: "Build a returned array with a direct collection projection.",
-  rationale: "An empty array and an adjacent push loop spread a single projection across several statements.",
-  remediation: "Use Array.from(iterable, project) for a direct projection. Use a single-pass filter and projection when items can be skipped.",
+  summary: "Build returned collections and simple searches with direct functional operations.",
+  rationale: "An empty container and an adjacent loop, or a boilerplate search loop returning the first match or toggling a boolean flag, spread a single declarative operation across several statements.",
+  remediation: "Use Array.from(iterable, project), Object.fromEntries(...), new Map(...), .find(...), or .some(...) to express the transformation or search directly.",
   category: "maintainability",
   limitations: [
-    "Checks a fresh const array built by one synchronous for-of with one push and optionally an initial continue guard, then immediately returned.",
-    "Awaited operations, spreads into the accumulator, aliases, extra writes, tests, and generated sources are excluded.",
+    "Checks single-purpose synchronous for-of loops that build and immediately return a fresh const array, an Object.entries object, or a fresh Map, as well as first-match return loops and boolean-flag break loops.",
+    "Awaited operations, iterator-method calls (.values(), .keys(), .entries(), .matchAll()) for search loops, spreads into the accumulator, aliases, extra writes, tests, and generated sources are excluded.",
   ],
   examples: [
     { id: "push-projection", title: "The loop only projects headings", outcome: "match", files: [{ path: "headings.ts", source: "function headings(text: string) { const names: string[] = []; for (const match of text.matchAll(HEADING)) { names.push(match[0]); } return names; }" }], focusPath: "headings.ts", expectedCount: 1, public: true },

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "dd8f0f98c86fdf2e84bf39a6952816bfb28eaebd1dabc439df979e808e8a3226",
-  "cliSha256": "85fc475396f6dc7b6325db287f2b6b57518729d2d0d62b8b92557edae0f5ed28",
+  "catalogSha256": "85bb48687df1debc08ee3ab24dbf52d1e508a836b85926baeca0a529227e3c00",
+  "cliSha256": "bbc531982fc93283b72dd3585fca64af95705494ade5aa6a1d48e4d3d55f770b",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -3661,6 +3661,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-arbitrary-tailwind-values": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/card-header.tsx",
+              "source": "<div className=\"w-30 text-xs data-[state=open]:bg-accent h-[var(--header-height)]\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/card-header.tsx",
+          "id": "theme-scale-utilities",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use theme scale utilities and CSS custom properties"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/card-header.tsx",
+              "source": "<div className=\"w-[120px] p-4\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/card-header.tsx",
+          "id": "unscaled-pixel-width",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not use unscaled arbitrary bracket dimensions"
+        }
+      ],
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allow\": {\n      \"description\": \"Exact utility tokens or trailing-wildcard prefixes exempt from the arbitrary value check.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    },\n    \"allowedPrefixes\": {\n      \"description\": \"Utility prefixes permitted to use arbitrary bracket values (for example structural grid tracks).\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
     "oxlint:no-bare-return-from-test-catch": {
       "examples": [
         {
@@ -3825,6 +3860,41 @@
         }
       ],
       "optionsSchemaSource": null
+    },
+    "oxlint:no-bloated-classname": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/save-bar.tsx",
+              "source": "<div className=\"fixed inset-x-0 bottom-0 z-40 flex items-center justify-between gap-4 border-t bg-card px-6 py-4 text-sm font-medium text-foreground shadow-lg backdrop-blur-sm transition-opacity\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/save-bar.tsx",
+          "id": "bloated-utility-soup",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not inline sprawling utility soups"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/save-bar.tsx",
+              "source": "<div className=\"flex items-center justify-between gap-4 rounded-lg border bg-card px-4 py-3\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/save-bar.tsx",
+          "id": "concise-classname",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Keep inline className lists concise"
+        }
+      ],
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"maxClasses\": {\n      \"description\": \"Maximum number of utility tokens permitted in a single inline JSX className string.\",\n      \"minimum\": 1,\n      \"type\": \"integer\"\n    },\n    \"maxLength\": {\n      \"description\": \"Maximum normalized character length permitted in a single inline JSX className string.\",\n      \"minimum\": 1,\n      \"type\": \"integer\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-blocked-input-paste": {
       "examples": [
@@ -7206,6 +7276,71 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-magic-z-index": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/sticky-header.tsx",
+              "source": "<header className=\"sticky top-0 z-[9999] bg-background\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/sticky-header.tsx",
+          "id": "arbitrary-z-index",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not use arbitrary magic z-index utilities"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/floating-bar.tsx",
+              "source": "<div className=\"z-30\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/floating-bar.tsx",
+          "id": "bounded-inline-z-index",
+          "outcome": "accept",
+          "scenarioId": "inline-z-index",
+          "title": "Keep stacking layers within the design system scale"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/floating-bar.tsx",
+              "source": "<div style={{ zIndex: 999 }} />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/floating-bar.tsx",
+          "id": "high-inline-z-index",
+          "outcome": "reject",
+          "scenarioId": "inline-z-index",
+          "title": "Do not set high numeric inline zIndex"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/sticky-header.tsx",
+              "source": "<header className=\"sticky top-0 z-20 bg-background\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/sticky-header.tsx",
+          "id": "scale-z-index",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use standard Tailwind z-index scale or CSS token"
+        }
+      ],
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"maxZIndex\": {\n      \"description\": \"Highest inline numeric `zIndex` permitted outside design-system primitives.\",\n      \"minimum\": 0,\n      \"type\": \"integer\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
     "oxlint:no-manual-async-state-triplet": {
       "examples": [
         {
@@ -8113,6 +8248,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-quadratic-lookup-in-loop": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/filter.ts",
+              "source": "export function filterAllowed(\n  items: readonly string[],\n  allowed: readonly string[],\n): string[] {\n  const allowedSet = new Set(allowed);\n  return items.filter((item) => allowedSet.has(item));\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/filter.ts",
+          "id": "quadratic-lookup-after",
+          "outcome": "accept",
+          "scenarioId": "quadratic-lookup",
+          "title": "Hoisted Set membership lookup"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/filter.ts",
+              "source": "export function filterAllowed(\n  items: readonly string[],\n  allowed: readonly string[],\n): string[] {\n  return items.filter((item) => allowed.includes(item));\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/filter.ts",
+          "id": "quadratic-lookup-before",
+          "outcome": "reject",
+          "scenarioId": "quadratic-lookup",
+          "title": "Linear array lookup inside a loop"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-raw-env": {
       "examples": [
         {
@@ -8974,6 +9144,76 @@
           "outcome": "accept",
           "scenarioId": "module-identity",
           "title": "Preserve an unrelated builder in a directory named zod"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-redundant-or-conflicting-tailwind": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/panel.tsx",
+              "source": "<div className=\"flex items-center p-2 px-4 sm:p-6 text-sm text-muted-foreground\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/panel.tsx",
+          "id": "clean-distinct-utilities",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Allow distinct utilities and different variants"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/panel.tsx",
+              "source": "<div className=\"p-2 p-4\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/panel.tsx",
+          "id": "conflicting-padding",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not declare conflicting utilities on the same variant"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/row.tsx",
+              "source": "<div className=\"flex items-center\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/row.tsx",
+          "id": "deduplicated-row",
+          "outcome": "accept",
+          "scenarioId": "duplicate-class",
+          "title": "Keep each utility once"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/row.tsx",
+              "source": "<div className=\"flex items-center flex\" />;\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "src/row.tsx",
+              "source": "<div className=\"flex items-center\" />;\n"
+            }
+          ],
+          "focusPath": "src/row.tsx",
+          "id": "duplicate-class-autofix",
+          "outcome": "reject",
+          "scenarioId": "duplicate-class",
+          "title": "Remove exact duplicate Tailwind classes"
         }
       ],
       "optionsSchemaSource": null
@@ -10044,6 +10284,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-space-between-utilities": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/form-section.tsx",
+              "source": "<div className=\"flex flex-col gap-4\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/form-section.tsx",
+          "id": "flex-gap-stack",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use flex column gap instead of space-y"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/form-section.tsx",
+              "source": "<div className=\"space-y-4\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/form-section.tsx",
+          "id": "legacy-space-y",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not use space-y margin utilities"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-stale-search-params-in-timer": {
       "examples": [
         {
@@ -10078,6 +10353,41 @@
         }
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"debounceFunctions\": {\n      \"description\": \"Names of debounce or throttle helpers whose first argument runs later.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
+    "oxlint:no-static-inline-style": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/progress-bar.tsx",
+              "source": "export const Bar = ({ pct }: { pct: number }) => (\n  <div style={{ \"--progress\": `${pct}%`, width: `${pct}%` }} />\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/progress-bar.tsx",
+          "id": "dynamic-and-custom-props",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Allow CSS custom properties and dynamic geometry"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/progress-bar.tsx",
+              "source": "export const Box = () => <div style={{ width: 200, marginTop: \"12px\" }} />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/progress-bar.tsx",
+          "id": "static-inline-style",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not use fully static inline styles"
+        }
+      ],
+      "optionsSchemaSource": null
     },
     "oxlint:no-storage-in-stateless-modules": {
       "examples": [
@@ -10229,6 +10539,71 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Two positional cutoff strings can be swapped"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-tailwind-important": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/detail-sheet.tsx",
+              "source": "<SheetContent size=\"xl\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/detail-sheet.tsx",
+          "id": "clean-sheet-width",
+          "outcome": "accept",
+          "scenarioId": "v3-prefix",
+          "title": "Configure width with a sheet variant"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/settings-form.tsx",
+              "source": "<Button size=\"auto\" className=\"w-full\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/settings-form.tsx",
+          "id": "typed-variant",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use a typed variant instead of ! overrides"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/detail-sheet.tsx",
+              "source": "<SheetContent className=\"sm:!max-w-3xl\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/detail-sheet.tsx",
+          "id": "v3-prefix-important",
+          "outcome": "reject",
+          "scenarioId": "v3-prefix",
+          "title": "Do not use Tailwind v3 prefix important overrides"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/settings-form.tsx",
+              "source": "<Button className=\"h-auto! w-full\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/settings-form.tsx",
+          "id": "v4-trailing-important",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not use Tailwind v4 trailing important overrides"
         }
       ],
       "optionsSchemaSource": null
@@ -10654,6 +11029,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not expand a typed parameter's name"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-unbounded-promise-all-fanout": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/users.ts",
+              "source": "export async function loadUsers(\n  userIds: readonly string[],\n  fetchUser: (id: string) => Promise<string>,\n  limit: <T>(fn: () => Promise<T>) => Promise<T>,\n): Promise<string[]> {\n  return Promise.all(userIds.map((id) => limit(() => fetchUser(id))));\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/users.ts",
+          "id": "unbounded-promise-all-after",
+          "outcome": "accept",
+          "scenarioId": "unbounded-promise-all",
+          "title": "Concurrency-limited Promise.all fanout"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/users.ts",
+              "source": "export async function loadUsers(\n  userIds: readonly string[],\n  fetchUser: (id: string) => Promise<string>,\n): Promise<string[]> {\n  return Promise.all(userIds.map(async (id) => fetchUser(id)));\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/users.ts",
+          "id": "unbounded-promise-all-before",
+          "outcome": "reject",
+          "scenarioId": "unbounded-promise-all",
+          "title": "Unbounded Promise.all fanout over dynamic IDs"
         }
       ],
       "optionsSchemaSource": null
@@ -11204,6 +11614,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Object schema leaves a payload field unvalidated with z.unknown()"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-zod-empty-string-default": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/config.ts",
+              "source": "import { z } from \"zod\";\nexport const ConfigSchema = z.object({ webhookSecret: z.string().min(1).optional() });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/config.ts",
+          "id": "empty-string-default-after",
+          "outcome": "accept",
+          "scenarioId": "empty-string-default",
+          "title": "Explicit optional string preserves absence"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/config.ts",
+              "source": "import { z } from \"zod\";\nexport const ConfigSchema = z.object({\n  webhookSecret: z.string().optional().default(\"\"),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/config.ts",
+          "id": "empty-string-default-before",
+          "outcome": "reject",
+          "scenarioId": "empty-string-default",
+          "title": "Empty string default hides absence"
         }
       ],
       "optionsSchemaSource": null
@@ -14657,6 +15102,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-zod-email-field": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "import { z } from \"zod\";\nexport const InviteSchema = z.object({ email: z.email() });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "prefer-zod-email-field-after",
+          "outcome": "accept",
+          "scenarioId": "prefer-zod-email-field-contract",
+          "title": "Email field validates address syntax at the boundary"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "import { z } from \"zod\";\nexport const InviteSchema = z.object({ email: z.string().min(1) });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "prefer-zod-email-field-before",
+          "outcome": "reject",
+          "scenarioId": "prefer-zod-email-field-contract",
+          "title": "Unvalidated email field accepts arbitrary strings"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-zod-enum-validator": {
       "examples": [
         {
@@ -15674,6 +16154,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Implement the service port"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:require-request-schema-length-bounds": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "import { z } from \"zod\";\nexport const CreateProjectRequestSchema = z.strictObject({\n  name: z.string().min(1).max(120),\n  tags: z.array(z.string().max(32)).max(20),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "request-schema-bounds-after",
+          "outcome": "accept",
+          "scenarioId": "request-schema-bounds",
+          "title": "Inbound request schema bounds string and array lengths"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "import { z } from \"zod\";\nexport const CreateProjectRequestSchema = z.strictObject({\n  name: z.string().min(1),\n  tags: z.array(z.string().max(32)),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "request-schema-bounds-before",
+          "outcome": "reject",
+          "scenarioId": "request-schema-bounds",
+          "title": "Inbound request schema accepts unbounded strings and arrays"
         }
       ],
       "optionsSchemaSource": null

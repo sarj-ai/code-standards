@@ -871,6 +871,49 @@
     },
     "@sarj/no-unsafe-omit": {
       "level": "warn"
+    },
+    "@sarj/no-arbitrary-tailwind-values": {
+      "level": "warn",
+      "note": "Disallow unscaled arbitrary bracket Tailwind utility values outside design tokens."
+    },
+    "@sarj/no-bloated-classname": {
+      "level": "warn",
+      "note": "Warn when a single className string grows overly long or dense outside design-system primitives."
+    },
+    "@sarj/no-magic-z-index": {
+      "level": "warn",
+      "note": "Disallow arbitrary z-index bracket utilities and high inline zIndex values outside overlays."
+    },
+    "@sarj/no-redundant-or-conflicting-tailwind": {
+      "level": "warn",
+      "note": "Disallow duplicate or mutually conflicting Tailwind utility classes on the same variant."
+    },
+    "@sarj/no-space-between-utilities": {
+      "level": "warn",
+      "note": "Prefer flex/grid gap utilities over legacy space-x-* and space-y-* margin utilities."
+    },
+    "@sarj/no-static-inline-style": {
+      "level": "warn",
+      "note": "Disallow JSX style objects containing only static literal values."
+    },
+    "@sarj/no-tailwind-important": {
+      "level": "warn",
+      "note": "Disallow Tailwind important modifiers (!utility and utility!) overriding design-system primitives."
+    },
+    "@sarj/no-zod-empty-string-default": {
+      "level": "warn"
+    },
+    "@sarj/prefer-zod-email-field": {
+      "level": "warn"
+    },
+    "@sarj/require-request-schema-length-bounds": {
+      "level": "warn"
+    },
+    "@sarj/no-unbounded-promise-all-fanout": {
+      "level": "warn"
+    },
+    "@sarj/no-quadratic-lookup-in-loop": {
+      "level": "warn"
     }
   },
   "later": {}

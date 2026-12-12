@@ -21,8 +21,9 @@ export function isUnusedPrivateBinding(
   if (/\.d\.[cm]?ts$/u.test(filename)) return false;
   const bindings = sourceCode.getDeclaredVariables(declaration).map(tsVariable)
     .filter((binding) => binding.name === identifier.name);
+  const allowedSet = new Set(allowedDeclarations);
   if (bindings.length === 0 || bindings.some((binding) => binding.defs.length !== allowedDeclarations.length ||
-    binding.defs.some((definition) => !allowedDeclarations.includes(definition.node)) || binding.eslintUsed ||
+    binding.defs.some((definition) => !allowedSet.has(definition.node)) || binding.eslintUsed ||
     binding.references.some((reference) => reference.isRead() || reference.init !== true)) || hasIdentifierNamed(sourceCode, "eval")) return false;
   const statement = declaration.type === "VariableDeclarator" ? parentOf(declaration) : declaration;
   const container = statement === null ? null : parentOf(statement);

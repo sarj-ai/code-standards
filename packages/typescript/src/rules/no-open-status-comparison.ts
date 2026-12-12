@@ -214,6 +214,7 @@ function ashbyClientReturns(contract: InterfaceDeclaration, native: NativeTypes)
   const { ast } = native;
   const methods = ASHBY_APPLICATION_METHODS.get(contract.name.text);
   if (methods === undefined) return false;
+  const methodSet = new Set(methods);
   return contract
     .getSourceFile()
     .statements.some(
@@ -224,7 +225,7 @@ function ashbyClientReturns(contract: InterfaceDeclaration, native: NativeTypes)
           (member) =>
             ast.isMethodSignatureDeclaration(member) &&
             ast.isIdentifier(member.name) &&
-            methods.includes(member.name.text) &&
+            methodSet.has(member.name.text) &&
             returnTypeReferences(member.type, contract.name.text, native),
         ),
     );

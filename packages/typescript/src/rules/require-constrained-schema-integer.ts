@@ -13,18 +13,32 @@ import { isZodModule, SCHEMA_INTEGER_FIELD_MINIMUMS } from "../utils/zod.js";
 type IdentifierNode = Extract<Node, { type: "Identifier" }>;
 
 const NAME = "require-constrained-schema-integer";
+const MAX_PORT = 65_535;
+const MAX_PERCENTAGE = 100;
 
 const NUMBER_FACTORIES: ReadonlySet<string> = new Set(["number", "coerce.number", "int", "int32", "uint32"]);
 const OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject"]);
 const LOWER_BOUNDS: ReadonlySet<string> = new Set(["min", "gte", "gt"]);
-const PRESERVING: ReadonlySet<string> = new Set(["optional", "nullable", "nullish", "default", "catch", "readonly", "brand", "describe", "meta", "max", "lte", "lt", "finite", "safe", "multipleOf"]);
+const UPPER_BOUNDS: ReadonlySet<string> = new Set(["max", "lte", "lt"]);
+const PRESERVING: ReadonlySet<string> = new Set([
+  "optional", "nullable", "nullish", "default", "catch", "readonly", "brand", "describe", "meta",
+  "finite", "safe", "multipleOf", "prefault",
+]);
 const DOMAIN_CHECKS: ReadonlySet<string> = new Set([
   "int", "min", "gte", "gt", "max", "lte", "lt", "positive", "nonnegative", "negative",
   "nonpositive", "finite", "safe", "multipleOf", "step",
 ]);
-const WRAPPERS: ReadonlySet<string> = new Set([...PRESERVING, "prefault"]);
-const COUNT_OR_PAGINATION_FIELD = /(?:^(?:count|page|pageSize|attempts|retries)$|(?:Count|Attempts|Retries|PageSize)$|_(?:count|attempts|retries|page_size)$|^page_size$)/u;
-const SIGNED_ROLE = /(?:^|[_-]|(?<=[a-z])(?=[A-Z]))(?:[Dd]elta|[Dd]iff|[Cc]hange|[Aa]djustment)(?:$|[_-]|(?=[A-Z]))/u;
+const WRAPPERS: ReadonlySet<string> = new Set([...PRESERVING, ...UPPER_BOUNDS, ...LOWER_BOUNDS]);
+
+const SIGNED_ROLE =
+  /(?:^|[_-]|(?<=[a-z])(?=[A-Z]))(?:[Dd]elta|[Dd]iff|[Cc]hange|[Aa]djustment|[Tt]rend|[Gg]rowth|[Vv]ariance|[Gg]ain|[Ll]oss|[Mm]argin)(?:$|[_-]|(?=[A-Z]))/u;
+const NONNEG_INT_SUFFIX = /(?:Count|Attempts|Retries)$|_(?:count|attempts|retries)$/u;
+const POSITIVE_INT_SUFFIX = /(?:PageSize)$|_page_size$/u;
+const PORT_FIELD = /^(?:port)$|(?:[a-z0-9]Port|_port)$/u;
+const EXEMPT_PORT_FIELD = /view_?port$/iu;
+const PERCENTAGE_FIELD = /^(?:percentage|percent)$|(?:Percentage|Percent|_percentage|_percent)$/u;
+const DURATION_FIELD =
+  /^(?:timeoutMs|timeout_ms|durationMs|duration_ms|durationSeconds|duration_seconds|delayMs|delay_ms)$|(?:TimeoutMs|DurationMs|DelayMs|_timeout_ms|_duration_ms|_delay_ms)$/u;
 
 type ImportClause = ESTree.ImportSpecifier | ESTree.ImportNamespaceSpecifier | ESTree.ImportDefaultSpecifier;
 interface ChainCall {
@@ -32,27 +46,78 @@ interface ChainCall {
   readonly call: ESTree.CallExpression;
 }
 
-function chainContract(name: string, calls: readonly ChainCall[], minimum: number): boolean | null {
-  if (!NUMBER_FACTORIES.has(name)) return null;
-  let integer = name !== "number" && name !== "coerce.number";
-  let bounded = name === "uint32" && minimum === 0;
-  for (const { method, call } of calls) {
-    if (method === "int") integer = true;
-    else if (method === "positive") bounded = true;
-    else if (method === "nonnegative") bounded ||= minimum === 0;
-    else if (LOWER_BOUNDS.has(method)) {
-      const bound = lowerBound(call, minimum, method === "gt");
-      if (bound === null) return null;
-      bounded ||= bound;
-    } else if (!PRESERVING.has(method)) return null;
-  }
-  return integer && bounded;
+interface FieldPolicy {
+  readonly requireInt: boolean;
+  readonly minimum: number;
+  readonly maximum: number | undefined;
+  readonly messageId: "constrainInteger" | "constrainPort" | "constrainPercentage" | "constrainNonNegative";
 }
 
-function explicitDomain(field: string, name: string, calls: readonly ChainCall[]): boolean | null {
-  const count = COUNT_OR_PAGINATION_FIELD.test(field) && !SIGNED_ROLE.test(field);
-  const eligible = name === "coerce.number" || (name === "number" && count);
-  if (!eligible || calls.some(({ method }) => !DOMAIN_CHECKS.has(method) && !WRAPPERS.has(method))) return null;
+function resolveFieldPolicy(field: string): FieldPolicy | null {
+  if (SIGNED_ROLE.test(field)) return null;
+  if (PORT_FIELD.test(field) && !EXEMPT_PORT_FIELD.test(field)) {
+    return { requireInt: true, minimum: 0, maximum: MAX_PORT, messageId: "constrainPort" };
+  }
+  const exactMinimum = SCHEMA_INTEGER_FIELD_MINIMUMS.get(field);
+  if (exactMinimum !== undefined) {
+    return { requireInt: true, minimum: exactMinimum, maximum: undefined, messageId: "constrainInteger" };
+  }
+  if (POSITIVE_INT_SUFFIX.test(field)) {
+    return { requireInt: true, minimum: 1, maximum: undefined, messageId: "constrainInteger" };
+  }
+  if (NONNEG_INT_SUFFIX.test(field)) {
+    return { requireInt: true, minimum: 0, maximum: undefined, messageId: "constrainInteger" };
+  }
+  if (PERCENTAGE_FIELD.test(field)) {
+    return { requireInt: false, minimum: 0, maximum: MAX_PERCENTAGE, messageId: "constrainPercentage" };
+  }
+  if (DURATION_FIELD.test(field)) {
+    return { requireInt: false, minimum: 0, maximum: undefined, messageId: "constrainNonNegative" };
+  }
+  return null;
+}
+
+function chainContract(name: string, calls: readonly ChainCall[], policy: FieldPolicy): boolean | null {
+  if (!NUMBER_FACTORIES.has(name)) return null;
+  let integer = name !== "number" && name !== "coerce.number";
+  let lowerOk = name === "uint32" && policy.minimum === 0;
+  let upperOk = policy.maximum === undefined;
+  for (const entry of calls) {
+    const status = applyChainCall(entry, policy);
+    if (status === null) return null;
+    integer ||= status.integer;
+    lowerOk ||= status.lowerOk;
+    upperOk ||= status.upperOk;
+  }
+  return (!policy.requireInt || integer) && lowerOk && upperOk;
+}
+
+function applyChainCall(
+  { method, call }: ChainCall,
+  policy: FieldPolicy,
+): { readonly integer: boolean; readonly lowerOk: boolean; readonly upperOk: boolean } | null {
+  switch (method) {
+    case "int": return { integer: true, lowerOk: false, upperOk: false };
+    case "positive": return { integer: false, lowerOk: true, upperOk: false };
+    case "nonnegative": return { integer: false, lowerOk: policy.minimum === 0, upperOk: false };
+    default: break;
+  }
+  if (LOWER_BOUNDS.has(method)) {
+    const bound = lowerBound(call, policy.minimum, method === "gt");
+    return bound === null ? null : { integer: false, lowerOk: bound, upperOk: false };
+  }
+  if (UPPER_BOUNDS.has(method)) {
+    if (policy.maximum === undefined) return { integer: false, lowerOk: false, upperOk: false };
+    const bound = upperBound(call, policy.maximum, method === "lt");
+    return bound === null ? null : { integer: false, lowerOk: false, upperOk: bound };
+  }
+  return PRESERVING.has(method) ? { integer: false, lowerOk: false, upperOk: false } : null;
+}
+
+function explicitDomain(name: string, calls: readonly ChainCall[]): boolean | null {
+  if (name !== "coerce.number" || calls.some(({ method }) => !DOMAIN_CHECKS.has(method) && !WRAPPERS.has(method))) {
+    return null;
+  }
   return calls.some(({ method }) => DOMAIN_CHECKS.has(method));
 }
 
@@ -61,6 +126,13 @@ function lowerBound(call: ESTree.CallExpression, minimum: number, exclusive: boo
   if (argument === undefined || argument.type === "SpreadElement") return null;
   const bound = numericLiteral(argument);
   return bound === null || bound >= minimum - (exclusive ? 1 : 0);
+}
+
+function upperBound(call: ESTree.CallExpression, maximum: number, exclusive: boolean): boolean | null {
+  const argument = call.arguments[0];
+  if (argument === undefined || argument.type === "SpreadElement") return null;
+  const bound = numericLiteral(argument);
+  return bound === null || bound <= maximum + (exclusive ? 1 : 0);
 }
 
 function numericLiteral(node: Node): number | null {
@@ -83,11 +155,13 @@ export default defineRule({
     schema: [],
     messages: {
       constrainInteger: "Declare `{{field}}` as an integer with a lower bound of {{minimum}} or greater, or reuse its named domain schema.",
+      constrainPort: "Declare port field `{{field}}` as an integer bounded between 0 and 65535, or reuse a named port schema.",
+      constrainPercentage: "Declare percentage field `{{field}}` with bounds between 0 and 100, or reuse a named percentage schema.",
+      constrainNonNegative: "Declare duration/timeout field `{{field}}` as non-negative (`.nonnegative()` or `.min(0)`), or reuse a named duration schema.",
       numericDomain: "Declare the valid numeric domain for `{{field}}` on its Zod schema, or reuse a named domain schema.",
     },
   },
   createOnce(context) {
-
     function factory(node: Node): string | null {
       node = unwrapExpression(node);
       if (node.type === "Identifier") {
@@ -113,18 +187,27 @@ export default defineRule({
     function imported(identifier: IdentifierNode): ImportClause | null {
       const variable = findVariable(context.sourceCode.getScope(identifier), identifier.name);
       const definition = variable?.defs[0]?.node;
-      if (variable?.defs.length !== 1 || (definition?.type !== "ImportSpecifier" && definition?.type !== "ImportNamespaceSpecifier" && definition?.type !== "ImportDefaultSpecifier")) return null;
+      if (
+        variable?.defs.length !== 1 ||
+        (definition?.type !== "ImportSpecifier" &&
+          definition?.type !== "ImportNamespaceSpecifier" &&
+          definition?.type !== "ImportDefaultSpecifier")
+      ) {
+        return null;
+      }
       const declaration = parentOf(definition);
-      if (declaration?.type !== "ImportDeclaration" || declaration.importKind === "type" || !isZodModule(declaration.source.value)) return null;
+      if (declaration?.type !== "ImportDeclaration" || declaration.importKind === "type" || !isZodModule(declaration.source.value)) {
+        return null;
+      }
       return definition.type === "ImportSpecifier" && definition.importKind === "type" ? null : definition;
     }
 
-    function constrained(field: string, value: Node, minimum: number | undefined): boolean | null {
+    function constrained(value: Node, policy: FieldPolicy | null): boolean | null {
       const calls: ChainCall[] = [];
       value = unwrapExpression(value);
       while (value.type === "CallExpression") {
         const name = factory(value.callee);
-        if (name !== null) return minimum === undefined ? explicitDomain(field, name, calls) : chainContract(name, calls, minimum);
+        if (name !== null) return policy === null ? explicitDomain(name, calls) : chainContract(name, calls, policy);
         const callee = unwrapExpression(value.callee);
         if (callee.type !== "MemberExpression") return null;
         const method = getPropertyName(callee);
@@ -149,10 +232,17 @@ export default defineRule({
           if (property.type !== "Property" || property.computed || property.kind !== "init" || property.method) continue;
           const field = getPropertyName(property);
           if (field === null) continue;
-          const minimum = SCHEMA_INTEGER_FIELD_MINIMUMS.get(field);
-          if (constrained(field, property.value, minimum) !== false) continue;
-          if (minimum === undefined) context.report({ node: property, messageId: "numericDomain", data: { field } });
-          else context.report({ node: property, messageId: "constrainInteger", data: { field, minimum } });
+          const policy = resolveFieldPolicy(field);
+          if (constrained(property.value, policy) !== false) continue;
+          if (policy === null) {
+            context.report({ node: property, messageId: "numericDomain", data: { field } });
+          } else {
+            context.report({
+              node: property,
+              messageId: policy.messageId,
+              data: { field, minimum: String(policy.minimum) },
+            });
+          }
         }
       },
     };
