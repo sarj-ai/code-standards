@@ -29,11 +29,59 @@ def pick(items):
         ),
         pytest.param(
             """
+def first_id(items):
+    return next(x.id for x in items)
+""",
+            "generator expression",
+            id="unfiltered-genexp",
+        ),
+        pytest.param(
+            """
 def first_item(items):
     return next(iter(items))
 """,
             "next(iter(...))",
             id="unguarded-iter",
+        ),
+        pytest.param(
+            """
+def first_match(pred, items):
+    return next(filter(pred, items))
+""",
+            "next(filter(...))",
+            id="unguarded-filter",
+        ),
+        pytest.param(
+            """
+def last_item(items):
+    return next(reversed(items))
+""",
+            "next(reversed(...))",
+            id="unguarded-reversed",
+        ),
+        pytest.param(
+            """
+def first_pair(items):
+    return next(enumerate(items))
+""",
+            "next(enumerate(...))",
+            id="unguarded-enumerate",
+        ),
+        pytest.param(
+            """
+def first_mapped(fn, items):
+    return next(map(fn, items))
+""",
+            "next(map(...))",
+            id="unguarded-map",
+        ),
+        pytest.param(
+            """
+def first_zipped(left, right):
+    return next(zip(left, right))
+""",
+            "next(zip(...))",
+            id="unguarded-zip",
         ),
         pytest.param(
             """
@@ -46,6 +94,105 @@ def managed(stream):
 """,
             "PEP 479",
             id="next-inside-generator",
+        ),
+        pytest.param(
+            """
+def stream_head(stream):
+    if stream:
+        yield next(stream)
+""",
+            "PEP 479",
+            id="bare-iterator-truthy-inside-generator",
+        ),
+        pytest.param(
+            """
+def heads(streams):
+    return list(next(s) for s in streams)
+""",
+            "PEP 479",
+            id="next-inside-genexp",
+        ),
+        pytest.param(
+            """
+def outer_iter_source(sources):
+    return (x for x in next(iter(sources)))
+""",
+            "next(iter(...))",
+            id="next-in-genexp-first-iter",
+        ),
+        pytest.param(
+            """
+async def forward(stream):
+    yield await anext(stream)
+""",
+            "PEP 525",
+            id="await-anext-inside-async-generator",
+        ),
+        pytest.param(
+            """
+async def find_async(items):
+    return await anext(x async for x in items if x)
+""",
+            "StopAsyncIteration",
+            id="filtered-async-genexp-anext",
+        ),
+        pytest.param(
+            """
+async def first_async(items):
+    return await anext(aiter(items))
+""",
+            "anext(aiter(...))",
+            id="unguarded-aiter-anext",
+        ),
+        pytest.param(
+            """
+def exhaustible_any(items):
+    it = iter(items)
+    if any(x > 0 for x in it):
+        return next(x for x in it if x > 0)
+    return None
+""",
+            "filtered generator expression",
+            id="any-guard-exhaustible-iterator",
+        ),
+        pytest.param(
+            """
+def invalidated_any(items):
+    if not any(x > 0 for x in items):
+        return None
+    items.clear()
+    return next(x for x in items if x > 0)
+""",
+            "filtered generator expression",
+            id="any-guard-invalidated",
+        ),
+        pytest.param(
+            """
+import itertools
+
+def empty_cycle():
+    yield next(itertools.cycle([]))
+""",
+            "PEP 479",
+            id="cycle-empty-inside-generator",
+        ),
+        pytest.param(
+            """
+import itertools
+
+def repeat_kwargs(kw):
+    yield next(itertools.repeat("x", **kw))
+""",
+            "PEP 479",
+            id="repeat-kwargs-inside-generator",
+        ),
+        pytest.param(
+            """
+def spaced_call(items):
+    return next (x for x in items if x)
+""",
+            "filtered generator expression",
+            id="whitespace-before-paren",
         ),
     ],
 )
@@ -76,6 +223,20 @@ def pick(items):
         return None
 """,
             id="try-except-stop-iteration",
+        ),
+        pytest.param(
+            """
+import contextlib
+
+def suppressed_and_base(items):
+    with contextlib.suppress(StopIteration):
+        next(iter(items))
+    try:
+        return next(iter(items))
+    except BaseException:
+        return None
+""",
+            id="contextlib-suppress-and-base-exception",
         ),
         pytest.param(
             """
@@ -114,14 +275,103 @@ def early_exit(items):
         ),
         pytest.param(
             """
+def guarded_by_any(flag, items):
+    if flag and any(item.kind in {"a", "b"} for item in items):
+        return next(item.kind for item in items if item.kind in {"a", "b"})
+    return None
+""",
+            id="any-guard-if",
+        ),
+        pytest.param(
+            """
+def guarded_by_any_early_exit(items):
+    if not any(x > 0 for x in items):
+        return None
+    return next(x for x in items if x > 0)
+""",
+            id="any-guard-early-exit",
+        ),
+        pytest.param(
+            """
+def fallback_tuple(a):
+    return next(x for x in (a, 1) if x is not None)
+""",
+            id="filtered-not-none-tuple",
+        ),
+        pytest.param(
+            """
 import itertools
 
-def gen():
+def gen(xs):
     counter = itertools.count(1)
     yield next(counter)
     yield next(itertools.repeat("x"))
+    yield next(itertools.repeat("x", None))
+    yield next(itertools.repeat("x", times=None))
+    yield next(itertools.cycle((1, 2)))
+    yield next(x for x in (1, 2))
+    yield next(itertools.chain(xs, (0,)))
+    if xs:
+        yield next(reversed(xs))
 """,
-            id="infinite-itertools",
+            id="infinite-itertools-and-nonempty-in-generator",
+        ),
+        pytest.param(
+            """
+def lambda_in_generator(stream):
+    pull = lambda it: next(it)
+    yield pull(stream)
+""",
+            id="lambda-inside-generator",
+        ),
+        pytest.param(
+            """
+import asyncio
+
+async def schedule_anext(frames):
+    task = asyncio.ensure_future(anext(frames))
+    yield task
+""",
+            id="non-awaited-anext-in-async-generator",
+        ),
+        pytest.param(
+            """
+from contextlib import suppress
+
+async def guarded_anext(stream, items):
+    try:
+        yield await anext(stream)
+    except StopAsyncIteration:
+        return
+    with suppress(StopAsyncIteration):
+        yield await anext(stream)
+    yield await anext((x async for x in items if x), None)
+""",
+            id="guarded-anext-and-default",
+        ),
+        pytest.param(
+            """
+def guarded_genexp_first_iter(sources):
+    if sources:
+        return (x for x in next(iter(sources)))
+    return ()
+""",
+            id="genexp-first-iter-guarded",
+        ),
+        pytest.param(
+            """
+def guarded_wrappers(left, right):
+    if left and right:
+        return (
+            next(reversed(left)),
+            next(enumerate(left)),
+            next(map(str, left, right)),
+            next(zip(left, right)),
+            next(x.id for x in left),
+        )
+    return None
+""",
+            id="guarded-wrappers-and-unfiltered-genexp",
         ),
         pytest.param(
             """
@@ -144,7 +394,16 @@ def test_allows_guarded_or_total_next(source: str) -> None:
     assert _check(source) == []
 
 
-def test_skips_tests_and_generated_files() -> None:
+def test_skips_tests_generated_and_malformed_files() -> None:
     bad = "def f(xs):\n    return next(x for x in xs if x)\n"
     assert _check(bad, path="tests/test_service.py") == []
     assert _check("# Generated by tool. Do not edit.\n" + bad, path="app/service.py") == []
+    assert _check("def f(:\n", path="app/bad.py") == []
+
+
+def test_inline_noqa_suppression(tmp_path: Path) -> None:
+    target = tmp_path / "app" / "service.py"
+    target.parent.mkdir(parents=True)
+    target.write_text("def pick(items):\n    return next(x for x in items if x > 0)  # sarj-noqa: SARJ717\n")
+
+    assert analyze(["no-unguarded-next"], [target]) == []
