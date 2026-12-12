@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "3c10fa5f17e2d0a5cb2ddb8f8fd75f3580cafbcb94cdbb10597ca1adb542c4ae",
-  "cliSha256": "e94cc323f9e9535470e8d8b678248119d7d64a6df2d4c4eaae782b2cc8a60fdf",
+  "catalogSha256": "938d6d23bd9b5a3be1831de177b2eaa12a5992c4ca5c22aec309c8bf2d22a29a",
+  "cliSha256": "5de4d60e678e379ab7548788f6cb7d9e62b6b1d756ceddcf7f81767a5c5fc66f",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -9024,34 +9024,42 @@
     "oxlint:no-raw-history-search-manipulation": {
       "examples": [
         {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "src/app/calls/call-table-wrapper.tsx",
-              "source": "\"use client\";\nexport function updateFilter(status: string) {\n  const params = new URLSearchParams(window.location.search);\n  params.set(\"status\", status);\n  window.history.replaceState(null, \"\", `?${params.toString()}`);\n}\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "src/app/calls/call-table-wrapper.tsx",
-          "id": "raw-history-replace",
-          "outcome": "reject",
-          "scenarioId": "primary",
-          "title": "Do not bypass the router with window.history.replaceState"
-        },
-        {
           "expectedCount": 0,
           "files": [
             {
+              "path": "package.json",
+              "source": "{ \"private\": true, \"dependencies\": { \"next\": \"16.0.0\" } }\n"
+            },
+            {
               "path": "src/app/calls/call-table-wrapper.tsx",
-              "source": "\"use client\";\nimport { usePathname, useRouter, useSearchParams } from \"next/navigation\";\n\nexport function useUpdateFilter() {\n  const router = useRouter();\n  const pathname = usePathname();\n  const searchParams = useSearchParams();\n  return (status: string) => {\n    const next = new URLSearchParams(searchParams.toString());\n    next.set(\"status\", status);\n    router.replace(`${pathname}?${next.toString()}`, { scroll: false });\n  };\n}\n"
+              "source": "\"use client\";\nimport { useSearchParams } from \"next/navigation\";\n\nexport function useUpdateFilter() {\n  const searchParams = useSearchParams();\n  return (status: string) => {\n    const params = new URLSearchParams(searchParams.toString());\n    params.set(\"status\", status);\n    window.history.replaceState(null, \"\", `?${params.toString()}`);\n  };\n}\n"
             }
           ],
           "fixedFiles": [],
           "focusPath": "src/app/calls/call-table-wrapper.tsx",
-          "id": "router-replace-search",
+          "id": "app-router-native-history",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "Update query parameters through the framework router"
+          "title": "The Next.js App Router syncs native history updates"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"private\": true, \"dependencies\": { \"@tanstack/react-router\": \"1.0.0\" } }\n"
+            },
+            {
+              "path": "src/routes/calls.tsx",
+              "source": "export function setFilter(status: string) {\n  const params = new URLSearchParams(window.location.search);\n  params.set(\"status\", status);\n  window.history.replaceState(null, \"\", `?${params.toString()}`);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/routes/calls.tsx",
+          "id": "raw-history-replace",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not bypass TanStack Router with window.history.replaceState"
         }
       ],
       "optionsSchemaSource": null
