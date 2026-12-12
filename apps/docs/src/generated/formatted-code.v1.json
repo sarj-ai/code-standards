@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "ab6ace6b7dcf1e32635bc4cc96e689c928ea6dc58eee37c74806ecddc91c6857",
-  "cliSha256": "271306ea3231bf49cc0963b145cc197d02764f15b8f611ff0f66de38527f0e8d",
+  "catalogSha256": "364eedac8e42126d2bf3843ae2ebf416ccbb15ad44cb03d8f383ca654ae5f72b",
+  "cliSha256": "4ad6944bcb285dee2c556e53d14297577e4224a0a3fa55e86b9113bfebb49de0",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -1544,6 +1544,59 @@
           "title": "Use a concrete boolean default or a closed-set string mode"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "variables.tf",
+              "source": "variable \"access_policy\" {\n  type = object({\n    audit_override = optional(bool, false)\n  })\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "variables.tf",
+          "id": "concrete-optional-bool-attribute",
+          "outcome": "accept",
+          "scenarioId": "object-attribute",
+          "title": "Provide a concrete boolean default on optional(bool, ...) object attributes"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  env = { FILTER = tostring(var.audio_filter_enabled) }\n}\n"
+            },
+            {
+              "path": "variables.tf",
+              "source": "variable \"audio_filter_enabled\" {\n  type     = bool\n  nullable = false\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "variables.tf",
+          "id": "non-nullable-bool-input",
+          "outcome": "accept",
+          "scenarioId": "reader-null-check",
+          "title": "Declare nullable = false on a required boolean input"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  env = var.audio_filter_enabled == null ? {} : { FILTER = tostring(var.audio_filter_enabled) }\n}\n"
+            },
+            {
+              "path": "variables.tf",
+              "source": "variable \"audio_filter_enabled\" {\n  type = bool\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "variables.tf",
+          "id": "null-checked-bool-input",
+          "outcome": "reject",
+          "scenarioId": "reader-null-check",
+          "title": "A nullable type = bool input whose module readers branch on null creates a tri-state boolean"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -1557,6 +1610,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A boolean variable with default = null creates an implicit tri-state input"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "variables.tf",
+              "source": "variable \"access_policy\" {\n  type = object({\n    audit_override = optional(bool, null)\n  })\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "variables.tf",
+          "id": "nullable-optional-bool-attribute",
+          "outcome": "reject",
+          "scenarioId": "object-attribute",
+          "title": "An optional(bool, null) object attribute defaults to null and creates a tri-state boolean"
         }
       ],
       "optionsSchemaSource": null
