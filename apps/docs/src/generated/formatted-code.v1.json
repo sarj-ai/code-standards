@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "494ab526851e2d6da536de3bd99bdf6bf12b6e1dd9b1f353b0c85a7eec616030",
+  "catalogSha256": "166f67e599d94ee94de8b6b491ca313d8bd0e100711526bb75e77715fb174501",
   "cliSha256": "f1d254a7db9e6184582110b10fa72239c6b9ca11ae13f86d571e5120fbebc2fb",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -30745,6 +30745,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Positional parameters repeat the creator for two columns"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-named-state-transition": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/license_store.py",
+              "source": "from enum import StrEnum\nfrom typing import Literal\n\nfrom psycopg_pool import AsyncConnectionPool\n\n\nclass LicenseStatus(StrEnum):\n    ACTIVE = \"active\"\n    SUSPENDED = \"suspended\"\n    REVOKED = \"revoked\"\n\n\ntype HeldStatus = Literal[LicenseStatus.ACTIVE, LicenseStatus.SUSPENDED]\nHELD_STATUSES: tuple[HeldStatus, ...] = (LicenseStatus.ACTIVE, LicenseStatus.SUSPENDED)\n\n\nclass LicenseStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self.pool = pool\n\n    async def set_held_status(self, license_id: str, status: HeldStatus) -> bool:\n        async with self.pool.connection() as conn, conn.cursor() as cur:\n            await cur.execute(\n                \"UPDATE license SET status = %s WHERE id = %s AND status = ANY(%s)\",\n                (status, license_id, list(HELD_STATUSES)),\n            )\n            return cur.rowcount > 0\n\n    async def reinstate(self, license_id: str) -> bool:\n        async with self.pool.connection() as conn, conn.cursor() as cur:\n            await cur.execute(\n                \"UPDATE license SET status = 'suspended' WHERE id = %s AND status = 'revoked'\",\n                (license_id,),\n            )\n            return cur.rowcount > 0\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/license_store.py",
+          "id": "named-transitions",
+          "outcome": "accept",
+          "scenarioId": "open-state-transition",
+          "title": "Each transition is a method whose source is fixed"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/license_store.py",
+              "source": "from enum import StrEnum\n\nfrom psycopg_pool import AsyncConnectionPool\n\n\nclass LicenseStatus(StrEnum):\n    ACTIVE = \"active\"\n    SUSPENDED = \"suspended\"\n    REVOKED = \"revoked\"\n\n\nclass LicenseStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self.pool = pool\n\n    async def set_status(\n        self,\n        license_id: str,\n        status: LicenseStatus,\n        *,\n        expected: tuple[LicenseStatus, ...],\n    ) -> bool:\n        async with self.pool.connection() as conn, conn.cursor() as cur:\n            await cur.execute(\n                \"UPDATE license SET status = %s WHERE id = %s AND status = ANY(%s)\",\n                (status, license_id, list(expected)),\n            )\n            return cur.rowcount > 0\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/license_store.py",
+          "id": "open-transition-writer",
+          "outcome": "reject",
+          "scenarioId": "open-state-transition",
+          "title": "A store writer takes a target status and the statuses it may leave"
         }
       ],
       "optionsSchemaSource": null
