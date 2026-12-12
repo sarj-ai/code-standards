@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "166f67e599d94ee94de8b6b491ca313d8bd0e100711526bb75e77715fb174501",
-  "cliSha256": "d72c87d6867f1d742adc24c10381b547484e48a7ff970fe99df306cda654a7e5",
+  "catalogSha256": "3f81ed2516747ff3ff841022b3c50d81e834d8dbd8afd9a39dfa983ee0a4c8dc",
+  "cliSha256": "f1d254a7db9e6184582110b10fa72239c6b9ca11ae13f86d571e5120fbebc2fb",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -31095,6 +31095,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Two domain ID roles share the same primitive carrier"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-nominal-index-key": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/jobs.py",
+              "source": "from typing import NewType\nfrom uuid import UUID\n\nfrom pydantic import BaseModel\n\nJobId = NewType(\"JobId\", UUID)\n\n\nclass Job(BaseModel):\n    id: JobId\n    name: str\n\n\ndef index(jobs: list[Job]) -> dict[UUID, Job]:\n    return {job.id: job for job in jobs}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/jobs.py",
+          "id": "index-erases-key",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An index of jobs keys each job by its JobId but declares a UUID key"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/jobs.py",
+              "source": "from typing import NewType\nfrom uuid import UUID\n\nfrom pydantic import BaseModel\n\nJobId = NewType(\"JobId\", UUID)\n\n\nclass Job(BaseModel):\n    id: JobId\n    name: str\n\n\ndef index(jobs: list[Job]) -> dict[JobId, Job]:\n    return {job.id: job for job in jobs}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/jobs.py",
+          "id": "index-keeps-key",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The index keeps the JobId key"
         }
       ],
       "optionsSchemaSource": null

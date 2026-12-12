@@ -5903,6 +5903,12 @@
       "family": "python",
       "ruleId": "prefer-named-state-transition",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/prefer-nominal-index-key",
+      "family": "python",
+      "ruleId": "prefer-nominal-index-key",
+      "state": "pending"
     }
   ]
 }
