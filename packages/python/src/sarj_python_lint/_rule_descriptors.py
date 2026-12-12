@@ -39,7 +39,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.no_unguarded_next",
         class_name="NoUnguardedNext",
         code="SARJ717",
-        description="Provide a default or explicit StopIteration guard for single-argument next() calls that can exhaust.",
+        description="Provide a default or explicit StopIteration/StopAsyncIteration guard for single-argument next() and anext() calls that can exhaust.",
         aliases=(),
         enabled_by_default=True,
     ),

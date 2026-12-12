@@ -18,6 +18,7 @@ _EXHAUSTIBLE_BUILTINS = frozenset({"enumerate", "filter", "iter", "map", "revers
 _NOT_NONE_BUILTINS = frozenset({"bool", "bytes", "dict", "float", "int", "len", "list", "set", "str", "tuple"})
 _ENUM_SOURCES = frozenset({"enum"})
 _ENUM_BASE_NAMES = frozenset({"Enum", "Flag", "IntEnum", "IntFlag", "ReprEnum", "StrEnum"})
+_CONTEXTLIB_SOURCES = frozenset({"contextlib"})
 _ITERTOOLS_SOURCES = frozenset({"itertools"})
 _SHRINKING_METHODS = frozenset(
     {
@@ -50,6 +51,7 @@ _BRANCHING_OR_EXIT_STMTS = (
 _SKIP_GUARD_EXPRS = (ast.GeneratorExp, ast.ListComp, ast.SetComp, ast.DictComp, ast.IfExp)
 _MAX_NONEMPTY_DEPTH = 10
 _MAX_INT_RESOLVE_DEPTH = 4
+_MIN_MAP_ARGS = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,6 +61,15 @@ class _ExprTarget:
     dump: str | None
     prefix_names: frozenset[str]
     prefix_dumps: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
+class _AnyFilterTarget:
+    iter_target: _ExprTarget
+    cond_targets: tuple[_ExprTarget, ...]
+    iter_dump: str
+    target_dump: str
+    cond_dump: str
 
 
 def enclosing_function(node: ast.AST, context: PythonFileContext) -> ast.FunctionDef | ast.AsyncFunctionDef | None:
@@ -73,20 +84,43 @@ def is_builtin_call(call: ast.Call, name: str, context: PythonFileContext) -> bo
 
 
 def in_try_except(node: ast.AST, context: PythonFileContext, exception_names: frozenset[str]) -> bool:
+    check_suppress = "suppress" in context.source
     current = node
     while (parent := context.parents.get(current)) is not None:
         match parent:
             case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.Lambda():
                 return False
             case ast.Try(body=body, handlers=handlers) | ast.TryStar(body=body, handlers=handlers) if current in body:
-                if any(
-                    handler.type is None or _catches_exception(handler.type, exception_names) for handler in handlers
-                ):
+                if _handlers_catch_exception(handlers, exception_names):
+                    return True
+            case ast.With(items=items, body=body) | ast.AsyncWith(items=items, body=body) if (
+                check_suppress and current in body
+            ):
+                if _with_items_suppress_exception(items, context, exception_names):
                     return True
             case _:
                 pass
         current = parent
     return False
+
+
+def _handlers_catch_exception(handlers: Sequence[ast.ExceptHandler], exception_names: frozenset[str]) -> bool:
+    return any(handler.type is None or _catches_exception(handler.type, exception_names) for handler in handlers)
+
+
+def _with_items_suppress_exception(
+    items: Sequence[ast.withitem], context: PythonFileContext, exception_names: frozenset[str]
+) -> bool:
+    return any(_suppresses_exception(item.context_expr, context, exception_names) for item in items)
+
+
+def _suppresses_exception(expr: ast.expr, context: PythonFileContext, exception_names: frozenset[str]) -> bool:
+    return (
+        isinstance(expr, ast.Call)
+        and bool(expr.args)
+        and context.imports.resolved_symbol(expr.func, sources=_CONTEXTLIB_SOURCES) == "suppress"
+        and any(not isinstance(arg, ast.Starred) and _catches_exception(arg, exception_names) for arg in expr.args)
+    )
 
 
 def _catches_exception(exc_type: ast.expr, names: frozenset[str]) -> bool:
@@ -106,6 +140,7 @@ def is_provably_nonempty(expr: ast.expr, at: ast.AST, context: PythonFileContext
         _is_nonempty_literal(expr, at, context, depth=depth)
         or (not isinstance(expr, _SKIP_GUARD_EXPRS) and _dominated_by_nonempty_guard(expr, at, context))
         or _is_nonempty_filtered_not_none_comp(expr, at, context)
+        or _dominated_by_any_guard(expr, at, context)
         or _unwrap_nonempty_preserving(expr, at, context, depth=depth)
         or _is_nonempty_composite(expr, at, context, depth=depth)
         or (isinstance(expr, ast.Name) and _is_constant_nonempty_binding(expr, at, context, depth=depth))
@@ -244,16 +279,51 @@ def _unwrap_nonempty_preserving(expr: ast.expr, at: ast.AST, context: PythonFile
             | ast.GeneratorExp(generators=gens)
         ) if gens and all(not gen.ifs for gen in gens):
             return all(is_provably_nonempty(gen.iter, at, context, depth=depth + 1) for gen in gens)
-        case ast.Call(func=ast.Name(id=name), args=[inner]) if name in _NONEMPTY_WRAPPERS:
-            return is_provably_nonempty(inner, at, context, depth=depth + 1) and is_builtin_call(expr, name, context)
-        case ast.Call(func=ast.Name(id="map"), args=[_, inner]):
-            return is_provably_nonempty(inner, at, context, depth=depth + 1) and is_builtin_call(expr, "map", context)
+        case ast.Call(func=ast.Name(id=name)):
+            return _is_nonempty_wrapper_call(expr, name, at, context, depth=depth)
         case ast.Call(func=ast.Attribute(value=receiver, attr=attr), args=[], keywords=[]) if (
             attr in _NONEMPTY_MAPPING_VIEWS
         ):
             return is_provably_nonempty(receiver, at, context, depth=depth + 1)
         case _:
             return False
+
+
+def _is_nonempty_wrapper_call(
+    expr: ast.Call, name: str, at: ast.AST, context: PythonFileContext, *, depth: int
+) -> bool:
+    if name in _NONEMPTY_WRAPPERS:
+        return (
+            len(expr.args) == 1
+            and not isinstance(expr.args[0], ast.Starred)
+            and is_provably_nonempty(expr.args[0], at, context, depth=depth + 1)
+            and is_builtin_call(expr, name, context)
+        )
+    if name == "map":
+        return _is_nonempty_map_call(expr, at, context, depth=depth)
+    if name == "zip":
+        return _is_nonempty_zip_call(expr, at, context, depth=depth)
+    return False
+
+
+def _is_nonempty_map_call(expr: ast.Call, at: ast.AST, context: PythonFileContext, *, depth: int) -> bool:
+    if len(expr.args) < _MIN_MAP_ARGS or expr.keywords or any(isinstance(arg, ast.Starred) for arg in expr.args):
+        return False
+    return all(is_provably_nonempty(arg, at, context, depth=depth + 1) for arg in expr.args[1:]) and is_builtin_call(
+        expr, "map", context
+    )
+
+
+def _is_nonempty_zip_call(expr: ast.Call, at: ast.AST, context: PythonFileContext, *, depth: int) -> bool:
+    if (
+        not expr.args
+        or any(isinstance(arg, ast.Starred) for arg in expr.args)
+        or any(kw.arg != "strict" for kw in expr.keywords)
+    ):
+        return False
+    return all(is_provably_nonempty(arg, at, context, depth=depth + 1) for arg in expr.args) and is_builtin_call(
+        expr, "zip", context
+    )
 
 
 def _is_nonempty_composite(expr: ast.expr, at: ast.AST, context: PythonFileContext, *, depth: int) -> bool:
@@ -528,6 +598,197 @@ def _slice_assign_shrinks_name(lhs: ast.expr, name: str) -> bool:
         and isinstance(lhs.value, ast.Name)
         and lhs.value.id == name
     )
+
+
+def _dominated_by_any_guard(expr: ast.expr, at: ast.AST, context: PythonFileContext) -> bool:
+    match expr:
+        case ast.GeneratorExp(generators=[gen]) | ast.ListComp(generators=[gen]) | ast.SetComp(generators=[gen]) if (
+            len(gen.ifs) == 1 and not gen.is_async
+        ):
+            pass
+        case _:
+            return False
+    if "any" not in context.source:
+        return False
+    if (guard_call := _find_dominating_any_guard(_make_any_filter_target(gen), at, context)) is None:
+        return False
+    return is_builtin_call(guard_call, "any", context) and not _is_iterable_exhaustible(gen.iter, at, context)
+
+
+def _make_any_filter_target(gen: ast.comprehension) -> _AnyFilterTarget:
+    bound_names = {node.id for node in ast.walk(gen.target) if isinstance(node, ast.Name)}
+    cond_names = {node.id for node in ast.walk(gen.ifs[0]) if isinstance(node, ast.Name) and node.id not in bound_names}
+    cond_targets = tuple(
+        _ExprTarget(
+            name=name,
+            node_type=ast.Name,
+            dump=None,
+            prefix_names=frozenset(),
+            prefix_dumps=frozenset(),
+        )
+        for name in cond_names
+    )
+    return _AnyFilterTarget(
+        iter_target=_make_target(gen.iter),
+        cond_targets=cond_targets,
+        iter_dump=ast.dump(gen.iter),
+        target_dump=ast.dump(gen.target),
+        cond_dump=ast.dump(gen.ifs[0]),
+    )
+
+
+def _is_iterable_exhaustible(expr: ast.expr, at: ast.AST, context: PythonFileContext) -> bool:
+    if _is_exhaustible_iterator(expr, at, context):
+        return True
+    if isinstance(expr, ast.Name):
+        binding = context.static_resource_provenance.binding(expr.id, at)
+        if binding is not None:
+            value = assigned_value(context.parents.get(binding), binding)
+            if value is not None and _is_exhaustible_iterator(value, binding, context):
+                return True
+    return False
+
+
+def _statement_invalidates_filter(statement: ast.stmt, target: _AnyFilterTarget) -> bool:
+    if _statement_invalidates_nonempty(statement, target.iter_target):
+        return True
+    return any(_statement_invalidates_nonempty(statement, cond_target) for cond_target in target.cond_targets)
+
+
+def _find_dominating_any_guard(
+    filter_target: _AnyFilterTarget,
+    at: ast.AST,
+    context: PythonFileContext,
+) -> ast.Call | None:
+    current: ast.AST = at
+    while (parent := context.parents.get(current)) is not None:
+        if isinstance(current, ast.stmt):
+            for sibling in reversed(previous_statements(current, parent)):
+                if (guard := _statement_proves_any(sibling, filter_target)) is not None:
+                    return guard
+                if _statement_invalidates_filter(sibling, filter_target):
+                    return None
+        if (guard := _branch_proves_any(parent, current, filter_target)) is not None:
+            return guard
+        if isinstance(parent, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+            return None
+        current = parent
+    return None
+
+
+def _statement_proves_any(statement: ast.stmt, target: _AnyFilterTarget) -> ast.Call | None:
+    match statement:
+        case ast.If():
+            return _if_statement_proves_any(statement, target)
+        case ast.Assert(test=test):
+            return _test_proves_any(test, target)
+        case _:
+            return None
+
+
+def _if_statement_proves_any(statement: ast.If, target: _AnyFilterTarget) -> ast.Call | None:
+    if (
+        statement.body
+        and isinstance(statement.body[-1], _EXITS)
+        and (guard := _test_disproves_any(statement.test, target)) is not None
+        and not _block_invalidates_filter(statement.orelse, target)
+    ):
+        return guard
+    if (
+        statement.orelse
+        and isinstance(statement.orelse[-1], _EXITS)
+        and not isinstance(statement.orelse[0], ast.If)
+        and (guard := _test_proves_any(statement.test, target)) is not None
+        and not _block_invalidates_filter(statement.body, target)
+    ):
+        return guard
+    return None
+
+
+def _block_invalidates_filter(statements: Sequence[ast.stmt], target: _AnyFilterTarget) -> bool:
+    return any(_statement_invalidates_filter(stmt, target) for stmt in statements)
+
+
+def _branch_proves_any(parent: ast.AST, child: ast.AST, target: _AnyFilterTarget) -> ast.Call | None:
+    match parent:
+        case ast.If(test=test, body=body, orelse=orelse):
+            return _if_branch_proves_any(test, target, in_body=child in body, in_orelse=child in orelse)
+        case ast.IfExp(test=test, body=body, orelse=orelse):
+            return _if_branch_proves_any(test, target, in_body=child is body, in_orelse=child is orelse)
+        case ast.While(test=test, body=body) if child in body:
+            return _test_proves_any(test, target)
+        case ast.BoolOp(op=op, values=values) if isinstance(child, ast.expr) and child in values:
+            return _boolop_proves_any(op, values, child, target)
+        case _:
+            return None
+
+
+def _if_branch_proves_any(
+    test: ast.expr, target: _AnyFilterTarget, *, in_body: bool, in_orelse: bool
+) -> ast.Call | None:
+    if in_body:
+        return _test_proves_any(test, target)
+    if in_orelse:
+        return _test_disproves_any(test, target)
+    return None
+
+
+def _boolop_proves_any(
+    op: ast.boolop, values: Sequence[ast.expr], child: ast.expr, target: _AnyFilterTarget
+) -> ast.Call | None:
+    matcher = _test_proves_any if isinstance(op, ast.And) else _test_disproves_any
+    for prev in values[: values.index(child)]:
+        if (guard := matcher(prev, target)) is not None:
+            return guard
+    return None
+
+
+def _test_proves_any(test: ast.expr, target: _AnyFilterTarget) -> ast.Call | None:
+    match test:
+        case ast.BoolOp(op=ast.And(), values=values):
+            for value in values:
+                if (guard := _test_proves_any(value, target)) is not None:
+                    return guard
+            return None
+        case ast.UnaryOp(op=ast.Not(), operand=operand):
+            return _test_disproves_any(operand, target)
+        case ast.Call(func=ast.Name(id="bool"), args=[inner], keywords=[]):
+            return _test_proves_any(inner, target)
+        case ast.Call() if _any_call_matches_filter(test, target):
+            return test
+        case _:
+            return None
+
+
+def _test_disproves_any(test: ast.expr, target: _AnyFilterTarget) -> ast.Call | None:
+    match test:
+        case ast.BoolOp(op=ast.Or(), values=values):
+            for value in values:
+                if (guard := _test_disproves_any(value, target)) is not None:
+                    return guard
+            return None
+        case ast.UnaryOp(op=ast.Not(), operand=operand):
+            return _test_proves_any(operand, target)
+        case _:
+            return None
+
+
+def _any_call_matches_filter(call: ast.Call, target: _AnyFilterTarget) -> bool:
+    if not isinstance(call.func, ast.Name) or call.func.id != "any" or len(call.args) != 1 or call.keywords:
+        return False
+    match call.args[0]:
+        case (
+            ast.GeneratorExp(elt=elt, generators=[gen])
+            | ast.ListComp(elt=elt, generators=[gen])
+            | ast.SetComp(elt=elt, generators=[gen])
+        ) if not gen.is_async:
+            if ast.dump(gen.iter) != target.iter_dump or ast.dump(gen.target) != target.target_dump:
+                return False
+            if not gen.ifs:
+                return ast.dump(elt) == target.cond_dump
+            return len(gen.ifs) == 1 and ast.dump(gen.ifs[0]) == target.cond_dump
+        case _:
+            return False
 
 
 def _dominated_by_nonempty_guard(expr: ast.expr, at: ast.AST, context: PythonFileContext) -> bool:
