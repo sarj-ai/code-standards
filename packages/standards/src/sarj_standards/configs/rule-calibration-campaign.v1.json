@@ -5737,6 +5737,30 @@
       "family": "typescript",
       "ruleId": "no-quadratic-lookup-in-loop",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-mutable-field-on-frozen-model",
+      "family": "python",
+      "ruleId": "no-mutable-field-on-frozen-model",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-logical-or-fallback",
+      "family": "python",
+      "ruleId": "no-logical-or-fallback",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-impure-value-model-or-property",
+      "family": "python",
+      "ruleId": "no-impure-value-model-or-property",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-mutable-module-state",
+      "family": "python",
+      "ruleId": "no-mutable-module-state",
+      "state": "pending"
     }
   ]
 }
