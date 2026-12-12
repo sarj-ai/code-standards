@@ -376,7 +376,8 @@ function positiveCoordinate(value: number): boolean {
 
 function assertFields(value: object, expected: readonly string[], exampleId: string): void {
   const fields = Object.keys(value);
-  if (fields.length !== expected.length || fields.some((field) => !expected.includes(field))) {
+  const expectedSet = new Set(expected);
+  if (fields.length !== expected.length || fields.some((field) => !expectedSet.has(field))) {
     throw new TypeError(`${exampleId}: unexpected or missing diagnostic expectation fields`);
   }
 }

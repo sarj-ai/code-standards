@@ -15,15 +15,15 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 
-VERSION: Final = "2026.11.14"
+VERSION: Final = "2026.12.6"
 _ROUNDS: Final = 3
 _BACKOFF_SECONDS: Final = 2.0
 _TRANSIENT_STATUSES: Final = frozenset({HTTPStatus.REQUEST_TIMEOUT, HTTPStatus.TOO_MANY_REQUESTS})
 _DIGESTS: Final = {
-    "linux-x64": "6fa596291e9758106f761fea4f8e7fac6c3e7ff4714d5c0b9a76e16068db14f6",
-    "linux-arm64": "7bd3b2d5ffff077a7662ba186c09600e5b40c1eee9df0c264ed67642ce0a8698",
-    "macos-x64": "7f38115f28c6cef9d344bc528670d1033d24a9385455013768e78ad6203d9791",
-    "macos-arm64": "ad39dddb61236cc546ecbd0294aa3fc72a5ae7f1f8c7e6dc6fd4211f99eb3b79",
+    "linux-x64": "78c52668fc94bc7e4b82a902f9a192f80296edd7a04990c4ff4da47d174ccdef",
+    "linux-arm64": "1ce80ad2b79f13e322c33ae25ecb221b1951fc25c85d5c52a19d05d5d6772395",
+    "macos-x64": "43ddd9877d44137517b23df6a7b12af3f4912544166584eff8a1595804fe4886",
+    "macos-arm64": "ce877812153add3e39f0263480e6f28629fd49716716d6d114759a4cc5232860",
 }
 
 

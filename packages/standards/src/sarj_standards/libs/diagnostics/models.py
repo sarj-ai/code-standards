@@ -506,7 +506,10 @@ class RuleExecution:
             _require_instance(self.requires_type_information, bool, "type-information requirement")
         if self.reason is not None:
             _require_text(self.reason, "rule execution reason")
-        if self.execution is RuleExecutionState.RAN and self.requires_type_information is None:
+        if (
+            self.execution is RuleExecutionState.RAN
+            and self.requires_type_information is None  # sarj-noqa: SARJ796 -- Public flat record wire API.
+        ):
             msg = "evaluated rules must declare their type-information requirement"
             raise ValueError(msg)
         if self.execution is RuleExecutionState.RAN and self.reason is not None:

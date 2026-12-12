@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_REDECLARED_ZOD_BRAND_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Declare each Zod brand name once, so every value of the brand passed the same schema.",
   rationale: "Zod brands compare by name, so a second `.brand<\"OrganizationId\">()` over a weaker schema mints values that every consumer of the stricter declaration accepts.",
   remediation: "Export one `XSchema = base.brand<\"X\">()` from an ids module and import it wherever the brand is needed.",

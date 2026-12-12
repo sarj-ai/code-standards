@@ -13,7 +13,7 @@
     "trust policies for that install only."
   ],
   "peers": {
-    "@sarj/eslint-plugin": "19.79.0",
+    "@sarj/eslint-plugin": "19.98.0",
     "eslint-plugin-zod": "5.4.0",
     "oxfmt": "0.80.0",
     "oxlint": "1.95.0",
@@ -21,13 +21,13 @@
     "oxlint-plugin-react-doctor": "0.9.23",
     "oxlint-tsgolint": "7.0.2009",
     "parse5": "8.1.1",
-    "stylelint": "18.1.0",
-    "syncpack": "15.3.4",
+    "stylelint": "18.2.0",
+    "syncpack": "15.5.0",
     "tsrs": "7.1.0-beta.tsrs3",
     "typescript": "npm:@typescript/typescript6@6.0.2"
   },
   "ageGatePreapprovals": {
-    "@sarj/eslint-plugin": "19.79.0"
+    "@sarj/eslint-plugin": "19.98.0"
   },
   "platformPackages": {
     "oxfmt": [

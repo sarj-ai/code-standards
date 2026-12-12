@@ -49,7 +49,7 @@ def test_malformed_clickhouse_migration_options_are_rejected(tmp_path: Path, tab
 
 
 @pytest.mark.parametrize("configured", [False, True])
-def test_clickhouse_analysis_reports_only_for_configured_roots(tmp_path: Path, *, configured: bool) -> None:
+def test_clickhouse_analysis_reports_with_or_without_configured_roots(tmp_path: Path, *, configured: bool) -> None:
     adopted = Manifest(
         api.__version__,
         (),
@@ -70,4 +70,4 @@ def test_clickhouse_analysis_reports_only_for_configured_roots(tmp_path: Path, *
 
     report = api.Standards(tmp_path).analyze([str(target.relative_to(tmp_path))], rules=[_RULE])
 
-    assert len(report.diagnostics) == int(configured)
+    assert len(report.diagnostics) == 1

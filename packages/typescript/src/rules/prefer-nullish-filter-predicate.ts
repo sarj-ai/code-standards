@@ -131,11 +131,10 @@ export default defineRule({
 
     function hasFreshArrayReceiver(node: ESTree.CallExpression, receiver: Node): boolean {
       if (receiver.type !== "ArrayExpression" || !isLiteralValue(receiver)) return false;
-      const statements = context.sourceCode.ast.body;
-      if (statements.length !== 1) return false;
-      const statement = statements[0];
-      if (statement?.type === "ExpressionStatement") return statement.expression === node;
-      return statement?.type === "VariableDeclaration" &&
+      const [statement, extraStatement] = context.sourceCode.ast.body;
+      if (statement === undefined || extraStatement !== undefined) return false;
+      if (statement.type === "ExpressionStatement") return statement.expression === node;
+      return statement.type === "VariableDeclaration" &&
         statement.kind === "const" && statement.declarations.length === 1 &&
         statement.declarations[0]?.id.type === "Identifier" &&
         statement.declarations[0]?.init === node;

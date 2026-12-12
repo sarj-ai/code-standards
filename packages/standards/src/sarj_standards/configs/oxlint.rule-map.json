@@ -1873,15 +1873,15 @@
     "kind": "js-alias",
     "oxlintId": "@sarj/prefer-coded-error-result",
     "contexts": {
-      "source-ts": "warn",
-      "source-tsx": "warn",
-      "source-js": "warn",
-      "source-jsx": "warn",
-      "test-ts": "warn",
-      "test-bun-ts": "warn",
-      "test-playwright-ts": "warn",
-      "config-ts": "warn",
-      "design-system-tsx": "warn"
+      "source-ts": "error",
+      "source-tsx": "error",
+      "source-js": "error",
+      "source-jsx": "error",
+      "test-ts": "error",
+      "test-bun-ts": "error",
+      "test-playwright-ts": "error",
+      "config-ts": "error",
+      "design-system-tsx": "error"
     }
   },
   "@sarj/prefer-configured-cloud-scope": {
@@ -1933,15 +1933,15 @@
     "kind": "js-alias",
     "oxlintId": "@sarj/prefer-discriminated-union",
     "contexts": {
-      "source-ts": "warn",
-      "source-tsx": "warn",
-      "source-js": "warn",
-      "source-jsx": "warn",
-      "test-ts": "warn",
-      "test-bun-ts": "warn",
-      "test-playwright-ts": "warn",
-      "config-ts": "warn",
-      "design-system-tsx": "warn"
+      "source-ts": "error",
+      "source-tsx": "error",
+      "source-js": "error",
+      "source-jsx": "error",
+      "test-ts": "error",
+      "test-bun-ts": "error",
+      "test-playwright-ts": "error",
+      "config-ts": "error",
+      "design-system-tsx": "error"
     }
   },
   "@sarj/prefer-ecmascript-private-members": {
@@ -1993,20 +1993,20 @@
     "kind": "js-alias",
     "oxlintId": "@sarj/prefer-logical-tailwind-utilities",
     "contexts": {
-      "source-ts": "error",
-      "source-tsx": "error",
-      "source-js": "error",
-      "source-jsx": "error",
-      "test-ts": "error",
-      "test-bun-ts": "error",
-      "test-playwright-ts": "error",
-      "config-ts": "error",
-      "design-system-tsx": "error"
+      "source-ts": "warn",
+      "source-tsx": "warn",
+      "source-js": "warn",
+      "source-jsx": "warn",
+      "test-ts": "warn",
+      "test-bun-ts": "warn",
+      "test-playwright-ts": "warn",
+      "config-ts": "warn",
+      "design-system-tsx": "warn"
     },
     "options": [
       {
-        "enabled": false,
-        "checkInsets": false,
+        "enabled": true,
+        "checkInsets": true,
         "allowUtilities": []
       }
     ]
@@ -6799,7 +6799,7 @@
     },
     "options": [
       {
-        "disallowArithmeticOperators": false
+        "disallowArithmeticOperators": true
       }
     ]
   },

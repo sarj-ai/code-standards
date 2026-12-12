@@ -199,7 +199,7 @@ wheels = [
 
 [[package]]
 name = "sarj-python-lint"
-version = "1.352.0"
+version = "1.373.0"
 source = { editable = "." }
 dependencies = [
     { name = "packaging" },
@@ -236,7 +236,7 @@ dev = [
 
 [[package]]
 name = "sarj-sql-lint"
-version = "0.62.0"
+version = "0.64.0"
 source = { editable = "packages/sql" }
 dependencies = [
     { name = "sarj-rule-contracts" },

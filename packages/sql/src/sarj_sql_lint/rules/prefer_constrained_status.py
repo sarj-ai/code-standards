@@ -35,6 +35,108 @@ _MAX_FLAGS = 6
 _MIN_FLAGS = 2
 _MAX_CHECKS = 32
 _MAX_PREDICATE_NODES = 512
+_MIN_UNGUARDED_LIFECYCLE_FLAGS = 3
+_LIFECYCLE_PREFIX = re.compile(r"^(?:has_been|is|was|has|been)_(.+)$")
+_LIFECYCLE_STAGES = frozenset(
+    {
+        "aborted",
+        "accepted",
+        "acknowledged",
+        "activated",
+        "aligned",
+        "annotated",
+        "approved",
+        "archived",
+        "assigned",
+        "audited",
+        "authenticated",
+        "authorized",
+        "built",
+        "canceled",
+        "cancelled",
+        "chunked",
+        "claimed",
+        "classified",
+        "closed",
+        "compiled",
+        "completed",
+        "confirmed",
+        "deactivated",
+        "declined",
+        "decoded",
+        "deleted",
+        "delivered",
+        "diarized",
+        "dispatched",
+        "downloaded",
+        "drafted",
+        "embedded",
+        "encoded",
+        "enriched",
+        "errored",
+        "escalated",
+        "evaluated",
+        "expired",
+        "exported",
+        "extracted",
+        "failed",
+        "finalized",
+        "finished",
+        "frozen",
+        "fulfilled",
+        "imported",
+        "indexed",
+        "ingested",
+        "initiated",
+        "labeled",
+        "locked",
+        "migrated",
+        "normalized",
+        "onboarded",
+        "opened",
+        "paid",
+        "parsed",
+        "paused",
+        "preprocessed",
+        "processed",
+        "provisioned",
+        "published",
+        "purged",
+        "queued",
+        "received",
+        "refunded",
+        "rejected",
+        "rendered",
+        "reopened",
+        "replicated",
+        "requested",
+        "resolved",
+        "resumed",
+        "retired",
+        "reviewed",
+        "revoked",
+        "scheduled",
+        "scored",
+        "sent",
+        "settled",
+        "shipped",
+        "signed",
+        "started",
+        "submitted",
+        "suspended",
+        "synced",
+        "timed_out",
+        "tokenized",
+        "transcoded",
+        "transcribed",
+        "unlocked",
+        "unpublished",
+        "uploaded",
+        "validated",
+        "verified",
+        "viewed",
+    }
+)
 
 
 @final
@@ -43,24 +145,26 @@ class PreferConstrainedStatus(Rule):
     code = "SARJ129"
     documentation = RuleDocumentation(
         default_level=DefaultLevel.WARNING,
-        summary="Review CHECK-constrained boolean states for a single status column.",
+        summary="Review CHECK-constrained or multi-boolean lifecycle flags for a single status column.",
         rationale=(
-            "A CHECK that rules out combinations of multiple required booleans exposes a shared state contract. "
-            "A constrained status column can represent the permitted states explicitly and avoid invalid flag combinations."
+            "A CHECK that rules out combinations of multiple required booleans exposes a shared state contract, and "
+            "three or more unguarded lifecycle-stage boolean columns on one table allow impossible state combinations. "
+            "A single constrained status column represents the permitted states explicitly and eliminates invalid flag combinations."
         ),
         remediation=(
-            "Review whether these dependent booleans represent one lifecycle. Retain an authoritative Boolean "
-            "when one bit determines the rest; use one constrained status for a multiway lifecycle. "
-            "Preserve every valid combination, independent field, external contract and application transition."
+            "Review whether these booleans represent one lifecycle. Retain an authoritative Boolean "
+            "when one bit determines the rest; use one constrained status TEXT NOT NULL CHECK (status IN (...)) "
+            "column for a multiway lifecycle. Preserve every valid combination, independent field, external contract "
+            "and application transition."
         ),
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Advisory only: SQL proves dependence, not that flags are semantically one lifecycle. Independent boolean names alone never produce findings.",
-            "Checks only authored PostgreSQL migration CREATE TABLE definitions with two to six NOT NULL BOOLEAN columns in each connected CHECK group. Nullable flags, unknown expressions, functions and generated columns exclude their group; duplicate columns, empty delimited identifiers, dumps and generated migrations are excluded.",
+            "Advisory only: SQL proves CHECK dependence or identifies three or more unguarded lifecycle-stage boolean columns, not that every flag belongs to one domain workflow. Independent feature, preference, and mode toggles never produce findings.",
+            "Checks only authored PostgreSQL migration CREATE TABLE definitions. For CHECK-based analysis, checks two to six NOT NULL BOOLEAN columns in each connected CHECK group; nullable flags, unknown expressions, functions and generated columns exclude their group. Duplicate columns, empty delimited identifiers, dumps and generated migrations are excluded.",
             "Truth tables conjoin every CHECK sharing a participating column, covering AND, OR, NOT, boolean equality/inequality and IS TRUE/FALSE. Constant false CHECKs and opaque column-free CHECKs exclude the table. Tautologies, contradictions and restrictions equivalent to independent fields are excluded.",
-            "Only irreducible dependent factors are reported. Independent flags and separate dependent groups remain separate even when a tautological expression connects them syntactically. Every accepted combination must survive a reviewed migration; the analysis does not prove a lifecycle or whole-table reachability.",
-            "Tables exceeding 32 CHECKs or 512 CHECK expression nodes abstain. Connected groups exceeding six referenced columns abstain. No automatic schema rewrite is offered; DML, later ALTER statements, defaults, serialized interfaces and transition ordering require review.",
+            "For unguarded tables, matches three or more distinct curated lifecycle-stage boolean columns (bare or prefixed with is_/was_/has_/been_/has_been_) that do not participate in any table CHECK constraint.",
+            "Tables exceeding 32 CHECKs or 512 CHECK expression nodes abstain from truth-table analysis. Connected groups exceeding six referenced columns abstain. No automatic schema rewrite is offered; DML, later ALTER statements, defaults, serialized interfaces and transition ordering require review.",
         ),
         examples={
             "dependent-lifecycle-flags": RuleExample(
@@ -130,6 +234,40 @@ class PreferConstrainedStatus(Rule):
                 expected_count=0,
                 public=True,
             ),
+            "unguarded-lifecycle-booleans": RuleExample(
+                scenario="unguarded-lifecycle",
+                title="Three unguarded lifecycle-stage booleans allow impossible stage combinations",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "supabase/migrations/001_pipeline.sql": (
+                        "CREATE TABLE media_item (\n"
+                        "  id UUID PRIMARY KEY,\n"
+                        "  is_preprocessed BOOLEAN NOT NULL DEFAULT FALSE,\n"
+                        "  is_transcribed BOOLEAN NOT NULL DEFAULT FALSE,\n"
+                        "  is_aligned BOOLEAN NOT NULL DEFAULT FALSE\n"
+                        ");\n"
+                    )
+                },
+                focus_path="supabase/migrations/001_pipeline.sql",
+                expected_count=1,
+                public=True,
+            ),
+            "single-pipeline-status": RuleExample(
+                scenario="unguarded-lifecycle",
+                title="A constrained status column replaces multi-boolean pipeline flags",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "supabase/migrations/001_pipeline.sql": (
+                        "CREATE TABLE media_item (\n"
+                        "  id UUID PRIMARY KEY,\n"
+                        "  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'preprocessed', 'transcribed', 'aligned'))\n"
+                        ");\n"
+                    )
+                },
+                focus_path="supabase/migrations/001_pipeline.sql",
+                expected_count=0,
+                public=True,
+            ),
         },
     )
     description = documentation.summary
@@ -155,6 +293,21 @@ class PreferConstrainedStatus(Rule):
                         self.code,
                         f"CHECK restricts combinations of required booleans {', '.join(sorted(names))}. "
                         "Review one constrained status column for this shared state contract; preserve every valid state.",
+                        DefaultLevel.WARNING,
+                    )
+                )
+            unguarded = _unguarded_lifecycle_candidate(table)
+            if unguarded is not None:
+                column, names = unguarded
+                location = source_location(source, table.offset + column_offset(column))
+                findings.append(
+                    Diagnostic(
+                        path,
+                        location.line,
+                        location.column,
+                        self.code,
+                        f"Table declares {len(names)} unguarded lifecycle booleans ({', '.join(sorted(names))}) "
+                        "without a CHECK constraint. Consider a single status TEXT NOT NULL CHECK (...) column.",
                         DefaultLevel.WARNING,
                     )
                 )
@@ -237,6 +390,69 @@ def _required_boolean(column: exp.ColumnDef) -> bool:
         )
         and not any(isinstance(item.kind, exp.ComputedColumnConstraint) for item in column.constraints)
     )
+
+
+def _unguarded_lifecycle_candidate(table: TableContract) -> tuple[exp.ColumnDef, frozenset[str]] | None:
+    if not _has_valid_table_identifiers(table):
+        return None
+    checked_columns = _checked_column_names(table)
+    matched: list[tuple[exp.ColumnDef, str]] = []
+    seen_stages: set[str] = set()
+    for column in table.columns:
+        entry = _unguarded_stage_entry(column, checked_columns, seen_stages)
+        if entry is None:
+            continue
+        stage, name = entry
+        seen_stages.add(stage)
+        matched.append((column, name))
+    if len(matched) < _MIN_UNGUARDED_LIFECYCLE_FLAGS:
+        return None
+    first_column = min((item[0] for item in matched), key=column_offset)
+    return first_column, frozenset(item[1] for item in matched)
+
+
+def _has_valid_table_identifiers(table: TableContract) -> bool:
+    columns = table.columns
+    return len({column_key(column) for column in columns}) == len(columns) and not any(
+        not identifier.name for identifier in table.schema.find_all(exp.Identifier)
+    )
+
+
+def _checked_column_names(table: TableContract) -> frozenset[str]:
+    return frozenset(column_key(col) for check in table.checks for col in check.find_all(exp.Column) if not col.table)
+
+
+def _unguarded_stage_entry(
+    column: exp.ColumnDef,
+    checked_columns: frozenset[str],
+    seen_stages: set[str],
+) -> tuple[str, str] | None:
+    if not _is_plain_boolean(column):
+        return None
+    name = column_key(column)
+    if name in checked_columns:
+        return None
+    if (stage := _lifecycle_stage(name)) is None or stage in seen_stages:
+        return None
+    return stage, name
+
+
+def _is_plain_boolean(column: exp.ColumnDef) -> bool:
+    return (
+        isinstance(column.kind, exp.DataType)
+        and column.kind.is_type(exp.DataType.Type.BOOLEAN)
+        and not any(isinstance(item.kind, exp.ComputedColumnConstraint) for item in column.constraints)
+    )
+
+
+def _lifecycle_stage(col_name: str) -> str | None:
+    bare = col_name.strip('"').lower()
+    if bare in _LIFECYCLE_STAGES:
+        return bare
+    match = _LIFECYCLE_PREFIX.match(bare)
+    if match is not None and match.group(1) in _LIFECYCLE_STAGES:
+        return match.group(1)
+    return None
 
 
 def _dependent_factors(accepted: frozenset[tuple[bool, ...]], names: tuple[str, ...]) -> Iterator[frozenset[str]]:

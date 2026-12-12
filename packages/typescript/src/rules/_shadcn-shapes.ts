@@ -149,7 +149,7 @@ function componentRootClasses(
   variants: ReadonlyMap<string, readonly string[]>,
 ): readonly string[] {
   if (node.type !== "FunctionDeclaration" && node.type !== "FunctionExpression" && node.type !== "ArrowFunctionExpression") return [];
-  const rendered = rootExpression(node.body);
+  const rendered = node.body === null ? null : rootExpression(node.body);
   if (rendered?.type === "JSXElement") {
     const attribute = rendered.openingElement.attributes.findLast((entry) =>
       entry.type === "JSXAttribute" && entry.name.type === "JSXIdentifier" && entry.name.name === "className");
@@ -160,8 +160,7 @@ function componentRootClasses(
   return useRenderClasses(rendered, node.body, variants);
 }
 
-function rootExpression(body: Node | null): Node | null {
-  if (body === null) return null;
+function rootExpression(body: Node): Node | null {
   if (body.type !== "BlockStatement") return unwrapExpression(body);
   const statement = body.body.findLast((candidate) => candidate.type === "ReturnStatement");
   return statement?.type === "ReturnStatement" && statement.argument !== null ? unwrapExpression(statement.argument) : null;

@@ -73,6 +73,7 @@ _SIGNED_TOKENS = frozenset(
     {"adjustment", "balance", "change", "delta", "diff", "lag", "negative", "offset", "signed", "trend"}
 )
 _TEMPORAL_TOKENS = frozenset({"delay", "duration", "elapsed", "interval", "latency", "timeout", "ttl"})
+_SETTINGS_ERROR_TOKENS = frozenset({"interval", "timeout", "ttl", "port", "retry", "retries", "limit"})
 _MAGNITUDE_UNITS = frozenset({"ms", "milliseconds", "s", "seconds", "minutes", "hours", "days"})
 _FINE_TIME_UNITS = frozenset({"us", "microseconds", "ns", "nanoseconds"})
 _INSTANT_TOKENS = frozenset(
@@ -198,6 +199,7 @@ class PreferTypedSettingsField(ProjectRule):
         limitations=(
             "Errors cover standard zero lower bounds, the integer Field(ge=1) lower bound, module-level aliases of those standard zero bounds, and string defaults with an http, https, ws or wss URL. On a field reported by prefer-decimal-money, its Decimal advice takes precedence.",
             "An unbounded int is also an error in a model, dataclass, NamedTuple or TypedDict when its name denotes a count, ends in number or a count participle such as completed, has an unambiguous magnitude unit, or defaults to the integer literal 0. Signed and identifier names, duration roles, instant units, and negative defaults are excluded. Other numeric and token-default advice is a warning.",
+            "An unbounded int or float on a BaseSettings class is an error when its name has an interval, timeout, ttl, port, retry, retries or limit token; interval, timeout and ttl names are also offered timedelta.",
             "An unbounded float on a dataclass, NamedTuple or TypedDict receives a warning for an unambiguous magnitude suffix such as ms or seconds. Names identifying an instant, a duration role or a signed value keep their existing treatment.",
             "Safe rewrites require a reachable standard Pydantic type and a matching gt=0 or ge=0 bound. Integer Field(ge=1) stays reported for manual review because PositiveInt changes its JSON Schema keyword and validation error type. The fix preserves comments and a use of each affected import. Additional Annotated metadata or Field calls require manual review because their order can affect validation.",
             "Outside Pydantic a NonNegativeInt annotation is not enforced at run time: on a dataclass, NamedTuple or TypedDict it documents the domain and lets a later Pydantic boundary reuse it. Converting those records to Pydantic dataclasses is not suggested.",
@@ -537,11 +539,12 @@ def _record_numeric_advice(
 def _settings_fields(
     model: DeclaredClass, context: PythonFileContext, contracts: DeclaredContracts, facts: AnnotationOrigins, code: str
 ) -> Iterator[Diagnostic]:
+    settings = contracts.inherits(model, SETTINGS_BASES)
     for field in contracts.model_fields(model).values():
         scalar = _primitive(field.annotation, facts, contracts)
         if scalar is None:
             continue
-        advice = _preferred(field, scalar, facts, contracts)
+        advice = _preferred(field, scalar, facts, contracts, settings=settings)
         if advice is not None and not context.suppressions.is_suppressed(field.lineno, code):
             yield Diagnostic(
                 context.path,
@@ -566,7 +569,7 @@ def _primitive(annotation: ast.expr, facts: AnnotationOrigins, contracts: Declar
 
 
 def _preferred(
-    field: ast.AnnAssign, scalar: ScalarMember, facts: AnnotationOrigins, contracts: DeclaredContracts
+    field: ast.AnnAssign, scalar: ScalarMember, facts: AnnotationOrigins, contracts: DeclaredContracts, *, settings: bool
 ) -> _Advice | None:
     default_contract = _field_options(field, facts, contracts.context)
     if default_contract is None:
@@ -585,11 +588,14 @@ def _preferred(
     )
     if numeric is None or not isinstance(field.target, ast.Name) or _identifier_name(field.target.id):
         return None
+    tokens = field.target.id.lower().split("_")
     counted = (
         scalar.primitive == "int"
         and not declares_bound(scalar)
         and _count_domain(field.target.id, default_contract.default)
-    )
+    ) or (settings and not _SETTINGS_ERROR_TOKENS.isdisjoint(tokens))
+    if settings and not (_TEMPORAL_TOKENS & _SETTINGS_ERROR_TOKENS).isdisjoint(tokens):
+        numeric = f"timedelta, or {numeric}"
     return _Advice(
         numeric,
         Severity.ERROR if counted and _NUMERIC_BOUNDS.isdisjoint(default_contract.options) else Severity.WARNING,

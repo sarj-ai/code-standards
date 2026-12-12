@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "aba0c74f37458fc23a2fbdbfb6f765eb97b58140a3265feff7cebdfb8c115a23",
-  "cliSha256": "93e3c9913ab75990f80d3445fdb9bd406837fd254a3a2785c28c35a9e6f9045e",
+  "catalogSha256": "a981748073a634e4267bebabb9c8817560febbb3cabdd96314029717ab387988",
+  "cliSha256": "1bcb22407ea6b33ab64d606959276cf0ed94e54dc677ba570a33e83b27d8fb67",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -560,6 +560,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The container repeats run_as_non_root = true"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:no-coupled-bool-payload-variables": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"public_access_enabled\" {\n  type    = bool\n  default = false\n}\nvariable \"authorized_networks\" {\n  type    = list(string)\n  default = []\n}\nlocals {\n  networks = var.public_access_enabled ? var.authorized_networks : []\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "coupled-bool-and-payload",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A boolean flag gates a separate optional payload variable"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"public_access\" {\n  type = object({\n    authorized_networks = list(string)\n  })\n  default = null\n}\nlocals {\n  networks = var.public_access != null ? var.public_access.authorized_networks : []\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "single-nullable-object",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Represent the optional feature as one nullable object variable"
         }
       ],
       "optionsSchemaSource": null
@@ -1487,6 +1522,41 @@
           "outcome": "accept",
           "scenarioId": "closed-literal-selection",
           "title": "The selected literal is already explicit"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:no-nullable-boolean-variable": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"audio_filter_mode\" {\n  type    = string\n  default = \"auto\"\n  validation {\n    condition     = contains([\"auto\", \"enabled\", \"disabled\"], var.audio_filter_mode)\n    error_message = \"audio_filter_mode must be auto, enabled, or disabled.\"\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "concrete-bool-default",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use a concrete boolean default or a closed-set string mode"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"audio_filter_enabled\" {\n  type    = bool\n  default = null\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "nullable-bool-variable",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A boolean variable with default = null creates an implicit tri-state input"
         }
       ],
       "optionsSchemaSource": null
@@ -2579,6 +2649,21 @@
     "iac:require-bounded-terraform-version": {
       "examples": [
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "terraform {\n  required_providers {\n    google = {\n      source  = \"hashicorp/google\"\n      version = \"~> 6.0\"\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "bounded-provider",
+          "outcome": "accept",
+          "scenarioId": "required-providers",
+          "title": "Bound provider versions with ~> or an upper < constraint"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -2594,6 +2679,21 @@
           "title": "A floor accepts every future release"
         },
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "terraform {\n  required_providers {\n    google = {\n      source  = \"hashicorp/google\"\n      version = \">= 6.0\"\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "floor-only-provider",
+          "outcome": "reject",
+          "scenarioId": "required-providers",
+          "title": "A floor-only provider version accepts every future major release"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -2607,6 +2707,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "A pessimistic constraint pins the series"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:require-closed-string-enum-validation": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"routing_mode\" {\n  type    = string\n  default = \"direct\"\n  validation {\n    condition     = contains([\"direct\", \"proxy\"], var.routing_mode)\n    error_message = \"routing_mode must be direct or proxy.\"\n  }\n}\nlocals {\n  use_proxy = var.routing_mode == \"proxy\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "closed-set-validated-mode-string",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Close the allowed string domain with a contains() validation block"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"routing_mode\" {\n  type    = string\n  default = \"direct\"\n}\nlocals {\n  use_proxy = var.routing_mode == \"proxy\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "unvalidated-mode-string",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A string mode variable compared to literals without a validation block"
         }
       ],
       "optionsSchemaSource": null
@@ -2828,7 +2963,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "variable \"posthog_enabled\" {\n  type    = bool\n  default = false\n}\nlocals {\n  mount_key = var.posthog_enabled\n  env       = tostring(var.posthog_enabled)\n}\n"
+              "source": "variable \"telemetry_enabled\" {\n  type    = bool\n  default = false\n}\nlocals {\n  mount_key = var.telemetry_enabled\n  env       = tostring(var.telemetry_enabled)\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -2843,7 +2978,22 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "variable \"posthog_enabled\" {\n  type    = string\n  default = \"false\"\n}\nlocals {\n  mount_key = var.posthog_enabled == \"true\"\n}\n"
+              "source": "variable \"items\" {\n  type = list(any)\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "nested-any-and-omitted-type",
+          "outcome": "reject",
+          "scenarioId": "wildcard-any",
+          "title": "A composite type using nested any hides the element schema"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"telemetry_enabled\" {\n  type    = string\n  default = \"false\"\n}\nlocals {\n  mount_key = var.telemetry_enabled == \"true\"\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -2852,6 +3002,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A boolean held as a string is compared with \"true\""
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"items\" {\n  type = list(string)\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "typed-composite",
+          "outcome": "accept",
+          "scenarioId": "wildcard-any",
+          "title": "Declare the concrete element or object field type"
         }
       ],
       "optionsSchemaSource": null
@@ -3661,6 +3826,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-arbitrary-tailwind-values": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/card-header.tsx",
+              "source": "<div className=\"w-30 text-xs data-[state=open]:bg-accent h-[var(--header-height)]\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/card-header.tsx",
+          "id": "theme-scale-utilities",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use theme scale utilities and CSS custom properties"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/card-header.tsx",
+              "source": "<div className=\"w-[120px] p-4\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/card-header.tsx",
+          "id": "unscaled-pixel-width",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not use unscaled arbitrary bracket dimensions"
+        }
+      ],
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allow\": {\n      \"description\": \"Exact utility tokens or trailing-wildcard prefixes exempt from the arbitrary value check.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    },\n    \"allowedPrefixes\": {\n      \"description\": \"Utility prefixes permitted to use arbitrary bracket values (for example structural grid tracks).\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
     "oxlint:no-bare-return-from-test-catch": {
       "examples": [
         {
@@ -3826,6 +4026,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-bloated-classname": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/save-bar.tsx",
+              "source": "<div className=\"fixed inset-x-0 bottom-0 z-40 flex items-center justify-between gap-4 border-t bg-card px-6 py-4 text-sm font-medium text-foreground shadow-lg backdrop-blur-sm transition-opacity\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/save-bar.tsx",
+          "id": "bloated-utility-soup",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not inline sprawling utility soups"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/save-bar.tsx",
+              "source": "<div className=\"flex items-center justify-between gap-4 rounded-lg border bg-card px-4 py-3\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/save-bar.tsx",
+          "id": "concise-classname",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Keep inline className lists concise"
+        }
+      ],
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"maxClasses\": {\n      \"description\": \"Maximum number of utility tokens permitted in a single inline JSX className string.\",\n      \"minimum\": 1,\n      \"type\": \"integer\"\n    },\n    \"maxLength\": {\n      \"description\": \"Maximum normalized character length permitted in a single inline JSX className string.\",\n      \"minimum\": 1,\n      \"type\": \"integer\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
     "oxlint:no-blocked-input-paste": {
       "examples": [
         {
@@ -3857,6 +4092,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Review unconditional paste cancellation"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-bool-or-state-coupled-nullable": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/result.ts",
+              "source": "export type ActionResult =\n  | { readonly ok: true; readonly data: string }\n  | { readonly ok: false; readonly error: string };\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/result.ts",
+          "id": "discriminated-outcome-union",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Discriminated union makes contradictory outcomes unrepresentable"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/result.ts",
+              "source": "export interface ActionResult {\n  readonly ok: boolean;\n  readonly data?: string;\n  readonly error?: string;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/result.ts",
+          "id": "flat-boolean-outcome-shape",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Flat outcome interface permits contradictory ok and error combinations"
         }
       ],
       "optionsSchemaSource": null
@@ -3895,6 +4165,41 @@
         }
       ],
       "optionsSchemaSource": null
+    },
+    "oxlint:no-boolean-state-soup": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/components/clone-voice-button.tsx",
+              "source": "import { useState } from \"react\";\n\ntype ClonePhase =\n  { kind: \"closed\" } | { kind: \"editing\" } | { kind: \"submitting\" } | { kind: \"done\" };\n\nexport function CloneVoiceButton() {\n  const [phase, setPhase] = useState<ClonePhase>({ kind: \"closed\" });\n  return (\n    <button type=\"button\" onClick={() => setPhase({ kind: \"editing\" })}>\n      {phase.kind}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/components/clone-voice-button.tsx",
+          "id": "discriminated-union-state",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Model workflow phases with a discriminated union"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/components/clone-voice-button.tsx",
+              "source": "import { useState } from \"react\";\n\nexport function CloneVoiceButton() {\n  const [open, setOpen] = useState(false);\n  const [isRecording, setIsRecording] = useState(false);\n  const [isSubmitting, setIsSubmitting] = useState(false);\n  const [isConfirming, setIsConfirming] = useState(false);\n  return (\n    <div\n      data-open={open}\n      data-rec={isRecording}\n      data-sub={isSubmitting}\n      data-conf={isConfirming}\n    />\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/components/clone-voice-button.tsx",
+          "id": "four-boolean-flags",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not stack four or more independent boolean useState flags"
+        }
+      ],
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": { \"max\": { \"minimum\": 2, \"type\": \"integer\" } },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-broad-return-type": {
       "examples": [
@@ -4330,6 +4635,57 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-copied-generated-enum": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"web\" }\n"
+            },
+            {
+              "path": "src/api/schema.gen.ts",
+              "source": "export type MeasurementComponent = \"llm\" | \"stt\" | \"tts\";\n"
+            },
+            {
+              "path": "src/labels.ts",
+              "source": "export const COMPONENTS: Record<string, string> = {\n  llm: \"Model\",\n  stt: \"Speech to text\",\n  tts: \"Speech\",\n};\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/labels.ts",
+          "id": "copied-enum",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not re-spell a generated enum"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"web\" }\n"
+            },
+            {
+              "path": "src/api/schema.gen.ts",
+              "source": "export type MeasurementComponent = \"llm\" | \"stt\" | \"tts\";\n"
+            },
+            {
+              "path": "src/labels.ts",
+              "source": "import type { MeasurementComponent } from \"./api/schema.gen\";\nexport const COMPONENTS = {\n  llm: \"Model\",\n  stt: \"Speech to text\",\n  tts: \"Speech\",\n} satisfies Record<MeasurementComponent, string>;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/labels.ts",
+          "id": "imported-enum",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Import the generated enum"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-cors-wildcard-with-credentials": {
       "examples": [
         {
@@ -4601,6 +4957,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Object rest expresses the result directly"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-deprecated-zod-v3-api": {
+      "examples": [
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "src/user.ts",
+              "source": "import { z } from \"zod\";\nexport const UserSchema = z.object({ id: z.string().uuid() }).strict();\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/user.ts",
+          "id": "deprecated-zod-v3-chain",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Deprecated Zod v3 chained format and strict modifier"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/user.ts",
+              "source": "import { z } from \"zod\";\nexport const UserSchema = z.strictObject({ id: z.uuid() });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/user.ts",
+          "id": "native-zod-v4-schema",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Native Zod v4 top-level format and strictObject factory"
         }
       ],
       "optionsSchemaSource": null
@@ -4969,6 +5360,41 @@
         }
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"ignoreFiles\": {\n      \"description\": \"Additional generated-file globs to ignore; shared generated paths and header markers are always ignored.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
+    "oxlint:no-error-message-dispatch": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/errors.ts",
+              "source": "export function isNotFound(err: unknown): boolean {\n  if (err instanceof Error && err.message.includes(\"404\")) {\n    return true;\n  }\n  return false;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/errors.ts",
+          "id": "error-message-substring-branch",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Branching on substrings in error.message couples control flow to prose"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/errors.ts",
+              "source": "export class NotFoundError extends Error {\n  readonly code = \"NOT_FOUND\" as const;\n}\nexport function isNotFound(err: unknown): boolean {\n  return err instanceof NotFoundError;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/errors.ts",
+          "id": "structured-error-class-branch",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Branch on a typed error subclass instead of message prose"
+        }
+      ],
+      "optionsSchemaSource": null
     },
     "oxlint:no-exception-text-in-5xx-response": {
       "examples": [
@@ -6098,6 +6524,41 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"attributes\": {\n      \"description\": \"JSX attributes whose value is a condition.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    },\n    \"names\": {\n      \"description\": \"Regular expression matched against the last name of a compared value (for example `model`, `selectedModel`). Add `provider` to also check provider names.\",\n      \"minLength\": 1,\n      \"type\": \"string\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:no-imperative-enum-subset-rejection": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "sync.ts",
+              "source": "type SyncMode = \"create\" | \"update\" | \"restore\";\nexport function runSync(mode: Exclude<SyncMode, \"restore\">): string {\n  return `running:${mode}`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "sync.ts",
+          "id": "narrowed-union-parameter",
+          "outcome": "accept",
+          "scenarioId": "enum-subset-rejection",
+          "title": "The parameter type excludes the unsupported variant at compile time"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "sync.ts",
+              "source": "type SyncMode = \"create\" | \"update\" | \"restore\";\nexport function runSync(mode: SyncMode): string {\n  if (mode === \"restore\") {\n    throw new Error(\"Restore is handled by a dedicated flow\");\n  }\n  return `running:${mode}`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "sync.ts",
+          "id": "runtime-variant-rejection",
+          "outcome": "reject",
+          "scenarioId": "enum-subset-rejection",
+          "title": "A function accepts the full union and throws on an unsupported variant"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-impossible-zod-literal-bounds": {
       "examples": [
         {
@@ -6381,6 +6842,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Validate a primitive at the boundary"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-inverted-type-predicate": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/guards.ts",
+              "source": "import { z } from \"zod\";\nconst DefinitionSchema = z.object({ content: z.string() });\ntype Definition = z.infer<typeof DefinitionSchema>;\nexport function isDefinition(value: unknown): value is Definition {\n  return DefinitionSchema.safeParse(value).success;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/guards.ts",
+          "id": "checked-predicate",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Return the parse result"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/guards.ts",
+              "source": "import { z } from \"zod\";\nconst DefinitionSchema = z.object({ content: z.string() });\ntype Definition = z.infer<typeof DefinitionSchema>;\nexport function isDefinition(value: unknown): value is Definition {\n  const definition = DefinitionSchema.safeParse(value);\n  if (!definition.success) return true;\n  return definition.data.content.length > 0;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/guards.ts",
+          "id": "inverted-predicate",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not accept a value the schema rejected"
         }
       ],
       "optionsSchemaSource": null
@@ -6875,6 +7371,76 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"minimumClasses\": {\n      \"description\": \"Number of unique static classes needed in a matching element.\",\n      \"minimum\": 1,\n      \"type\": \"integer\"\n    },\n    \"minimumCopies\": {\n      \"description\": \"Number of matching loading elements before reporting.\",\n      \"minimum\": 1,\n      \"type\": \"integer\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:no-legacy-viewport-height-class": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/shell.tsx",
+              "source": "<main className=\"min-h-screen flex flex-col\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/shell.tsx",
+          "id": "rejects-legacy-h-screen",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Reject legacy h-screen utility"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/shell.tsx",
+              "source": "<main className=\"min-h-dvh flex flex-col\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/shell.tsx",
+          "id": "uses-dynamic-viewport-height",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use dynamic viewport height"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-length-guard-index-zero": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/leader.ts",
+              "source": "export function firstLabel(items: readonly string[]): string | null {\n  const [first] = items;\n  return first === undefined ? null : first;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/leader.ts",
+          "id": "destructured-first-witness",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Destructure the first element and narrow it directly"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/leader.ts",
+              "source": "export function firstLabel(items: readonly string[]): string | null {\n  if (items.length === 0) return null;\n  return items[0]!;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/leader.ts",
+          "id": "length-guard-with-non-null-assertion",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Guarding length before reading index zero forces a redundant non-null assertion or check"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-log-only-catch": {
       "examples": [
         {
@@ -7015,6 +7581,141 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-magic-z-index": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/sticky-header.tsx",
+              "source": "<header className=\"sticky top-0 z-[9999] bg-background\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/sticky-header.tsx",
+          "id": "arbitrary-z-index",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not use arbitrary magic z-index utilities"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/floating-bar.tsx",
+              "source": "<div className=\"z-30\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/floating-bar.tsx",
+          "id": "bounded-inline-z-index",
+          "outcome": "accept",
+          "scenarioId": "inline-z-index",
+          "title": "Keep stacking layers within the design system scale"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/floating-bar.tsx",
+              "source": "<div style={{ zIndex: 999 }} />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/floating-bar.tsx",
+          "id": "high-inline-z-index",
+          "outcome": "reject",
+          "scenarioId": "inline-z-index",
+          "title": "Do not set high numeric inline zIndex"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/sticky-header.tsx",
+              "source": "<header className=\"sticky top-0 z-20 bg-background\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/sticky-header.tsx",
+          "id": "scale-z-index",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use standard Tailwind z-index scale or CSS token"
+        }
+      ],
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"maxZIndex\": {\n      \"description\": \"Highest inline numeric `zIndex` permitted outside design-system primitives.\",\n      \"minimum\": 0,\n      \"type\": \"integer\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
+    "oxlint:no-manual-async-state-triplet": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/components/voice-picker.tsx",
+              "source": "import { useEffect, useState } from \"react\";\n\nexport function VoicePicker() {\n  const [voices, setVoices] = useState([]);\n  const [isLoading, setIsLoading] = useState(true);\n  const [error, setError] = useState<string | null>(null);\n  useEffect(() => {\n    let cancelled = false;\n    async function run() {\n      setIsLoading(true);\n      try {\n        const result = await loadVoices();\n        if (!cancelled) setVoices(result);\n      } catch (err) {\n        if (!cancelled) setError(String(err));\n      } finally {\n        if (!cancelled) setIsLoading(false);\n      }\n    }\n    void run();\n    return () => {\n      cancelled = true;\n    };\n  }, []);\n  return <div>{isLoading ? \"Loading\" : (error ?? voices.length)}</div>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/components/voice-picker.tsx",
+          "id": "manual-async-triplet",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not hand-roll data, loading, and error state in an async useEffect"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/components/voice-picker.tsx",
+              "source": "import { useQuery } from \"@tanstack/react-query\";\n\nexport function VoicePicker() {\n  const {\n    data = [],\n    isLoading,\n    error,\n  } = useQuery({ queryKey: [\"voices\"], queryFn: loadVoices });\n  if (isLoading) return <p>Loading</p>;\n  if (error) return <p>Failed</p>;\n  return (\n    <ul>\n      {data.map((v) => (\n        <li key={v.id}>{v.name}</li>\n      ))}\n    </ul>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/components/voice-picker.tsx",
+          "id": "tanstack-query-loader",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Manage async server state with useQuery"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-map-has-then-get": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/cache.ts",
+              "source": "export function lookup(cache: ReadonlyMap<string, number>, key: string): number | null {\n  if (cache.has(key)) {\n    return cache.get(key) ?? null;\n  }\n  return null;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/cache.ts",
+          "id": "has-then-get-double-lookup",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Calling has() before get() repeats the lookup and discards the value witness"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/cache.ts",
+              "source": "export function lookup(cache: ReadonlyMap<string, number>, key: string): number | null {\n  const value = cache.get(key);\n  return value === undefined ? null : value;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/cache.ts",
+          "id": "single-get-witness",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Read once with get() and narrow the returned value"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-message-origin-string-matching": {
       "examples": [
         {
@@ -7046,6 +7747,76 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Review a spoofable origin prefix"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-mirroring-query-data-in-state": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/components/user-list.tsx",
+              "source": "import { useEffect, useState } from \"react\";\nimport { useQuery } from \"@tanstack/react-query\";\n\nexport function UserList() {\n  const { data } = useQuery({ queryKey: [\"users\"], queryFn: fetchUsers });\n  const [users, setUsers] = useState([]);\n  useEffect(() => {\n    if (data) setUsers(data);\n  }, [data]);\n  return (\n    <ul>\n      {users.map((u) => (\n        <li key={u.id}>{u.name}</li>\n      ))}\n    </ul>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/components/user-list.tsx",
+          "id": "mirror-query-data-in-effect",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not copy query data into useState in useEffect"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/components/user-list.tsx",
+              "source": "import { useQuery } from \"@tanstack/react-query\";\n\nexport function UserList() {\n  const { data: users = [] } = useQuery({ queryKey: [\"users\"], queryFn: fetchUsers });\n  return (\n    <ul>\n      {users.map((u) => (\n        <li key={u.id}>{u.name}</li>\n      ))}\n    </ul>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/components/user-list.tsx",
+          "id": "read-query-directly",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Read server state directly from useQuery"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-missing-money-as-zero": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/billing.ts",
+              "source": "export function sumCost(lines: readonly { readonly costUsd: number | null }[]): number {\n  return lines.reduce((sum, line) => sum + (line.costUsd ?? 0), 0);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/billing.ts",
+          "id": "coalesced-cost-as-zero",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Coalescing missing costUsd to zero treats unreported cost as free"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/billing.ts",
+              "source": "export function sumCost(\n  lines: readonly { readonly costUsd: number | null }[],\n): number | null {\n  let total = 0;\n  for (const line of lines) {\n    if (line.costUsd === null) return null;\n    total += line.costUsd;\n  }\n  return total;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/billing.ts",
+          "id": "explicit-missing-cost-branch",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Handle missing cost explicitly instead of substituting zero"
         }
       ],
       "optionsSchemaSource": null
@@ -7151,6 +7922,76 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A missing route can still pass this test"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-non-exhaustive-union-branch": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "label.ts",
+              "source": "type Locale = \"ar\" | \"en\" | \"ur\";\nexport const localeName = (locale: Locale): string =>\n  locale === \"ar\" ? \"Arabic\" : locale === \"ur\" ? \"Urdu\" : \"English\";\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "label.ts",
+          "id": "ternary-absorbs-variant",
+          "outcome": "reject",
+          "scenarioId": "non-exhaustive-union-branch",
+          "title": "A chained ternary silently absorbs an unnamed union member"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "label.ts",
+              "source": "type Locale = \"ar\" | \"en\" | \"ur\";\nconst LOCALE_NAMES = {\n  ar: \"Arabic\",\n  en: \"English\",\n  ur: \"Urdu\",\n} as const satisfies Record<Locale, string>;\nexport const localeName = (locale: Locale): string => LOCALE_NAMES[locale];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "label.ts",
+          "id": "total-record-lookup",
+          "outcome": "accept",
+          "scenarioId": "non-exhaustive-union-branch",
+          "title": "A total record maps every union member explicitly"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-none-passthrough-parameter": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/format.ts",
+              "source": "export function normalizeLabel(value: string | undefined): string | null {\n  if (!value) return null;\n  return value.trim().toLowerCase();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/format.ts",
+          "id": "passthrough-nullable-parameter",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Helper accepts undefined only to return null immediately"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/format.ts",
+              "source": "export function normalizeLabel(value: string): string {\n  return value.trim().toLowerCase();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/format.ts",
+          "id": "required-parameter",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Helper requires a non-nullish value and callers branch on absence"
         }
       ],
       "optionsSchemaSource": null
@@ -7425,6 +8266,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-outline-none-without-focus-visible": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/button.tsx",
+              "source": "<button className=\"outline-none focus-visible:ring-2 focus-visible:ring-ring\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/button.tsx",
+          "id": "paired-focus-visible-ring",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Pair outline-none with focus-visible ring"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/button.tsx",
+              "source": "<button className=\"outline-none rounded-md\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/button.tsx",
+          "id": "rejects-bare-outline-none",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Reject outline-none without focus-visible indicator"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-oxlint-directive": {
       "examples": [
         {
@@ -7538,6 +8414,76 @@
           "outcome": "reject",
           "scenarioId": "uuid",
           "title": "A rejected UUID candidate can still be a string"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-pass-through-wrapper-component": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/user-button.tsx",
+              "source": "import { Button, type ButtonProps } from \"./button\";\nexport function UserButton(props: ButtonProps) {\n  return <Button variant=\"secondary\" {...props} />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/user-button.tsx",
+          "id": "adds-defaults",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Add domain defaults or styling in a wrapper"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/user-button.tsx",
+              "source": "import { Button, type ButtonProps } from \"./button\";\nexport function UserButton(props: ButtonProps) {\n  return <Button {...props} />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/user-button.tsx",
+          "id": "pure-pass-through",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not wrap a component only to forward all props"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-pass-through-wrapper-function": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/users.ts",
+              "source": "import { fetchUser } from \"./api\";\nexport const getUser = (id: string) => fetchUser(id);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/users.ts",
+          "id": "pure-forwarding",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not wrap a function only to forward identical parameters"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/users.ts",
+              "source": "import { fetchUser } from \"./api\";\nexport const getActiveUser = (id: string) => fetchUser(id, { activeOnly: true });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/users.ts",
+          "id": "transforms-argument",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Transform inputs or handle errors in a helper"
         }
       ],
       "optionsSchemaSource": null
@@ -7743,6 +8689,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not publish production browser source maps"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-quadratic-lookup-in-loop": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/filter.ts",
+              "source": "export function filterAllowed(\n  items: readonly string[],\n  allowed: readonly string[],\n): string[] {\n  const allowedSet = new Set(allowed);\n  return items.filter((item) => allowedSet.has(item));\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/filter.ts",
+          "id": "quadratic-lookup-after",
+          "outcome": "accept",
+          "scenarioId": "quadratic-lookup",
+          "title": "Hoisted Set membership lookup"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/filter.ts",
+              "source": "export function filterAllowed(\n  items: readonly string[],\n  allowed: readonly string[],\n): string[] {\n  return items.filter((item) => allowed.includes(item));\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/filter.ts",
+          "id": "quadratic-lookup-before",
+          "outcome": "reject",
+          "scenarioId": "quadratic-lookup",
+          "title": "Linear array lookup inside a loop"
         }
       ],
       "optionsSchemaSource": null
@@ -8005,6 +8986,41 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allow\": {\n      \"description\": \"Regular-expression sources matched against the filename. Replaces the defaults.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    },\n    \"basePath\": {\n      \"description\": \"Static application URL base path without query strings, fragments or parent segments.\",\n      \"pattern\": \"^/(?!$)(?!.*[?#])(?!(?:.*/)?\\\\.\\\\.?(?:/|$))(?:[^/]+/)*[^/]+$\",\n      \"type\": \"string\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:no-raw-history-search-manipulation": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/app/calls/call-table-wrapper.tsx",
+              "source": "\"use client\";\nexport function updateFilter(status: string) {\n  const params = new URLSearchParams(window.location.search);\n  params.set(\"status\", status);\n  window.history.replaceState(null, \"\", `?${params.toString()}`);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/calls/call-table-wrapper.tsx",
+          "id": "raw-history-replace",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not bypass the router with window.history.replaceState"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/app/calls/call-table-wrapper.tsx",
+              "source": "\"use client\";\nimport { usePathname, useRouter, useSearchParams } from \"next/navigation\";\n\nexport function useUpdateFilter() {\n  const router = useRouter();\n  const pathname = usePathname();\n  const searchParams = useSearchParams();\n  return (status: string) => {\n    const next = new URLSearchParams(searchParams.toString());\n    next.set(\"status\", status);\n    router.replace(`${pathname}?${next.toString()}`, { scroll: false });\n  };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/calls/call-table-wrapper.tsx",
+          "id": "router-replace-search",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Update query parameters through the framework router"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-raw-sql-in-tests": {
       "examples": [
         {
@@ -8222,6 +9238,41 @@
           "outcome": "reject",
           "scenarioId": "reducer-aliases",
           "title": "Retain fresh seed and accumulator identities — before"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-redundant-cn-wrapper": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/badge.tsx",
+              "source": "import { cn } from \"./cn\";\nexport function Badge({ active, disabled }: { active: boolean; disabled: boolean }) {\n  return (\n    <button className={cn(\"px-2\", active && \"font-bold\")} disabled={disabled}>\n      Save\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/badge.tsx",
+          "id": "direct-classes-and-props",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use direct class literals, && guards, and boolean props"
+        },
+        {
+          "expectedCount": 3,
+          "files": [
+            {
+              "path": "src/badge.tsx",
+              "source": "import { cn } from \"./cn\";\nexport function Badge({ active, disabled }: { active: boolean; disabled: boolean }) {\n  return (\n    <button\n      className={cn(\"flex items-center\")}\n      disabled={disabled ? true : false}\n      data-cls={cn(active ? \"font-bold\" : \"\")}\n    >\n      Save\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/badge.tsx",
+          "id": "redundant-cn-and-boolean-ternary",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Remove redundant cn wrappers and boolean ternaries"
         }
       ],
       "optionsSchemaSource": null
@@ -8542,6 +9593,119 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-redundant-or-conflicting-tailwind": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/panel.tsx",
+              "source": "<div className=\"flex items-center p-2 px-4 sm:p-6 text-sm text-muted-foreground\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/panel.tsx",
+          "id": "clean-distinct-utilities",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Allow distinct utilities and different variants"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/panel.tsx",
+              "source": "<div className=\"p-2 p-4\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/panel.tsx",
+          "id": "conflicting-padding",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not declare conflicting utilities on the same variant"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/row.tsx",
+              "source": "<div className=\"flex items-center\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/row.tsx",
+          "id": "deduplicated-row",
+          "outcome": "accept",
+          "scenarioId": "duplicate-class",
+          "title": "Keep each utility once"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/row.tsx",
+              "source": "<div className=\"flex items-center flex\" />;\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "src/row.tsx",
+              "source": "<div className=\"flex items-center\" />;\n"
+            }
+          ],
+          "focusPath": "src/row.tsx",
+          "id": "duplicate-class-autofix",
+          "outcome": "reject",
+          "scenarioId": "duplicate-class",
+          "title": "Remove exact duplicate Tailwind classes"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-renamed-default-import": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/main.ts",
+              "source": "import serializeState from \"./serialize\";\nexport const text = serializeState(\"ready\");\n"
+            },
+            {
+              "path": "src/serialize.ts",
+              "source": "export default function serializeState(state: string): string {\n  return state;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/main.ts",
+          "id": "declared-name",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Import under the declared name"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/main.ts",
+              "source": "import serializeState from \"./serialize\";\nexport const text = serializeState(\"ready\");\n"
+            },
+            {
+              "path": "src/serialize.ts",
+              "source": "export default function serializesState(state: string): string {\n  return state;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/main.ts",
+          "id": "renamed-default",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not rename a named default export"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-repeated-string-literal": {
       "examples": [
         {
@@ -8800,6 +9964,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not poll the whole route"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-rsc-sequential-data-waterfalls": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/app/calls/page.tsx",
+              "source": "export default async function CallsPage({\n  searchParams,\n}: {\n  searchParams: Promise<{ q?: string }>;\n}) {\n  const [params, pageSize, fields] = await Promise.all([\n    searchParams,\n    getSavedPageSize(),\n    getSavedFields(),\n  ]);\n  return (\n    <main data-size={pageSize} data-fields={fields.length}>\n      {params.q}\n    </main>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/calls/page.tsx",
+          "id": "parallel-rsc-reads",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Load independent server data with Promise.all"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/app/calls/page.tsx",
+              "source": "export default async function CallsPage({\n  searchParams,\n}: {\n  searchParams: Promise<{ q?: string }>;\n}) {\n  const params = await searchParams;\n  const pageSize = await getSavedPageSize();\n  return <main data-size={pageSize}>{params.q}</main>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/calls/page.tsx",
+          "id": "sequential-rsc-waterfall",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not await independent reads sequentially"
         }
       ],
       "optionsSchemaSource": null
@@ -9530,6 +10729,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-space-between-utilities": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/form-section.tsx",
+              "source": "<div className=\"flex flex-col gap-4\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/form-section.tsx",
+          "id": "flex-gap-stack",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use flex column gap instead of space-y"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/form-section.tsx",
+              "source": "<div className=\"space-y-4\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/form-section.tsx",
+          "id": "legacy-space-y",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not use space-y margin utilities"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-stale-search-params-in-timer": {
       "examples": [
         {
@@ -9564,6 +10798,41 @@
         }
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"debounceFunctions\": {\n      \"description\": \"Names of debounce or throttle helpers whose first argument runs later.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
+    "oxlint:no-static-inline-style": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/progress-bar.tsx",
+              "source": "export const Bar = ({ pct }: { pct: number }) => (\n  <div style={{ \"--progress\": `${pct}%`, width: `${pct}%` }} />\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/progress-bar.tsx",
+          "id": "dynamic-and-custom-props",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Allow CSS custom properties and dynamic geometry"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/progress-bar.tsx",
+              "source": "export const Box = () => <div style={{ width: 200, marginTop: \"12px\" }} />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/progress-bar.tsx",
+          "id": "static-inline-style",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not use fully static inline styles"
+        }
+      ],
+      "optionsSchemaSource": null
     },
     "oxlint:no-storage-in-stateless-modules": {
       "examples": [
@@ -9649,6 +10918,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-stuck-busy-flag": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/verify-button.tsx",
+              "source": "import { useState } from \"react\";\ndeclare function verifyConnector(id: string): Promise<{ ok: boolean }>;\nexport function useVerify(id: string) {\n  const [busy, setBusy] = useState(false);\n  const verify = async () => {\n    setBusy(true);\n    const result = await verifyConnector(id);\n    setBusy(false);\n    return result;\n  };\n  return { busy, verify };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/verify-button.tsx",
+          "id": "reset-after-await",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not reset only after the await resolves"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/verify-button.tsx",
+              "source": "import { useState } from \"react\";\ndeclare function verifyConnector(id: string): Promise<{ ok: boolean }>;\nexport function useVerify(id: string) {\n  const [busy, setBusy] = useState(false);\n  const verify = async () => {\n    setBusy(true);\n    try {\n      return await verifyConnector(id);\n    } finally {\n      setBusy(false);\n    }\n  };\n  return { busy, verify };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/verify-button.tsx",
+          "id": "reset-in-finally",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Reset the flag in finally"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-swap-prone-positional-parameters": {
       "examples": [
         {
@@ -9680,6 +10984,71 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Two positional cutoff strings can be swapped"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-tailwind-important": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/detail-sheet.tsx",
+              "source": "<SheetContent size=\"xl\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/detail-sheet.tsx",
+          "id": "clean-sheet-width",
+          "outcome": "accept",
+          "scenarioId": "v3-prefix",
+          "title": "Configure width with a sheet variant"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/settings-form.tsx",
+              "source": "<Button size=\"auto\" className=\"w-full\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/settings-form.tsx",
+          "id": "typed-variant",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use a typed variant instead of ! overrides"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/detail-sheet.tsx",
+              "source": "<SheetContent className=\"sm:!max-w-3xl\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/detail-sheet.tsx",
+          "id": "v3-prefix-important",
+          "outcome": "reject",
+          "scenarioId": "v3-prefix",
+          "title": "Do not use Tailwind v3 prefix important overrides"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/settings-form.tsx",
+              "source": "<Button className=\"h-auto! w-full\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/settings-form.tsx",
+          "id": "v4-trailing-important",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not use Tailwind v4 trailing important overrides"
         }
       ],
       "optionsSchemaSource": null
@@ -10039,6 +11408,76 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-transition-all": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/button.tsx",
+              "source": "<button className=\"transition-all duration-150\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/button.tsx",
+          "id": "rejects-transition-all",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Reject transition-all utility"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/button.tsx",
+              "source": "<button className=\"transition-colors duration-150\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/button.tsx",
+          "id": "uses-targeted-transition",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Transition specific properties"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-trivial-reexport-module": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/components/button.ts",
+              "source": "export function Button() {\n  return \"button\";\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/components/button.ts",
+          "id": "defines-or-combines",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Define exports directly instead of aliasing a single sibling"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/components/button-alias.ts",
+              "source": "export { Button } from \"./button\";\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/components/button-alias.ts",
+          "id": "single-sibling-reexport",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not re-export solely from one sibling file"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-typed-doc-sections": {
       "examples": [
         {
@@ -10070,6 +11509,76 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not expand a typed parameter's name"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-unbounded-promise-all-fanout": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/users.ts",
+              "source": "export async function loadUsers(\n  userIds: readonly string[],\n  fetchUser: (id: string) => Promise<string>,\n  limit: <T>(fn: () => Promise<T>) => Promise<T>,\n): Promise<string[]> {\n  return Promise.all(userIds.map((id) => limit(() => fetchUser(id))));\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/users.ts",
+          "id": "unbounded-promise-all-after",
+          "outcome": "accept",
+          "scenarioId": "unbounded-promise-all",
+          "title": "Concurrency-limited Promise.all fanout"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/users.ts",
+              "source": "export async function loadUsers(\n  userIds: readonly string[],\n  fetchUser: (id: string) => Promise<string>,\n): Promise<string[]> {\n  return Promise.all(userIds.map(async (id) => fetchUser(id)));\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/users.ts",
+          "id": "unbounded-promise-all-before",
+          "outcome": "reject",
+          "scenarioId": "unbounded-promise-all",
+          "title": "Unbounded Promise.all fanout over dynamic IDs"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-unchecked-numeric-parse": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/limit.ts",
+              "source": "export function parseLimit(raw: string | undefined): number {\n  if (raw === undefined) return 20;\n  const parsed = Number.parseInt(raw, 10);\n  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 20;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/limit.ts",
+          "id": "checked-parse-int",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Validate parsed integers with Number.isSafeInteger before returning"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/limit.ts",
+              "source": "export function parseLimit(raw: string | undefined): number {\n  const limit = raw ? Number.parseInt(raw, 10) : 20;\n  return limit;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/limit.ts",
+          "id": "unchecked-parse-int",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Unchecked parseInt lets NaN propagate when input is malformed"
         }
       ],
       "optionsSchemaSource": null
@@ -10214,6 +11723,41 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allowText\": {\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    },\n    \"enabled\": { \"type\": \"boolean\" },\n    \"functions\": {\n      \"items\": {\n        \"additionalProperties\": false,\n        \"properties\": {\n          \"export\": { \"minLength\": 1, \"type\": \"string\" },\n          \"module\": { \"minLength\": 1, \"type\": \"string\" }\n        },\n        \"required\": [\"module\", \"export\"],\n        \"type\": \"object\"\n      },\n      \"type\": \"array\"\n    },\n    \"methods\": {\n      \"description\": \"Toast method names whose user-visible messages require localization.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    },\n    \"translationComponents\": {\n      \"items\": {\n        \"additionalProperties\": false,\n        \"properties\": {\n          \"export\": { \"minLength\": 1, \"type\": \"string\" },\n          \"module\": { \"minLength\": 1, \"type\": \"string\" }\n        },\n        \"required\": [\"module\", \"export\"],\n        \"type\": \"object\"\n      },\n      \"type\": \"array\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:no-unnecessary-div-wrapper": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/panel.tsx",
+              "source": "export function Panel() {\n  return (\n    <div>\n      <article>Content</article>\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/panel.tsx",
+          "id": "bare-div-wrapper",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Remove bare div wrapping a single element"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/panel.tsx",
+              "source": "export function Panel() {\n  return (\n    <section className=\"p-4\">\n      <article>Content</article>\n    </section>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/panel.tsx",
+          "id": "styled-or-direct",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Render the child directly or style the wrapper"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-unnecessary-use-client": {
       "examples": [
         {
@@ -10280,6 +11824,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Use the framework helper"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-unsafe-omit": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "params.ts",
+              "source": "interface QueryParams {\n  readonly cursor: string;\n  readonly limit: number;\n}\nexport type FirstPageParams = Omit<QueryParams, \"curser\">;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "params.ts",
+          "id": "typo-omit-key",
+          "outcome": "reject",
+          "scenarioId": "unsafe-omit",
+          "title": "Built-in Omit silently accepts a misspelled key"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "params.ts",
+              "source": "interface QueryParams {\n  readonly cursor: string;\n  readonly limit: number;\n}\nexport type FirstPageParams = Omit<QueryParams, \"cursor\">;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "params.ts",
+          "id": "valid-omit-key",
+          "outcome": "accept",
+          "scenarioId": "unsafe-omit",
+          "title": "Omit references an existing property key"
         }
       ],
       "optionsSchemaSource": null
@@ -10414,6 +11993,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-use-client-in-page-or-layout": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/app/calls/page.tsx",
+              "source": "import { CallsClient } from \"./calls-client\";\n\nexport default async function CallsPage() {\n  const calls = await loadCalls();\n  return <CallsClient initialCalls={calls} />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/calls/page.tsx",
+          "id": "server-page-shell",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Keep page.tsx as a Server Component"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/app/calls/page.tsx",
+              "source": "\"use client\";\n\nimport { useState } from \"react\";\n\nexport default function CallsPage() {\n  const [open, setOpen] = useState(false);\n  return (\n    <button type=\"button\" onClick={() => setOpen(!open)}>\n      Toggle\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/calls/page.tsx",
+          "id": "use-client-in-page",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not put use client in page.tsx"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-vague-suppression-description": {
       "examples": [
         {
@@ -10480,6 +12094,76 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "The operations contract has thirteen methods"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-zod-any-unknown-field": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/webhook.ts",
+              "source": "import { z } from \"zod\";\nconst PayloadSchema = z.strictObject({ status: z.enum([\"ok\", \"failed\"]) });\nexport const WebhookEventSchema = z.strictObject({\n  id: z.uuid(),\n  payload: PayloadSchema,\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/webhook.ts",
+          "id": "zod-object-with-typed-field",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Object schema declares a concrete payload schema"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/webhook.ts",
+              "source": "import { z } from \"zod\";\nexport const WebhookEventSchema = z.strictObject({\n  id: z.uuid(),\n  payload: z.unknown(),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/webhook.ts",
+          "id": "zod-object-with-unknown-field",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Object schema leaves a payload field unvalidated with z.unknown()"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-zod-empty-string-default": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/config.ts",
+              "source": "import { z } from \"zod\";\nexport const ConfigSchema = z.object({ webhookSecret: z.string().min(1).optional() });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/config.ts",
+          "id": "empty-string-default-after",
+          "outcome": "accept",
+          "scenarioId": "empty-string-default",
+          "title": "Explicit optional string preserves absence"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/config.ts",
+              "source": "import { z } from \"zod\";\nexport const ConfigSchema = z.object({\n  webhookSecret: z.string().optional().default(\"\"),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/config.ts",
+          "id": "empty-string-default-before",
+          "outcome": "reject",
+          "scenarioId": "empty-string-default",
+          "title": "Empty string default hides absence"
         }
       ],
       "optionsSchemaSource": null
@@ -12655,6 +14339,71 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-react-state-machine": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/voice-panel.tsx",
+              "source": "import { useState } from \"react\";\nexport function VoicePanel() {\n  const [isConnecting, setIsConnecting] = useState(false);\n  const [isConnected, setIsConnected] = useState(false);\n  const [details, setDetails] = useState<string | null>(null);\n  const connect = async () => {\n    setIsConnecting(true);\n    setDetails(\"token\");\n    setIsConnected(true);\n    setIsConnecting(false);\n  };\n  const disconnect = () => {\n    setIsConnected(false);\n    setDetails(null);\n  };\n  return (\n    <button onClick={isConnected ? disconnect : connect}>\n      {isConnecting ? \"...\" : (details ?? \"idle\")}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/voice-panel.tsx",
+          "id": "coupled-connection-hooks",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Separate boolean and nullable hooks encode an implicit connection state machine"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/item-dialog.tsx",
+              "source": "import { useState } from \"react\";\nexport function ItemDialog() {\n  const [isOpen, setIsOpen] = useState(false);\n  const [selectedItem, setSelectedItem] = useState<string | null>(null);\n  const openFor = (item: string) => {\n    setIsOpen(true);\n    setSelectedItem(item);\n  };\n  const close = () => {\n    setIsOpen(false);\n    setSelectedItem(null);\n  };\n  return (\n    <button onClick={isOpen ? close : () => openFor(\"a\")}>\n      {selectedItem ?? \"none\"}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/item-dialog.tsx",
+          "id": "coupled-two-slot-dialog-hooks",
+          "outcome": "reject",
+          "scenarioId": "two-slot-dialog",
+          "title": "Coupled isOpen boolean and nullable selectedItem hook allow illegal dialog states"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/voice-panel.tsx",
+              "source": "import { useState } from \"react\";\ntype ConnectionState =\n  { kind: \"idle\" } | { kind: \"connecting\" } | { kind: \"connected\"; details: string };\nexport function VoicePanel() {\n  const [state, setState] = useState<ConnectionState>({ kind: \"idle\" });\n  const connect = () => {\n    setState({ kind: \"connecting\" });\n    setState({ kind: \"connected\", details: \"token\" });\n  };\n  const disconnect = () => {\n    setState({ kind: \"idle\" });\n  };\n  return (\n    <button onClick={state.kind === \"connected\" ? disconnect : connect}>\n      {state.kind === \"connected\" ? state.details : state.kind}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/voice-panel.tsx",
+          "id": "discriminated-connection-state",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "One discriminated union makes impossible connection states unrepresentable"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/item-dialog.tsx",
+              "source": "import { useState } from \"react\";\ntype DialogState = { kind: \"closed\" } | { kind: \"open\"; selectedItem: string };\nexport function ItemDialog() {\n  const [dialog, setDialog] = useState<DialogState>({ kind: \"closed\" });\n  const openFor = (selectedItem: string) => setDialog({ kind: \"open\", selectedItem });\n  const close = () => setDialog({ kind: \"closed\" });\n  return (\n    <button onClick={dialog.kind === \"open\" ? close : () => openFor(\"a\")}>\n      {dialog.kind === \"open\" ? dialog.selectedItem : \"none\"}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/item-dialog.tsx",
+          "id": "discriminated-two-slot-dialog-state",
+          "outcome": "accept",
+          "scenarioId": "two-slot-dialog",
+          "title": "Single dialog state union carries selectedItem only when open"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-readonly-record-fields": {
       "examples": [
         {
@@ -13282,6 +15031,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-strict-request-schema": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/router.ts",
+              "source": "import { z } from \"zod\";\nconst ArchiveSchema = z.strictObject({ mode: z.enum([\"audit\", \"apply\"]) });\nconst BackfillQuerySchema = z.strictObject({\n  dryRun: z.enum([\"true\", \"false\"]).optional(),\n});\nexport const routes = [\n  {\n    path: \"/archive\",\n    request: { body: { content: { \"application/json\": { schema: ArchiveSchema } } } },\n  },\n  { path: \"/backfill\", request: { query: BackfillQuerySchema } },\n];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/router.ts",
+          "id": "strict-requests",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Reject unknown request keys"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/router.ts",
+              "source": "import { z } from \"zod\";\nconst ArchiveSchema = z.strictObject({ mode: z.enum([\"audit\", \"apply\"]) });\nconst BackfillQuerySchema = z.object({ dryRun: z.enum([\"true\", \"false\"]).optional() });\nexport const routes = [\n  {\n    path: \"/archive\",\n    request: { body: { content: { \"application/json\": { schema: ArchiveSchema } } } },\n  },\n  { path: \"/backfill\", request: { query: BackfillQuerySchema } },\n];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/router.ts",
+          "id": "strip-request",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not strip a request key in a strict module"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-stub-env-in-tests": {
       "examples": [
         {
@@ -13454,6 +15238,44 @@
           "files": [
             {
               "path": "label.ts",
+              "source": "import type { State } from \"./states.js\";\nexport const NOTES = {\n  failed: \"Retry required\",\n  passed: undefined,\n  running: undefined,\n} as const satisfies Record<State, string | undefined>;\n"
+            },
+            {
+              "path": "states.ts",
+              "source": "export type State = \"failed\" | \"passed\" | \"running\";\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "label.ts",
+          "id": "partial-record-after",
+          "outcome": "accept",
+          "scenarioId": "partial-record",
+          "title": "A total nullable record forces an explicit entry for every union member"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "label.ts",
+              "source": "import type { State } from \"./states.js\";\nexport const NOTES: Partial<Record<State, string>> = { failed: \"Retry required\" };\n"
+            },
+            {
+              "path": "states.ts",
+              "source": "export type State = \"failed\" | \"passed\" | \"running\";\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "label.ts",
+          "id": "partial-record-before",
+          "outcome": "reject",
+          "scenarioId": "partial-record",
+          "title": "A partial record silently allows new union members to be omitted"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "label.ts",
               "source": "import type { State } from \"./states.js\";\nconst LABELS = {\n  failed: \"Failed\",\n  passed: \"Passed\",\n  running: \"Pending\",\n} as const satisfies Record<State, string>;\nexport const label = (state: State) => LABELS[state];\n"
             },
             {
@@ -13620,6 +15442,76 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-url-search-params-for-view-state": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/app/admin/organizations/organization-tabs.tsx",
+              "source": "\"use client\";\nimport { useState } from \"react\";\n\nexport function OrganizationTabs() {\n  const [activeTab, setActiveTab] = useState(\"overview\");\n  return (\n    <button type=\"button\" onClick={() => setActiveTab(\"members\")}>\n      {activeTab}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/admin/organizations/organization-tabs.tsx",
+          "id": "ephemeral-active-tab",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not trap shareable route tab state in ephemeral useState"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/app/admin/organizations/organization-tabs.tsx",
+              "source": "\"use client\";\nimport { useSearchParams } from \"next/navigation\";\n\nexport function OrganizationTabs() {\n  const searchParams = useSearchParams();\n  const activeTab = searchParams.get(\"tab\") ?? \"overview\";\n  return <div data-tab={activeTab} />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/admin/organizations/organization-tabs.tsx",
+          "id": "url-synced-tab",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Read active tab from URL searchParams"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:prefer-use-over-promise-effect": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/app/filters.tsx",
+              "source": "\"use client\";\nimport { useEffect, useState } from \"react\";\n\nexport function OrgFilters({ organizations }: { organizations: Promise<string[]> }) {\n  const [list, setList] = useState<string[]>([]);\n  useEffect(() => {\n    organizations.then((result) => {\n      setList(result);\n    });\n  }, [organizations]);\n  return (\n    <ul>\n      {list.map((name) => (\n        <li key={name}>{name}</li>\n      ))}\n    </ul>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/filters.tsx",
+          "id": "promise-prop-in-effect",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not resolve a Promise prop into useState inside useEffect"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/app/filters.tsx",
+              "source": "\"use client\";\nimport { use } from \"react\";\n\nexport function OrgFilters({ organizations }: { organizations: Promise<string[]> }) {\n  const list = use(organizations);\n  return (\n    <ul>\n      {list.map((name) => (\n        <li key={name}>{name}</li>\n      ))}\n    </ul>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/filters.tsx",
+          "id": "react-use-promise-prop",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Unwrap a streamed Promise prop with React 19 use()"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-whole-object-assertion": {
       "examples": [
         {
@@ -13751,6 +15643,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Use the operation's shared literal tag"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:prefer-zod-email-field": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "import { z } from \"zod\";\nexport const InviteSchema = z.object({ email: z.email() });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "prefer-zod-email-field-after",
+          "outcome": "accept",
+          "scenarioId": "prefer-zod-email-field-contract",
+          "title": "Email field validates address syntax at the boundary"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "import { z } from \"zod\";\nexport const InviteSchema = z.object({ email: z.string().min(1) });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "prefer-zod-email-field-before",
+          "outcome": "reject",
+          "scenarioId": "prefer-zod-email-field-contract",
+          "title": "Unvalidated email field accepts arbitrary strings"
         }
       ],
       "optionsSchemaSource": null
@@ -14222,6 +16149,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not leave an exhaustive default empty"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/render.ts",
+              "source": "export function label(kind: \"a\" | \"b\"): string {\n  switch (kind) {\n    case \"a\":\n      return \"A\";\n    case \"b\":\n      return \"B\";\n    default:\n      return \"other\";\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/render.ts",
+          "id": "silent-fallback-default",
+          "outcome": "reject",
+          "scenarioId": "silent-fallback",
+          "title": "Do not silently return a fallback when every union member is already handled"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/render.ts",
+              "source": "export function label(kind: \"a\" | \"b\"): string {\n  switch (kind) {\n    case \"a\":\n      return \"A\";\n    case \"b\":\n      return \"B\";\n    default:\n      void (kind satisfies never);\n      return \"other\";\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/render.ts",
+          "id": "silent-fallback-witness",
+          "outcome": "accept",
+          "scenarioId": "silent-fallback",
+          "title": "Keep a never witness before any runtime fallback return"
         }
       ],
       "optionsSchemaSource": null
@@ -14742,6 +16699,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Implement the service port"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:require-request-schema-length-bounds": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "import { z } from \"zod\";\nexport const CreateProjectRequestSchema = z.strictObject({\n  name: z.string().min(1).max(120),\n  tags: z.array(z.string().max(32)).max(20),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "request-schema-bounds-after",
+          "outcome": "accept",
+          "scenarioId": "request-schema-bounds",
+          "title": "Inbound request schema bounds string and array lengths"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "import { z } from \"zod\";\nexport const CreateProjectRequestSchema = z.strictObject({\n  name: z.string().min(1),\n  tags: z.array(z.string().max(32)),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "request-schema-bounds-before",
+          "outcome": "reject",
+          "scenarioId": "request-schema-bounds",
+          "title": "Inbound request schema accepts unbounded strings and arrays"
         }
       ],
       "optionsSchemaSource": null
@@ -16466,7 +18458,7 @@
           "files": [
             {
               "path": "app/routes.py",
-              "source": "from fastapi import APIRouter, Security\n\nrouter = APIRouter()\n\n\n@router.get(\n    \"/items\", dependencies=[Security(require_permission(Permission.ITEMS_READ))]\n)\ndef items() -> Items: ...\n"
+              "source": "from fastapi import APIRouter, Security\n\nrouter = APIRouter()\n\n\n@router.post(\n    \"/items\", dependencies=[Security(require_permission(Permission.ITEMS_WRITE))]\n)\ndef create() -> Item: ...\n"
             }
           ],
           "fixedFiles": [],
@@ -16481,7 +18473,7 @@
           "files": [
             {
               "path": "app/routes.py",
-              "source": "from fastapi import APIRouter, Depends\n\nrouter = APIRouter()\n\n\n@router.get(\"/items\", dependencies=[Depends(require_user)])\ndef items() -> Items: ...\n"
+              "source": "from fastapi import Depends, FastAPI\n\napp = FastAPI()\n\n\n@app.post(\"/items\", dependencies=[Depends(require_user)])\ndef create() -> Item: ...\n"
             }
           ],
           "fixedFiles": [],
@@ -16496,7 +18488,7 @@
           "files": [
             {
               "path": "app/routes.py",
-              "source": "from fastapi import APIRouter, FastAPI, Security\n\nrouter = APIRouter()\n\n\n@router.get(\"/items\")\ndef items(): ...\n\n\napp = FastAPI(dependencies=[Security(require_user)])\napp.include_router(router)\n"
+              "source": "from fastapi import APIRouter, FastAPI, Security\n\nrouter = APIRouter()\n\n\n@router.post(\"/items\")\ndef create(): ...\n\n\napp = FastAPI(dependencies=[Security(require_user)])\napp.include_router(router)\n"
             }
           ],
           "fixedFiles": [],
@@ -16511,7 +18503,7 @@
           "files": [
             {
               "path": "app/routes.py",
-              "source": "from fastapi import APIRouter, FastAPI\n\nrouter = APIRouter()\n\n\n@router.get(\"/items\")\ndef items(): ...\n\n\napp = FastAPI()\napp.include_router(router)\n"
+              "source": "from fastapi import APIRouter, FastAPI\n\nrouter = APIRouter()\n\n\n@router.post(\"/items\")\ndef create(): ...\n\n\napp = FastAPI()\napp.include_router(router)\n"
             }
           ],
           "fixedFiles": [],
@@ -17694,6 +19686,46 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Values are part of the message"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-check-then-subscript": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/headers.py",
+              "source": "def lookup_header(headers: dict[str, str], key: str) -> str:\n    if key in headers:\n        return headers[key]\n    return \"\"\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/headers.py",
+              "source": "def lookup_header(headers: dict[str, str], key: str) -> str:\n    if (value := headers.get(key)) is not None:\n        return value\n    return \"\"\n"
+            }
+          ],
+          "focusPath": "app/headers.py",
+          "id": "check-then-subscript-read",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Membership check followed by repeated dict subscript"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/headers.py",
+              "source": "def lookup_header(headers: dict[str, str], key: str) -> str:\n    if (value := headers.get(key)) is not None:\n        return value\n    return \"\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/headers.py",
+          "id": "walrus-get-lookup",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Single lookup binds the value witness via .get()"
         }
       ],
       "optionsSchemaSource": null
@@ -19673,6 +21705,71 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-fail-open-settings": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/settings.py",
+              "source": "from pydantic import Field, ValidationError\nfrom pydantic_settings import BaseSettings\n\n\nclass CrmSettings(BaseSettings):\n    client_secret: str = Field(alias=\"CRM_CLIENT_SECRET\")\n\n\ndef load_crm() -> CrmSettings:\n    return CrmSettings()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/settings.py",
+          "id": "raised-settings-error",
+          "outcome": "accept",
+          "scenarioId": "swallowed-load",
+          "title": "A missing variable stops startup"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/settings.py",
+              "source": "from pydantic_settings import BaseSettings\n\n\nclass Settings(BaseSettings):\n    allowed_origins: list[str]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/settings.py",
+          "id": "required-allow-list",
+          "outcome": "accept",
+          "scenarioId": "wildcard-default",
+          "title": "Each deployment states its allow-list"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/settings.py",
+              "source": "from pydantic import Field, ValidationError\nfrom pydantic_settings import BaseSettings\n\n\nclass CrmSettings(BaseSettings):\n    client_secret: str = Field(alias=\"CRM_CLIENT_SECRET\")\n\n\ndef load_crm() -> CrmSettings | None:\n    try:\n        return CrmSettings()\n    except ValidationError:\n        return None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/settings.py",
+          "id": "swallowed-settings-error",
+          "outcome": "reject",
+          "scenarioId": "swallowed-load",
+          "title": "A missing variable disables the integration silently"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/settings.py",
+              "source": "from pydantic_settings import BaseSettings\n\n\nclass Settings(BaseSettings):\n    allowed_origins: list[str] = [\"*\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/settings.py",
+          "id": "wildcard-default",
+          "outcome": "reject",
+          "scenarioId": "wildcard-default",
+          "title": "An unset allow-list admits every origin"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-failure-conflated-with-absence": {
       "examples": [
         {
@@ -20217,6 +22314,49 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-future-annotations-py314": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/greet.py",
+              "source": "from __future__ import annotations\n\n\ndef greet(name: str) -> str:\n    return f\"Hello, {name}\"\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"app\"\nversion = \"0.1.0\"\nrequires-python = \">=3.14\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/greet.py",
+          "id": "future-annotations-in-py314-project",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A Python 3.14+ module keeps obsolete future annotations"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/greet.py",
+              "source": "def greet(name: str) -> str:\n    return f\"Hello, {name}\"\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"app\"\nversion = \"0.1.0\"\nrequires-python = \">=3.14\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/greet.py",
+          "id": "native-pep649-in-py314-project",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A Python 3.14+ module relies on PEP 649 directly"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-gather-first-exception-reraise": {
       "examples": [
         {
@@ -20547,6 +22687,71 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Zero is admitted by the interval"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-impure-value-model-or-property": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/clock.py",
+              "source": "from datetime import UTC, datetime\n\n\ndef stamp() -> datetime:\n    return datetime.now(UTC)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/clock.py",
+          "id": "aware-datetime-now",
+          "outcome": "accept",
+          "scenarioId": "naive-now",
+          "title": "Explicit UTC timezone keeps timestamps aware"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/token.py",
+              "source": "from datetime import UTC, datetime\nfrom dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass AccessToken:\n    expires_at: datetime\n\n    @property\n    def is_expired(self) -> bool:\n        return datetime.now(UTC) >= self.expires_at\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/token.py",
+          "id": "clock-in-property",
+          "outcome": "reject",
+          "scenarioId": "impure-property",
+          "title": "A property reads the ambient wall clock"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/token.py",
+              "source": "from datetime import datetime\nfrom dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass AccessToken:\n    expires_at: datetime\n\n    def is_expired_at(self, now: datetime) -> bool:\n        return now >= self.expires_at\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/token.py",
+          "id": "explicit-clock-parameter",
+          "outcome": "accept",
+          "scenarioId": "impure-property",
+          "title": "A method accepts the reference timestamp explicitly"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/clock.py",
+              "source": "from datetime import datetime\n\n\ndef stamp() -> datetime:\n    return datetime.now()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/clock.py",
+          "id": "naive-datetime-now",
+          "outcome": "reject",
+          "scenarioId": "naive-now",
+          "title": "Naive datetime.now() drops timezone awareness"
         }
       ],
       "optionsSchemaSource": null
@@ -21085,6 +23290,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-logical-or-fallback": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/timeouts.py",
+              "source": "def resolve_timeout(within: float | None, default_seconds: float) -> float:\n    return default_seconds if within is None else within\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/timeouts.py",
+          "id": "explicit-none-timeout-fallback",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Explicit None check preserves 0.0 overrides"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/timeouts.py",
+              "source": "def resolve_timeout(within: float | None, default_seconds: float) -> float:\n    return within or default_seconds\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/timeouts.py",
+          "id": "falsy-zero-timeout-fallback",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Logical or silently drops a 0.0 timeout override"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-loguru-exc-info": {
       "examples": [
         {
@@ -21400,6 +23640,136 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-mutable-field-on-frozen-model": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/flags.py",
+              "source": "from pydantic import BaseModel, ConfigDict\n\n\nclass FeatureFlags(BaseModel):\n    model_config = ConfigDict(frozen=True)\n    enabled_names: frozenset[str]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/flags.py",
+          "id": "immutable-frozenset-on-frozen-pydantic-model",
+          "outcome": "accept",
+          "scenarioId": "frozen-pydantic",
+          "title": "A frozen Pydantic model stores an immutable frozenset field"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/orders.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass OrderSummary:\n    order_id: str\n    item_ids: tuple[str, ...]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/orders.py",
+          "id": "immutable-tuple-on-frozen-dataclass",
+          "outcome": "accept",
+          "scenarioId": "frozen-dataclass",
+          "title": "A frozen dataclass stores an immutable tuple field"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/orders.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass OrderSummary:\n    order_id: str\n    item_ids: list[str]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/orders.py",
+          "id": "mutable-list-on-frozen-dataclass",
+          "outcome": "reject",
+          "scenarioId": "frozen-dataclass",
+          "title": "A frozen dataclass exposes a mutable list field"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/flags.py",
+              "source": "from pydantic import BaseModel, ConfigDict\n\n\nclass FeatureFlags(BaseModel):\n    model_config = ConfigDict(frozen=True)\n    enabled_names: set[str]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/flags.py",
+          "id": "mutable-set-on-frozen-pydantic-model",
+          "outcome": "reject",
+          "scenarioId": "frozen-pydantic",
+          "title": "A frozen Pydantic model exposes a mutable set field"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-mutable-module-state": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/client.py",
+              "source": "_active_client: object | None = None\n\n\ndef configure(client: object) -> None:\n    global _active_client\n    _active_client = client\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/client.py",
+          "id": "global-statement",
+          "outcome": "reject",
+          "scenarioId": "global-statement",
+          "title": "A function rebinds module-level state via global"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/client.py",
+              "source": "class ClientRegistry:\n    def __init__(self, client: object) -> None:\n        self._client = client\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/client.py",
+          "id": "injected-state-owner",
+          "outcome": "accept",
+          "scenarioId": "global-statement",
+          "title": "A dedicated collaborator owns the state explicitly"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/cache.py",
+              "source": "class ResponseCache:\n    def __init__(self) -> None:\n        self._entries: dict[str, str] = {}\n\n    def remember(self, key: str, value: str) -> None:\n        self._entries[key] = value\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/cache.py",
+          "id": "instance-owned-dict",
+          "outcome": "accept",
+          "scenarioId": "module-container",
+          "title": "An instance owns the mutable dictionary"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/cache.py",
+              "source": "_cache: dict[str, str] = {}\n\n\ndef remember(key: str, value: str) -> None:\n    _cache[key] = value\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/cache.py",
+          "id": "mutated-module-dict",
+          "outcome": "reject",
+          "scenarioId": "module-container",
+          "title": "A module-level dictionary is mutated from a function"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-mutating-container-transform": {
       "examples": [
         {
@@ -21466,6 +23836,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Send a replacement and keep the input unchanged"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-naive-cursor-datetime": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/pagination.py",
+              "source": "from datetime import datetime\nfrom typing import NamedTuple\n\n\nclass PageCursor(NamedTuple):\n    created_at: datetime\n    row_id: str\n\n    @staticmethod\n    def decode(cursor: str) -> PageCursor:\n        created_at, _, row_id = cursor.rpartition(\"|\")\n        after = PageCursor(datetime.fromisoformat(created_at), row_id)\n        if after.created_at.tzinfo is None:\n            raise ValueError(\"cursor timestamp needs an offset\")\n        return after\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/pagination.py",
+          "id": "aware-cursor",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A cursor timestamp without an offset is rejected"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/pagination.py",
+              "source": "from datetime import datetime\nfrom typing import NamedTuple\n\n\nclass PageCursor(NamedTuple):\n    created_at: datetime\n    row_id: str\n\n    @staticmethod\n    def decode(cursor: str) -> PageCursor:\n        created_at, _, row_id = cursor.rpartition(\"|\")\n        return PageCursor(datetime.fromisoformat(created_at), row_id)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/pagination.py",
+          "id": "naive-cursor",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A cursor timestamp is accepted without an offset"
         }
       ],
       "optionsSchemaSource": null
@@ -21757,6 +24162,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Omission silently selects an implementation"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-nullable-tenant-scope": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/document_store.py",
+              "source": "from dataclasses import dataclass\nfrom typing import NewType\n\nOrganizationId = NewType(\"OrganizationId\", str)\n\n\n@dataclass(frozen=True, slots=True)\nclass SingleOrganizationScope:\n    organization_id: OrganizationId\n\n\n@dataclass(frozen=True, slots=True)\nclass AllOrganizationsScope:\n    pass\n\n\ntype TenantScope = SingleOrganizationScope | AllOrganizationsScope\n\n\nclass DocumentStore:\n    def delete_many(self, scope: TenantScope) -> int:\n        match scope:\n            case SingleOrganizationScope():\n                return 1\n            case AllOrganizationsScope():\n                return 0\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/document_store.py",
+          "id": "explicit-tenant-scope-union",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Store method requires an explicit TenantScope sum type"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/document_store.py",
+              "source": "from typing import NewType\n\nOrganizationId = NewType(\"OrganizationId\", str)\n\n\nclass DocumentStore:\n    def delete_many(self, organization_id: OrganizationId | None) -> int:\n        return 0 if organization_id is None else 1\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/document_store.py",
+          "id": "nullable-org-scope",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Store method accepts nullable OrganizationId that fails open across tenants"
         }
       ],
       "optionsSchemaSource": null
@@ -22227,6 +24667,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Public function returns a positional record"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-production-assert-narrowing": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/users.py",
+              "source": "def format_user(name: str | None) -> str:\n    assert name is not None\n    return name.upper()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/users.py",
+          "id": "assert-is-not-none-narrowing",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Production function uses assert is not None to silence a nullable contract"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/users.py",
+              "source": "def format_user(name: str) -> str:\n    return name.upper()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/users.py",
+          "id": "narrowed-parameter-type",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Function accepts the narrowed non-null contract directly"
         }
       ],
       "optionsSchemaSource": null
@@ -24020,6 +26495,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-stringified-optional": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/onboarding.py",
+              "source": "from pydantic import BaseModel\n\n\nclass ProfileArgs(BaseModel):\n    invitation_code: str | None = None\n\n\nclass CreateProfileRequest(BaseModel):\n    invitation_code: str | None = None\n\n\ndef build(args: ProfileArgs) -> CreateProfileRequest:\n    return CreateProfileRequest(invitation_code=args.invitation_code)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/onboarding.py",
+          "id": "optional-passed-through",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The optional invitation code reaches the request unchanged"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/onboarding.py",
+              "source": "from pydantic import BaseModel\n\n\nclass ProfileArgs(BaseModel):\n    invitation_code: str | None = None\n\n\nclass CreateProfileRequest(BaseModel):\n    invitation_code: str | None = None\n\n\ndef build(args: ProfileArgs) -> CreateProfileRequest:\n    return CreateProfileRequest(invitation_code=str(args.invitation_code))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/onboarding.py",
+          "id": "stringified-optional",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A missing invitation code is sent as the text 'None'"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-swallowed-asyncio-cancellation": {
       "examples": [
         {
@@ -24396,6 +26906,111 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A model field uses a name imported only for type checking"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-unguarded-min-max": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/scheduler.py",
+              "source": "def earliest_active_deadline(tasks: list[dict[str, int]]) -> int | None:\n    return min((task[\"deadline\"] for task in tasks if task[\"active\"]), default=None)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/scheduler.py",
+          "id": "total-min-with-default",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Pass default=None to handle empty iterables totally"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/scheduler.py",
+              "source": "def earliest_active_deadline(tasks: list[dict[str, int]]) -> int:\n    return min(task[\"deadline\"] for task in tasks if task[\"active\"])\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/scheduler.py",
+          "id": "unguarded-filtered-min",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Calling min() on a filtered generator expression without default= raises ValueError when empty"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-unguarded-next": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/routing.py",
+              "source": "def find_primary_route(routes: list[dict[str, object]]) -> dict[str, object]:\n    return next(route for route in routes if route.get(\"primary\"))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routing.py",
+          "id": "filtered-next-without-default",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Single-argument next() over a filtered generator expression can raise StopIteration"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/routing.py",
+              "source": "def find_primary_route(routes: list[dict[str, object]]) -> dict[str, object]:\n    route = next((route for route in routes if route.get(\"primary\")), None)\n    if route is None:\n        raise ValueError(\"No primary route configured\")\n    return route\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routing.py",
+          "id": "next-with-explicit-default",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Pass an explicit default to next() and handle absence"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-unguarded-split-index": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/auth.py",
+              "source": "def extract_bearer_token(authorization: str) -> str | None:\n    scheme, sep, token = authorization.partition(\" \")\n    if not sep or scheme.casefold() != \"bearer\":\n        return None\n    return token\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/auth.py",
+          "id": "total-partition",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use partition() to destructure into a total 3-tuple"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/auth.py",
+              "source": "def extract_bearer_token(authorization: str) -> str:\n    return authorization.split(\" \", 1)[1]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/auth.py",
+          "id": "unguarded-split-index",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Indexing split()[1] without checking the delimiter raises IndexError on malformed input"
         }
       ],
       "optionsSchemaSource": null
@@ -25681,6 +28296,36 @@
           "expectedCount": 0,
           "files": [
             {
+              "path": "app/checks.py",
+              "source": "def has_expired(items):\n    return any(item.expired for item in items)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/checks.py",
+          "id": "boolean-any-expression",
+          "outcome": "accept",
+          "scenarioId": "boolean-search",
+          "title": "any() expresses the boolean search declaratively"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/checks.py",
+              "source": "def has_expired(items):\n    found = False\n    for item in items:\n        if item.expired:\n            found = True\n            break\n    return found\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/checks.py",
+          "id": "boolean-flag-search-loop",
+          "outcome": "reject",
+          "scenarioId": "boolean-search",
+          "title": "A loop sets a boolean flag and breaks instead of using any()"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
               "path": "app/intervals.py",
               "source": "def clipped(items, bounds):\n    return [value for item in items if (value := item.clipped(bounds)) is not None]\n"
             }
@@ -26021,6 +28666,21 @@
           "expectedCount": 0,
           "files": [
             {
+              "path": "app/tally.py",
+              "source": "from collections import Counter\n\n\ndef tally(items):\n    return dict(Counter(items))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/tally.py",
+          "id": "declarative-counter",
+          "outcome": "accept",
+          "scenarioId": "frequency-counter",
+          "title": "collections.Counter tallies frequencies directly"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
               "path": "app/group.py",
               "source": "from collections import defaultdict\n\n\ndef group(rows):\n    groups = defaultdict(list)\n    for key, value in rows:\n        groups[key].append(value)\n    return dict(groups)\n"
             }
@@ -26031,6 +28691,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The accumulator declares one list factory"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/tags.py",
+              "source": "from collections import defaultdict\n\n\ndef index_tags(rows):\n    tags = defaultdict(set)\n    for key, tag in rows:\n        tags[key].add(tag)\n    return dict(tags)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/tags.py",
+          "id": "declared-set-factory",
+          "outcome": "accept",
+          "scenarioId": "set-grouping",
+          "title": "defaultdict(set) declares the bucket factory once"
         },
         {
           "expectedCount": 1,
@@ -26046,6 +28721,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A loop repeats the list default"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/tally.py",
+              "source": "def tally(items):\n    counts = {}\n    for item in items:\n        counts[item] = counts.get(item, 0) + 1\n    return dict(counts)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/tally.py",
+          "id": "manual-frequency-counter",
+          "outcome": "reject",
+          "scenarioId": "frequency-counter",
+          "title": "A loop manually increments counts with dict.get(key, 0)"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/tags.py",
+              "source": "def index_tags(rows):\n    tags = {}\n    for key, tag in rows:\n        tags.setdefault(key, set()).add(tag)\n    return dict(tags)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/tags.py",
+          "id": "set-grouping",
+          "outcome": "reject",
+          "scenarioId": "set-grouping",
+          "title": "A loop repeats setdefault(key, set())"
         }
       ],
       "optionsSchemaSource": null
@@ -28283,6 +30988,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:prefer-nonempty-collection-contract": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/batch.py",
+              "source": "from collections.abc import Sequence\n\n\ndef first_item(first: str, rest: Sequence[str] = ()) -> str:\n    _ = rest\n    return first\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/batch.py",
+          "id": "head-and-tail-contract",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Non-emptiness is represented directly in the signature"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/batch.py",
+              "source": "from collections.abc import Sequence\n\n\ndef first_item(items: Sequence[str]) -> str:\n    return items[0]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/batch.py",
+          "id": "unguarded-first-index",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Sequence parameter is indexed at [0] without an emptiness check"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:prefer-openai-sdk-client": {
       "examples": [
         {
@@ -30256,6 +32996,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:prefer-typed-range-object": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/metrics.py",
+              "source": "from datetime import date\n\n\ndef fetch_metrics(from_date: date, to_date: date) -> int:\n    return (to_date - from_date).days\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/metrics.py",
+          "id": "loose-date-pair",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Function takes loose from_date and to_date bounds"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/metrics.py",
+              "source": "from dataclasses import dataclass\nfrom datetime import date\n\n\n@dataclass(frozen=True, slots=True)\nclass DateRange:\n    from_date: date\n    to_date: date\n\n    def __post_init__(self) -> None:\n        if self.from_date > self.to_date:\n            raise ValueError(\"from_date must not exceed to_date\")\n\n\ndef fetch_metrics(window: DateRange) -> int:\n    return (window.to_date - window.from_date).days\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/metrics.py",
+          "id": "validated-date-range",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Function takes a validated DateRange value object"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:prefer-typed-settings-field": {
       "examples": [
         {
@@ -31426,6 +34201,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:require-bounded-while-loop": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/pagination.py",
+              "source": "MAX_PAGES = 100\n\n\nasync def fetch_all_pages(client) -> list[dict[str, object]]:\n    items: list[dict[str, object]] = []\n    cursor: str | None = \"\"\n    pages = 0\n    while cursor is not None and pages < MAX_PAGES:\n        pages += 1\n        page = await client.list_items(cursor=cursor)\n        items.extend(page.items)\n        cursor = page.next_cursor\n    return items\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/pagination.py",
+          "id": "bounded-pagination-loop",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A pagination while loop enforces an explicit page limit"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/pagination.py",
+              "source": "async def fetch_all_pages(client) -> list[dict[str, object]]:\n    items: list[dict[str, object]] = []\n    cursor: str | None = \"\"\n    while cursor is not None:\n        page = await client.list_items(cursor=cursor)\n        items.extend(page.items)\n        cursor = page.next_cursor\n    return items\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/pagination.py",
+          "id": "unbounded-pagination-loop",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A pagination while loop has no max-pages cap or deadline"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:require-constrained-api-integer": {
       "examples": [
         {
@@ -31656,6 +34466,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A pool checkout alone does not retain a lock"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:require-explicit-pydantic-model-config": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/orders.py",
+              "source": "from pydantic import BaseModel, ConfigDict\n\n\nclass CustomerOrder(BaseModel):\n    model_config = ConfigDict(frozen=True, extra=\"forbid\")\n    order_id: str\n    total_cents: int\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/orders.py",
+          "id": "model-with-explicit-config",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A domain BaseModel declares frozen=True and extra='forbid'"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/orders.py",
+              "source": "from pydantic import BaseModel\n\n\nclass CustomerOrder(BaseModel):\n    order_id: str\n    total_cents: int\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/orders.py",
+          "id": "model-without-config",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A domain BaseModel leaves frozen and extra implicit"
         }
       ],
       "optionsSchemaSource": null
@@ -32777,7 +35622,7 @@
           "files": [
             {
               "path": "app/reports.py",
-              "source": "from fastapi import APIRouter\nfrom pydantic import BaseModel, Field\n\nrouter = APIRouter()\n\n\nclass RenameReport(BaseModel):\n    name: str = Field(min_length=1, max_length=200)\n\n\n@router.post(\"/reports/{report_id}/name\")\ndef rename(report_id: str, body: RenameReport) -> None: ...\n"
+              "source": "from fastapi import APIRouter\nfrom pydantic import BaseModel, Field\n\nrouter = APIRouter()\n\n\nclass RenameReport(BaseModel):\n    name: str = Field(max_length=200)\n\n\n@router.post(\"/reports/{report_id}/name\")\ndef rename(report_id: str, body: RenameReport) -> None: ...\n"
             }
           ],
           "fixedFiles": [],
@@ -34681,6 +37526,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "sql:no-empty-string-default-sql": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "supabase/migrations/001_group.sql",
+              "source": "CREATE TABLE team_group (\n  id UUID PRIMARY KEY,\n  description TEXT NOT NULL DEFAULT ''\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_group.sql",
+          "id": "empty-string-default",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Empty string default hides missing descriptions behind a sentinel"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "supabase/migrations/001_group.sql",
+              "source": "CREATE TABLE team_group (id UUID PRIMARY KEY, description TEXT);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_group.sql",
+          "id": "nullable-text-without-sentinel",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Nullable text column represents absence with NULL instead of ''"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "sql:no-file-metadata-outside-files-table": {
       "examples": [
         {
@@ -35266,6 +38146,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "sql:no-unscoped-unique-on-soft-delete-table": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "supabase/migrations/001_users.sql",
+              "source": "CREATE TABLE app_user (\n  id UUID PRIMARY KEY,\n  email TEXT NOT NULL,\n  deleted_at TIMESTAMPTZ\n);\n\nCREATE UNIQUE INDEX idx_app_user_email_active ON app_user (email)\nWHERE\n  deleted_at IS NULL;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_users.sql",
+          "id": "partial-unique-index-on-soft-delete",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Partial unique index scopes uniqueness to active rows where deleted_at IS NULL"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "supabase/migrations/001_users.sql",
+              "source": "CREATE TABLE app_user (\n  id UUID PRIMARY KEY,\n  email TEXT NOT NULL UNIQUE,\n  deleted_at TIMESTAMPTZ\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_users.sql",
+          "id": "unscoped-unique-on-soft-delete",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Unscoped UNIQUE on email permanently blocks re-creating a soft-deleted user"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "sql:prefer-constrained-status": {
       "examples": [
         {
@@ -35357,6 +38272,36 @@
           "outcome": "reject",
           "scenarioId": "joint-lifecycle",
           "title": "Multiple CHECKs jointly restrict three lifecycle observations"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "supabase/migrations/001_pipeline.sql",
+              "source": "CREATE TABLE media_item (\n  id UUID PRIMARY KEY,\n  status TEXT NOT NULL DEFAULT 'pending' CHECK (\n    status IN (\n      'pending',\n      'preprocessed',\n      'transcribed',\n      'aligned'\n    )\n  )\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_pipeline.sql",
+          "id": "single-pipeline-status",
+          "outcome": "accept",
+          "scenarioId": "unguarded-lifecycle",
+          "title": "A constrained status column replaces multi-boolean pipeline flags"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "supabase/migrations/001_pipeline.sql",
+              "source": "CREATE TABLE media_item (\n  id UUID PRIMARY KEY,\n  is_preprocessed BOOLEAN NOT NULL DEFAULT FALSE,\n  is_transcribed BOOLEAN NOT NULL DEFAULT FALSE,\n  is_aligned BOOLEAN NOT NULL DEFAULT FALSE\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_pipeline.sql",
+          "id": "unguarded-lifecycle-booleans",
+          "outcome": "reject",
+          "scenarioId": "unguarded-lifecycle",
+          "title": "Three unguarded lifecycle-stage booleans allow impossible stage combinations"
         }
       ],
       "optionsSchemaSource": null
@@ -35561,6 +38506,76 @@
       ],
       "optionsSchemaSource": null
     },
+    "sql:require-check-on-defaulted-status-text": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "supabase/migrations/001_job.sql",
+              "source": "CREATE TABLE job (\n  id UUID PRIMARY KEY,\n  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'running', 'completed'))\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_job.sql",
+          "id": "constrained-status-default",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "CHECK constraint enforces the closed set of allowed status values"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "supabase/migrations/001_job.sql",
+              "source": "CREATE TABLE job (\n  id UUID PRIMARY KEY,\n  status TEXT NOT NULL DEFAULT 'pending'\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_job.sql",
+          "id": "unconstrained-status-default",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Status text column with a literal default has no CHECK constraint"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "sql:require-explicit-nulls-in-unique": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "supabase/migrations/001_integration.sql",
+              "source": "CREATE TABLE integration (\n  id UUID PRIMARY KEY,\n  organization_id UUID NOT NULL,\n  channel_id TEXT,\n  UNIQUE (organization_id, channel_id)\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_integration.sql",
+          "id": "ambiguous-nullable-unique",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Multi-column UNIQUE with a nullable column allows duplicate NULL rows"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "supabase/migrations/001_integration.sql",
+              "source": "CREATE TABLE integration (\n  id UUID PRIMARY KEY,\n  organization_id UUID NOT NULL,\n  channel_id TEXT,\n  UNIQUE NULLS NOT DISTINCT (organization_id, channel_id)\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_integration.sql",
+          "id": "explicit-nulls-not-distinct",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "NULLS NOT DISTINCT makes duplicate NULL semantics explicit"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "sql:require-fk-index": {
       "examples": [
         {
@@ -35627,6 +38642,76 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Foreign key without a delete action"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "sql:require-not-null-with-default": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "supabase/migrations/001_account.sql",
+              "source": "CREATE TABLE account (\n  id UUID PRIMARY KEY,\n  is_active BOOLEAN NOT NULL DEFAULT TRUE\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_account.sql",
+          "id": "not-null-boolean-with-default",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "NOT NULL pairs with DEFAULT to guarantee a two-state boolean column"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "supabase/migrations/001_account.sql",
+              "source": "CREATE TABLE account (\n  id UUID PRIMARY KEY,\n  is_active BOOLEAN DEFAULT TRUE\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_account.sql",
+          "id": "nullable-boolean-with-default",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Boolean column with a non-null DEFAULT but no NOT NULL allows accidental tri-state NULL"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "sql:require-ordered-range-check": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "supabase/migrations/001_session.sql",
+              "source": "CREATE TABLE session (\n  id UUID PRIMARY KEY,\n  started_at TIMESTAMPTZ NOT NULL,\n  ended_at TIMESTAMPTZ,\n  CHECK (\n    ended_at IS NULL\n    OR ended_at >= started_at\n  )\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_session.sql",
+          "id": "checked-time-range",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Table-level CHECK prevents ended_at from preceding started_at"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "supabase/migrations/001_session.sql",
+              "source": "CREATE TABLE session (\n  id UUID PRIMARY KEY,\n  started_at TIMESTAMPTZ NOT NULL,\n  ended_at TIMESTAMPTZ\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_session.sql",
+          "id": "unchecked-time-range",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Paired started_at and ended_at columns without an ordering CHECK allow inverted intervals"
         }
       ],
       "optionsSchemaSource": null

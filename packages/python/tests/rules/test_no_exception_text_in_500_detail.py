@@ -7,11 +7,16 @@ from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.no_exception_text_in_500_detail import NoExceptionTextIn500Detail
 
 
-_HEADER = "import traceback\nfrom http import HTTPStatus\n\nfrom fastapi import HTTPException, status\n\n\n"
+_HEADER = (
+    "import subprocess\nimport traceback\nfrom http import HTTPStatus\n\n"
+    "import httpx\nfrom fastapi import HTTPException, status\n\n"
+    "from . import errors\n\n\nclass DomainError(Exception):\n    pass\n\n\n"
+)
+_RAISE_LINE = 19
 
 
-def _lines(raise_line: str, path: str = "api.py") -> list[int]:
-    source = f"{_HEADER}def load(store):\n    try:\n        store.load()\n    except Exception as exc:\n        {raise_line}\n"
+def _lines(raise_line: str, path: str = "api.py", caught: str = "Exception") -> list[int]:
+    source = f"{_HEADER}def load(store):\n    try:\n        store.load()\n    except {caught} as exc:\n        {raise_line}\n"
     return [finding.line for finding in NoExceptionTextIn500Detail().check(Path(path), source)]
 
 
@@ -38,7 +43,7 @@ def test_documented_examples() -> None:
     ],
 )
 def test_reports_leaking_server_error_detail(raise_line: str) -> None:
-    assert _lines(raise_line) == [11]
+    assert _lines(raise_line) == [_RAISE_LINE]
 
 
 @pytest.mark.parametrize(
@@ -62,3 +67,89 @@ def test_skips_test_modules() -> None:
 
 def test_allows_exception_class_name() -> None:
     assert _lines("raise HTTPException(status_code=500, detail=type(exc).__name__)") == []
+
+
+@pytest.mark.parametrize(
+    ("caught", "raise_line"),
+    [
+        pytest.param(
+            "Exception", "raise HTTPException(status_code=503, detail=f'failed: {exc!s}')", id="exception-503"
+        ),
+        pytest.param("OSError", "raise HTTPException(status_code=502, detail=str(exc))", id="builtin-502"),
+        pytest.param(
+            "(OSError, subprocess.CalledProcessError)",
+            "raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc))",
+            id="stdlib-tuple",
+        ),
+        pytest.param(
+            "httpx.HTTPError",
+            "raise HTTPException(status_code=HTTPStatus.SERVICE_UNAVAILABLE, detail=str(exc))",
+            id="third-party",
+        ),
+    ],
+)
+def test_reports_foreign_exception_text_in_other_server_errors(caught: str, raise_line: str) -> None:
+    assert _lines(raise_line, caught=caught) == [_RAISE_LINE]
+
+
+@pytest.mark.parametrize(
+    ("caught", "raise_line"),
+    [
+        pytest.param("DomainError", "raise HTTPException(status_code=503, detail=str(exc))", id="local-domain"),
+        pytest.param(
+            "errors.QueueFullError", "raise HTTPException(status_code=503, detail=str(exc))", id="relative-domain"
+        ),
+        pytest.param("Exception", "raise HTTPException(status_code=404, detail=str(exc))", id="client-error"),
+        pytest.param("Exception", "raise HTTPException(status_code=600, detail=str(exc))", id="out-of-range"),
+    ],
+)
+def test_allows_domain_errors_and_non_server_statuses(caught: str, raise_line: str) -> None:
+    assert _lines(raise_line, caught=caught) == []
+
+
+def test_allows_first_party_domain_error_in_503(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text("")
+    package = tmp_path / "space" / "app"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("")
+    (package / "errors.py").write_text("class QueueFullError(Exception):\n    pass\n")
+    source = (
+        "from fastapi import HTTPException\n\nfrom space.app.errors import QueueFullError\n\n\ndef load(store):\n"
+        "    try:\n        store.load()\n    except QueueFullError as exc:\n"
+        "        raise HTTPException(status_code=503, detail=str(exc))\n"
+    )
+    assert NoExceptionTextIn500Detail().check(package / "api.py", source) == []
+
+
+def test_inner_domain_handler_shadows_outer_exception() -> None:
+    raise_line = (
+        "try:\n            store.retry()\n        except DomainError as exc:\n"
+        "            raise HTTPException(status_code=503, detail=str(exc))"
+    )
+    assert _lines(raise_line) == []
+
+
+def _app_lines(hosts: str, status: int = 502) -> list[int]:
+    source = (
+        "from fastapi import FastAPI, HTTPException\nfrom fastapi.middleware.trustedhost import TrustedHostMiddleware\n\n\n"
+        "def create_app(store) -> FastAPI:\n    app = FastAPI()\n"
+        f"    app.add_middleware(TrustedHostMiddleware, allowed_hosts={hosts})\n\n"
+        "    @app.get('/state')\n    def state():\n        try:\n            return store.load()\n"
+        f"        except OSError as exc:\n            raise HTTPException({status}, f'failed: {{exc}}') from exc\n\n"
+        "    return app\n"
+    )
+    return [finding.line for finding in NoExceptionTextIn500Detail().check(Path("api.py"), source)]
+
+
+@pytest.mark.parametrize(
+    ("hosts", "status", "expected"),
+    [
+        pytest.param("['127.0.0.1', 'localhost']", 502, [], id="loopback-gated"),
+        pytest.param("['127.0.0.1', 'localhost']", 500, [14], id="loopback-500-unchanged"),
+        pytest.param("['localhost', 'api.example.com']", 502, [14], id="public-host"),
+        pytest.param("['*']", 502, [14], id="wildcard-host"),
+        pytest.param("hosts", 502, [14], id="dynamic-hosts"),
+    ],
+)
+def test_loopback_trusted_host_gate(hosts: str, status: int, expected: list[int]) -> None:
+    assert _app_lines(hosts, status) == expected

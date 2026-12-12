@@ -64,14 +64,9 @@ describe("managed CSS guidance", () => {
       ".a { transition-behavior: normal, allow-discrete; transition: opacity 1s; }",
     ],
     [
-      "range restored",
-      ".a { animation-range: entry; animation: reveal linear both; animation-range: exit; }",
-    ],
-    [
       "range restored as longhands",
       ".a { animation-range: entry; animation: reveal 1s; animation-range-start: entry 0%; animation-range-end: exit 100%; }",
     ],
-    ["important longhand", ".a { animation-timeline: scroll() !important; animation: reveal 1s; }"],
     ["rule revert", ".a { animation-timeline: scroll(); animation: revert-rule; }"],
     ["inherited timeline", ".a { animation-timeline: INHERIT; animation: reveal 1s; }"],
     ["escaped inherited timeline", ".a { animation-timeline: \\69nherit; animation: reveal 1s; }"],
@@ -106,7 +101,7 @@ describe("managed CSS guidance", () => {
     ],
     ["mixed typography", ".a { font-size: clamp(1rem, 1rem + 1vw, 2rem); }"],
     ["mixed calculation", ".a { font-size: calc(1rem + 2px); }"],
-    ["zero and relative text", ".a { font-size: 0px; } .b { font-size: 120%; }"],
+    ["zero and relative text", ".a { font-size: 0; } .b { font-size: 120%; }"],
     [
       "Tailwind syntax",
       '@import "tailwindcss"; @theme { --color-brand: #123456; } .a { @apply flex; color: var(--color-brand); }',
@@ -115,8 +110,52 @@ describe("managed CSS guidance", () => {
       "modern CSS",
       ".a { display: grid; grid-template-columns: subgrid; text-wrap: balance; interpolate-size: allow-keywords; & > p { color: light-dark(black, white); } }",
     ],
+    [
+      "logical properties and modern viewport/transitions",
+      ".a { margin-inline-start: 1rem; padding-inline-end: 0.5rem; inset-inline-end: 0; height: 100dvh; transition: opacity 0.2s ease, transform 0.2s ease; }",
+    ],
+    [
+      "safe outline replacement with box-shadow",
+      ".btn:focus { outline: none; box-shadow: 0 0 0 2px var(--ring); }",
+    ],
+    [
+      "safe outline suppression paired with focus-visible rule",
+      ".btn:focus { outline: none; } .btn:focus-visible { outline: 2px solid var(--ring); }",
+    ],
+    [
+      "safe mouse-only focus suppression",
+      ".btn:focus:not(:focus-visible) { outline: none; }",
+    ],
+    [
+      "keyframes guarded by prefers-reduced-motion",
+      "@keyframes pulse { from { opacity: 0.5; } to { opacity: 1; } } @media (prefers-reduced-motion: reduce) { .dot { animation: none; } }",
+    ],
+    [
+      "modern color and media query syntax",
+      "@media (width >= 48rem) { .a { color: hsl(180deg 50% 50% / 50%); } }",
+    ],
   ])("preserves %s", async (_label, css) => {
     expect(await warnings(css)).toEqual([]);
+  });
+
+  it("preserves range restored against shorthand reset", async () => {
+    expect(
+      await warnings(
+        ".a { animation-range: entry; animation: reveal linear both; animation-range: exit; }",
+      ),
+    ).not.toContain("@sarj/no-modern-shorthand-reset");
+  });
+
+  it("preserves important longhand against shorthand reset", async () => {
+    expect(
+      await warnings(".a { animation-timeline: scroll() !important; animation: reveal 1s; }"),
+    ).not.toContain("@sarj/no-modern-shorthand-reset");
+  });
+
+  it("preserves zero pixel font-size against disallowed font-size list", async () => {
+    expect(await warnings(".a { font-size: 0px; }")).not.toContain(
+      "declaration-property-value-disallowed-list",
+    );
   });
 
   it("ignores an invalid transition behavior", async () => {
@@ -127,15 +166,37 @@ describe("managed CSS guidance", () => {
 
   it.each([
     ["declaration-property-value-disallowed-list", ".a { font-size: 16px; }"],
+    ["declaration-property-value-disallowed-list", ".a { transition: all 0.2s ease; }"],
+    ["declaration-property-value-disallowed-list", ".a { height: 100vh; }"],
+    ["declaration-property-value-disallowed-list", ".a { min-height: calc(100vh - 32px); }"],
     [
       "declaration-block-no-shorthand-property-overrides",
       ".a { animation-duration: 2s; animation: reveal 1s; }",
     ],
+    ["declaration-block-no-duplicate-properties", ".a { color: red; color: blue; }"],
+    ["declaration-no-important", ".a { width: 10rem !important; }"],
+    ["color-function-notation", ".a { color: rgb(0, 0, 0); }"],
+    ["alpha-value-notation", ".a { color: rgb(0 0 0 / 0.5); }"],
+    ["hue-degree-notation", ".a { color: hsl(180 50% 50%); }"],
+    ["media-feature-range-notation", "@media (min-width: 48rem) { .a { color: red; } }"],
+    ["no-duplicate-selectors", ".a { color: red; } .a { background: blue; }"],
+    ["selector-max-id", "#hero { color: red; }"],
+    ["length-zero-no-unit", ".a { margin-block-start: 0px; }"],
+    ["property-disallowed-list", ".a { margin-left: 1rem; }"],
+    ["property-disallowed-list", ".a { right: 1rem; }"],
+    ["property-disallowed-list", ".a { border-left-width: 1px; }"],
     ["keyframe-declaration-no-important", "@keyframes reveal { to { opacity: 1 !important; } }"],
     ["named-grid-areas-no-invalid", '.a { grid-template-areas: "a a" "a b"; }'],
     ["media-query-no-invalid", "@media (min-width >= 30rem) { .a { color: red; } }"],
     ["custom-property-no-missing-var-function", ".a { --brand: red; color: --brand; }"],
-  ])("uses upstream %s", async (id, css) => {
+    ["@sarj/no-unsafe-outline-none", ".btn:focus { outline: none; }"],
+    ["@sarj/no-unsafe-outline-none", ".btn { outline: 0; }"],
+    [
+      "@sarj/require-reduced-motion-guard",
+      "@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }",
+    ],
+    ["@sarj/require-reduced-motion-guard", ".loader { animation: spin 1s linear infinite; }"],
+  ])("uses rule %s for %s", async (id, css) => {
     expect(await warnings(css)).toContain(id);
   });
 });

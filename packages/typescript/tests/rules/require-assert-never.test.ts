@@ -232,6 +232,61 @@ RULE_TESTER.run("require-assert-never", rule, typed({
         }
       `,
     },
+    {
+      name: "allows default returning a typed assertNever call",
+      code: `function assertNever(value: never): never { throw new Error(String(value)); }
+        export function label(kind: 'a' | 'b'): string {
+          switch (kind) {
+            case 'a': return 'A';
+            case 'b': return 'B';
+            default: return assertNever(kind);
+          }
+        }
+      `,
+    },
+    {
+      name: "allows default returning fallback after a satisfies never witness",
+      code: `export function label(kind: 'a' | 'b'): string {
+          switch (kind) {
+            case 'a': return 'A';
+            case 'b': return 'B';
+            default: void (kind satisfies never); return 'other';
+          }
+        }
+      `,
+    },
+    {
+      name: "allows default returning fallback after a never-typed binding",
+      code: `export function label(kind: 'a' | 'b'): string {
+          switch (kind) {
+            case 'a': return 'A';
+            case 'b': return 'B';
+            default: { const _exhaustive: never = kind; return String(_exhaustive); }
+          }
+        }
+      `,
+    },
+    {
+      name: "allows default returning fallback when finite union is not exhaustively covered",
+      code: `export function label(kind: 'a' | 'b' | 'c'): string {
+          switch (kind) {
+            case 'a': return 'A';
+            case 'b': return 'B';
+            default: return 'other';
+          }
+        }
+      `,
+    },
+    {
+      name: "allows default returning fallback on an open string discriminant",
+      code: `export function label(kind: string): string {
+          switch (kind) {
+            case 'a': return 'A';
+            default: return 'other';
+          }
+        }
+      `,
+    },
   ],
   invalid: [
     {
@@ -357,6 +412,31 @@ RULE_TESTER.run("require-assert-never", rule, typed({
         }
       `,
       errors: [{ messageId: "missingAssertNever" }],
+      output: null,
+    },
+    {
+      name: "reports a silent fallback return on an already-exhaustive finite union switch",
+      code: `export function label(kind: 'a' | 'b'): string {
+        switch (kind) {
+          case 'a': return 'A';
+          case 'b': return 'B';
+          default: return 'other';
+        }
+      }`,
+      errors: [{ messageId: "silentFallbackDefault" }],
+      output: null,
+    },
+    {
+      name: "reports a block silent null return on an already-exhaustive discriminated union switch",
+      code: `type Event = { kind: 'created' } | { kind: 'deleted' };
+      export function format(ev: Event): string | null {
+        switch (ev.kind) {
+          case 'created': return 'Created';
+          case 'deleted': return 'Deleted';
+          default: { return null; }
+        }
+      }`,
+      errors: [{ messageId: "silentFallbackDefault" }],
       output: null,
     },
   ],

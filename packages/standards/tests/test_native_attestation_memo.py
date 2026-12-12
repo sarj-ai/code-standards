@@ -599,7 +599,7 @@ def test_cache_hit_cancelled_during_its_identity_check_is_cancelled(
     ("name", "version_output"),
     [
         pytest.param("terraform", "Terraform v1.17.2", id="terraform"),
-        pytest.param("knip", "6.48.0", id="knip"),
+        pytest.param("knip", "6.55.0", id="knip"),
         pytest.param("docker", '{"version":"v5.8.0"}', id="docker-compose"),
     ],
 )

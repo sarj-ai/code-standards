@@ -1,217 +1,973 @@
 {
   "description": "Additional managed rules beyond the pre-migration ESLint inventory, including post-migration Modern Web Guidance coverage. tests/managed-config/additions.test.ts checks levels and scope. New web guidance checks begin at warning; contextual browser behavior remains subject to review.",
   "jsPlugins": [
-    { "name": "@tanstack/query", "specifier": "@sarj/eslint-plugin/query", "surveyedVersion": "5.106.1" },
-    { "name": "@eslint-react", "specifier": "@sarj/eslint-plugin/react-correctness", "surveyedVersion": "5.28.8" },
-    { "name": "effects", "specifier": "@sarj/eslint-plugin/effects", "surveyedVersion": "1.0.2", "note": "the plugin ashStack vendors" }
+    {
+      "name": "@tanstack/query",
+      "specifier": "@sarj/eslint-plugin/query",
+      "surveyedVersion": "5.106.1"
+    },
+    {
+      "name": "@eslint-react",
+      "specifier": "@sarj/eslint-plugin/react-correctness",
+      "surveyedVersion": "5.28.8"
+    },
+    {
+      "name": "effects",
+      "specifier": "@sarj/eslint-plugin/effects",
+      "surveyedVersion": "1.0.2",
+      "note": "the plugin ashStack vendors"
+    }
   ],
   "rules": {
-    "@sarj/no-layout-copy-in-loading": { "level": "error" },
-    "@sarj/require-schema-for-server-action-input": { "level": "error" },
-    "@sarj/prefer-shadcn-composites": { "level": "error" },
-    "@sarj/prefer-shadcn-surfaces": { "level": "warn" },
-    "@sarj/fakes-in-shared-location": { "level": "error" },
-    "@sarj/merge-identical-adjacent-cases": { "level": "error" },
-    "@sarj/no-raw-sql-in-tests": { "level": "warn" },
-    "@sarj/no-test-method-grafting": { "level": "error" },
-    "@sarj/prefer-msw-over-fetch-stub": { "level": "warn" },
-    "@sarj/prefer-stub-env-in-tests": { "level": "error" },
-    "@sarj/repeated-test-composition": { "level": "warn" },
-    "@sarj/repeated-wide-object-argument-in-test": { "level": "warn" },
-    "@sarj/require-each-title-placeholder": { "level": "error" },
-    "@sarj/require-typed-mock-fn": { "level": "warn" },
-    "@sarj/no-adjacent-boolean-parameters": { "level": "error" },
-    "@sarj/no-discarded-tagged-outcome": { "level": "error" },
-    "@sarj/no-inline-zod-refinement": { "level": "error" },
-    "@sarj/no-per-call-client": { "level": "warn" },
-    "@sarj/no-shared-mutable-zod-default": { "level": "error" },
-    "@sarj/prefer-injected-collaborator": { "level": "error" },
-    "@sarj/prefer-monotonic-for-elapsed-time": { "level": "warn" },
-    "@sarj/prefer-named-literal-union": { "level": "error" },
-    "@sarj/no-nullable-dependency-fallback": { "level": "warn" },
-    "@sarj/no-open-record-fixed-key-read": { "level": "warn" },
-    "@sarj/no-open-status-comparison": { "level": "warn" },
-    "@sarj/merge-converging-adjacent-guards": { "level": "warn" },
-    "@sarj/prefer-shared-nonempty-string-schema": { "level": "warn" },
-    "@sarj/prefer-typed-cli": { "level": "warn" },
-    "@sarj/prefer-nominal-id-members": { "level": "error" },
-    "@sarj/prefer-readonly-record-fields": { "level": "error" },
-    "@sarj/prefer-required-constructor-parameters": { "level": "warn" },
-    "@sarj/prefer-required-prerequisite": { "level": "warn" },
-    "@sarj/prefer-total-union-record": { "level": "warn" },
-    "@sarj/prefer-zod-array-parse": { "level": "error" },
-    "@sarj/prefer-zod-instant-schema": { "level": "warn" },
-    "@sarj/prefer-zod-url-field": { "level": "warn" },
-    "@sarj/require-branded-id-schema": { "level": "error" },
-    "@sarj/no-flake-masking": { "level": "error" },
-    "@sarj/no-swap-prone-positional-parameters": { "level": "error" },
-    "@sarj/no-unsignaled-poll": { "level": "error" },
-    "@sarj/prefer-zod-discriminated-union": { "level": "warn" },
-    "@sarj/prefer-zod-field-bounds": { "level": "error" },
-    "@sarj/no-wide-interface": { "level": "warn" },
-    "@sarj/prefer-coordinated-react-state": { "level": "error", "note": "Complete repeated setter groups with a local record witness; review ownership without an automatic fix." },
-    "@sarj/no-oxlint-directive": { "level": "error", "note": "keep one suppression spelling; Standards separately enforces the required suppression policy" },
-    "@sarj/inline-single-use-local": { "level": "error" },
-    "@sarj/no-delete-from-object-copy": { "level": "error" },
-    "@sarj/no-magic-arithmetic": { "level": "warn" },
-    "@sarj/prefer-collection-projection": { "level": "error" },
-    "@sarj/prefer-group-by": { "level": "warn" },
-    "@sarj/route-declares-access": { "level": "warn" },
-    "@sarj/timestamp-order-requires-tiebreaker": { "level": "warn" },
-    "@tanstack/query/exhaustive-deps": { "level": "error", "files": "non-test", "findings": "Platform 8 (2 outside tests)" },
-    "@tanstack/query/prefer-query-options": { "level": "warn", "findings": "Platform 28 (22 outside tests)" },
-    "react/no-array-index-key": { "level": "error", "findings": "Platform 13 (react-doctor suppressed today), ai 11", "note": "convert the react-doctor-disable comments" },
-    "@eslint-react/jsx-no-key-after-spread": { "level": "error", "findings": "Platform 2" },
-    "@eslint-react/web-api-no-leaked-event-listener": { "level": "warn" },
-    "@eslint-react/web-api-no-leaked-timeout": { "level": "warn" },
-    "@eslint-react/web-api-no-leaked-interval": { "level": "warn" },
-    "@eslint-react/web-api-no-leaked-resize-observer": { "level": "warn", "findings": "6 across the four leak rules, Platform only, one real leak" },
-    "effects/no-pass-live-state-to-parent": { "level": "warn" },
-    "effects/no-pass-data-to-parent": { "level": "warn" },
-    "effects/no-derived-state": { "level": "warn", "note": "Review state written through a synchronous helper declared and called inside the effect." },
-    "react/iframe-missing-sandbox": { "level": "error", "findings": "portal 3" },
-    "@eslint-react/dom-no-unsafe-iframe-sandbox": { "level": "error" },
-    "oxc/bad-min-max-func": { "level": "error" },
-    "oxc/bad-object-literal-comparison": { "level": "error" },
-    "oxc/missing-throw": { "level": "error" },
-    "oxc/number-arg-out-of-range": { "level": "error" },
-    "oxc/uninvoked-array-callback": { "level": "error" },
-    "oxc/only-used-in-recursion": { "level": "error" },
-    "oxc/bad-array-method-on-arguments": { "level": "error" },
-    "vitest/hoisted-apis-on-top": { "level": "error" },
-    "vitest/require-awaited-expect-poll": { "level": "error" },
-    "vitest/valid-expect-in-promise": { "level": "error" },
-    "vitest/no-identical-title": { "level": "error" },
-    "vitest/no-duplicate-hooks": { "level": "error" },
-    "vitest/valid-describe-callback": { "level": "error" },
-    "vitest/valid-title": { "level": "error" },
-    "vitest/no-disabled-tests": { "level": "error" },
-    "vitest/no-conditional-expect": { "level": "warn", "findings": "Platform 163, portal 3, ai 3, automations 5" },
-    "playwright/no-wait-for-timeout": { "level": "warn" },
-    "radix": { "level": "error", "findings": "Platform 4" },
-    "import/no-duplicates": { "level": "error", "findings": "Platform 13, portal 2, ai 2, automations 14", "note": "check fix style against consistent-type-imports" },
-    "import/no-anonymous-default-export": { "level": "error", "findings": "Platform 0 (167 default exports)", "note": "the React Compiler checks analyze only named functions, so an anonymous default component goes unchecked; the default allowCallExpression keeps `export default defineConfig(...)` valid, and a Workers `export default { fetch }` object needs a named constant" },
-    "import/no-mutable-exports": { "level": "error", "findings": "Platform 0 (1,862 files)", "note": "catches a reassigned `export let`, a live binding that importers see change; prefer-const and no-var also report never-reassigned `let` and `var` exports" },
-    "import/no-self-import": { "level": "error", "findings": "Platform 0 (1,862 files)", "note": "resolves `.js` specifiers to TypeScript sources, tsconfig paths and `.` from an index module; a CommonJS `require` of the file itself goes unreported" },
-    "oxc/no-barrel-file": { "level": "warn", "files": "Next.js app sources only" },
-    "typescript/no-unnecessary-parameter-property-assignment": { "level": "error" },
-    "typescript/promise-function-async": { "level": "error", "files": "non-JSX", "findings": "Platform 264 outside JSX files (60 non-test)", "note": "off in JSX files because React 19 ReactNode includes Promise, so inferred component and render-callback returns read as promises; --fix adds async only where every return is a Promise, turning synchronous throws into rejections" },
-    "typescript/strict-boolean-expressions": { "level": "error", "findings": "Platform 44 (4 real bugs, all mixed-type unions)", "note": "Nullable strings, numbers, booleans and any stay allowed; mixed-type unions and nullable enums report. The upstream defaults report 723 Platform conditions with no bug in a 40-hit sample." },
-    "typescript/method-signature-style": {"level": "warn", "note": "Use function properties in interfaces and type literals so strictFunctionTypes checks parameter variance."},
-    "no-else-return": { "level": "warn", "findings": "Platform 0 (2,151 files)", "note": "TypeScript counterpart of Ruff RET505; else-if chains also report." },
-    "no-unneeded-ternary": { "level": "warn", "findings": "Platform 0 (2,151 files)", "note": "TypeScript counterpart of Ruff SIM210 and FURB110; `x ? x : y` reports as `x || y`." },
-    "react/capitalized-calls": { "level": "error", "note": "React Compiler check, as in ashStack" },
-    "react/hooks": { "level": "error", "note": "React Compiler check, as in ashStack" },
-    "react/memo-dependencies": { "level": "error", "note": "React Compiler check, as in ashStack" },
-    "react/invariant": { "level": "error", "note": "React Compiler check, as in ashStack" },
-    "react/syntax": { "level": "error", "note": "React Compiler check, as in ashStack" },
-    "react/rule-suppression": { "level": "error", "note": "React Compiler check, as in ashStack" },
-    "prefer-object-spread": { "level": "warn", "note": "Modern construct: object spread over Object.assign({}, ...)." },
-    "prefer-exponentiation-operator": { "level": "warn", "note": "Modern construct: exponentiation over Math.pow()." },
-    "prefer-numeric-literals": { "level": "warn", "note": "Modern construct: binary, octal and hexadecimal literals over radix parsing of constants." },
-    "no-object-constructor": { "level": "warn", "note": "Modern construct: object literals over Object()." },
-    "unicorn/no-new-array": { "level": "warn", "note": "Modern construct: replace ambiguous new Array(value) with [value] for one element or Array.from({ length: value }) for allocation." },
-    "unicorn/numeric-separators-style": { "level": "warn", "note": "Modern construct: group long numeric literals with separators." },
-    "unicorn/prefer-dom-node-append": { "level": "warn", "note": "Modern construct: append() over appendChild()." },
-    "unicorn/prefer-dom-node-remove": { "level": "warn", "note": "Modern construct: remove() over removeChild()." },
-    "unicorn/prefer-modern-dom-apis": { "level": "warn", "note": "Modern construct: modern DOM replacement and insertion methods." },
-    "jsx-a11y/alt-text": {"level": "error", "note": "Modern Web Guidance: native accessibility check."},
-    "jsx-a11y/anchor-has-content": {"level": "error", "note": "Modern Web Guidance: native accessibility check."},
-    "jsx-a11y/anchor-is-valid": {"level": "error", "note": "Modern Web Guidance: native accessibility check."},
-    "jsx-a11y/aria-activedescendant-has-tabindex": {"level": "error", "note": "Modern Web Guidance: native accessibility check."},
-    "jsx-a11y/aria-props": {"level": "error", "note": "Modern Web Guidance: native accessibility check."},
-    "jsx-a11y/aria-proptypes": {"level": "error", "note": "Modern Web Guidance: native accessibility check."},
-    "jsx-a11y/aria-role": {"level": "error", "note": "Modern Web Guidance: native accessibility check."},
-    "jsx-a11y/aria-unsupported-elements": {"level": "error", "note": "Modern Web Guidance: native accessibility check."},
-    "jsx-a11y/autocomplete-valid": {"level": "error", "note": "Modern Web Guidance: native accessibility check."},
-    "jsx-a11y/heading-has-content": {"level": "error", "note": "Modern Web Guidance: native accessibility check."},
-    "jsx-a11y/html-has-lang": {"level": "error", "note": "Modern Web Guidance: native accessibility check."},
-    "jsx-a11y/iframe-has-title": {"level": "error", "note": "Modern Web Guidance: native accessibility check."},
-    "jsx-a11y/interactive-supports-focus": {"level": "error", "note": "Modern Web Guidance: native accessibility check."},
-    "jsx-a11y/lang": {"level": "error", "note": "Modern Web Guidance: native accessibility check."},
-    "jsx-a11y/no-access-key": {"level": "error", "note": "Modern Web Guidance: native accessibility check."},
-    "jsx-a11y/no-aria-hidden-on-focusable": {"level": "error", "note": "Modern Web Guidance: native accessibility check."},
-    "jsx-a11y/no-distracting-elements": {"level": "error", "note": "Modern Web Guidance: native accessibility check."},
-    "jsx-a11y/no-interactive-element-to-noninteractive-role": {"level": "error", "note": "Modern Web Guidance: native accessibility check."},
-    "jsx-a11y/no-noninteractive-element-to-interactive-role": {"level": "error", "note": "Modern Web Guidance: native accessibility check."},
-    "jsx-a11y/role-supports-aria-props": {"level": "error", "note": "Modern Web Guidance: native accessibility check."},
-    "jsx-a11y/scope": {"level": "error", "note": "Modern Web Guidance: native accessibility check."},
-    "jsx-a11y/tabindex-no-positive": {"level": "error", "note": "Modern Web Guidance: native accessibility check."},
-    "@sarj/no-invalid-web-resource-hints": {"level": "error", "note": "Modern Web Guidance: source-semantic gap."},
-    "@sarj/no-password-get-form": {"level": "error", "note": "Modern Web Guidance: source-semantic gap."},
-    "@sarj/no-blocked-input-paste": {"level": "error", "note": "Modern Web Guidance: source-semantic gap."},
-    "@sarj/no-message-origin-string-matching": {"level": "error", "note": "Modern Web Guidance: source-semantic gap."},
-    "@sarj/require-ime-safe-enter-handler": {"level": "error", "note": "Modern Web Guidance: source-semantic gap."},
-    "@sarj/react-prefer-updater-function": {"level": "error", "note": "Bun lint parity: stale useState snapshot passed to its own setter."},
-    "@sarj/jsx-no-forbidden-nesting": {"level": "error", "findings": "Platform 0 (902 current files; 2,886 changed file versions)", "note": "HTML parser repairs React reports as hydration errors, plus content-model nesting in one visible JSX tree."},
-    "promise/no-new-statics": {"level": "error", "note": "covers JS files the type check skips; TS7009 reports the same call in type-checked files"},
-    "promise/no-return-in-finally": {"level": "error", "note": "covers JS, JSX, TSX and syntax-only config files, where typescript/strict-void-return is off or has no types"},
-    "promise/valid-params": {"level": "error", "note": "covers JS files the type check skips and zero-argument then(), catch() and finally() calls TypeScript accepts; reports those calls on any receiver"},
-    "typescript/no-unsafe-class-instance-assignment": {"level": "warn", "note": "Detect structurally compatible objects that bypass class construction; begin as a warning."},
-    "unicorn-js/prefer-options-parameter": {"level": "warn", "note": "Recommend consolidating optional positional arguments before an existing options object; no automatic API rewrite."},
-    "unicorn-js/require-spread-parentheses": {"level": "warn", "note": "Autofix complex spread arguments while preserving comments and formatter convergence."},
-    "unicorn-js/prefer-regexp-exec": {"level": "warn", "files": "JavaScript and syntax-only configuration", "note": "Safely fix non-global regexp matches in JavaScript and syntax-only configuration; the native type-aware owner handles typed source."},
-    "@sarj/store-method-repeats-entity": { "level": "error" },
-    "@sarj/no-client-server-action-error-inspection": { "level": "warn" },
-    "@sarj/no-search-param-filter-read-outside-parser": { "level": "warn" },
-    "@sarj/no-stale-search-params-in-timer": { "level": "warn" },
-    "@sarj/no-time-derived-list-key": { "level": "warn" },
-    "@sarj/require-draggable-keyboard-alternative": { "level": "warn" },
-    "@sarj/no-default-on-nullable-override": { "level": "warn" },
-    "@sarj/no-hardcoded-model-id-list": { "level": "warn" },
-    "@sarj/no-hardcoded-model-render-condition": { "level": "warn" },
-    "@sarj/no-one-sided-normalized-comparison": { "level": "warn" },
-    "@sarj/no-placeholder-analytics-id": { "level": "warn" },
-    "@sarj/require-analytics-position-context": { "level": "warn" },
-    "@sarj/schedule-before-enter-phase": { "level": "warn" },
-    "@sarj/no-default-retry-on-post-client": { "level": "warn" },
-    "@sarj/no-redeclared-zod-brand": { "level": "warn" },
-    "@sarj/no-silent-zod-recovery": { "level": "warn" },
-    "@sarj/no-barrel-icon-import": { "level": "warn", "note": "Ban wildcard namespace imports from icon libraries to preserve tree-shaking." },
-    "@sarj/no-browser-blocking-dialogs": { "level": "warn", "note": "Ban blocking window.alert/confirm/prompt dialogs in favor of accessible AlertDialog primitives." },
-    "@sarj/no-react-fc": { "level": "warn", "note": "Ban legacy React.FC/FunctionComponent annotations in favor of typed props parameters." },
-    "@sarj/no-zustand-unselected-store": { "level": "warn", "note": "Require selector arguments on Zustand store hooks to prevent whole-store re-renders." },
-    "@sarj/require-hook-memo-justification": { "level": "warn", "note": "Require a stated reason on manual useMemo/useCallback outside identity-sensitive uses." },
-    "nextjs/google-font-display": { "level": "error", "note": "Native Rust Next.js plugin: zero false positives globally." },
-    "nextjs/google-font-preconnect": { "level": "error", "note": "Native Rust Next.js plugin: zero false positives globally." },
-    "nextjs/inline-script-id": { "level": "error", "note": "Native Rust Next.js plugin: zero false positives globally." },
-    "nextjs/next-script-for-ga": { "level": "error", "note": "Native Rust Next.js plugin: zero false positives globally." },
-    "nextjs/no-assign-module-variable": { "level": "error", "note": "Native Rust Next.js plugin: zero false positives globally." },
-    "nextjs/no-async-client-component": { "level": "error", "note": "Native Rust Next.js plugin: zero false positives globally." },
-    "nextjs/no-before-interactive-script-outside-document": { "level": "error", "note": "Native Rust Next.js plugin: zero false positives globally." },
-    "nextjs/no-css-tags": { "level": "error", "note": "Native Rust Next.js plugin: zero false positives globally." },
-    "nextjs/no-document-import-in-page": { "level": "error", "note": "Native Rust Next.js plugin: zero false positives globally." },
-    "nextjs/no-duplicate-head": { "level": "error", "note": "Native Rust Next.js plugin: zero false positives globally." },
-    "nextjs/no-head-element": { "level": "error", "note": "Native Rust Next.js plugin: zero false positives globally." },
-    "nextjs/no-head-import-in-document": { "level": "error", "note": "Native Rust Next.js plugin: zero false positives globally." },
-    "nextjs/no-html-link-for-pages": { "level": "error", "note": "Native Rust Next.js plugin: zero false positives globally." },
-    "nextjs/no-img-element": { "level": "warn", "files": "Next.js app sources only", "note": "Scoped to Next.js app/pages files so Vite SPAs using native img elements have zero false positives." },
-    "nextjs/no-script-component-in-head": { "level": "error", "note": "Native Rust Next.js plugin: zero false positives globally." },
-    "nextjs/no-styled-jsx-in-document": { "level": "error", "note": "Native Rust Next.js plugin: zero false positives globally." },
-    "nextjs/no-sync-scripts": { "level": "error", "note": "Native Rust Next.js plugin: zero false positives globally." },
-    "nextjs/no-title-in-document-head": { "level": "error", "note": "Native Rust Next.js plugin: zero false positives globally." },
-    "nextjs/no-typos": { "level": "error", "note": "Native Rust Next.js plugin: zero false positives globally." },
-    "nextjs/no-unwanted-polyfillio": { "level": "error", "note": "Native Rust Next.js plugin: zero false positives globally." },
-    "@eslint-react/dom-no-find-dom-node": { "level": "error", "note": "React 19 removed findDOMNode." },
-    "@eslint-react/dom-no-hydrate": { "level": "error", "note": "React 19 removed ReactDOM.hydrate." },
-    "@eslint-react/dom-no-render": { "level": "error", "note": "React 19 removed ReactDOM.render." },
-    "@eslint-react/dom-no-use-form-state": { "level": "error", "note": "React 19 replaced useFormState with useActionState." },
-    "@eslint-react/no-children-to-array": { "level": "warn", "note": "Avoid legacy Children.toArray traversal." },
-    "@eslint-react/no-class-component": { "level": "error", "note": "Disallow class components except Error Boundaries." },
-    "@eslint-react/no-clone-element": { "level": "warn", "note": "Avoid legacy cloneElement prop injection." },
-    "@eslint-react/no-context-provider": { "level": "error", "note": "React 19 renders <Context value={...}> directly." },
-    "@eslint-react/no-forward-ref": { "level": "error", "note": "React 19 passes ref as a regular prop." },
-    "@eslint-react/no-nested-component-definitions": { "level": "error", "note": "Nested component definitions remount subtrees every render." },
-    "@eslint-react/no-nested-lazy-component-declarations": { "level": "error", "note": "Nested React.lazy declarations recreate lazy wrappers every render." },
-    "@eslint-react/no-unnecessary-use-prefix": { "level": "warn", "note": "Reserve the use prefix for functions that actually call hooks." },
-    "@eslint-react/no-unstable-context-value": { "level": "warn", "note": "Prevent fresh object/array literals in context provider values." },
-    "@eslint-react/no-unstable-default-props": { "level": "warn", "note": "Prevent fresh referential defaults in component prop destructuring." },
-    "@eslint-react/use-state": { "level": "warn", "note": "Require lazy initializer functions for expensive useState initializers." },
-    "effects/no-adjust-state-on-prop-change": { "level": "warn", "note": "Adjust derived state during render or via key instead of in useEffect." },
-    "effects/no-chain-state-updates": { "level": "warn", "note": "Avoid chaining dependent state updates across effects." },
-    "effects/no-event-handler": { "level": "warn", "note": "Run event-triggered logic in event handlers, not useEffect." },
-    "effects/no-initialize-state": { "level": "warn", "note": "Pass initial values directly to useState instead of setting in useEffect." },
-    "effects/no-reset-all-state-on-prop-change": { "level": "warn", "note": "Reset component state via React key instead of an effect." }
+    "@sarj/no-layout-copy-in-loading": {
+      "level": "error"
+    },
+    "@sarj/require-schema-for-server-action-input": {
+      "level": "error"
+    },
+    "@sarj/prefer-shadcn-composites": {
+      "level": "error"
+    },
+    "@sarj/prefer-shadcn-surfaces": {
+      "level": "warn"
+    },
+    "@sarj/fakes-in-shared-location": {
+      "level": "error"
+    },
+    "@sarj/merge-identical-adjacent-cases": {
+      "level": "error"
+    },
+    "@sarj/no-raw-sql-in-tests": {
+      "level": "warn"
+    },
+    "@sarj/no-test-method-grafting": {
+      "level": "error"
+    },
+    "@sarj/prefer-msw-over-fetch-stub": {
+      "level": "warn"
+    },
+    "@sarj/prefer-stub-env-in-tests": {
+      "level": "error"
+    },
+    "@sarj/repeated-test-composition": {
+      "level": "warn"
+    },
+    "@sarj/repeated-wide-object-argument-in-test": {
+      "level": "warn"
+    },
+    "@sarj/require-each-title-placeholder": {
+      "level": "error"
+    },
+    "@sarj/require-typed-mock-fn": {
+      "level": "warn"
+    },
+    "@sarj/no-adjacent-boolean-parameters": {
+      "level": "error"
+    },
+    "@sarj/no-discarded-tagged-outcome": {
+      "level": "error"
+    },
+    "@sarj/no-inline-zod-refinement": {
+      "level": "error"
+    },
+    "@sarj/no-per-call-client": {
+      "level": "warn"
+    },
+    "@sarj/no-shared-mutable-zod-default": {
+      "level": "error"
+    },
+    "@sarj/prefer-injected-collaborator": {
+      "level": "error"
+    },
+    "@sarj/prefer-monotonic-for-elapsed-time": {
+      "level": "warn"
+    },
+    "@sarj/prefer-named-literal-union": {
+      "level": "error"
+    },
+    "@sarj/no-nullable-dependency-fallback": {
+      "level": "warn"
+    },
+    "@sarj/no-open-record-fixed-key-read": {
+      "level": "warn"
+    },
+    "@sarj/no-open-status-comparison": {
+      "level": "error"
+    },
+    "@sarj/merge-converging-adjacent-guards": {
+      "level": "warn"
+    },
+    "@sarj/prefer-shared-nonempty-string-schema": {
+      "level": "warn"
+    },
+    "@sarj/prefer-typed-cli": {
+      "level": "warn"
+    },
+    "@sarj/prefer-nominal-id-members": {
+      "level": "error"
+    },
+    "@sarj/prefer-readonly-record-fields": {
+      "level": "error"
+    },
+    "@sarj/prefer-required-constructor-parameters": {
+      "level": "warn"
+    },
+    "@sarj/prefer-required-prerequisite": {
+      "level": "warn"
+    },
+    "@sarj/prefer-total-union-record": {
+      "level": "error"
+    },
+    "@sarj/prefer-zod-array-parse": {
+      "level": "error"
+    },
+    "@sarj/prefer-zod-instant-schema": {
+      "level": "error"
+    },
+    "@sarj/prefer-zod-url-field": {
+      "level": "error"
+    },
+    "@sarj/require-branded-id-schema": {
+      "level": "error"
+    },
+    "@sarj/no-flake-masking": {
+      "level": "error"
+    },
+    "@sarj/no-swap-prone-positional-parameters": {
+      "level": "error"
+    },
+    "@sarj/no-unsignaled-poll": {
+      "level": "error"
+    },
+    "@sarj/prefer-zod-discriminated-union": {
+      "level": "error"
+    },
+    "@sarj/prefer-zod-field-bounds": {
+      "level": "error"
+    },
+    "@sarj/no-wide-interface": {
+      "level": "warn"
+    },
+    "@sarj/prefer-coordinated-react-state": {
+      "level": "error",
+      "note": "Complete repeated setter groups with a local record witness; review ownership without an automatic fix."
+    },
+    "@sarj/no-oxlint-directive": {
+      "level": "error",
+      "note": "keep one suppression spelling; Standards separately enforces the required suppression policy"
+    },
+    "@sarj/inline-single-use-local": {
+      "level": "error"
+    },
+    "@sarj/no-delete-from-object-copy": {
+      "level": "error"
+    },
+    "@sarj/no-magic-arithmetic": {
+      "level": "warn"
+    },
+    "@sarj/prefer-collection-projection": {
+      "level": "error"
+    },
+    "@sarj/prefer-group-by": {
+      "level": "warn"
+    },
+    "@sarj/route-declares-access": {
+      "level": "warn"
+    },
+    "@sarj/timestamp-order-requires-tiebreaker": {
+      "level": "warn"
+    },
+    "@tanstack/query/exhaustive-deps": {
+      "level": "error",
+      "files": "non-test",
+      "findings": "Platform 8 (2 outside tests)"
+    },
+    "@tanstack/query/prefer-query-options": {
+      "level": "warn",
+      "findings": "Platform 28 (22 outside tests)"
+    },
+    "react/no-array-index-key": {
+      "level": "error",
+      "findings": "Platform 13 (react-doctor suppressed today), ai 11",
+      "note": "convert the react-doctor-disable comments"
+    },
+    "@eslint-react/jsx-no-key-after-spread": {
+      "level": "error",
+      "findings": "Platform 2"
+    },
+    "@eslint-react/web-api-no-leaked-event-listener": {
+      "level": "warn"
+    },
+    "@eslint-react/web-api-no-leaked-timeout": {
+      "level": "warn"
+    },
+    "@eslint-react/web-api-no-leaked-interval": {
+      "level": "warn"
+    },
+    "@eslint-react/web-api-no-leaked-resize-observer": {
+      "level": "warn",
+      "findings": "6 across the four leak rules, Platform only, one real leak"
+    },
+    "effects/no-pass-live-state-to-parent": {
+      "level": "warn"
+    },
+    "effects/no-pass-data-to-parent": {
+      "level": "warn"
+    },
+    "effects/no-derived-state": {
+      "level": "warn",
+      "note": "Review state written through a synchronous helper declared and called inside the effect."
+    },
+    "react/iframe-missing-sandbox": {
+      "level": "error",
+      "findings": "portal 3"
+    },
+    "@eslint-react/dom-no-unsafe-iframe-sandbox": {
+      "level": "error"
+    },
+    "oxc/bad-min-max-func": {
+      "level": "error"
+    },
+    "oxc/bad-object-literal-comparison": {
+      "level": "error"
+    },
+    "oxc/missing-throw": {
+      "level": "error"
+    },
+    "oxc/number-arg-out-of-range": {
+      "level": "error"
+    },
+    "oxc/uninvoked-array-callback": {
+      "level": "error"
+    },
+    "oxc/only-used-in-recursion": {
+      "level": "error"
+    },
+    "oxc/bad-array-method-on-arguments": {
+      "level": "error"
+    },
+    "vitest/hoisted-apis-on-top": {
+      "level": "error"
+    },
+    "vitest/require-awaited-expect-poll": {
+      "level": "error"
+    },
+    "vitest/valid-expect-in-promise": {
+      "level": "error"
+    },
+    "vitest/no-identical-title": {
+      "level": "error"
+    },
+    "vitest/no-duplicate-hooks": {
+      "level": "error"
+    },
+    "vitest/valid-describe-callback": {
+      "level": "error"
+    },
+    "vitest/valid-title": {
+      "level": "error"
+    },
+    "vitest/no-disabled-tests": {
+      "level": "error"
+    },
+    "vitest/no-conditional-expect": {
+      "level": "warn",
+      "findings": "Platform 163, portal 3, ai 3, automations 5"
+    },
+    "playwright/no-wait-for-timeout": {
+      "level": "warn"
+    },
+    "radix": {
+      "level": "error",
+      "findings": "Platform 4"
+    },
+    "import/no-duplicates": {
+      "level": "error",
+      "findings": "Platform 13, portal 2, ai 2, automations 14",
+      "note": "check fix style against consistent-type-imports"
+    },
+    "import/no-anonymous-default-export": {
+      "level": "error",
+      "findings": "Platform 0 (167 default exports)",
+      "note": "the React Compiler checks analyze only named functions, so an anonymous default component goes unchecked; the default allowCallExpression keeps `export default defineConfig(...)` valid, and a Workers `export default { fetch }` object needs a named constant"
+    },
+    "import/no-mutable-exports": {
+      "level": "error",
+      "findings": "Platform 0 (1,862 files)",
+      "note": "catches a reassigned `export let`, a live binding that importers see change; prefer-const and no-var also report never-reassigned `let` and `var` exports"
+    },
+    "import/no-self-import": {
+      "level": "error",
+      "findings": "Platform 0 (1,862 files)",
+      "note": "resolves `.js` specifiers to TypeScript sources, tsconfig paths and `.` from an index module; a CommonJS `require` of the file itself goes unreported"
+    },
+    "oxc/no-barrel-file": {
+      "level": "warn",
+      "files": "Next.js app sources only"
+    },
+    "typescript/no-unnecessary-parameter-property-assignment": {
+      "level": "error"
+    },
+    "typescript/promise-function-async": {
+      "level": "error",
+      "files": "non-JSX",
+      "findings": "Platform 264 outside JSX files (60 non-test)",
+      "note": "off in JSX files because React 19 ReactNode includes Promise, so inferred component and render-callback returns read as promises; --fix adds async only where every return is a Promise, turning synchronous throws into rejections"
+    },
+    "typescript/no-for-in-array": {
+      "level": "error",
+      "note": "Prevents iterating array indices as strings (and inherited prototype keys) via for..in."
+    },
+    "typescript/strict-boolean-expressions": {
+      "level": "error",
+      "findings": "Platform 44 (4 real bugs, all mixed-type unions)",
+      "note": "Nullable strings, numbers, booleans and any stay allowed; mixed-type unions and nullable enums report. The upstream defaults report 723 Platform conditions with no bug in a 40-hit sample."
+    },
+    "typescript/method-signature-style": {
+      "level": "warn",
+      "note": "Use function properties in interfaces and type literals so strictFunctionTypes checks parameter variance."
+    },
+    "no-else-return": {
+      "level": "warn",
+      "findings": "Platform 0 (2,151 files)",
+      "note": "TypeScript counterpart of Ruff RET505; else-if chains also report."
+    },
+    "no-unneeded-ternary": {
+      "level": "warn",
+      "findings": "Platform 0 (2,151 files)",
+      "note": "TypeScript counterpart of Ruff SIM210 and FURB110; `x ? x : y` reports as `x || y`."
+    },
+    "react/capitalized-calls": {
+      "level": "error",
+      "note": "React Compiler check, as in ashStack"
+    },
+    "react/hooks": {
+      "level": "error",
+      "note": "React Compiler check, as in ashStack"
+    },
+    "react/memo-dependencies": {
+      "level": "error",
+      "note": "React Compiler check, as in ashStack"
+    },
+    "react/invariant": {
+      "level": "error",
+      "note": "React Compiler check, as in ashStack"
+    },
+    "react/syntax": {
+      "level": "error",
+      "note": "React Compiler check, as in ashStack"
+    },
+    "react/rule-suppression": {
+      "level": "error",
+      "note": "React Compiler check, as in ashStack"
+    },
+    "prefer-object-spread": {
+      "level": "warn",
+      "note": "Modern construct: object spread over Object.assign({}, ...)."
+    },
+    "prefer-exponentiation-operator": {
+      "level": "warn",
+      "note": "Modern construct: exponentiation over Math.pow()."
+    },
+    "prefer-numeric-literals": {
+      "level": "warn",
+      "note": "Modern construct: binary, octal and hexadecimal literals over radix parsing of constants."
+    },
+    "no-object-constructor": {
+      "level": "warn",
+      "note": "Modern construct: object literals over Object()."
+    },
+    "unicorn/no-new-array": {
+      "level": "warn",
+      "note": "Modern construct: replace ambiguous new Array(value) with [value] for one element or Array.from({ length: value }) for allocation."
+    },
+    "unicorn/numeric-separators-style": {
+      "level": "warn",
+      "note": "Modern construct: group long numeric literals with separators."
+    },
+    "unicorn/prefer-dom-node-append": {
+      "level": "warn",
+      "note": "Modern construct: append() over appendChild()."
+    },
+    "unicorn/prefer-dom-node-remove": {
+      "level": "warn",
+      "note": "Modern construct: remove() over removeChild()."
+    },
+    "unicorn/prefer-modern-dom-apis": {
+      "level": "warn",
+      "note": "Modern construct: modern DOM replacement and insertion methods."
+    },
+    "jsx-a11y/alt-text": {
+      "level": "error",
+      "note": "Modern Web Guidance: native accessibility check."
+    },
+    "jsx-a11y/anchor-has-content": {
+      "level": "error",
+      "note": "Modern Web Guidance: native accessibility check."
+    },
+    "jsx-a11y/anchor-is-valid": {
+      "level": "error",
+      "note": "Modern Web Guidance: native accessibility check."
+    },
+    "jsx-a11y/aria-activedescendant-has-tabindex": {
+      "level": "error",
+      "note": "Modern Web Guidance: native accessibility check."
+    },
+    "jsx-a11y/aria-props": {
+      "level": "error",
+      "note": "Modern Web Guidance: native accessibility check."
+    },
+    "jsx-a11y/aria-proptypes": {
+      "level": "error",
+      "note": "Modern Web Guidance: native accessibility check."
+    },
+    "jsx-a11y/aria-role": {
+      "level": "error",
+      "note": "Modern Web Guidance: native accessibility check."
+    },
+    "jsx-a11y/aria-unsupported-elements": {
+      "level": "error",
+      "note": "Modern Web Guidance: native accessibility check."
+    },
+    "jsx-a11y/autocomplete-valid": {
+      "level": "error",
+      "note": "Modern Web Guidance: native accessibility check."
+    },
+    "jsx-a11y/heading-has-content": {
+      "level": "error",
+      "note": "Modern Web Guidance: native accessibility check."
+    },
+    "jsx-a11y/html-has-lang": {
+      "level": "error",
+      "note": "Modern Web Guidance: native accessibility check."
+    },
+    "jsx-a11y/iframe-has-title": {
+      "level": "error",
+      "note": "Modern Web Guidance: native accessibility check."
+    },
+    "jsx-a11y/interactive-supports-focus": {
+      "level": "error",
+      "note": "Modern Web Guidance: native accessibility check."
+    },
+    "jsx-a11y/lang": {
+      "level": "error",
+      "note": "Modern Web Guidance: native accessibility check."
+    },
+    "jsx-a11y/no-access-key": {
+      "level": "error",
+      "note": "Modern Web Guidance: native accessibility check."
+    },
+    "jsx-a11y/no-aria-hidden-on-focusable": {
+      "level": "error",
+      "note": "Modern Web Guidance: native accessibility check."
+    },
+    "jsx-a11y/no-distracting-elements": {
+      "level": "error",
+      "note": "Modern Web Guidance: native accessibility check."
+    },
+    "jsx-a11y/no-interactive-element-to-noninteractive-role": {
+      "level": "error",
+      "note": "Modern Web Guidance: native accessibility check."
+    },
+    "jsx-a11y/no-noninteractive-element-to-interactive-role": {
+      "level": "error",
+      "note": "Modern Web Guidance: native accessibility check."
+    },
+    "jsx-a11y/role-supports-aria-props": {
+      "level": "error",
+      "note": "Modern Web Guidance: native accessibility check."
+    },
+    "jsx-a11y/scope": {
+      "level": "error",
+      "note": "Modern Web Guidance: native accessibility check."
+    },
+    "jsx-a11y/tabindex-no-positive": {
+      "level": "error",
+      "note": "Modern Web Guidance: native accessibility check."
+    },
+    "@sarj/no-invalid-web-resource-hints": {
+      "level": "error",
+      "note": "Modern Web Guidance: source-semantic gap."
+    },
+    "@sarj/no-password-get-form": {
+      "level": "error",
+      "note": "Modern Web Guidance: source-semantic gap."
+    },
+    "@sarj/no-blocked-input-paste": {
+      "level": "error",
+      "note": "Modern Web Guidance: source-semantic gap."
+    },
+    "@sarj/no-message-origin-string-matching": {
+      "level": "error",
+      "note": "Modern Web Guidance: source-semantic gap."
+    },
+    "@sarj/require-ime-safe-enter-handler": {
+      "level": "error",
+      "note": "Modern Web Guidance: source-semantic gap."
+    },
+    "@sarj/react-prefer-updater-function": {
+      "level": "error",
+      "note": "Bun lint parity: stale useState snapshot passed to its own setter."
+    },
+    "@sarj/jsx-no-forbidden-nesting": {
+      "level": "error",
+      "findings": "Platform 0 (902 current files; 2,886 changed file versions)",
+      "note": "HTML parser repairs React reports as hydration errors, plus content-model nesting in one visible JSX tree."
+    },
+    "promise/no-new-statics": {
+      "level": "error",
+      "note": "covers JS files the type check skips; TS7009 reports the same call in type-checked files"
+    },
+    "promise/no-return-in-finally": {
+      "level": "error",
+      "note": "covers JS, JSX, TSX and syntax-only config files, where typescript/strict-void-return is off or has no types"
+    },
+    "promise/valid-params": {
+      "level": "error",
+      "note": "covers JS files the type check skips and zero-argument then(), catch() and finally() calls TypeScript accepts; reports those calls on any receiver"
+    },
+    "typescript/no-unsafe-class-instance-assignment": {
+      "level": "warn",
+      "note": "Detect structurally compatible objects that bypass class construction; begin as a warning."
+    },
+    "unicorn-js/prefer-options-parameter": {
+      "level": "warn",
+      "note": "Recommend consolidating optional positional arguments before an existing options object; no automatic API rewrite."
+    },
+    "unicorn-js/require-spread-parentheses": {
+      "level": "warn",
+      "note": "Autofix complex spread arguments while preserving comments and formatter convergence."
+    },
+    "unicorn-js/prefer-regexp-exec": {
+      "level": "warn",
+      "files": "JavaScript and syntax-only configuration",
+      "note": "Safely fix non-global regexp matches in JavaScript and syntax-only configuration; the native type-aware owner handles typed source."
+    },
+    "@sarj/store-method-repeats-entity": {
+      "level": "error"
+    },
+    "@sarj/no-client-server-action-error-inspection": {
+      "level": "warn"
+    },
+    "@sarj/no-search-param-filter-read-outside-parser": {
+      "level": "warn"
+    },
+    "@sarj/no-stale-search-params-in-timer": {
+      "level": "warn"
+    },
+    "@sarj/no-time-derived-list-key": {
+      "level": "warn"
+    },
+    "@sarj/require-draggable-keyboard-alternative": {
+      "level": "warn"
+    },
+    "@sarj/no-default-on-nullable-override": {
+      "level": "error"
+    },
+    "@sarj/no-hardcoded-model-id-list": {
+      "level": "warn"
+    },
+    "@sarj/no-hardcoded-model-render-condition": {
+      "level": "warn"
+    },
+    "@sarj/no-one-sided-normalized-comparison": {
+      "level": "warn"
+    },
+    "@sarj/no-placeholder-analytics-id": {
+      "level": "warn"
+    },
+    "@sarj/require-analytics-position-context": {
+      "level": "warn"
+    },
+    "@sarj/schedule-before-enter-phase": {
+      "level": "warn"
+    },
+    "@sarj/no-default-retry-on-post-client": {
+      "level": "warn"
+    },
+    "@sarj/no-redeclared-zod-brand": {
+      "level": "error"
+    },
+    "@sarj/no-silent-zod-recovery": {
+      "level": "warn"
+    },
+    "@sarj/no-barrel-icon-import": {
+      "level": "warn",
+      "note": "Ban wildcard namespace imports from icon libraries to preserve tree-shaking."
+    },
+    "@sarj/no-browser-blocking-dialogs": {
+      "level": "warn",
+      "note": "Ban blocking window.alert/confirm/prompt dialogs in favor of accessible AlertDialog primitives."
+    },
+    "@sarj/no-react-fc": {
+      "level": "warn",
+      "note": "Ban legacy React.FC/FunctionComponent annotations in favor of typed props parameters."
+    },
+    "@sarj/no-zustand-unselected-store": {
+      "level": "warn",
+      "note": "Require selector arguments on Zustand store hooks to prevent whole-store re-renders."
+    },
+    "@sarj/require-hook-memo-justification": {
+      "level": "warn",
+      "note": "Require a stated reason on manual useMemo/useCallback outside identity-sensitive uses."
+    },
+    "nextjs/google-font-display": {
+      "level": "error",
+      "note": "Native Rust Next.js plugin: zero false positives globally."
+    },
+    "nextjs/google-font-preconnect": {
+      "level": "error",
+      "note": "Native Rust Next.js plugin: zero false positives globally."
+    },
+    "nextjs/inline-script-id": {
+      "level": "error",
+      "note": "Native Rust Next.js plugin: zero false positives globally."
+    },
+    "nextjs/next-script-for-ga": {
+      "level": "error",
+      "note": "Native Rust Next.js plugin: zero false positives globally."
+    },
+    "nextjs/no-assign-module-variable": {
+      "level": "error",
+      "note": "Native Rust Next.js plugin: zero false positives globally."
+    },
+    "nextjs/no-async-client-component": {
+      "level": "error",
+      "note": "Native Rust Next.js plugin: zero false positives globally."
+    },
+    "nextjs/no-before-interactive-script-outside-document": {
+      "level": "error",
+      "note": "Native Rust Next.js plugin: zero false positives globally."
+    },
+    "nextjs/no-css-tags": {
+      "level": "error",
+      "note": "Native Rust Next.js plugin: zero false positives globally."
+    },
+    "nextjs/no-document-import-in-page": {
+      "level": "error",
+      "note": "Native Rust Next.js plugin: zero false positives globally."
+    },
+    "nextjs/no-duplicate-head": {
+      "level": "error",
+      "note": "Native Rust Next.js plugin: zero false positives globally."
+    },
+    "nextjs/no-head-element": {
+      "level": "error",
+      "note": "Native Rust Next.js plugin: zero false positives globally."
+    },
+    "nextjs/no-head-import-in-document": {
+      "level": "error",
+      "note": "Native Rust Next.js plugin: zero false positives globally."
+    },
+    "nextjs/no-html-link-for-pages": {
+      "level": "error",
+      "note": "Native Rust Next.js plugin: zero false positives globally."
+    },
+    "nextjs/no-img-element": {
+      "level": "warn",
+      "files": "Next.js app sources only",
+      "note": "Scoped to Next.js app/pages files so Vite SPAs using native img elements have zero false positives."
+    },
+    "nextjs/no-script-component-in-head": {
+      "level": "error",
+      "note": "Native Rust Next.js plugin: zero false positives globally."
+    },
+    "nextjs/no-styled-jsx-in-document": {
+      "level": "error",
+      "note": "Native Rust Next.js plugin: zero false positives globally."
+    },
+    "nextjs/no-sync-scripts": {
+      "level": "error",
+      "note": "Native Rust Next.js plugin: zero false positives globally."
+    },
+    "nextjs/no-title-in-document-head": {
+      "level": "error",
+      "note": "Native Rust Next.js plugin: zero false positives globally."
+    },
+    "nextjs/no-typos": {
+      "level": "error",
+      "note": "Native Rust Next.js plugin: zero false positives globally."
+    },
+    "nextjs/no-unwanted-polyfillio": {
+      "level": "error",
+      "note": "Native Rust Next.js plugin: zero false positives globally."
+    },
+    "@eslint-react/dom-no-find-dom-node": {
+      "level": "error",
+      "note": "React 19 removed findDOMNode."
+    },
+    "@eslint-react/dom-no-hydrate": {
+      "level": "error",
+      "note": "React 19 removed ReactDOM.hydrate."
+    },
+    "@eslint-react/dom-no-render": {
+      "level": "error",
+      "note": "React 19 removed ReactDOM.render."
+    },
+    "@eslint-react/dom-no-use-form-state": {
+      "level": "error",
+      "note": "React 19 replaced useFormState with useActionState."
+    },
+    "@eslint-react/no-children-to-array": {
+      "level": "warn",
+      "note": "Avoid legacy Children.toArray traversal."
+    },
+    "@eslint-react/no-class-component": {
+      "level": "error",
+      "note": "Disallow class components except Error Boundaries."
+    },
+    "@eslint-react/no-clone-element": {
+      "level": "warn",
+      "note": "Avoid legacy cloneElement prop injection."
+    },
+    "@eslint-react/no-context-provider": {
+      "level": "error",
+      "note": "React 19 renders <Context value={...}> directly."
+    },
+    "@eslint-react/no-forward-ref": {
+      "level": "error",
+      "note": "React 19 passes ref as a regular prop."
+    },
+    "@eslint-react/no-nested-component-definitions": {
+      "level": "error",
+      "note": "Nested component definitions remount subtrees every render."
+    },
+    "@eslint-react/no-nested-lazy-component-declarations": {
+      "level": "error",
+      "note": "Nested React.lazy declarations recreate lazy wrappers every render."
+    },
+    "@eslint-react/no-unnecessary-use-prefix": {
+      "level": "warn",
+      "note": "Reserve the use prefix for functions that actually call hooks."
+    },
+    "@eslint-react/no-unstable-context-value": {
+      "level": "warn",
+      "note": "Prevent fresh object/array literals in context provider values."
+    },
+    "@eslint-react/no-unstable-default-props": {
+      "level": "warn",
+      "note": "Prevent fresh referential defaults in component prop destructuring."
+    },
+    "@eslint-react/use-state": {
+      "level": "warn",
+      "note": "Require lazy initializer functions for expensive useState initializers."
+    },
+    "effects/no-adjust-state-on-prop-change": {
+      "level": "warn",
+      "note": "Adjust derived state during render or via key instead of in useEffect."
+    },
+    "effects/no-chain-state-updates": {
+      "level": "warn",
+      "note": "Avoid chaining dependent state updates across effects."
+    },
+    "effects/no-event-handler": {
+      "level": "warn",
+      "note": "Run event-triggered logic in event handlers, not useEffect."
+    },
+    "effects/no-initialize-state": {
+      "level": "warn",
+      "note": "Pass initial values directly to useState instead of setting in useEffect."
+    },
+    "effects/no-reset-all-state-on-prop-change": {
+      "level": "warn",
+      "note": "Reset component state via React key instead of an effect."
+    },
+    "@sarj/prefer-react-state-machine": {
+      "level": "warn"
+    },
+    "@sarj/no-deprecated-zod-v3-api": {
+      "level": "warn"
+    },
+    "@sarj/no-zod-any-unknown-field": {
+      "level": "warn"
+    },
+    "@tanstack/query/stable-query-client": {
+      "level": "error"
+    },
+    "@tanstack/query/no-rest-destructuring": {
+      "level": "error"
+    },
+    "@tanstack/query/no-unstable-deps": {
+      "level": "error"
+    },
+    "@tanstack/query/no-void-query-fn": {
+      "level": "error"
+    },
+    "@tanstack/query/infinite-query-property-order": {
+      "level": "error"
+    },
+    "@tanstack/query/mutation-property-order": {
+      "level": "error"
+    },
+    "@sarj/no-boolean-state-soup": {
+      "level": "warn"
+    },
+    "@sarj/no-manual-async-state-triplet": {
+      "level": "warn"
+    },
+    "@sarj/no-mirroring-query-data-in-state": {
+      "level": "warn"
+    },
+    "@sarj/no-raw-history-search-manipulation": {
+      "level": "warn"
+    },
+    "@sarj/no-rsc-sequential-data-waterfalls": {
+      "level": "warn"
+    },
+    "@sarj/no-use-client-in-page-or-layout": {
+      "level": "warn"
+    },
+    "@sarj/prefer-url-search-params-for-view-state": {
+      "level": "warn"
+    },
+    "@sarj/prefer-use-over-promise-effect": {
+      "level": "warn"
+    },
+    "@sarj/no-pass-through-wrapper-component": {
+      "level": "warn"
+    },
+    "@sarj/no-pass-through-wrapper-function": {
+      "level": "warn"
+    },
+    "@sarj/no-redundant-cn-wrapper": {
+      "level": "error"
+    },
+    "@sarj/no-trivial-reexport-module": {
+      "level": "warn"
+    },
+    "@sarj/no-unnecessary-div-wrapper": {
+      "level": "warn"
+    },
+    "unicorn/no-useless-undefined": {
+      "level": "error",
+      "note": "Remove redundant explicit undefined arguments, returns, and state initializers."
+    },
+    "max-lines": {
+      "level": "warn",
+      "files": "TSX app sources only",
+      "note": "Keep React component modules concise and decomposed (<= 400 non-blank, non-comment lines)."
+    },
+    "max-lines-per-function": {
+      "level": "warn",
+      "files": "TSX app sources only",
+      "note": "Prevent React god components and oversized render functions (<= 180 non-blank, non-comment lines)."
+    },
+    "@sarj/no-copied-generated-enum": {
+      "level": "warn"
+    },
+    "@sarj/no-stuck-busy-flag": {
+      "level": "error"
+    },
+    "@sarj/no-inverted-type-predicate": {
+      "level": "warn"
+    },
+    "@sarj/no-renamed-default-import": {
+      "level": "warn"
+    },
+    "@sarj/prefer-strict-request-schema": {
+      "level": "warn"
+    },
+    "@sarj/no-imperative-enum-subset-rejection": {
+      "level": "warn"
+    },
+    "@sarj/no-non-exhaustive-union-branch": {
+      "level": "warn"
+    },
+    "@sarj/no-unsafe-omit": {
+      "level": "warn"
+    },
+    "@sarj/no-arbitrary-tailwind-values": {
+      "level": "warn",
+      "note": "Disallow unscaled arbitrary bracket Tailwind utility values outside design tokens."
+    },
+    "@sarj/no-bloated-classname": {
+      "level": "warn",
+      "note": "Warn when a single className string grows overly long or dense outside design-system primitives."
+    },
+    "@sarj/no-magic-z-index": {
+      "level": "warn",
+      "note": "Disallow arbitrary z-index bracket utilities and high inline zIndex values outside overlays."
+    },
+    "@sarj/no-redundant-or-conflicting-tailwind": {
+      "level": "warn",
+      "note": "Disallow duplicate or mutually conflicting Tailwind utility classes on the same variant."
+    },
+    "@sarj/no-space-between-utilities": {
+      "level": "warn",
+      "note": "Prefer flex/grid gap utilities over legacy space-x-* and space-y-* margin utilities."
+    },
+    "@sarj/no-static-inline-style": {
+      "level": "warn",
+      "note": "Disallow JSX style objects containing only static literal values."
+    },
+    "@sarj/no-tailwind-important": {
+      "level": "warn",
+      "note": "Disallow Tailwind important modifiers (!utility and utility!) overriding design-system primitives."
+    },
+    "@sarj/no-zod-empty-string-default": {
+      "level": "warn"
+    },
+    "@sarj/prefer-zod-email-field": {
+      "level": "warn"
+    },
+    "@sarj/require-request-schema-length-bounds": {
+      "level": "warn"
+    },
+    "@sarj/no-unbounded-promise-all-fanout": {
+      "level": "warn"
+    },
+    "@sarj/no-quadratic-lookup-in-loop": {
+      "level": "warn"
+    },
+    "@sarj/no-bool-or-state-coupled-nullable": {
+      "level": "warn"
+    },
+    "@sarj/no-error-message-dispatch": {
+      "level": "warn"
+    },
+    "@sarj/no-length-guard-index-zero": {
+      "level": "warn"
+    },
+    "@sarj/no-map-has-then-get": {
+      "level": "warn"
+    },
+    "@sarj/no-missing-money-as-zero": {
+      "level": "warn"
+    },
+    "@sarj/no-none-passthrough-parameter": {
+      "level": "warn"
+    },
+    "@sarj/no-unchecked-numeric-parse": {
+      "level": "warn"
+    },
+    "@sarj/no-legacy-viewport-height-class": {
+      "level": "warn",
+      "note": "Prefer dynamic or small viewport height utilities (dvh/svh) over legacy h-screen/100vh."
+    },
+    "@sarj/no-transition-all": {
+      "level": "warn",
+      "note": "Avoid transition-all in Tailwind classes; transition specific properties instead."
+    },
+    "@sarj/no-outline-none-without-focus-visible": {
+      "level": "warn",
+      "note": "Pair outline-none/outline-0 with a visible focus-visible indicator."
+    },
+    "jsx-a11y/click-events-have-key-events": {
+      "level": "warn",
+      "note": "Modern Web Guidance: native accessibility check."
+    },
+    "jsx-a11y/no-redundant-roles": {
+      "level": "error",
+      "note": "Modern Web Guidance: native accessibility check."
+    },
+    "jsx-a11y/no-static-element-interactions": {
+      "level": "warn",
+      "note": "Modern Web Guidance: native accessibility check."
+    },
+    "jsx-a11y/prefer-tag-over-role": {
+      "level": "warn",
+      "note": "Modern Web Guidance: native accessibility check."
+    }
   },
   "later": {}
 }

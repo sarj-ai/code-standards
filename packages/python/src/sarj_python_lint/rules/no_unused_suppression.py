@@ -33,7 +33,7 @@ class NoUnusedSuppression(Rule):
     id = "no-unused-suppression"
     code = "SARJ709"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Delete sarj-noqa codes that suppress nothing on their line.",
         rationale=(
             "A `# sarj-noqa` code whose rule no longer reports that line is dead: it outlived a fix or a rule "
@@ -85,7 +85,7 @@ class NoUnusedSuppression(Rule):
                 comment.col,
                 self.code,
                 f"`# sarj-noqa: {code}` suppresses nothing on this line; delete {code} from the comment.",
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
             )
             for comment in scan_comments_or_none(context.source) or ()
             for code in sorted(context.suppressions.codes(comment.line))
