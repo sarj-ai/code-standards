@@ -265,7 +265,7 @@
       "ruleId": "no-empty-nominal-id",
       "state": "pending",
       "evidence": "A string literal containing whitespace passed to a first-party str NewType named *Id is a display label, not an id: five consumer heads have 0/11/0/0/0 such findings, all one OTP-label family the ledger records as a positive.",
-      "outcome": "Keep WARNING; the display-label tier ships with the empty-string tier."
+      "outcome": "Promote the released warning to error without autofix. Independent blind labels scored 21/21 for the empty-string tier and 11/11 for the display-label tier."
     },
     {
       "task": "rule-audit/python/no-naive-cursor-datetime",
