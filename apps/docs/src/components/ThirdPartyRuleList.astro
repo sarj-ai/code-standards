@@ -61,7 +61,7 @@ const displayPolicies = (rule: ThirdPartyRule) => {
     groups: displayContextGroups(profile.name, profile.contexts),
   }));
 };
-const displayContextGroups = (profile: ThirdPartyProfile, contexts: ThirdPartyContext[]) => {
+const displayContextGroups = (profile: ThirdPartyProfile, contexts: readonly ThirdPartyContext[]) => {
   const groups = groupedContexts(contexts);
   const complete = fullContextIds.get(profile);
   const [onlyGroup] = groups;
@@ -69,10 +69,10 @@ const displayContextGroups = (profile: ThirdPartyProfile, contexts: ThirdPartyCo
     ? [{ level: onlyGroup.level, labels: [`All ${providerLabel} contexts`] }]
     : groups;
 };
-const sameContexts = (left: ThirdPartyContext[], right: ThirdPartyContext[]) =>
+const sameContexts = (left: readonly ThirdPartyContext[], right: readonly ThirdPartyContext[]) =>
   left.length === right.length
   && left.every((context, index) => context.id === right[index]?.id && context.level === right[index]?.level);
-const groupedContexts = (contexts: ThirdPartyContext[]) => {
+const groupedContexts = (contexts: readonly ThirdPartyContext[]) => {
   const levels = new Map<ThirdPartyLevel, string[]>();
   for (const context of contexts) levels.set(context.level, [...(levels.get(context.level) ?? []), context.label]);
   return [...levels].map(([level, labels]) => ({ level, labels }));
@@ -187,7 +187,7 @@ const groupedContexts = (contexts: ThirdPartyContext[]) => {
       });
       return indexPromise;
     };
-    const renderResults = (matches: SearchEntry[]) => {
+    const renderResults = (matches: readonly SearchEntry[]) => {
       const visibleMatches = matches.slice(0, 50);
       results.replaceChildren(...visibleMatches.map((entry) => {
         const item = document.createElement('li');

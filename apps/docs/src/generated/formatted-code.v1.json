@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "e0afe01d61133025b13da0f248a87b40c1470dd4bca97b4cf91bab0186ca6647",
-  "cliSha256": "3f879483c4310c2ade761e55fc83a3e85248a76ad1ace4c32ac5ac9e488e275e",
+  "catalogSha256": "d0246d150b3c4def11f7413517e268497462e4dc2a7d715b2989a78b7b5d478b",
+  "cliSha256": "e5dc1f0001c65450687bc08f94575b2685496c19ff591414597e317ad9cd126b",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -21682,6 +21682,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The adapter maps each client call status"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-erased-numeric-bound": {
+      "examples": [
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/levels.py",
+              "source": "from dataclasses import dataclass\n\nfrom pydantic import BaseModel, Field, NonNegativeFloat, NonNegativeInt\n\n\nclass _Reading(BaseModel):\n    gauge: str\n    level: NonNegativeFloat = Field(le=1)\n    skipped_rows: NonNegativeInt\n\n\nclass _Batch(BaseModel):\n    readings: dict[str, _Reading]\n\n\n@dataclass(frozen=True)\nclass Level:\n    gauge: str\n    level: float\n    skipped_rows: int\n\n\ndef levels(batch: _Batch) -> list[Level]:\n    found: list[Level] = []\n    for name in batch.readings:\n        reading = batch.readings.get(name)\n        if reading is not None:\n            found.append(\n                Level(\n                    gauge=reading.gauge,\n                    level=reading.level,\n                    skipped_rows=reading.skipped_rows,\n                )\n            )\n    return found\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/levels.py",
+          "id": "bounded-reading-copied",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A parsed reading's bounds are dropped by the record built from it"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/levels.py",
+              "source": "from dataclasses import dataclass\nfrom typing import Annotated\n\nfrom pydantic import BaseModel, Field, NonNegativeFloat, NonNegativeInt\n\ntype Fraction = Annotated[NonNegativeFloat, Field(le=1)]\n\n\nclass _Reading(BaseModel):\n    gauge: str\n    level: Fraction\n    skipped_rows: NonNegativeInt\n    offset: int\n\n\n@dataclass(frozen=True)\nclass Level:\n    gauge: str\n    level: Fraction\n    skipped_rows: NonNegativeInt\n    offset: int\n\n\ndef level(reading: _Reading) -> Level:\n    return Level(\n        gauge=reading.gauge,\n        level=reading.level,\n        skipped_rows=reading.skipped_rows,\n        offset=reading.offset,\n    )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/levels.py",
+          "id": "bounded-reading-kept",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The record reuses the reading's bounded types; an unbounded source stays int"
         }
       ],
       "optionsSchemaSource": null
