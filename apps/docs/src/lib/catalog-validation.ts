@@ -81,7 +81,7 @@ export function validateCatalog(value: unknown): Catalog {
   return value;
 }
 
-function validateScenarioPairs(examples: RuleExample[], context: string): void {
+function validateScenarioPairs(examples: readonly RuleExample[], context: string): void {
   const scenarios = new Set(examples.map((example) => example.scenarioId));
   for (const scenario of scenarios) {
     const pair = examples.filter((example) => example.scenarioId === scenario);

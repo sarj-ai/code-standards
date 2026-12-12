@@ -75,7 +75,7 @@ export function invocation(command: CliCommand): string {
 }
 
 export function flattenCommands(
-  commands: CliCommand[] = cliReference.commands,
+  commands: readonly CliCommand[] = cliReference.commands,
 ): CliCommand[] {
   return commands.flatMap((command) => [
     command,
