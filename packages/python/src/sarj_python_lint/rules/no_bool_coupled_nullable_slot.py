@@ -19,6 +19,7 @@ from sarj_python_lint.rules._state_machine_ast import (
     is_skipped_stateful_class,
     scope_expressions,
     scope_statements,
+    self_is_none,
     self_is_not_none,
     self_writes,
     statement_blocks,
@@ -26,7 +27,7 @@ from sarj_python_lint.rules._state_machine_ast import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -139,7 +140,7 @@ class NoBoolCoupledNullableSlot(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Only inspects non-dataclass classes that do not inherit directly from `BaseModel`, `BaseSettings`, `TypedDict`, `NamedTuple`, `Enum`, `StrEnum`, `IntEnum`, or `Protocol`.",
-            "Requires a `False`-initialized boolean attribute `self.<flag>` and a `None`-initialized sibling `self.<payload>` in `__init__`, plus direct coupling evidence in methods: setting `self.<flag> = True` while clearing `self.<payload> = None` in the same block, toggling `self.<flag> = True` with non-`None` payload in one block and `self.<flag> = False` with `None` payload in another, or guarding `self.<flag>` alongside `self.<payload> is not None` in an `and` expression.",
+            "Requires a `False`-initialized boolean attribute `self.<flag>` and a `None`-initialized sibling `self.<payload>` in `__init__`, plus direct coupling evidence in methods: setting `self.<flag> = True` while clearing `self.<payload> = None` in the same block, toggling `self.<flag> = True` with non-`None` payload in one block and `self.<flag> = False` with `None` payload in another, guarding `self.<flag>` or `not self.<flag>` alongside `self.<payload> is not None` in an `and` expression, or guarding `self.<flag>` or `not self.<flag>` alongside `self.<payload> is None` in an `or` expression.",
             "Reports at most one diagnostic per class on the first evidence site. Tests and generated files are skipped.",
         ),
         examples={
@@ -261,14 +262,22 @@ def _guard_evidence(body: list[ast.stmt], activity: _LiveActivity) -> Iterator[_
     for expr in scope_expressions(body):
         match expr:
             case ast.BoolOp(op=ast.And(), values=terms):
-                yield from _and_guard_evidence(expr, terms, activity)
+                yield from _bool_guard_evidence(expr, terms, activity, slot_check=self_is_not_none)
+            case ast.BoolOp(op=ast.Or(), values=terms):
+                yield from _bool_guard_evidence(expr, terms, activity, slot_check=self_is_none)
             case _:
                 pass
 
 
-def _and_guard_evidence(expr: ast.expr, terms: list[ast.expr], activity: _LiveActivity) -> Iterator[_Evidence]:
+def _bool_guard_evidence(
+    expr: ast.expr,
+    terms: list[ast.expr],
+    activity: _LiveActivity,
+    *,
+    slot_check: Callable[[ast.expr, frozenset[str]], str | None],
+) -> Iterator[_Evidence]:
     flags = [attr for term in terms if (attr := _self_flag_read(term, activity.set_true_flags))]
-    payloads = [attr for term in terms if (attr := self_is_not_none(term, activity.populated_nullables))]
+    payloads = [attr for term in terms if (attr := slot_check(term, activity.populated_nullables))]
     for flag in flags:
         for payload in payloads:
             yield _Evidence(expr, flag, payload)
@@ -277,6 +286,8 @@ def _and_guard_evidence(expr: ast.expr, terms: list[ast.expr], activity: _LiveAc
 def _self_flag_read(node: ast.expr, flags: frozenset[str]) -> str | None:
     match node:
         case ast.Attribute(value=ast.Name(id="self"), attr=attr) if attr in flags:
+            return attr
+        case ast.UnaryOp(op=ast.Not(), operand=ast.Attribute(value=ast.Name(id="self"), attr=attr)) if attr in flags:
             return attr
         case _:
             return None
