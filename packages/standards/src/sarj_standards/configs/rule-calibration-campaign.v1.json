@@ -5929,6 +5929,12 @@
       "family": "python",
       "ruleId": "no-erased-numeric-bound",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-mirror-model",
+      "family": "python",
+      "ruleId": "no-mirror-model",
+      "state": "pending"
     }
   ]
 }
