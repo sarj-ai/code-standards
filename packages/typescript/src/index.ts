@@ -30,6 +30,7 @@ import noBarrelIconImport from "./rules/no-barrel-icon-import.js";
 import noBespokeApiCaseConversion from "./rules/no-bespoke-api-case-conversion.js";
 import noBloatedClassname from "./rules/no-bloated-classname.js";
 import noBlockedInputPaste from "./rules/no-blocked-input-paste.js";
+import noBoolOrStateCoupledNullable from "./rules/no-bool-or-state-coupled-nullable.js";
 import noBooleanSelectorParameter from "./rules/no-boolean-selector-parameter.js";
 import noBooleanStateSoup from "./rules/no-boolean-state-soup.js";
 import noBroadReturnType from "./rules/no-broad-return-type.js";
@@ -56,6 +57,7 @@ import noDuplicateLifecycleRefreshListeners from "./rules/no-duplicate-lifecycle
 import noDuplicateTestCase from "./rules/no-duplicate-test-case.js";
 import noDynamicSql from "./rules/no-dynamic-sql.js";
 import noEnum from "./rules/no-enum.js";
+import noErrorMessageDispatch from "./rules/no-error-message-dispatch.js";
 import noExceptionTextIn5xxResponse from "./rules/no-exception-text-in-5xx-response.js";
 import noExcessJsxProps from "./rules/no-excess-jsx-props.js";
 import noExcessiveCognitiveComplexity from "./rules/no-excessive-cognitive-complexity.js";
@@ -84,24 +86,30 @@ import noJsonStringifyError from "./rules/no-json-stringify-error.js";
 import noJsonStringifyObjectEquality from "./rules/no-json-stringify-object-equality.js";
 import noKnownValueWidening from "./rules/no-known-value-widening.js";
 import noLayoutCopyInLoading from "./rules/no-layout-copy-in-loading.js";
+import noLegacyViewportHeightClass from "./rules/no-legacy-viewport-height-class.js";
+import noLengthGuardIndexZero from "./rules/no-length-guard-index-zero.js";
 import noLogOnlyCatch from "./rules/no-log-only-catch.js";
 import noLogicalOrFallback from "./rules/no-logical-or-fallback.js";
 import noLongComment from "./rules/no-long-comment.js";
 import noMagicArithmetic from "./rules/no-magic-arithmetic.js";
 import noMagicZIndex from "./rules/no-magic-z-index.js";
 import noManualAsyncStateTriplet from "./rules/no-manual-async-state-triplet.js";
+import noMapHasThenGet from "./rules/no-map-has-then-get.js";
 import noMessageOriginStringMatching from "./rules/no-message-origin-string-matching.js";
 import noMirroringQueryDataInState from "./rules/no-mirroring-query-data-in-state.js";
+import noMissingMoneyAsZero from "./rules/no-missing-money-as-zero.js";
 import noMutatingContainerTransform from "./rules/no-mutating-container-transform.js";
 import noMutatingInputWithResult from "./rules/no-mutating-input-with-result.js";
 import noNegativeOnlyHttpStatusAssertion from "./rules/no-negative-only-http-status-assertion.js";
 import noNonExhaustiveUnionBranch from "./rules/no-non-exhaustive-union-branch.js";
+import noNonePassthroughParameter from "./rules/no-none-passthrough-parameter.js";
 import noNullableDependencyFallback from "./rules/no-nullable-dependency-fallback.js";
 import noNumericSearchParamCoercion from "./rules/no-numeric-search-param-coercion.js";
 import noOffsetPagination from "./rules/no-offset-pagination.js";
 import noOneSidedNormalizedComparison from "./rules/no-one-sided-normalized-comparison.js";
 import noOpenRecordFixedKeyRead from "./rules/no-open-record-fixed-key-read.js";
 import noOpenStatusComparison from "./rules/no-open-status-comparison.js";
+import noOutlineNoneWithoutFocusVisible from "./rules/no-outline-none-without-focus-visible.js";
 import noOxlintDirective from "./rules/no-oxlint-directive.js";
 import noPartialTypePredicate from "./rules/no-partial-type-predicate.js";
 import noPassThroughWrapperComponent from "./rules/no-pass-through-wrapper-component.js";
@@ -157,9 +165,11 @@ import noTestComments from "./rules/no-test-comments.js";
 import noTestMethodGrafting from "./rules/no-test-method-grafting.js";
 import noTimeDerivedListKey from "./rules/no-time-derived-list-key.js";
 import noTrailingValueNarration from "./rules/no-trailing-value-narration.js";
+import noTransitionAll from "./rules/no-transition-all.js";
 import noTrivialReexportModule from "./rules/no-trivial-reexport-module.js";
 import noTypedDocSections from "./rules/no-typed-doc-sections.js";
 import noUnboundedPromiseAllFanout from "./rules/no-unbounded-promise-all-fanout.js";
+import noUncheckedNumericParse from "./rules/no-unchecked-numeric-parse.js";
 import noUnionInComment from "./rules/no-union-in-comment.js";
 import noUnlocalizedJsxAttributes from "./rules/no-unlocalized-jsx-attributes.js";
 import noUnlocalizedJsxText from "./rules/no-unlocalized-jsx-text.js";
@@ -307,6 +317,7 @@ const RULES = {
   "no-bespoke-api-case-conversion": noBespokeApiCaseConversion,
   "no-bloated-classname": noBloatedClassname,
   "no-blocked-input-paste": noBlockedInputPaste,
+  "no-bool-or-state-coupled-nullable": noBoolOrStateCoupledNullable,
   "no-boolean-selector-parameter": noBooleanSelectorParameter,
   "no-boolean-state-soup": noBooleanStateSoup,
   "no-broad-return-type": noBroadReturnType,
@@ -333,6 +344,7 @@ const RULES = {
   "no-duplicate-test-case": noDuplicateTestCase,
   "no-dynamic-sql": noDynamicSql,
   "no-enum": noEnum,
+  "no-error-message-dispatch": noErrorMessageDispatch,
   "no-exception-text-in-5xx-response": noExceptionTextIn5xxResponse,
   "no-excess-jsx-props": noExcessJsxProps,
   "no-excessive-cognitive-complexity": noExcessiveCognitiveComplexity,
@@ -361,24 +373,30 @@ const RULES = {
   "no-json-stringify-object-equality": noJsonStringifyObjectEquality,
   "no-known-value-widening": noKnownValueWidening,
   "no-layout-copy-in-loading": noLayoutCopyInLoading,
+  "no-legacy-viewport-height-class": noLegacyViewportHeightClass,
+  "no-length-guard-index-zero": noLengthGuardIndexZero,
   "no-log-only-catch": noLogOnlyCatch,
   "no-logical-or-fallback": noLogicalOrFallback,
   "no-long-comment": noLongComment,
   "no-magic-arithmetic": noMagicArithmetic,
   "no-magic-z-index": noMagicZIndex,
   "no-manual-async-state-triplet": noManualAsyncStateTriplet,
+  "no-map-has-then-get": noMapHasThenGet,
   "no-message-origin-string-matching": noMessageOriginStringMatching,
   "no-mirroring-query-data-in-state": noMirroringQueryDataInState,
+  "no-missing-money-as-zero": noMissingMoneyAsZero,
   "no-mutating-container-transform": noMutatingContainerTransform,
   "no-mutating-input-with-result": noMutatingInputWithResult,
   "no-negative-only-http-status-assertion": noNegativeOnlyHttpStatusAssertion,
   "no-non-exhaustive-union-branch": noNonExhaustiveUnionBranch,
+  "no-none-passthrough-parameter": noNonePassthroughParameter,
   "no-nullable-dependency-fallback": noNullableDependencyFallback,
   "no-numeric-search-param-coercion": noNumericSearchParamCoercion,
   "no-offset-pagination": noOffsetPagination,
   "no-one-sided-normalized-comparison": noOneSidedNormalizedComparison,
   "no-open-record-fixed-key-read": noOpenRecordFixedKeyRead,
   "no-open-status-comparison": noOpenStatusComparison,
+  "no-outline-none-without-focus-visible": noOutlineNoneWithoutFocusVisible,
   "no-oxlint-directive": noOxlintDirective,
   "no-partial-type-predicate": noPartialTypePredicate,
   "no-pass-through-wrapper-component": noPassThroughWrapperComponent,
@@ -434,9 +452,11 @@ const RULES = {
   "no-test-method-grafting": noTestMethodGrafting,
   "no-time-derived-list-key": noTimeDerivedListKey,
   "no-trailing-value-narration": noTrailingValueNarration,
+  "no-transition-all": noTransitionAll,
   "no-trivial-reexport-module": noTrivialReexportModule,
   "no-typed-doc-sections": noTypedDocSections,
   "no-unbounded-promise-all-fanout": noUnboundedPromiseAllFanout,
+  "no-unchecked-numeric-parse": noUncheckedNumericParse,
   "no-union-in-comment": noUnionInComment,
   "no-unlocalized-jsx-attributes": noUnlocalizedJsxAttributes,
   "no-unlocalized-jsx-text": noUnlocalizedJsxText,

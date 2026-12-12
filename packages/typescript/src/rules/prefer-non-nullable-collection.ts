@@ -282,8 +282,9 @@ function collectExportValue(node: Node, seeds: ExportSeeds): void {
 
 function exportedValueAnnotation(source: SourceCode, identifier: IdentifierNode): ESTree.TSTypeAnnotation | null | undefined {
   const definitions = valueBinding(source, identifier)?.defs.filter(definition => definition.isVariableDefinition) ?? [];
-  if (definitions.length !== 1) return undefined;
-  const declaration = definitions[0]?.node;
+  const [only, extra] = definitions;
+  if (only === undefined || extra !== undefined) return undefined;
+  const declaration = only.node;
   return declaration?.type === "VariableDeclarator" && declaration.id.type === "Identifier"
     ? declaration.id.typeAnnotation : undefined;
 }
@@ -314,8 +315,9 @@ function exportedCallable(
   while (current !== undefined) {
     const binding = valueBinding(source, current);
     if (binding === null || visited.has(binding)) break;
-    if (cache.has(binding)) {
-      target = cache.get(binding) ?? null;
+    const cached = cache.get(binding);
+    if (cached !== undefined) {
+      target = cached;
       break;
     }
     visited.add(binding);
@@ -347,8 +349,9 @@ function declaredCallableTarget(binding: TsVariable): CallableTarget | null {
 
 function constantCallableStep(binding: TsVariable): CallableStep | null {
   const definitions = binding.defs.filter(definition => definition.isVariableDefinition);
-  if (definitions.length !== 1) return null;
-  const declaration = definitions[0]?.node;
+  const [only, extra] = definitions;
+  if (only === undefined || extra !== undefined) return null;
+  const declaration = only.node;
   if (declaration?.type !== "VariableDeclarator") return null;
   const statement = parentOf(declaration);
   if (statement?.type !== "VariableDeclaration" || statement.kind !== "const" ||
@@ -583,9 +586,9 @@ export default defineRule({
       if (annotation?.type === "TSTypeLiteral") return shapeProperties(annotation.members, source);
       if (annotation?.type === "TSTypeReference" && annotation.typeName.type === "Identifier") {
         const definitions = typeBinding(source, annotation.typeName)?.defs.filter(definition => definition.isTypeDefinition) ?? [];
-        if (definitions.length !== 1) return [];
-        const declaration = definitions[0]?.node;
-        const shape = declaration === undefined ? undefined : shapes.get(declaration);
+        const [only, extra] = definitions;
+        if (only === undefined || extra !== undefined) return [];
+        const shape = shapes.get(only.node);
         return shape?.exported === false ? shape.properties : [];
       }
       return [];

@@ -233,7 +233,8 @@ function singleLoopStatement(loop: ESTree.ForOfStatement): ESTree.Statement | nu
   if (statements.length === 2) {
     return isContinueGuard(statements[0]) ? statements[1] ?? null : null;
   }
-  return statements.length === 1 ? statements[0] ?? null : null;
+  const [only, extra] = statements;
+  return only !== undefined && extra === undefined ? only : null;
 }
 
 function isContinueGuard(statement: ESTree.Statement | undefined): boolean {

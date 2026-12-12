@@ -785,10 +785,9 @@ export default defineRule({
       }
     }
     function checkProducer(
-      owner: ESTree.Function | ESTree.ArrowFunctionExpression | null,
+      owner: ESTree.Function | ESTree.ArrowFunctionExpression,
       value: Node,
     ): void {
-      if (owner === null) return;
       const issues = (returnedValues(value) ?? []).flatMap((leaf) => {
         const issue = renderedFailure(leaf, context.sourceCode);
         return issue === null ? [] : [issue];
@@ -821,8 +820,10 @@ export default defineRule({
       TSUnionType: check,
       TSTypeReference: check,
       ReturnStatement(node) {
-        if (node.argument !== null)
-          checkProducer(enclosingFunction(node), node.argument);
+        if (node.argument !== null) {
+          const owner = enclosingFunction(node);
+          if (owner !== null) checkProducer(owner, node.argument);
+        }
       },
       ArrowFunctionExpression(node) {
         if (node.body.type !== "BlockStatement") checkProducer(node, node.body);

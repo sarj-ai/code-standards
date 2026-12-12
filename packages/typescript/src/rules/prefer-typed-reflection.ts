@@ -32,8 +32,7 @@ function closedObject(native: NativeTypes, type: Type): boolean {
 }
 
 /** A string or number literal property key, as the property name it reads. */
-function staticKeyName(node: Node | undefined): string | null {
-  if (node === undefined) return null;
+function staticKeyName(node: Node): string | null {
   const key = unwrapExpression(node);
   return staticString(key) ?? (key.type === "Literal" && typeof key.value === "number" ? String(key.value) : null);
 }
@@ -183,7 +182,8 @@ export default defineRule({
     }
 
     function decideGet(native: NativeTypes, { node, target, direct }: Candidate, type: Type): string | null | false {
-      const name = staticKeyName(node.arguments[1]);
+      const keyArg = node.arguments[1];
+      const name = keyArg === undefined ? null : staticKeyName(keyArg);
       if (node.arguments.length !== 2 || name === null || !closedObject(native, type)) return false;
       return direct ? replacement(native, node, type, target, name) : null;
     }

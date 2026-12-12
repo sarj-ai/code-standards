@@ -12,6 +12,7 @@ import type { ESTree, Node, Scope, SourceCode, TsVariable } from "../types.js";
 import { tsVariable } from "../types.js";
 import { unwrapExpression } from "./ast.js";
 
+// eslint-disable-next-line @sarj/no-none-passthrough-parameter -- Shared ESTree adapter intentionally accepts absent AST child nodes and returns null.
 export function staticString(node: Node | undefined | null): string | null {
   if (node === undefined || node === null) return null;
   const value = unwrapExpression(node);
@@ -102,6 +103,7 @@ export function staticPropertyName(
   return scopedStaticString(key, sourceCode);
 }
 
+// eslint-disable-next-line @sarj/no-none-passthrough-parameter -- Shared ESTree adapter intentionally accepts absent AST child nodes and returns null.
 function getStringIfConstant(node: Node | null | undefined): string | null {
   if (node === null || node === undefined) return null;
   if (node.type === "Literal" && node.value === null) {

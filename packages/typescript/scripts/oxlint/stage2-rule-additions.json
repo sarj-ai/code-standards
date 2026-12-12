@@ -918,6 +918,55 @@
     },
     "@sarj/no-quadratic-lookup-in-loop": {
       "level": "warn"
+    },
+    "@sarj/no-bool-or-state-coupled-nullable": {
+      "level": "warn"
+    },
+    "@sarj/no-error-message-dispatch": {
+      "level": "warn"
+    },
+    "@sarj/no-length-guard-index-zero": {
+      "level": "warn"
+    },
+    "@sarj/no-map-has-then-get": {
+      "level": "warn"
+    },
+    "@sarj/no-missing-money-as-zero": {
+      "level": "warn"
+    },
+    "@sarj/no-none-passthrough-parameter": {
+      "level": "warn"
+    },
+    "@sarj/no-unchecked-numeric-parse": {
+      "level": "warn"
+    },
+    "@sarj/no-legacy-viewport-height-class": {
+      "level": "warn",
+      "note": "Prefer dynamic or small viewport height utilities (dvh/svh) over legacy h-screen/100vh."
+    },
+    "@sarj/no-transition-all": {
+      "level": "warn",
+      "note": "Avoid transition-all in Tailwind classes; transition specific properties instead."
+    },
+    "@sarj/no-outline-none-without-focus-visible": {
+      "level": "warn",
+      "note": "Pair outline-none/outline-0 with a visible focus-visible indicator."
+    },
+    "jsx-a11y/click-events-have-key-events": {
+      "level": "warn",
+      "note": "Modern Web Guidance: native accessibility check."
+    },
+    "jsx-a11y/no-redundant-roles": {
+      "level": "error",
+      "note": "Modern Web Guidance: native accessibility check."
+    },
+    "jsx-a11y/no-static-element-interactions": {
+      "level": "warn",
+      "note": "Modern Web Guidance: native accessibility check."
+    },
+    "jsx-a11y/prefer-tag-over-role": {
+      "level": "warn",
+      "note": "Modern Web Guidance: native accessibility check."
     }
   },
   "later": {}

@@ -31,9 +31,8 @@ const LOOP_NODE_TYPES: ReadonlySet<string> = new Set([
 
 /** Requires exactly one variable declaration with a string-literal initializer. */
 function isStringInitializedVariable(variable: TsVariable): boolean {
-  if (variable.defs.length !== 1) return false;
-  const def = variable.defs[0];
-  if (def === undefined || def.type !== "Variable") return false;
+  const [def, extra] = variable.defs;
+  if (def === undefined || extra !== undefined || def.type !== "Variable") return false;
   const declarator = def.node;
   if (declarator.type !== "VariableDeclarator") return false;
   if (isStringLiteralInit(declarator.init) || declarator.id.type === "Identifier" && declarator.id.typeAnnotation?.typeAnnotation.type === "TSStringKeyword") return true;

@@ -103,9 +103,9 @@ function receiverIsUnobserved(symbol: TsSymbol, native: NativeTypes): boolean {
     if (seen.has(current.id)) return false;
     seen.add(current.id);
     if ((current.flags & sync.SymbolFlags.Alias) !== 0) return inspect(checker.getAliasedSymbol(current));
-    const declarations = current.declarations;
-    if (declarations.length !== 1) return false;
-    const declaration = declarations[0]?.resolve();
+    const [onlyDecl, extraDecl] = current.declarations;
+    if (onlyDecl === undefined || extraDecl !== undefined) return false;
+    const declaration = onlyDecl.resolve();
     if (declaration === undefined) return false;
     if (ast.isPropertyAssignment(declaration) || ast.isVariableDeclaration(declaration)) {
       const value = declaration.initializer;
