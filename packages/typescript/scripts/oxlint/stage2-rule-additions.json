@@ -899,6 +899,21 @@
     "@sarj/no-tailwind-important": {
       "level": "warn",
       "note": "Disallow Tailwind important modifiers (!utility and utility!) overriding design-system primitives."
+    },
+    "@sarj/no-zod-empty-string-default": {
+      "level": "warn"
+    },
+    "@sarj/prefer-zod-email-field": {
+      "level": "warn"
+    },
+    "@sarj/require-request-schema-length-bounds": {
+      "level": "warn"
+    },
+    "@sarj/no-unbounded-promise-all-fanout": {
+      "level": "warn"
+    },
+    "@sarj/no-quadratic-lookup-in-loop": {
+      "level": "warn"
     }
   },
   "later": {}

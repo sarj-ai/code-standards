@@ -147,7 +147,8 @@ export function resolvePrivateMemberFixes(
     const symbols = take(plan.keys.length).filter((symbol) => symbol !== undefined);
     const propertySymbols = take(plan.references.length);
     if (symbols.length === 0) return undefined;
-    return propertySymbols.every((symbol) => symbol !== undefined && symbols.includes(symbol)) ? plan.fix : undefined;
+    const symbolSet = new Set(symbols);
+    return propertySymbols.every((symbol) => symbol !== undefined && symbolSet.has(symbol)) ? plan.fix : undefined;
   });
 }
 
