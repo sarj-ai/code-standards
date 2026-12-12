@@ -3,17 +3,18 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_LOGICAL_TAILWIND_UTILITIES_DOCUMENTATION = {
+  defaultLevel: "warning",
   summary:
-    "Prefer logical Tailwind utilities in explicitly opted-in bidirectional interfaces.",
+    "Prefer logical Tailwind utilities over physical left/right utilities for RTL-safe layouts.",
   rationale:
-    "Physical spacing and alignment remain on the same side when reading direction changes, producing incorrectly mirrored interfaces.",
+    "Physical spacing, alignment, border, radius, scroll, and inset utilities stay pinned to one physical side when reading direction changes, breaking Arabic and other RTL interfaces.",
   remediation:
-    "Use the suggested logical utility; retain intentional physical geometry through allowUtilities or a scoped rule override.",
+    "Use the suggested logical utility (ms-/me-, ps-/pe-, text-start/text-end, start-/end-, border-s-/border-e-, rounded-s-/rounded-e-, scroll-ms-/scroll-ps-); retain intentional physical geometry through allowUtilities or an explicit rtl:/ltr: variant.",
   category: "correctness",
   autofix: "suggestion",
   limitations: [
-    "Shared presets set enabled:false. Enable this rule only in scopes that support bidirectional layout. Standalone rule activation opts in. Insets require checkInsets:true; explicit rtl:/ltr: variants are exempt. Reviewed suggestions replace complete unescaped string values and preserve variants, whitespace and important markers; no automatic fix changes physical coordinates.",
-    "Only effective complete static JSX className values are inspected. Dynamic compositions, CSS, class factories and identifier references are not inferred. Tests, stories, fixtures and generated files are excluded.",
+    "Shared presets enable this rule at warning severity with checkInsets:true. Explicit rtl:/ltr: variants are exempt. Reviewed suggestions replace complete unescaped string literals and preserve variants, whitespace, and important markers.",
+    "Inspects effective JSX className values as well as cn(), clsx(), cva(), tv(), cx(), twMerge(), and classnames() calls. Dynamic identifier references and raw CSS are not inferred. Tests, stories, fixtures, and generated files are excluded.",
   ],
   examples: [
     {
