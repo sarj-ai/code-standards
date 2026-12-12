@@ -494,5 +494,10 @@
   "SARJ715": "require-explicit-pydantic-model-config",
   "SARJ704": "no-naive-cursor-datetime",
   "SARJ705": "no-fail-open-settings",
-  "SARJ711": "no-stringified-optional"
+  "SARJ711": "no-stringified-optional",
+  "SARJ723": "prefer-typed-range-object",
+  "SARJ724": "no-check-then-subscript",
+  "SARJ725": "no-nullable-tenant-scope",
+  "SARJ726": "prefer-nonempty-collection-contract",
+  "SARJ727": "no-production-assert-narrowing"
 }

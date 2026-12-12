@@ -105,6 +105,44 @@ def _lines(root: Path, body: str, *, name: str = "app/state.py") -> list[int]:
             "    def is_idle(self) -> bool:\n"
             "        return not self.started or self.handle is None\n"
         ),
+        (
+            "class ActiveChannel:\n"
+            "    def __init__(self) -> None:\n"
+            "        self._active = True\n"
+            "        self._closed_at: float | None = None\n"
+            "    def close(self, when: float) -> None:\n"
+            "        self._active = False\n"
+            "        self._closed_at = when\n"
+            "    def reopen(self) -> None:\n"
+            "        self._active = True\n"
+            "        self._closed_at = None\n"
+        ),
+        (
+            "from dataclasses import dataclass\n\n"
+            "@dataclass\n"
+            "class MutableState:\n"
+            "    closed: bool = False\n"
+            "    session: object | None = None\n"
+            "    def open(self, s: object) -> None:\n"
+            "        self.session = s\n"
+            "    def close(self) -> None:\n"
+            "        self.closed = True\n"
+            "        self.session = None\n"
+        ),
+        (
+            "class ConnectionPool:\n"
+            "    def __init__(self) -> None:\n"
+            "        self._ready = False\n"
+            "        self._conn: object | None = None\n"
+            "    def connect(self, conn: object) -> None:\n"
+            "        self._conn = conn\n"
+            "        self._ready = True\n"
+            "    def send(self) -> object | None:\n"
+            "        if not self._ready:\n"
+            "            return None\n"
+            "        assert self._conn is not None\n"
+            "        return self._conn\n"
+        ),
     ],
     ids=[
         "true-clears-nullable",
@@ -114,6 +152,9 @@ def _lines(root: Path, body: str, *, name: str = "app/state.py") -> list[int]:
         "negated-flag-and-guard",
         "de-morgan-or-guard-walrus",
         "negated-flag-or-guard",
+        "true-initialized-flag-paired-toggle",
+        "mutable-dataclass-with-mutating-methods",
+        "sequential-early-return-guard-assert",
     ],
 )
 def test_reports_bool_coupled_nullable_slot(tmp_path: Path, body: str) -> None:
@@ -154,18 +195,19 @@ def test_reports_bool_coupled_nullable_slot(tmp_path: Path, body: str) -> None:
         ),
         (
             "from dataclasses import dataclass\n\n"
-            "@dataclass\n"
-            "class Record:\n"
+            "@dataclass(frozen=True)\n"
+            "class FrozenRecord:\n"
             "    closed: bool = False\n"
             "    session: object | None = None\n"
-            "    def __init__(self) -> None:\n"
-            "        self.closed = False\n"
-            "        self.session = None\n"
-            "    def open(self, s: object) -> None:\n"
-            "        self.session = s\n"
-            "    def close(self) -> None:\n"
-            "        self.closed = True\n"
-            "        self.session = None\n"
+            "    def is_idle(self) -> bool:\n"
+            "        return self.closed or self.session is None\n"
+        ),
+        (
+            "from dataclasses import dataclass\n\n"
+            "@dataclass\n"
+            "class MethodlessRecord:\n"
+            "    closed: bool = False\n"
+            "    session: object | None = None\n"
         ),
         (
             "class OneWayPopulateOnly:\n"
@@ -192,7 +234,8 @@ def test_reports_bool_coupled_nullable_slot(tmp_path: Path, body: str) -> None:
         "independent-flag-and-cache",
         "immutable-flag",
         "never-populated-slot",
-        "dataclass-skipped",
+        "frozen-dataclass-skipped",
+        "methodless-dataclass-skipped",
         "one-way-populate-without-clear",
         "unrelated-or-with-is-not-none",
     ],

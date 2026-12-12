@@ -231,3 +231,67 @@ def test_reports_stateful_class_guards_and_resets(tmp_path: Path, body: str) -> 
 )
 def test_skips_stateful_class_near_misses(tmp_path: Path, body: str) -> None:
     assert _lines(tmp_path, body) == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        (
+            "def f(call):\n"
+            "    if call.status is not Status.DONE:\n"
+            "        return None\n"
+            "    if call.ended_at is None:\n"
+            "        raise ValueError('missing')\n"
+            "    return call.ended_at\n"
+        ),
+        ("def f(call):\n    if call.status != Status.DONE:\n        return\n    assert call.ended_at is not None\n"),
+        (
+            "from dataclasses import dataclass\n"
+            "from typing import Literal\n\n"
+            "@dataclass(frozen=True, slots=True)\n"
+            "class Job:\n"
+            "    status: Literal['pending', 'ready']\n"
+            "    url: str | None = None\n\n"
+            "def link(job: Job) -> str:\n"
+            "    if job.status != 'ready':\n"
+            "        return ''\n"
+            "    if job.url is None:\n"
+            "        raise ValueError('missing')\n"
+            "    return job.url\n"
+        ),
+        (
+            "from typing import Literal\n"
+            "from pydantic import BaseModel\n\n"
+            "class Report(BaseModel):\n"
+            "    status: Literal['pending', 'ready']\n"
+            "    url: str | None = None\n\n"
+            "def link(report: Report) -> str:\n"
+            "    if report.status == 'ready':\n"
+            "        if report.url is None:\n"
+            "            raise ValueError('missing')\n"
+            "        return report.url\n"
+            "    return ''\n"
+        ),
+    ],
+    ids=[
+        "early-return-guard-if-raise",
+        "early-return-guard-assert",
+        "dataclass-literal-guard-clause",
+        "pydantic-literal-nested-guard",
+    ],
+)
+def test_reports_guard_clauses_and_literal_model_states(tmp_path: Path, body: str) -> None:
+    assert len(_lines(tmp_path, body)) == 1
+
+
+def test_skips_untied_sequential_raise_preconditions(tmp_path: Path) -> None:
+    body = (
+        "class Call:\n"
+        "    pass\n\n"
+        "def f(call: Call):\n"
+        "    if call.status is not Status.QUEUED:\n"
+        "        raise ValueError('wrong state')\n"
+        "    if call.phone is None:\n"
+        "        raise ValueError('missing phone')\n"
+    )
+    assert _lines(tmp_path, body) == []

@@ -5635,6 +5635,36 @@
       "family": "typescript",
       "ruleId": "no-unsafe-omit",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/prefer-typed-range-object",
+      "family": "python",
+      "ruleId": "prefer-typed-range-object",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-check-then-subscript",
+      "family": "python",
+      "ruleId": "no-check-then-subscript",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-nullable-tenant-scope",
+      "family": "python",
+      "ruleId": "no-nullable-tenant-scope",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/prefer-nonempty-collection-contract",
+      "family": "python",
+      "ruleId": "prefer-nonempty-collection-contract",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-production-assert-narrowing",
+      "family": "python",
+      "ruleId": "no-production-assert-narrowing",
+      "state": "pending"
     }
   ]
 }

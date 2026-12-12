@@ -263,6 +263,7 @@ from sarj_python_lint.rules.no_bool_coupled_nullable_slot import NoBoolCoupledNu
 from sarj_python_lint.rules.no_boolean_state_soup import NoBooleanStateSoup
 from sarj_python_lint.rules.no_call_recording_double import NoCallRecordingDouble
 from sarj_python_lint.rules.no_call_time_credential_check import NoCallTimeCredentialCheck
+from sarj_python_lint.rules.no_check_then_subscript import NoCheckThenSubscript
 from sarj_python_lint.rules.no_collaborator_factory_parameter import NoCollaboratorFactoryParameter
 from sarj_python_lint.rules.no_conflicting_pydantic_alias_validation import NoConflictingPydanticAliasValidation
 from sarj_python_lint.rules.no_contradictory_type_guard import NoContradictoryTypeGuard
@@ -310,12 +311,14 @@ from sarj_python_lint.rules.no_nominal_rebrand import NoNominalRebrand
 from sarj_python_lint.rules.no_none_passthrough_parameter import NoNonePassthroughParameter
 from sarj_python_lint.rules.no_nonlocal_statement import NoNonlocalStatement
 from sarj_python_lint.rules.no_nullable_collaborator import NoNullableCollaborator
+from sarj_python_lint.rules.no_nullable_tenant_scope import NoNullableTenantScope
 from sarj_python_lint.rules.no_optional_nominal_rewrap import NoOptionalNominalRewrap
 from sarj_python_lint.rules.no_optional_status_enum_field import NoOptionalStatusEnumField
 from sarj_python_lint.rules.no_partial_type_is import NoPartialTypeIs
 from sarj_python_lint.rules.no_per_call_client import NoPerCallClient
 from sarj_python_lint.rules.no_per_call_http_client import NoPerCallHttpClient
 from sarj_python_lint.rules.no_per_call_type_adapter import NoPerCallTypeAdapter
+from sarj_python_lint.rules.no_production_assert_narrowing import NoProductionAssertNarrowing
 from sarj_python_lint.rules.no_psycopg_execution_in_loop import NoPsycopgExecutionInLoop
 from sarj_python_lint.rules.no_pydantic_validation_opt_out import NoPydanticValidationOptOut
 from sarj_python_lint.rules.no_pydantic_validator_decorator import NoPydanticValidatorDecorator
@@ -369,6 +372,7 @@ from sarj_python_lint.rules.prefer_named_literal_alias import PreferNamedLiteral
 from sarj_python_lint.rules.prefer_named_sql_parameters import PreferNamedSqlParameters
 from sarj_python_lint.rules.prefer_next_over_search_loop import PreferNextOverSearchLoop
 from sarj_python_lint.rules.prefer_nominal_mapping_keys import PreferNominalMappingKeys
+from sarj_python_lint.rules.prefer_nonempty_collection_contract import PreferNonemptyCollectionContract
 from sarj_python_lint.rules.prefer_openai_sdk_client import PreferOpenaiSdkClient
 from sarj_python_lint.rules.prefer_optional_composite import PreferOptionalComposite
 from sarj_python_lint.rules.prefer_optional_field_group import PreferOptionalFieldGroup
@@ -387,6 +391,7 @@ from sarj_python_lint.rules.prefer_shared_nonempty_str import PreferSharedNonemp
 from sarj_python_lint.rules.prefer_single_parametrize_contract import PreferSingleParametrizeContract
 from sarj_python_lint.rules.prefer_single_psycopg_cursor import PreferSinglePsycopgCursor
 from sarj_python_lint.rules.prefer_typed_cli import PreferTypedCli
+from sarj_python_lint.rules.prefer_typed_range_object import PreferTypedRangeObject
 from sarj_python_lint.rules.prefer_typed_settings_field import PreferTypedSettingsField
 from sarj_python_lint.rules.prefer_unique_collection_type import PreferUniqueCollectionType
 from sarj_python_lint.rules.prefer_url_field_type import PreferUrlFieldType
@@ -419,6 +424,11 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoProductionAssertNarrowing.id: NoProductionAssertNarrowing,
+        PreferNonemptyCollectionContract.id: PreferNonemptyCollectionContract,
+        NoNullableTenantScope.id: NoNullableTenantScope,
+        NoCheckThenSubscript.id: NoCheckThenSubscript,
+        PreferTypedRangeObject.id: PreferTypedRangeObject,
         RequireExplicitPydanticModelConfig.id: RequireExplicitPydanticModelConfig,
         NoFutureAnnotationsPy314.id: NoFutureAnnotationsPy314,
         PreferModelValidateJson.id: PreferModelValidateJson,
