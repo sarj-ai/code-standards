@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-mirror-model"),
+        module="sarj_python_lint.rules.no_mirror_model",
+        class_name="NoMirrorModel",
+        code="SARJ623",
+        description="Reuse an imported Pydantic model instead of declaring a model with exactly its fields.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-erased-numeric-bound"),
         module="sarj_python_lint.rules.no_erased_numeric_bound",
         class_name="NoErasedNumericBound",

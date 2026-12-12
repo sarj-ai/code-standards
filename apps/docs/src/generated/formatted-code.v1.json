@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "20be4989746f1684b68bd0fb01827800b3cb8a43c1cf73b011dc05cefc7a504d",
-  "cliSha256": "cb344de7d4ccd9ab6dd93b2517c92c6145b4976beb5048fda0e798b22f7f08a4",
+  "catalogSha256": "a93de87bcde5b2312fc4d023280c74aaa58c419e332aa106bcde823d4f2125c5",
+  "cliSha256": "6c8ca96e521ef912ee8906609966c5f364a618c22c29030807d90239a89c84ca",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -23647,6 +23647,73 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A PUT create path and a DELETE handler that updates"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-mirror-model": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/models.py",
+              "source": "from enum import StrEnum\n\n\nclass ActionMethod(StrEnum):\n    GET = \"GET\"\n"
+            },
+            {
+              "path": "app/payments.py",
+              "source": "import pydantic\n\nfrom app.models import ActionMethod\n\n\nclass PaymentAction(pydantic.BaseModel):\n    model_config = pydantic.ConfigDict(frozen=True)\n\n    operation_id: str\n    title: str\n    method: ActionMethod\n    input_schema: dict[str, pydantic.JsonValue]\n"
+            },
+            {
+              "path": "app/router.py",
+              "source": "from typing import Self\n\nimport pydantic\n\nfrom app.models import ActionMethod\nfrom app.payments import PaymentAction\n\n\nclass PaymentActionView(pydantic.BaseModel):\n    operation_id: str\n    title: str\n    method: ActionMethod\n    input_schema: dict[str, pydantic.JsonValue]\n\n    @classmethod\n    def of(cls, action: PaymentAction) -> Self:\n        return cls.model_validate(action.model_dump())\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/router.py",
+          "id": "mirror-model",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A view model redeclares every field of the model it copies"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/models.py",
+              "source": "from enum import StrEnum\n\n\nclass ActionMethod(StrEnum):\n    GET = \"GET\"\n"
+            },
+            {
+              "path": "app/payments.py",
+              "source": "import pydantic\n\nfrom app.models import ActionMethod\n\n\nclass PaymentAction(pydantic.BaseModel):\n    model_config = pydantic.ConfigDict(frozen=True)\n\n    operation_id: str\n    title: str\n    method: ActionMethod\n    input_schema: dict[str, pydantic.JsonValue]\n"
+            },
+            {
+              "path": "app/router.py",
+              "source": "import pydantic\n\nfrom app.payments import PaymentAction\n\n\nclass PaymentDetail(pydantic.BaseModel):\n    actions: list[PaymentAction]\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/router.py",
+          "id": "reuse",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The response uses the model itself"
         }
       ],
       "optionsSchemaSource": null

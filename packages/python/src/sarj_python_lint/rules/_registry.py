@@ -82,6 +82,7 @@ from sarj_python_lint.rules.no_invalid_argument_name_suppression import NoInvali
 from sarj_python_lint.rules.no_loguru_exc_info import NoLoguruExcInfo
 from sarj_python_lint.rules.no_loguru_printf_format import NoLoguruPrintfFormat
 from sarj_python_lint.rules.no_method_contradicting_route import NoMethodContradictingRoute
+from sarj_python_lint.rules.no_mirror_model import NoMirrorModel
 from sarj_python_lint.rules.no_missing_money_as_zero import NoMissingMoneyAsZero
 from sarj_python_lint.rules.no_mocked_pydantic_value_object import NoMockedPydanticValueObject
 from sarj_python_lint.rules.no_mutating_container_transform import NoMutatingContainerTransform
@@ -437,6 +438,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoMirrorModel.id: NoMirrorModel,
         NoErasedNumericBound.id: NoErasedNumericBound,
         NoPlaceholderFieldDefault.id: NoPlaceholderFieldDefault,
         PreferNominalIndexKey.id: PreferNominalIndexKey,
