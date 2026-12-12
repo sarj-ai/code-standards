@@ -123,7 +123,7 @@ class NoBoolCoupledNullableSlot(Rule):
     id = "no-bool-coupled-nullable-slot"
     code = "SARJ696"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Replace a boolean flag coupled to a nullable slot with a tagged state union.",
         rationale=(
             "A stateful class that pairs a `False`-initialized boolean flag on `self` with a `None`-initialized "
@@ -188,7 +188,7 @@ class NoBoolCoupledNullableSlot(Rule):
                     f"`self.{evidence.payload}`. Replace the pair with a single `self._state` union of "
                     "`@final @dataclass(frozen=True, slots=True)` variants so illegal combinations are "
                     "unrepresentable.",
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return diagnostics

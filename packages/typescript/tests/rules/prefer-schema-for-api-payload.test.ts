@@ -263,8 +263,20 @@ ruleTester().run("prefer-schema-for-api-payload", rule, {
       code: "async function f(r: Response) { const body = await r.json(); return typeof body.id === 'string' ? body.id.trim() : null; }",
     },
     { name: "documented example unvalidated-payload-dynamic-member", filename: "src/client.ts", code: "async function load(response: Response) { const body = await response[auditDynamicMember](); return body[auditDynamicMember]; }" },
+    { name: "allows an untyped JSON return", code: "async function load(response: Response): Promise<unknown> { return response.json(); }" },
+    { name: "allows a JSON result asserted unknown", code: "async function load(path: string) { const response = await fetch(path); return (await response.json()) as unknown; }" },
   ],
   invalid: [
+    {
+      name: "reports an asserted JSON return from a native fetch",
+      code: "async function request<T>(path: string): Promise<T> { const response = await fetch(path); return (await response.json()) as T; }",
+      errors: [{ messageId: "assertedResponseCast" }],
+    },
+    {
+      name: "reports a bare JSON return typed by the function's type parameter",
+      code: "async function request<T>(response: Response): Promise<T> { return response.json(); }",
+      errors: [{ messageId: "assertedResponseCast" }],
+    },
     {
       name: "reports a generic JSON return from a local native-fetch wrapper",
       code: "async function request(path: string): Promise<Response> { const response = await fetch(path); if (!response.ok) throw new Error('Request failed'); return response; } async function load() { const response = await request('/items'); return response.json<Item>(); }",

@@ -115,7 +115,7 @@ class PreferExplicitStateUnion(Rule):
     id = "prefer-explicit-state-union"
     code = "SARJ695"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Model mutually exclusive nullable slots as an explicit state union.",
         rationale=(
             "A stateful class that stores separate `None`-initialized lifecycle slots on `self` and manually clears "
@@ -181,7 +181,7 @@ class PreferExplicitStateUnion(Rule):
                     f"`self.{evidence.second}`) across its lifecycle. Model the lifecycle as a single "
                     "`self._state` union of `@final @dataclass(frozen=True, slots=True)` variants and "
                     "dispatch transitions with exhaustive `match`.",
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return diagnostics
