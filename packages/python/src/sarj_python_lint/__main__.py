@@ -290,7 +290,9 @@ def check_context(rules: list[Rule], context: PythonFileContext) -> list[Diagnos
     judges = [rule for rule in rules if rule.id == _UNUSED_SUPPRESSION]
     with recorded_suppressions() as uses:
         raw = [diagnostic for rule in rules if rule not in judges for diagnostic in rule.check_context(context)]
-        kept = [diagnostic for diagnostic in raw if not context.suppressions.is_suppressed(diagnostic.line, diagnostic.code)]
+        kept = [
+            diagnostic for diagnostic in raw if not context.suppressions.is_suppressed(diagnostic.line, diagnostic.code)
+        ]
     for judge in judges:
         kept.extend(_unused_suppressions(judge, rules, context, uses))
     return deduplicate_diagnostics(kept, source=context.source, context=context)
@@ -304,7 +306,9 @@ def _unused_suppressions(
     if not isinstance(judge, NoUnusedSuppression):
         return []
     judge.judge(uses, frozenset(rule.code for rule in rules))
-    return [item for item in judge.check_context(context) if not context.suppressions.is_suppressed(item.line, item.code)]
+    return [
+        item for item in judge.check_context(context) if not context.suppressions.is_suppressed(item.line, item.code)
+    ]
 
 
 def analyze(

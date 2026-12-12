@@ -49,7 +49,7 @@ class LibraryMapping:
     message: str
 
 
-def _mapping(  # ruff: ignore[too-many-positional-arguments] - compact declarations keep the catalog auditable.
+def _mapping(  # ruff: ignore[too-many-positional-parameters] - compact declarations keep the catalog auditable.
     id_: str,
     ecosystem: Ecosystem,
     category: Category,

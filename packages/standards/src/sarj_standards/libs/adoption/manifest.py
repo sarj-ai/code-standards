@@ -838,7 +838,7 @@ def _rule_selectors(
 
 
 def validate_excluded_path(
-    root: Path,  # ruff: ignore[unused-function-argument] -- Preserve the public exclusion validator keyword.
+    root: Path,  # ruff: ignore[unused-function-parameter] -- Preserve the public exclusion validator keyword.
     pattern: str,
 ) -> str:
     normalized = pattern.replace("\\", "/")

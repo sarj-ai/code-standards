@@ -66,8 +66,8 @@ def test_registry_cli_preserves_failure_exit(tmp_path: Path, monkeypatch: pytest
     def wait(
         _root: Path,
         *,
-        attempts: int,  # ruff: ignore[unused-function-argument] -- Registry polling fixes this keyword.
-        delay: timedelta,  # ruff: ignore[unused-function-argument] -- Registry polling fixes this keyword.
+        attempts: int,  # ruff: ignore[unused-function-parameter] -- Registry polling fixes this keyword.
+        delay: timedelta,  # ruff: ignore[unused-function-parameter] -- Registry polling fixes this keyword.
     ) -> tuple[RegistryRequirement, ...]:
         msg = "publication unavailable"
         raise ValueError(msg)
@@ -283,7 +283,7 @@ def test_pypi_publication_requires_exact_version_in_simple_api(monkeypatch: pyte
     def open_url(
         request: Request,
         *,
-        timeout: int,  # ruff: ignore[unused-function-argument] -- urlopen fixes this keyword.
+        timeout: int,  # ruff: ignore[unused-function-parameter] -- urlopen fixes this keyword.
     ) -> Response:
         seen.append(request)
         return Response()
@@ -322,7 +322,7 @@ def test_pypi_simple_metadata_without_exact_version_is_not_ready(monkeypatch: py
     def open_url(
         _request: Request,
         *,
-        timeout: int,  # ruff: ignore[unused-function-argument] -- urlopen fixes this keyword.
+        timeout: int,  # ruff: ignore[unused-function-parameter] -- urlopen fixes this keyword.
     ) -> Response:
         return Response()
 

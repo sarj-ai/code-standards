@@ -263,7 +263,7 @@ def test_default_walrus_registers_a_synchronous_callback_at_runtime() -> None:
 def test_callback_kind_uses_its_own_yields(body: str, coroutine: bool) -> None:
     source = _BASE.replace("    await finish()", body)
     namespace: dict[str, object] = {}
-    exec(source, namespace)  # ruff: ignore[exec-builtin] -- inspect compiler flags for fixed synthetic Python scope cases.
+    exec(source, namespace)  # ruff: ignore[exec] -- inspect compiler flags for fixed synthetic Python scope cases.
 
     assert inspect.iscoroutinefunction(namespace["close"]) is coroutine
     assert len(AsyncCleanupRegisteredSynchronously().check(Path("app/resources.py"), source)) == int(coroutine)

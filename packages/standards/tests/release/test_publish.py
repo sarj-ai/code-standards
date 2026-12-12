@@ -14,7 +14,7 @@ def test_python_publish_builds_then_publishes_without_shell(tmp_path: Path) -> N
         argv: tuple[str, ...],
         *,
         cwd: Path,
-        capture_output: bool = False,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
+        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
     ) -> ProcessResult:
         calls.append((argv, cwd))
         if argv[:2] == ("uv", "build"):
@@ -40,7 +40,7 @@ def test_bootstrap_publish_uses_the_python_artifact_path(tmp_path: Path) -> None
         argv: tuple[str, ...],
         *,
         cwd: Path,
-        capture_output: bool = False,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
+        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
     ) -> ProcessResult:
         calls.append((argv, cwd))
         if argv[:2] == ("uv", "build"):
@@ -61,7 +61,7 @@ def test_tsconfig_publish_uses_exact_native_command(tmp_path: Path) -> None:
         argv: tuple[str, ...],
         *,
         cwd: Path,
-        capture_output: bool = False,  # ruff: ignore[unused-function-argument] -- ProcessRunner fixes this keyword.
+        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
     ) -> ProcessResult:
         calls.append((argv, cwd))
         if argv[:2] == ("npm", "pack"):

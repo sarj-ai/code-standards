@@ -421,7 +421,9 @@ def test_promotions_preserve_published_warning_debt_without_accepting_new_findin
 
 
 def test_line_references_do_not_change_fingerprints_or_drop_published_debt(git_root: Path) -> None:
-    source = "import pytest\n\n@pytest.fixture(params=('empty', 'empty'))\ndef payload(request):\n    return request.param\n"
+    source = (
+        "import pytest\n\n@pytest.fixture(params=('empty', 'empty'))\ndef payload(request):\n    return request.param\n"
+    )
     path = git_root / "tests" / "fixture_params.py"
     path.parent.mkdir()
     rules = ["python:duplicate-pytest-fixture-params"]
@@ -1565,7 +1567,7 @@ def test_scoped_baseline_update_normalizes_native_sarj_rule_source(
 
     def analyze(
         _self: api.Standards,
-        paths: Sequence[str] | None = None,  # ruff: ignore[unused-function-argument] -- Standards.analyze fixes this keyword.
+        paths: Sequence[str] | None = None,  # ruff: ignore[unused-function-parameter] -- Standards.analyze fixes this keyword.
         **kwargs: Unpack[StandardsAnalyzeOptions],
     ) -> AnalysisReport:
         captured.append(
@@ -1741,7 +1743,7 @@ def test_scoped_baseline_update_replaces_native_debt_for_canonical_selector(
 
     def analyze(
         _self: api.Standards,
-        paths: Sequence[str] | None = None,  # ruff: ignore[unused-function-argument] -- Standards.analyze fixes this keyword.
+        paths: Sequence[str] | None = None,  # ruff: ignore[unused-function-parameter] -- Standards.analyze fixes this keyword.
         **_kwargs: Unpack[StandardsAnalyzeOptions],
     ) -> AnalysisReport:
         return report_from_tools(tmp_path, (ToolReport(source, Completion.COMPLETE, (replacement,)),))
@@ -1803,7 +1805,7 @@ def test_scoped_baseline_update_replaces_eslint_era_debt_with_oxlint_findings(
 
     def analyze(
         _self: api.Standards,
-        paths: Sequence[str] | None = None,  # ruff: ignore[unused-function-argument] -- Standards.analyze fixes this keyword.
+        paths: Sequence[str] | None = None,  # ruff: ignore[unused-function-parameter] -- Standards.analyze fixes this keyword.
         **_kwargs: Unpack[StandardsAnalyzeOptions],
     ) -> AnalysisReport:
         return report_from_tools(tmp_path, (ToolReport("oxlint", Completion.COMPLETE, (replacement,)),))
@@ -1858,7 +1860,7 @@ def test_scoped_baseline_update_replaces_debt_recorded_under_a_catalogued_alias(
 
     def analyze(
         _self: api.Standards,
-        paths: Sequence[str] | None = None,  # ruff: ignore[unused-function-argument] -- Standards.analyze fixes this keyword.
+        paths: Sequence[str] | None = None,  # ruff: ignore[unused-function-parameter] -- Standards.analyze fixes this keyword.
         **_kwargs: Unpack[StandardsAnalyzeOptions],
     ) -> AnalysisReport:
         return report_from_tools(tmp_path, (ToolReport("sarj-iac-lint", Completion.COMPLETE, (replacement,)),))
@@ -1918,7 +1920,7 @@ def test_scoped_baseline_update_replaces_plugin_qualified_eslint_alias_debt(
 
     def analyze(
         _self: api.Standards,
-        paths: Sequence[str] | None = None,  # ruff: ignore[unused-function-argument] -- Standards.analyze fixes this keyword.
+        paths: Sequence[str] | None = None,  # ruff: ignore[unused-function-parameter] -- Standards.analyze fixes this keyword.
         **_kwargs: Unpack[StandardsAnalyzeOptions],
     ) -> AnalysisReport:
         return report_from_tools(

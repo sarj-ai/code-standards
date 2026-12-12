@@ -85,7 +85,7 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
     ],
 )
 def test_flags_strong_statistical_postgres_aggregates(function: str) -> None:
-    source = f'import psycopg\nQUERY = "SELECT {function} FROM event"\n'  # ruff:ignore[hardcoded-sql-expression] -- synthetic lint-rule fixture
+    source = f'import psycopg\nQUERY = "SELECT {function} FROM event"\n'  # ruff:ignore[suspicious-sql-string-construction] -- synthetic lint-rule fixture
     diagnostics = _check(source)
     assert len(diagnostics) == 1
     assert diagnostics[0].severity is Severity.ERROR
@@ -314,7 +314,7 @@ def test_near_miss_sql_is_not_an_aggregate_policy_violation(query: str) -> None:
     ],
 )
 def test_known_transactional_drivers_own_module_queries(driver: str) -> None:
-    source = f"import {driver} as driver\nq = 'SELECT DISTINCT id FROM event'\n"  # ruff: ignore[hardcoded-sql-expression] -- synthetic lint-rule fixture
+    source = f"import {driver} as driver\nq = 'SELECT DISTINCT id FROM event'\n"  # ruff: ignore[suspicious-sql-string-construction] -- synthetic lint-rule fixture
     [finding] = _check(source)
     assert finding.severity is Severity.ERROR
 
@@ -334,7 +334,7 @@ def test_known_transactional_drivers_own_module_queries(driver: str) -> None:
     ],
 )
 def test_analytical_drivers_allow_the_same_queries(driver: str) -> None:
-    source = f"import {driver}\nq = 'SELECT DISTINCT id, COUNT(*) FROM event GROUP BY id'\n"  # ruff: ignore[hardcoded-sql-expression] -- synthetic lint-rule fixture
+    source = f"import {driver}\nq = 'SELECT DISTINCT id, COUNT(*) FROM event GROUP BY id'\n"  # ruff: ignore[suspicious-sql-string-construction] -- synthetic lint-rule fixture
     assert _check(source) == []
 
 
@@ -363,7 +363,7 @@ def test_static_tokens_survive_recoverable_query_compositions(expression: str) -
     ],
 )
 def test_native_transactional_sinks_in_mixed_modules(receiver: str) -> None:
-    source = f"import psycopg\nimport duckdb\n{receiver}.execute('SELECT DISTINCT id FROM event')\n"  # ruff: ignore[hardcoded-sql-expression] -- synthetic lint-rule fixture
+    source = f"import psycopg\nimport duckdb\n{receiver}.execute('SELECT DISTINCT id FROM event')\n"  # ruff: ignore[suspicious-sql-string-construction] -- synthetic lint-rule fixture
     assert len(_check(source)) == 1
 
 
@@ -390,7 +390,7 @@ def test_ambiguous_and_analytical_sinks_in_mixed_modules_abstain(source: str) ->
 )
 def test_native_cli_enforces_policy_and_exact_exceptions(tmp_path: Path, tail: str, exit_code: int) -> None:
     path = tmp_path / "service.py"
-    source = f"import psycopg\nq = 'SELECT COUNT(*) FROM event'{tail}\n"  # ruff: ignore[hardcoded-sql-expression] -- synthetic lint-rule fixture
+    source = f"import psycopg\nq = 'SELECT COUNT(*) FROM event'{tail}\n"  # ruff: ignore[suspicious-sql-string-construction] -- synthetic lint-rule fixture
     path.write_text(source)
     assert main(["check", "--rule", NoAnalyticalAggregationInPostgresStore.id, str(path)]) == exit_code
 
@@ -678,14 +678,14 @@ def test_builtin_function_identity_uses_original_sql(query: str, count: int) -> 
     ],
 )
 def test_only_executing_explain_queries_are_aggregation_work(driver: str, prefix: str, count: int) -> None:
-    query = f"{prefix} SELECT COUNT(*) FROM event"  # ruff: ignore[hardcoded-sql-expression] -- synthetic lint-rule fixture
+    query = f"{prefix} SELECT COUNT(*) FROM event"  # ruff: ignore[suspicious-sql-string-construction] -- synthetic lint-rule fixture
     assert len(_check(f"import {driver}\nq = {query!r}\n")) == count
 
 
 @pytest.mark.parametrize("operation", ["UNION", "INTERSECT", "EXCEPT"])
 @pytest.mark.parametrize("modifier", ["", "DISTINCT", "ALL"])
 def test_set_deduplication_cannot_bypass_distinct_policy(operation: str, modifier: str) -> None:
-    query = f"SELECT id FROM event {operation} {modifier} SELECT id FROM archive"  # ruff: ignore[hardcoded-sql-expression] -- synthetic lint-rule fixture
+    query = f"SELECT id FROM event {operation} {modifier} SELECT id FROM archive"  # ruff: ignore[suspicious-sql-string-construction] -- synthetic lint-rule fixture
     assert len(_check(f"import psycopg\nq = {query!r}\n")) == int(modifier != "ALL")
 
 
@@ -707,7 +707,7 @@ def test_local_annotation_shadow_cannot_claim_postgres_ownership() -> None:
     "query", ["SELECT DISTINCT id FROM event", "SELECT COUNT(*) FROM event", "SELECT id FROM event GROUP BY id"]
 )
 def test_temporary_ctas_executes_its_policy_query(table: str, on_commit: str, query: str) -> None:
-    sql = f"CREATE {table} ON COMMIT {on_commit} AS WITH rows AS ({query}) SELECT * FROM rows;"  # ruff: ignore[hardcoded-sql-expression] -- synthetic lint-rule fixture
+    sql = f"CREATE {table} ON COMMIT {on_commit} AS WITH rows AS ({query}) SELECT * FROM rows;"  # ruff: ignore[suspicious-sql-string-construction] -- synthetic lint-rule fixture
     [finding] = _check(f"import psycopg\nq = {sql!r}\n")
     assert finding.code == "SARJ020"
     assert finding.severity is Severity.ERROR
@@ -725,7 +725,7 @@ def test_temporary_ctas_executes_its_policy_query(table: str, on_commit: str, qu
     ],
 )
 def test_temporary_ctas_does_not_promote_query_data_or_operational_reads(query: str) -> None:
-    sql = f"CREATE TEMP TABLE report ON COMMIT DROP AS WITH rows AS ({query}) SELECT * FROM rows;"  # ruff: ignore[hardcoded-sql-expression] -- synthetic lint-rule fixture
+    sql = f"CREATE TEMP TABLE report ON COMMIT DROP AS WITH rows AS ({query}) SELECT * FROM rows;"  # ruff: ignore[suspicious-sql-string-construction] -- synthetic lint-rule fixture
     assert _check(f"import psycopg\nq = {sql!r}\n") == []
 
 
