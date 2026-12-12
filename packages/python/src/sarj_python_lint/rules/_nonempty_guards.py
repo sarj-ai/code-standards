@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from sarj_python_lint.rules._ast_index import has_own_yield
+from sarj_python_lint.rules._binding_inventory import enclosing_scope
 from sarj_python_lint.rules._suite_flow import previous_statements
 
 
@@ -73,7 +74,7 @@ class _AnyFilterTarget:
 
 
 def enclosing_function(node: ast.AST, context: PythonFileContext) -> ast.FunctionDef | ast.AsyncFunctionDef | None:
-    scope = context.static_resource_provenance.scope(node)
+    scope = enclosing_scope(context.parents, node)
     return scope if isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef) else None
 
 

@@ -95,6 +95,13 @@ def previous_statements(node: ast.stmt, parent: ast.AST) -> tuple[ast.stmt, ...]
     return ()
 
 
+def following_statements(node: ast.stmt, parent: ast.AST) -> tuple[ast.stmt, ...]:
+    for statements in _statement_suites(parent):
+        if node in statements:
+            return tuple(statements[statements.index(node) + 1 :])
+    return ()
+
+
 def statement_dominates(statement: ast.stmt, at: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> bool:
     owner = parents.get(statement)
     if owner is None or not isinstance(at, ast.expr | ast.stmt) or statement.lineno >= at.lineno:

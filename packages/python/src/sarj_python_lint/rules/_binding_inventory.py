@@ -68,7 +68,7 @@ class BindingInventory:
         )
 
     def scope(self, node: ast.AST) -> ast.AST | None:
-        return _scope(self.parents, node)
+        return enclosing_scope(self.parents, node)
 
 
 def _mutated_namespace(node: ast.AST) -> str | None:
@@ -80,7 +80,7 @@ def _mutated_namespace(node: ast.AST) -> str | None:
     return root.id if isinstance(root, ast.Name) else None
 
 
-def _scope(parents: Mapping[ast.AST, ast.AST], node: ast.AST) -> ast.AST | None:
+def enclosing_scope(parents: Mapping[ast.AST, ast.AST], node: ast.AST) -> ast.AST | None:
     parent = parents.get(node)
     while parent is not None:
         if isinstance(parent, ast.arguments) and (node in parent.defaults or node in parent.kw_defaults):
@@ -101,11 +101,11 @@ def _scope(parents: Mapping[ast.AST, ast.AST], node: ast.AST) -> ast.AST | None:
 
 
 def _binding_scope(parents: Mapping[ast.AST, ast.AST], node: ast.AST) -> ast.AST | None:
-    scope = _scope(parents, node)
+    scope = enclosing_scope(parents, node)
     parent = parents.get(node)
     if isinstance(parent, ast.NamedExpr) and parent.target is node:
         while isinstance(scope, ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp):
-            scope = _scope(parents, scope)
+            scope = enclosing_scope(parents, scope)
     return scope
 
 
