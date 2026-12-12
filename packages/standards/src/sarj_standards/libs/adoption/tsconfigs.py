@@ -22,11 +22,13 @@ REFERENCE_RULE: Final = (
 _TSCONFIG_NAME: Final = re.compile(r"tsconfig(?:\.[\w.-]+)?\.json")
 
 
+def is_tsconfig_name(name: str) -> bool:
+    return _TSCONFIG_NAME.fullmatch(name) is not None
+
+
 def read(paths: Iterable[Path]) -> dict[Path, dict[str, JsonValue]]:
     return {
-        path: document
-        for path in paths
-        if _TSCONFIG_NAME.fullmatch(path.name) and isinstance(document := _jsonc(path), dict)
+        path: document for path in paths if is_tsconfig_name(path.name) and isinstance(document := _jsonc(path), dict)
     }
 
 
