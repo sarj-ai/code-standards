@@ -12,7 +12,7 @@ from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     ExampleOutcome,
-    Rule,
+    ProjectRule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
@@ -23,6 +23,7 @@ from sarj_python_lint.rules._ast_index import import_statements
 from sarj_python_lint.rules._ast_names import root_name as _root_name
 from sarj_python_lint.rules._domain_boundaries import NEW_TYPE_ORIGINS
 from sarj_python_lint.rules._nominal_project import NominalScope, nominal_constructor_names, nominal_factory_call
+from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._resource_provenance import import_name_for_binding
 
 
@@ -30,6 +31,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sarj_python_lint.rules._nominal_project import NominalSource
+    from sarj_python_lint.rules.no_optional_nominal_rewrap import (
+        _AnnotatedSources,  # pyright: ignore[reportPrivateUsage] -- reuse the first-party source resolver.
+    )
 
 
 _CARRIERS = frozenset({"int", "str", "bytes", "float", "complex", "object"})
@@ -41,7 +45,7 @@ _EXAMPLE = (
 
 
 @final
-class NoNominalRebrand(Rule):
+class NoNominalRebrand(ProjectRule):
     id = "no-nominal-rebrand"
     code = "SARJ608"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
@@ -57,6 +61,7 @@ class NoNominalRebrand(Rule):
         limitations=(
             "Checks direct declarations using typing.NewType or typing_extensions.NewType with supported builtin carriers, uuid.UUID or a same-module class. Both declarations must resolve in current or accessible first-party source.",
             "Checks explicitly annotated parameters, locals and direct class fields. Type inference, re-exports, nested nominal declarations, inherited fields, unknown carriers and ambiguous bindings are outside the source proof.",
+            "Outside tests, also reports wrapping a value whose first-party parameter, field, local or call annotation already declares the same NewType, including through `Annotated` aliases; optional sources are left to SARJ782.",
         ),
         examples={
             "organization-key-is-used-as-user-key": RuleExample(
@@ -88,11 +93,6 @@ class NoNominalRebrand(Rule):
             return []
         if "NewType" not in context.symbol_source and not bindings.imports_nominal_source():
             return []
-        if not (
-            context.nodes(ast.AnnAssign)
-            or any(parameter.annotation is not None for parameter in context.nodes(ast.arg))
-        ):
-            return []
         findings: list[Diagnostic] = []
         for call in context.nodes(ast.Call):
             if len(call.args) != 1 or call.keywords or context.suppressions.is_suppressed(call.lineno, self.code):
@@ -100,7 +100,10 @@ class NoNominalRebrand(Rule):
             [value] = call.args
             if not isinstance(value, ast.Name | ast.Attribute):
                 continue
-            if (message := bindings.rebrand_message(call.func, value)) is None:
+            message = bindings.rebrand_message(call.func, value)
+            if message is None and not is_test_path(context.path):
+                message = bindings.rewrap_message(call.func, value)
+            if message is None:
                 continue
             findings.append(
                 Diagnostic(
@@ -186,6 +189,22 @@ class _NominalBindings:
             f"`{target.declaration.id}` would relabel a `{source.declaration.id}` value. "
             "Validate and translate it at the domain boundary."
         )
+
+    def rewrap_message(self, constructor: ast.expr, value: ast.Name | ast.Attribute) -> str | None:
+        if not self._possible_constructor(constructor):
+            return None
+        target = self.brand(constructor, constructor, runtime=True)
+        if target is None or not self._sources.carries(value, target.declaration):
+            return None
+        return f"`{ast.unparse(value)}` is already a `{target.declaration.id}`; pass it unchanged."
+
+    @cached_property
+    def _sources(self) -> _AnnotatedSources:
+        from sarj_python_lint.rules.no_optional_nominal_rewrap import (  # ruff: ignore[import-outside-top-level] -- that module imports this one.
+            _AnnotatedSources,  # pyright: ignore[reportPrivateUsage] -- reuse the first-party source resolver.
+        )
+
+        return _AnnotatedSources(self.context, self)
 
     def _possible_constructor(self, expression: ast.expr) -> bool:
         if isinstance(expression, ast.Name) and expression.id in self._local_constructors:

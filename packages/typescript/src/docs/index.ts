@@ -34,6 +34,7 @@ import { NO_COMMENT_CRUFT_DOCUMENTATION } from "./no-comment-cruft.js";
 import { NO_CONDITIONAL_EMPTY_OBJECT_SPREAD_DOCUMENTATION } from "./no-conditional-empty-object-spread.js";
 import { NO_CONTRADICTORY_OVERLOAD_RETURN_DOCUMENTATION } from "./no-contradictory-overload-return.js";
 import { NO_CONTRADICTORY_TYPE_PREDICATE_DOCUMENTATION } from "./no-contradictory-type-predicate.js";
+import { NO_COPIED_GENERATED_ENUM_DOCUMENTATION } from "./no-copied-generated-enum.js";
 import { NO_CORS_WILDCARD_WITH_CREDENTIALS_DOCUMENTATION } from "./no-cors-wildcard-with-credentials.js";
 import { NO_CREDENTIAL_IN_BROWSER_STORAGE_DOCUMENTATION } from "./no-credential-in-browser-storage.js";
 import { NO_DANGEROUSLY_ALLOW_SVG_DOCUMENTATION } from "./no-dangerously-allow-svg.js";
@@ -71,6 +72,7 @@ import { NO_INSECURE_RANDOM_ID_DOCUMENTATION } from "./no-insecure-random-id.js"
 import { NO_INVALID_TYPED_MUTATION_DOCUMENTATION } from "./no-invalid-typed-mutation.js";
 import { NO_INVALID_WEB_RESOURCE_HINTS_DOCUMENTATION } from "./no-invalid-web-resource-hints.js";
 import { NO_INVALID_ZOD_CUSTOM_PARSE_DOCUMENTATION } from "./no-invalid-zod-custom-parse.js";
+import { NO_INVERTED_TYPE_PREDICATE_DOCUMENTATION } from "./no-inverted-type-predicate.js";
 import { NO_JSON_STRINGIFY_ERROR_DOCUMENTATION } from "./no-json-stringify-error.js";
 import { NO_JSON_STRINGIFY_OBJECT_EQUALITY_DOCUMENTATION } from "./no-json-stringify-object-equality.js";
 import { NO_KNOWN_VALUE_WIDENING_DOCUMENTATION } from "./no-known-value-widening.js";
@@ -112,6 +114,7 @@ import { NO_REDUNDANT_CN_WRAPPER_DOCUMENTATION } from "./no-redundant-cn-wrapper
 import { NO_REDUNDANT_CONSUMER_UNION_DOCUMENTATION } from "./no-redundant-consumer-union.js";
 import { NO_REDUNDANT_LOCAL_ALIAS_DOCUMENTATION } from "./no-redundant-local-alias.js";
 import { NO_REDUNDANT_OPTIONAL_ARRAY_DEFAULT_DOCUMENTATION } from "./no-redundant-optional-array-default.js";
+import { NO_RENAMED_DEFAULT_IMPORT_DOCUMENTATION } from "./no-renamed-default-import.js";
 import { NO_REPEATED_STRING_LITERAL_DOCUMENTATION } from "./no-repeated-string-literal.js";
 import { NO_RESTATED_COMMENT_DOCUMENTATION } from "./no-restated-comment.js";
 import { NO_RESTATED_JSDOC_DOCUMENTATION } from "./no-restated-jsdoc.js";
@@ -133,6 +136,7 @@ import { NO_SLEEP_IN_TEST_BODY_DOCUMENTATION } from "./no-sleep-in-test-body.js"
 import { NO_STALE_SEARCH_PARAMS_IN_TIMER_DOCUMENTATION } from "./no-stale-search-params-in-timer.js";
 import { NO_STORAGE_IN_STATELESS_MODULES_DOCUMENTATION } from "./no-storage-in-stateless-modules.js";
 import { NO_STRING_CONCAT_IN_LOOP_DOCUMENTATION } from "./no-string-concat-in-loop.js";
+import { NO_STUCK_BUSY_FLAG_DOCUMENTATION } from "./no-stuck-busy-flag.js";
 import { NO_SWAP_PRONE_POSITIONAL_PARAMETERS_DOCUMENTATION } from "./no-swap-prone-positional-parameters.js";
 import { NO_TAUTOLOGICAL_EXPECT_DOCUMENTATION } from "./no-tautological-expect.js";
 import { NO_TEST_COMMENTS_DOCUMENTATION } from "./no-test-comments.js";
@@ -203,6 +207,7 @@ import { PREFER_SHADCN_PRIMITIVES_DOCUMENTATION } from "./prefer-shadcn-primitiv
 import { PREFER_SHADCN_SURFACES_DOCUMENTATION } from "./prefer-shadcn-surfaces.js";
 import { PREFER_SHARED_NONEMPTY_STRING_SCHEMA_DOCUMENTATION } from "./prefer-shared-nonempty-string-schema.js";
 import { PREFER_SHARED_ZOD_ENUM_DOCUMENTATION } from "./prefer-shared-zod-enum.js";
+import { PREFER_STRICT_REQUEST_SCHEMA_DOCUMENTATION } from "./prefer-strict-request-schema.js";
 import { PREFER_STUB_ENV_IN_TESTS_DOCUMENTATION } from "./prefer-stub-env-in-tests.js";
 import { PREFER_SWITCH_FOR_REPEATED_EQUALITY_DOCUMENTATION } from "./prefer-switch-for-repeated-equality.js";
 import { PREFER_TEST_FIXTURE_REUSE_DOCUMENTATION } from "./prefer-test-fixture-reuse.js";
@@ -291,6 +296,7 @@ export const RULE_DOCUMENTATION = {
   "no-conditional-empty-object-spread": NO_CONDITIONAL_EMPTY_OBJECT_SPREAD_DOCUMENTATION,
   "no-contradictory-overload-return": NO_CONTRADICTORY_OVERLOAD_RETURN_DOCUMENTATION,
   "no-contradictory-type-predicate": NO_CONTRADICTORY_TYPE_PREDICATE_DOCUMENTATION,
+  "no-copied-generated-enum": NO_COPIED_GENERATED_ENUM_DOCUMENTATION,
   "no-cors-wildcard-with-credentials": NO_CORS_WILDCARD_WITH_CREDENTIALS_DOCUMENTATION,
   "no-credential-in-browser-storage": NO_CREDENTIAL_IN_BROWSER_STORAGE_DOCUMENTATION,
   "no-dangerously-allow-svg": NO_DANGEROUSLY_ALLOW_SVG_DOCUMENTATION,
@@ -328,6 +334,7 @@ export const RULE_DOCUMENTATION = {
   "no-invalid-typed-mutation": NO_INVALID_TYPED_MUTATION_DOCUMENTATION,
   "no-invalid-web-resource-hints": NO_INVALID_WEB_RESOURCE_HINTS_DOCUMENTATION,
   "no-invalid-zod-custom-parse": NO_INVALID_ZOD_CUSTOM_PARSE_DOCUMENTATION,
+  "no-inverted-type-predicate": NO_INVERTED_TYPE_PREDICATE_DOCUMENTATION,
   "no-json-stringify-error": NO_JSON_STRINGIFY_ERROR_DOCUMENTATION,
   "no-json-stringify-object-equality": NO_JSON_STRINGIFY_OBJECT_EQUALITY_DOCUMENTATION,
   "no-known-value-widening": NO_KNOWN_VALUE_WIDENING_DOCUMENTATION,
@@ -369,6 +376,7 @@ export const RULE_DOCUMENTATION = {
   "no-redundant-consumer-union": NO_REDUNDANT_CONSUMER_UNION_DOCUMENTATION,
   "no-redundant-local-alias": NO_REDUNDANT_LOCAL_ALIAS_DOCUMENTATION,
   "no-redundant-optional-array-default": NO_REDUNDANT_OPTIONAL_ARRAY_DEFAULT_DOCUMENTATION,
+  "no-renamed-default-import": NO_RENAMED_DEFAULT_IMPORT_DOCUMENTATION,
   "no-repeated-string-literal": NO_REPEATED_STRING_LITERAL_DOCUMENTATION,
   "no-restated-comment": NO_RESTATED_COMMENT_DOCUMENTATION,
   "no-restated-jsdoc": NO_RESTATED_JSDOC_DOCUMENTATION,
@@ -390,6 +398,7 @@ export const RULE_DOCUMENTATION = {
   "no-stale-search-params-in-timer": NO_STALE_SEARCH_PARAMS_IN_TIMER_DOCUMENTATION,
   "no-storage-in-stateless-modules": NO_STORAGE_IN_STATELESS_MODULES_DOCUMENTATION,
   "no-string-concat-in-loop": NO_STRING_CONCAT_IN_LOOP_DOCUMENTATION,
+  "no-stuck-busy-flag": NO_STUCK_BUSY_FLAG_DOCUMENTATION,
   "no-swap-prone-positional-parameters": NO_SWAP_PRONE_POSITIONAL_PARAMETERS_DOCUMENTATION,
   "no-tautological-expect": NO_TAUTOLOGICAL_EXPECT_DOCUMENTATION,
   "no-test-comments": NO_TEST_COMMENTS_DOCUMENTATION,
@@ -460,6 +469,7 @@ export const RULE_DOCUMENTATION = {
   "prefer-shadcn-surfaces": PREFER_SHADCN_SURFACES_DOCUMENTATION,
   "prefer-shared-nonempty-string-schema": PREFER_SHARED_NONEMPTY_STRING_SCHEMA_DOCUMENTATION,
   "prefer-shared-zod-enum": PREFER_SHARED_ZOD_ENUM_DOCUMENTATION,
+  "prefer-strict-request-schema": PREFER_STRICT_REQUEST_SCHEMA_DOCUMENTATION,
   "prefer-stub-env-in-tests": PREFER_STUB_ENV_IN_TESTS_DOCUMENTATION,
   "prefer-switch-for-repeated-equality": PREFER_SWITCH_FOR_REPEATED_EQUALITY_DOCUMENTATION,
   "prefer-test-fixture-reuse": PREFER_TEST_FIXTURE_REUSE_DOCUMENTATION,

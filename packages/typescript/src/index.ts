@@ -38,6 +38,7 @@ import noCommentCruft from "./rules/no-comment-cruft.js";
 import noConditionalEmptyObjectSpread from "./rules/no-conditional-empty-object-spread.js";
 import noContradictoryOverloadReturn from "./rules/no-contradictory-overload-return.js";
 import noContradictoryTypePredicate from "./rules/no-contradictory-type-predicate.js";
+import noCopiedGeneratedEnum from "./rules/no-copied-generated-enum.js";
 import noCorsWildcardWithCredentials from "./rules/no-cors-wildcard-with-credentials.js";
 import noCredentialInBrowserStorage from "./rules/no-credential-in-browser-storage.js";
 import noDangerouslyAllowSvg from "./rules/no-dangerously-allow-svg.js";
@@ -75,6 +76,7 @@ import noInsecureRandomId from "./rules/no-insecure-random-id.js";
 import noInvalidTypedMutation from "./rules/no-invalid-typed-mutation.js";
 import noInvalidWebResourceHints from "./rules/no-invalid-web-resource-hints.js";
 import noInvalidZodCustomParse from "./rules/no-invalid-zod-custom-parse.js";
+import noInvertedTypePredicate from "./rules/no-inverted-type-predicate.js";
 import noJsonStringifyError from "./rules/no-json-stringify-error.js";
 import noJsonStringifyObjectEquality from "./rules/no-json-stringify-object-equality.js";
 import noKnownValueWidening from "./rules/no-known-value-widening.js";
@@ -116,6 +118,7 @@ import noRedundantCnWrapper from "./rules/no-redundant-cn-wrapper.js";
 import noRedundantConsumerUnion from "./rules/no-redundant-consumer-union.js";
 import noRedundantLocalAlias from "./rules/no-redundant-local-alias.js";
 import noRedundantOptionalArrayDefault from "./rules/no-redundant-optional-array-default.js";
+import noRenamedDefaultImport from "./rules/no-renamed-default-import.js";
 import noRepeatedStringLiteral from "./rules/no-repeated-string-literal.js";
 import noRestatedComment from "./rules/no-restated-comment.js";
 import noRestatedJsdoc from "./rules/no-restated-jsdoc.js";
@@ -137,6 +140,7 @@ import noSleepInTestBody from "./rules/no-sleep-in-test-body.js";
 import noStaleSearchParamsInTimer from "./rules/no-stale-search-params-in-timer.js";
 import noStorageInStatelessModules from "./rules/no-storage-in-stateless-modules.js";
 import noStringConcatInLoop from "./rules/no-string-concat-in-loop.js";
+import noStuckBusyFlag from "./rules/no-stuck-busy-flag.js";
 import noSwapPronePositionalParameters from "./rules/no-swap-prone-positional-parameters.js";
 import noTautologicalExpect from "./rules/no-tautological-expect.js";
 import noTestComments from "./rules/no-test-comments.js";
@@ -207,6 +211,7 @@ import preferShadcnPrimitives from "./rules/prefer-shadcn-primitives.js";
 import preferShadcnSurfaces from "./rules/prefer-shadcn-surfaces.js";
 import preferSharedNonemptyStringSchema from "./rules/prefer-shared-nonempty-string-schema.js";
 import preferSharedZodEnum from "./rules/prefer-shared-zod-enum.js";
+import preferStrictRequestSchema from "./rules/prefer-strict-request-schema.js";
 import preferStubEnvInTests from "./rules/prefer-stub-env-in-tests.js";
 import preferSwitchForRepeatedEquality from "./rules/prefer-switch-for-repeated-equality.js";
 import preferTestFixtureReuse from "./rules/prefer-test-fixture-reuse.js";
@@ -295,6 +300,7 @@ const RULES = {
   "no-conditional-empty-object-spread": noConditionalEmptyObjectSpread,
   "no-contradictory-overload-return": noContradictoryOverloadReturn,
   "no-contradictory-type-predicate": noContradictoryTypePredicate,
+  "no-copied-generated-enum": noCopiedGeneratedEnum,
   "no-cors-wildcard-with-credentials": noCorsWildcardWithCredentials,
   "no-credential-in-browser-storage": noCredentialInBrowserStorage,
   "no-dangerously-allow-svg": noDangerouslyAllowSvg,
@@ -332,6 +338,7 @@ const RULES = {
   "no-invalid-typed-mutation": noInvalidTypedMutation,
   "no-invalid-web-resource-hints": noInvalidWebResourceHints,
   "no-invalid-zod-custom-parse": noInvalidZodCustomParse,
+  "no-inverted-type-predicate": noInvertedTypePredicate,
   "no-json-stringify-error": noJsonStringifyError,
   "no-json-stringify-object-equality": noJsonStringifyObjectEquality,
   "no-known-value-widening": noKnownValueWidening,
@@ -373,6 +380,7 @@ const RULES = {
   "no-redundant-consumer-union": noRedundantConsumerUnion,
   "no-redundant-local-alias": noRedundantLocalAlias,
   "no-redundant-optional-array-default": noRedundantOptionalArrayDefault,
+  "no-renamed-default-import": noRenamedDefaultImport,
   "no-repeated-string-literal": noRepeatedStringLiteral,
   "no-restated-comment": noRestatedComment,
   "no-restated-jsdoc": noRestatedJsdoc,
@@ -394,6 +402,7 @@ const RULES = {
   "no-stale-search-params-in-timer": noStaleSearchParamsInTimer,
   "no-storage-in-stateless-modules": noStorageInStatelessModules,
   "no-string-concat-in-loop": noStringConcatInLoop,
+  "no-stuck-busy-flag": noStuckBusyFlag,
   "no-swap-prone-positional-parameters": noSwapPronePositionalParameters,
   "no-tautological-expect": noTautologicalExpect,
   "no-test-comments": noTestComments,
@@ -464,6 +473,7 @@ const RULES = {
   "prefer-shadcn-surfaces": preferShadcnSurfaces,
   "prefer-shared-nonempty-string-schema": preferSharedNonemptyStringSchema,
   "prefer-shared-zod-enum": preferSharedZodEnum,
+  "prefer-strict-request-schema": preferStrictRequestSchema,
   "prefer-stub-env-in-tests": preferStubEnvInTests,
   "prefer-switch-for-repeated-equality": preferSwitchForRepeatedEquality,
   "prefer-test-fixture-reuse": preferTestFixtureReuse,

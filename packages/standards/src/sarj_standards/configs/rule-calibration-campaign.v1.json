@@ -263,7 +263,17 @@
       "task": "rule-audit/python/no-empty-nominal-id",
       "family": "python",
       "ruleId": "no-empty-nominal-id",
-      "state": "pending"
+      "state": "pending",
+      "evidence": "A string literal containing whitespace passed to a first-party str NewType named *Id is a display label, not an id: five consumer heads have 0/11/0/0/0 such findings, all one OTP-label family the ledger records as a positive.",
+      "outcome": "Keep WARNING; the display-label tier ships with the empty-string tier."
+    },
+    {
+      "task": "rule-audit/python/no-naive-cursor-datetime",
+      "family": "python",
+      "ruleId": "no-naive-cursor-datetime",
+      "state": "pending",
+      "evidence": "Replayed on the 27 labelled naive-datetime ledger rows: 2 of the 21 positives reported (the two cursor-decoder rows; the others are plain datetime fields and boundary patches this rule does not judge) and 0 of 6 negatives, including the decoder that rejects an offset-less cursor. Five consumer heads have 6/0/0/0/0 findings, each a cursor decoder that the ledger already lists.",
+      "outcome": "Ship SARJ704 at WARNING without autofix. All 6 head findings are ledger-recorded positives, so it qualifies for ERROR after one warning release."
     },
     {
       "task": "rule-audit/python/no-missing-money-as-zero",
@@ -272,6 +282,14 @@
       "state": "pending",
       "evidence": "A first detector that also counted token and usage names and parse reads whose key presence is tested first scored 9/20 in independent blind labels; every token-cost finding was false because the no-usage case is handled first. Narrowed to money names (amount, balance, fee, price, limit, tax, total, bill, cost) and excluding points, loyalty and count sinks, it reports 2 of 22 none-coalesced positives and 1 of 10 zero-fallback parse positives on the labelled ledger, and 0 of 28 labelled negatives. Current consumer heads: platform 0, banking 8, ai 0, two others 0. The merged daily-limit fix is silent at the banking head.",
       "outcome": "Ship SARJ707 at WARNING without autofix. Resample the narrowed findings before any promotion."
+    },
+    {
+      "task": "rule-audit/python/no-fail-open-settings",
+      "family": "python",
+      "ruleId": "no-fail-open-settings",
+      "state": "pending",
+      "evidence": "Phase 1 strong-types ledger: 2 of 6 settings-default positives match (a ValidationError around a BaseSettings load returning None; a wildcard allow-list default); production-host and permissive-boolean defaults are not provable locally. 5 consumer heads: 3 findings.",
+      "outcome": "Shipped SARJ705 at WARNING; promotion pending independent labels."
     },
     {
       "task": "rule-audit/python/no-nonlocal-statement",
@@ -320,6 +338,14 @@
       "state": "pending",
       "evidence": "A Phase 1 audit stripped every sarj-noqa comment from one consumer and found most production codes suppressed nothing. At that revision the rule reports all 35 recorded stale SARJ528 codes and all 15 recorded stale SARJ006 codes, and none of the 12 recorded suppression negatives. On five consumer heads it reports 114, 39, 13, 0 and 0 codes; stripping each of the 114 codes in the first consumer and rerunning the named rule found none that fired on its line.",
       "outcome": "Ship SARJ709 at WARNING without autofix. A code is judged only when its rule ran in the full default rule set; protected codes, codes of other engines, retired codes and codes whose rule the repository excludes at that path are skipped."
+    },
+    {
+      "task": "rule-audit/python/no-stringified-optional",
+      "family": "python",
+      "ruleId": "no-stringified-optional",
+      "state": "pending",
+      "evidence": "Phase 1 strong-types ledger: 1 of 1 str()-of-Optional positives reported, 0 of 18 sentinel-string negatives. 5 consumer heads: 1 finding.",
+      "outcome": "Shipped SARJ711 at WARNING; promotion pending independent labels."
     },
     {
       "task": "rule-audit/python/no-wide-interface",
@@ -4360,8 +4386,8 @@
       "family": "python",
       "ruleId": "no-nominal-rebrand",
       "state": "pending",
-      "evidence": "Pinned BasedPyright 1.40.2 and the existing lint rules accept the reproduced cross-brand conversion. The candidate reports it and passes focused parameter, local, class field, first-party import, rebound binding and suppression cases. The isolated 1,371-file repository snapshot yielded one warning on an intentional catalog-to-display conversion. Paired cold medians for the existing guard rule and both candidate rules were 8.7 and 26.8 seconds.",
-      "outcome": "Introduce a warning without autofix. Require distinct source-proven NewType declarations and a shared carrier. Intentional conversions between internal and display values can also match, so broader field calibration remains pending before promotion."
+      "evidence": "Pinned BasedPyright 1.40.2 and the existing lint rules accept the reproduced cross-brand conversion. The candidate reports it and passes focused parameter, local, class field, first-party import, rebound binding and suppression cases. The isolated 1,371-file repository snapshot yielded one warning on an intentional catalog-to-display conversion. Paired cold medians for the existing guard rule and both candidate rules were 8.7 and 26.8 seconds. A same-brand re-wrap tier resolves the wrapped value through first-party parameters, fields, locals, call annotations and Annotated aliases: on the labelled ledger it reports 2 of 16 constructor-misuse positives and 0 of 1 negative; five consumer heads have 50/0/0/0/0 production findings.",
+      "outcome": "Introduce a warning without autofix. Require distinct source-proven NewType declarations and a shared carrier. Intentional conversions between internal and display values can also match, so broader field calibration remains pending before promotion. Same-brand re-wraps outside tests are reported at WARNING with the message to pass the value unchanged."
     },
     {
       "task": "rule-audit/python/prefer-itertools-batched",
@@ -5185,6 +5211,36 @@
       "task": "rule-audit/sql/clickhouse-single-statement-migration",
       "family": "sql",
       "ruleId": "clickhouse-single-statement-migration",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-inverted-type-predicate",
+      "family": "typescript",
+      "ruleId": "no-inverted-type-predicate",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-renamed-default-import",
+      "family": "typescript",
+      "ruleId": "no-renamed-default-import",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/prefer-strict-request-schema",
+      "family": "typescript",
+      "ruleId": "prefer-strict-request-schema",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-copied-generated-enum",
+      "family": "typescript",
+      "ruleId": "no-copied-generated-enum",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-stuck-busy-flag",
+      "family": "typescript",
+      "ruleId": "no-stuck-busy-flag",
       "state": "pending"
     },
     {
