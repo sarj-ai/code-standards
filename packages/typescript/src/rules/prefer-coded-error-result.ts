@@ -12,6 +12,7 @@ import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { isGeneratedFile } from "../utils/paths.js";
+import { hasDirective } from "./_import-binding.js";
 import {
   enclosingFunction,
   stableConstInitializer,
@@ -31,6 +32,7 @@ const STATUS_NAMES: readonly string[] = [
   ...STRING_STATUS_NAMES,
 ];
 const CODE_NAMES = ["code", "kind", "type", "tag"] as const;
+const IDENTITY_NAMES: readonly string[] = [...CODE_NAMES, "reason", "errorCode"];
 const SUCCESS_TAGS: ReadonlySet<string> = new Set(["ok", "success"]);
 const FAILURE_TAGS: ReadonlySet<string> = new Set([
   "err",
@@ -220,7 +222,7 @@ function hasCode(
   source: SourceCode,
   ignoredCodes: readonly string[] = [],
 ): boolean {
-  return CODE_NAMES.some((name) => {
+  return IDENTITY_NAMES.some((name) => {
     if (ignoredCodes.includes(name)) return false;
     const property = fields.get(name);
     if (property === undefined || property.optional) return false;
@@ -756,6 +758,16 @@ function renderedString(node: Node, source: SourceCode): boolean {
   return literalComposition(node, 0) === false && rendered(node, 0);
 }
 
+/** A callback signature restates its producer's contract, which is checked where it is declared or implemented. */
+function callbackResult(node: Node): boolean {
+  let child = node;
+  for (let parent = parentOf(node); parent?.type.startsWith("TS") === true; parent = parentOf(parent)) {
+    if (parent.type === "TSFunctionType") return parent.returnType === child;
+    child = parent;
+  }
+  return false;
+}
+
 export default defineRule({
   meta: {
     type: "suggestion",
@@ -775,6 +787,7 @@ export default defineRule({
   createOnce(context) {
     const reported = new Set<Node>();
     function check(node: ESTree.TSUnionType | ESTree.TSTypeReference): void {
+      if (callbackResult(node)) return;
       for (const candidate of outcomeFailures(view(node), context.sourceCode)) {
         if (reported.has(candidate)) continue;
         reported.add(candidate);
@@ -812,7 +825,8 @@ export default defineRule({
           isGeneratedFile(
             { filename: context.filename, cwd: context.cwd },
             context.sourceCode.text,
-          )
+          ) ||
+          hasDirective(context.sourceCode.ast, "use server")
         )
           return false;
         return undefined;
