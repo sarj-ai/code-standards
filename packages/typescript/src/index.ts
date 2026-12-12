@@ -181,7 +181,6 @@ import noUnsafeMockCasting from "./rules/no-unsafe-mock-casting.js";
 import noUnsafeOmit from "./rules/no-unsafe-omit.js";
 import noUnsafeTestDoubleCast from "./rules/no-unsafe-test-double-cast.js";
 import noUnsignaledPoll from "./rules/no-unsignaled-poll.js";
-import noUnvalidatedJsonResponseCast from "./rules/no-unvalidated-json-response-cast.js";
 import noUseClientInPageOrLayout from "./rules/no-use-client-in-page-or-layout.js";
 import noVagueSuppressionDescription from "./rules/no-vague-suppression-description.js";
 import noWideInterface from "./rules/no-wide-interface.js";
@@ -269,7 +268,6 @@ import requireCamelcaseProperties from "./rules/require-camelcase-properties.js"
 import requireConstrainedSchemaInteger from "./rules/require-constrained-schema-integer.js";
 import requireDraggableKeyboardAlternative from "./rules/require-draggable-keyboard-alternative.js";
 import requireEachTitlePlaceholder from "./rules/require-each-title-placeholder.js";
-import requireExhaustiveUnionSwitch from "./rules/require-exhaustive-union-switch.js";
 import requireExplicitContractImplementation from "./rules/require-explicit-contract-implementation.js";
 import requireExplicitServiceContract from "./rules/require-explicit-service-contract.js";
 import requireFetchTimeout from "./rules/require-fetch-timeout.js";
@@ -472,7 +470,6 @@ const RULES = {
   "no-unsafe-omit": noUnsafeOmit,
   "no-unsafe-test-double-cast": noUnsafeTestDoubleCast,
   "no-unsignaled-poll": noUnsignaledPoll,
-  "no-unvalidated-json-response-cast": noUnvalidatedJsonResponseCast,
   "no-use-client-in-page-or-layout": noUseClientInPageOrLayout,
   "no-vague-suppression-description": noVagueSuppressionDescription,
   "no-wide-interface": noWideInterface,
@@ -560,7 +557,6 @@ const RULES = {
   "require-constrained-schema-integer": requireConstrainedSchemaInteger,
   "require-draggable-keyboard-alternative": requireDraggableKeyboardAlternative,
   "require-each-title-placeholder": requireEachTitlePlaceholder,
-  "require-exhaustive-union-switch": requireExhaustiveUnionSwitch,
   "require-explicit-contract-implementation": requireExplicitContractImplementation,
   "require-explicit-service-contract": requireExplicitServiceContract,
   "require-fetch-timeout": requireFetchTimeout,

@@ -26,6 +26,7 @@ from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 from yaml.tokens import ScalarToken
 
 from sarj_standards.libs.adoption.manifest import as_table, list_field, table_field
+from sarj_standards.libs.adoption.tsconfigs import is_tsconfig_name
 from sarj_standards.libs.json_boundary import parse_json
 from sarj_standards.libs.linting._cloudbuild_autofix import fix_cloudbuild_sentinels
 from sarj_standards.libs.linting.devops_programs import (
@@ -1154,6 +1155,7 @@ def _is_named_text_path(path: Path) -> bool:
         or name == ".env"
         or name.startswith(("dockerfile.", ".env."))
         or name.endswith(".dockerfile")
+        or (path.suffix.casefold() == ".json" and is_tsconfig_name(path.name))
         or (path.suffix.casefold() == ".json" and ".claude" in path.parts and name.startswith("settings"))
         or (
             path.suffix.casefold() == ".json"

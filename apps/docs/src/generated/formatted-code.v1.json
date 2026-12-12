@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "39b2368181b996644d700efeb2fcd57d77ded30eb5f942b0dd401acb9adcc388",
-  "cliSha256": "de8cee783598890e2d57d6e68a31904c8fe4c6139da730b5be1dc02344d444fc",
+  "catalogSha256": "f2fef89ebf6f245652bf6768e407a236ee8898304a7ac584e6ed1c85642afba0",
+  "cliSha256": "93aa16ff9b1f52ba8eec45f09770be8e65da12fcf8527b0030291bdef9bf37c1",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -12028,41 +12028,6 @@
       ],
       "optionsSchemaSource": null
     },
-    "oxlint:no-unvalidated-json-response-cast": {
-      "examples": [
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "src/client.ts",
-              "source": "export interface Schema<T> {\n  readonly parse: (value: unknown) => T;\n}\nexport async function fetchUser<T>(response: Response, schema: Schema<T>): Promise<T> {\n  const raw: unknown = await response.json();\n  return schema.parse(raw);\n}\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "src/client.ts",
-          "id": "accepts-zod-validated-response",
-          "outcome": "accept",
-          "scenarioId": "primary",
-          "title": "Validate response.json() with a Zod schema"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "src/client.ts",
-              "source": "export interface User {\n  readonly id: string;\n}\nexport async function fetchUser(response: Response): Promise<User> {\n  return (await response.json()) as User;\n}\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "src/client.ts",
-          "id": "rejects-unvalidated-response-json-cast",
-          "outcome": "reject",
-          "scenarioId": "primary",
-          "title": "Do not cast response.json() directly to a domain type"
-        }
-      ],
-      "optionsSchemaSource": null
-    },
     "oxlint:no-use-client-in-page-or-layout": {
       "examples": [
         {
@@ -14631,6 +14596,21 @@
           "files": [
             {
               "path": "src/client.ts",
+              "source": "interface Item {\n  id: string;\n}\nfunction decode(raw: string): Item {\n  return JSON.parse(raw) as Item;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/client.ts",
+          "id": "asserted-json-parse-cast",
+          "outcome": "reject",
+          "scenarioId": "json-parse-cast",
+          "title": "A type assertion on JSON.parse does not validate the payload"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/client.ts",
               "source": "interface Item {\n  id: string;\n}\nasync function load(response: Response) {\n  return response.json<Item>();\n}\n"
             }
           ],
@@ -14661,6 +14641,27 @@
           "outcome": "reject",
           "scenarioId": "promise-fulfillment",
           "title": "A cleanup parser does not validate the fulfilled payload"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/client.ts",
+              "source": "import { z } from \"zod\";\nconst ItemSchema = z.object({ id: z.string() });\nfunction decode(raw: string) {\n  return ItemSchema.parse(JSON.parse(raw));\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/client.ts",
+          "id": "decoded-json-parse",
+          "installedDependencies": [
+            {
+              "module": "zod",
+              "version": "4.6.7"
+            }
+          ],
+          "outcome": "accept",
+          "scenarioId": "json-parse-cast",
+          "title": "Decode JSON.parse output with a runtime schema"
         },
         {
           "expectedCount": 0,
@@ -16529,41 +16530,6 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Show the row name in the test result"
-        }
-      ],
-      "optionsSchemaSource": null
-    },
-    "oxlint:require-exhaustive-union-switch": {
-      "examples": [
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "src/status.ts",
-              "source": "function assertNever(value: never): never {\n  throw new Error(`Unexpected status: ${String(value)}`);\n}\nexport function label(status: \"open\" | \"closed\"): string {\n  switch (status) {\n    case \"open\":\n      return \"Open\";\n    case \"closed\":\n      return \"Closed\";\n    default:\n      return assertNever(status);\n  }\n}\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "src/status.ts",
-          "id": "accepts-exhaustive-default-with-assert-never",
-          "outcome": "accept",
-          "scenarioId": "primary",
-          "title": "Guard finite union switches with assertNever"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "src/status.ts",
-              "source": "export function label(status: \"open\" | \"closed\"): string {\n  switch (status) {\n    case \"open\":\n      return \"Open\";\n    case \"closed\":\n      return \"Closed\";\n  }\n}\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "src/status.ts",
-          "id": "rejects-union-switch-without-default",
-          "outcome": "reject",
-          "scenarioId": "primary",
-          "title": "Do not omit default in a finite union switch"
         }
       ],
       "optionsSchemaSource": null

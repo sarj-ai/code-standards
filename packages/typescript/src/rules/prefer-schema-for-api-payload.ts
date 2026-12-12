@@ -22,6 +22,7 @@ const NAME = "prefer-schema-for-api-payload";
 
 type Identifier = Extract<Node, { type: "Identifier" }>;
 type IsKnownLocalText = (candidate: Node | null | undefined) => boolean;
+type RawPayloadKind = "response-json" | "json-parse";
 
 /** Peel TypeScript wrappers and optional chains, which do not affect the underlying value. */
 const unwrap = (node: Node | null | undefined): Node | null => {
@@ -34,21 +35,39 @@ const unwrap = (node: Node | null | undefined): Node | null => {
 const PROMISE_CHAIN_METHODS: ReadonlySet<string> = new Set(["then", "catch", "finally"]);
 
 /** Match optionally awaited `.json()` calls and non-local `JSON.parse()` calls. */
-const isRawPayloadSource = (node: Node | null | undefined, context: Context, isKnownLocalText: IsKnownLocalText): boolean => {
+const rawPayloadKind = (
+  node: Node | null | undefined,
+  context: Context,
+  isKnownLocalText: IsKnownLocalText,
+  responseUse: ResponseUse = "field-access",
+): RawPayloadKind | null => {
   let current = unwrap(node);
   if (current?.type === "AwaitExpression") current = unwrap(current.argument);
-  if (current?.type !== "CallExpression") return false;
+  if (current?.type !== "CallExpression") return null;
   const callee = unwrap(current.callee);
-  if (callee?.type !== "MemberExpression") return false;
+  if (callee?.type !== "MemberExpression") return null;
   const property = getPropertyName(callee);
-  if (property === "json") return current.arguments.length === 0 && isResponseSource(callee.object, context);
+  if (property === "json") {
+    return current.arguments.length === 0 && isResponseSource(callee.object, context, responseUse)
+      ? "response-json"
+      : null;
+  }
   if (property !== null && PROMISE_CHAIN_METHODS.has(property)) {
-    if (property === "then" && !preservesFulfilledPayload(current.arguments[0], context)) return false;
-    return isRawPayloadSource(callee.object, context, isKnownLocalText);
+    if (property === "then" && !preservesFulfilledPayload(current.arguments[0], context)) return null;
+    return rawPayloadKind(callee.object, context, isKnownLocalText, responseUse);
   }
   // Other `.parse()` calls may be the requested schema validation.
-  return property === "parse" && isJsonParseOfPeerText(current, callee.object, context, isKnownLocalText);
+  return property === "parse" && isJsonParseOfPeerText(current, callee.object, context, isKnownLocalText)
+    ? "json-parse"
+    : null;
 };
+
+const isRawPayloadSource = (
+  node: Node | null | undefined,
+  context: Context,
+  isKnownLocalText: IsKnownLocalText,
+  responseUse: ResponseUse = "field-access",
+): boolean => rawPayloadKind(node, context, isKnownLocalText, responseUse) !== null;
 
 /** Prove passthrough without guessing what an opaque fulfillment callback returns. */
 const preservesFulfilledPayload = (node: Node | null | undefined, context: Context): boolean => {
@@ -163,19 +182,119 @@ function returnsAssertedResponseJson(call: ESTree.CallExpression, context: Conte
 
 const OPEN_TYPES: ReadonlySet<string> = new Set(["TSUnknownKeyword", "TSAnyKeyword", "TSVoidKeyword"]);
 
-/** `(await response.json()) as T`, or a bare `response.json()` returned as the enclosing function's type parameter. */
-function returnsCastResponseJson(call: ESTree.CallExpression, context: Context): boolean {
+function isOpenOrConstType(type: ESTree.TSType): boolean {
+  return (
+    OPEN_TYPES.has(type.type) ||
+    (type.type === "TSTypeReference" &&
+      type.typeName.type === "Identifier" &&
+      type.typeName.name === "const")
+  );
+}
+
+function isNullishLiteral(node: Node, context: Context): boolean {
+  const value = unwrap(node);
+  if (value === null) return false;
+  if (value.type === "Literal" && value.value === null) return true;
+  return value.type === "Identifier" && value.name === "undefined" && isUnshadowedGlobal(value, context);
+}
+
+function hasNonOpenAssertion(node: Node | null | undefined): boolean {
+  let current = node ?? null;
+  while (
+    current !== null &&
+    (isErasedExpression(current) || current.type === "ChainExpression" || current.type === "AwaitExpression")
+  ) {
+    if (
+      (current.type === "TSAsExpression" || current.type === "TSTypeAssertion") &&
+      !isOpenOrConstType(current.typeAnnotation)
+    ) {
+      return true;
+    }
+    current = current.type === "AwaitExpression" ? current.argument : current.expression;
+  }
+  return false;
+}
+
+function returnOwnerOf(returned: Node): ESTree.Function | ESTree.ArrowFunctionExpression | null {
+  const parent = parentOf(returned);
+  if (parent?.type === "ReturnStatement") return enclosingFunction(parent);
+  return parent?.type === "ArrowFunctionExpression" && parent.body === returned ? parent : null;
+}
+
+/** Direct returned cast of `response.json()` (including passthrough chains) or `JSON.parse()`, or a bare return as the enclosing function's type parameter. */
+function directReturnCastKind(
+  call: ESTree.CallExpression,
+  context: Context,
+  isKnownLocalText: IsKnownLocalText,
+): RawPayloadKind | null {
+  const candidate = directPayloadCallCandidate(call);
+  if (candidate === null) return null;
+  const { returned, asserted } = climbReturnWrappers(call, candidate.kind, context);
+  const owner = returnOwnerOf(returned);
+  if (owner === null || (!asserted && !returnsTypeParameter(owner))) return null;
+  if (candidate.kind === "response-json") {
+    return isResponseSource(candidate.receiver, context, "typed-return") ? "response-json" : null;
+  }
+  return isJsonParseOfPeerText(call, candidate.receiver, context, isKnownLocalText) ? "json-parse" : null;
+}
+
+function directPayloadCallCandidate(
+  call: ESTree.CallExpression,
+): { readonly kind: RawPayloadKind; readonly receiver: Node } | null {
   const callee = unwrap(call.callee);
-  if (call.typeArguments != null || call.arguments.length !== 0 || callee?.type !== "MemberExpression" || getPropertyName(callee) !== "json") return false;
+  if (call.typeArguments != null || callee?.type !== "MemberExpression") return null;
+  const property = getPropertyName(callee);
+  if (property === "json" && call.arguments.length === 0) return { kind: "response-json", receiver: callee.object };
+  if (property === "parse" && isJsonIdentifier(callee.object)) return { kind: "json-parse", receiver: callee.object };
+  return null;
+}
+
+function isJsonIdentifier(node: Node): boolean {
+  const object = unwrap(node);
+  return object?.type === "Identifier" && object.name === "JSON";
+}
+
+function climbReturnWrappers(
+  call: ESTree.CallExpression,
+  kind: RawPayloadKind,
+  context: Context,
+): { readonly returned: Node; readonly asserted: boolean } {
   let returned: Node = call;
   let asserted = false;
-  for (let parent = parentOf(returned); parent !== null && (isErasedExpression(parent) || parent.type === "AwaitExpression"); parent = parentOf(returned)) {
-    if ((parent.type === "TSAsExpression" || parent.type === "TSTypeAssertion") && !OPEN_TYPES.has(parent.typeAnnotation.type)) asserted = true;
-    returned = parent;
+  for (let parent = parentOf(returned); parent !== null; parent = parentOf(returned)) {
+    if (isErasedExpression(parent) || parent.type === "ChainExpression" || parent.type === "AwaitExpression") {
+      if (isNonOpenAssertionNode(parent)) asserted = true;
+      returned = parent;
+      continue;
+    }
+    const chained: ESTree.CallExpression | null =
+      kind === "response-json" ? passthroughPromiseCall(returned, parent, context) : null;
+    if (chained === null) break;
+    returned = chained;
   }
-  const parent = parentOf(returned);
-  const owner = parent?.type === "ReturnStatement" ? enclosingFunction(parent) : parent?.type === "ArrowFunctionExpression" && parent.body === returned ? parent : null;
-  return owner !== null && (asserted || returnsTypeParameter(owner)) && isResponseSource(callee.object, context, "typed-return");
+  return { returned, asserted };
+}
+
+function isNonOpenAssertionNode(node: Node): boolean {
+  return (
+    (node.type === "TSAsExpression" || node.type === "TSTypeAssertion") &&
+    !isOpenOrConstType(node.typeAnnotation)
+  );
+}
+
+function passthroughPromiseCall(node: Node, parent: Node, context: Context): ESTree.CallExpression | null {
+  if (parent.type !== "MemberExpression" || parent.object !== node) return null;
+  const outerCall = parentOf(parent);
+  const method = getPropertyName(parent);
+  if (
+    outerCall?.type !== "CallExpression" ||
+    outerCall.callee !== parent ||
+    method === null ||
+    !PROMISE_CHAIN_METHODS.has(method)
+  ) {
+    return null;
+  }
+  return method !== "then" || preservesFulfilledPayload(outerCall.arguments[0], context) ? outerCall : null;
 }
 
 /** The declared return type is `T` or `Promise<T>` for one of the function's own type parameters. */
@@ -184,6 +303,25 @@ function returnsTypeParameter(fn: ESTree.Function | ESTree.ArrowFunctionExpressi
   let type = fn.returnType?.typeAnnotation;
   if (type?.type === "TSTypeReference" && type.typeName.type === "Identifier" && type.typeName.name === "Promise") type = type.typeArguments?.params[0];
   return type?.type === "TSTypeReference" && type.typeName.type === "Identifier" && names.has(type.typeName.name);
+}
+
+/** The declared return type is `Promise<T>` where `T` matches one of `fn`'s own type parameters. */
+function returnsPromiseTypeParameter(
+  fn: ESTree.Function | ESTree.ArrowFunctionExpression,
+  targetName: string,
+): boolean {
+  const params = fn.typeParameters?.params;
+  if (params === undefined || !params.some((parameter) => parameter.name.name === targetName)) return false;
+  const returnType = fn.returnType?.typeAnnotation;
+  if (
+    returnType?.type !== "TSTypeReference" ||
+    returnType.typeName.type !== "Identifier" ||
+    returnType.typeName.name !== "Promise"
+  ) {
+    return false;
+  }
+  const arg = returnType.typeArguments?.params[0];
+  return arg?.type === "TSTypeReference" && arg.typeName.type === "Identifier" && arg.typeName.name === targetName;
 }
 
 /** Filesystem readers whose result is repo-local text, not a peer's payload. */
@@ -347,22 +485,58 @@ const isFunctionNode = (node: Node): boolean =>
   node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression";
 
 /** Walk enclosing branches up to the function boundary, asking `polarityOf` for each test. */
-const withinValidatedBranch = (node: Node, polarityOf: (test: Node) => ValidationPolarity | null): boolean => {
+const withinValidatedBranch = (
+  node: Node,
+  polarityOf: (test: Node) => ValidationPolarity | null,
+  variable?: TsVariable,
+): boolean => {
   for (let current = parentOf(node); current !== null; current = parentOf(current)) {
-    if ((current.type === "ConditionalExpression" || current.type === "IfStatement") &&
-      validatedBranchContains(node, current, polarityOf(current.test))) return true;
+    const validatedByBranch =
+      (current.type === "ConditionalExpression" || current.type === "IfStatement") &&
+      validatedBranchContains(node, current, polarityOf(current.test));
+    const validatedByGuard =
+      (current.type === "BlockStatement" || current.type === "Program") &&
+      hasPrecedingRejectingGuard(node, current, polarityOf, variable);
+    if (validatedByBranch || validatedByGuard) return true;
     if (isFunctionNode(current)) return false;
   }
   return false;
 };
 
+function hasPrecedingRejectingGuard(
+  node: Node,
+  block: ESTree.BlockStatement | ESTree.Program,
+  polarityOf: (test: Node) => ValidationPolarity | null,
+  variable?: TsVariable,
+): boolean {
+  return (block.body as readonly Node[]).some(
+    (candidate) =>
+      candidate.type === "IfStatement" &&
+      candidate.range[1] < node.range[0] &&
+      polarityOf(candidate.test) === "valid-when-false" &&
+      isAbruptTerminal(terminalStatement(candidate)) &&
+      !hasWriteBetween(variable, candidate.range[1], node.range[0]),
+  );
+}
+
+function hasWriteBetween(variable: TsVariable | undefined, start: number, end: number): boolean {
+  return (
+    variable?.references.some(
+      (ref) => ref.isWrite() && ref.init !== true && ref.identifier.range[0] > start && ref.identifier.range[1] < end,
+    ) ?? false
+  );
+}
+
 /** Whether this use is dominated by a branch that validates the whole binding. */
-const isUseWithinValidatedBranch = (node: Node, bindingName: string): boolean =>
-  withinValidatedBranch(node, (test) => bindingValidationPolarity(test, bindingName));
+const isUseWithinValidatedBranch = (node: Node, bindingName: string, variable?: TsVariable): boolean =>
+  withinValidatedBranch(node, (test) => bindingValidationPolarity(test, bindingName), variable);
 
 /** Whether this field use is dominated by validation of the identical field. */
-const isMemberUseWithinValidatedBranch = (node: ESTree.MemberExpression, access: PlainMemberAccess): boolean =>
-  withinValidatedBranch(node, (test) => memberValidationPolarity(test, access));
+const isMemberUseWithinValidatedBranch = (
+  node: ESTree.MemberExpression,
+  access: PlainMemberAccess,
+  variable?: TsVariable,
+): boolean => withinValidatedBranch(node, (test) => memberValidationPolarity(test, access), variable);
 
 /** Whether a branch test validates one plain member access. */
 const memberValidationPolarity = (test: Node, access: PlainMemberAccess): ValidationPolarity | null =>
@@ -537,10 +711,16 @@ export default defineRule({
         "The type argument on response.json() does not validate the HTTP body. Decode the body with a runtime schema before returning the typed payload.",
       assertedResponseCast:
         "A type assertion on response.json() does not validate the HTTP body. Take a schema and return `schema.parse(await response.json())` instead.",
+      assertedJsonParseCast:
+        "A type assertion on JSON.parse() does not validate the parsed value. Validate the payload with a runtime schema before returning it.",
+      assertedNullishGenericReturn:
+        "Do not return `null as T` or `undefined as T` from a generic `Promise<T>` helper; accept a runtime schema or expose a dedicated void method.",
     },
   },
   createOnce(context) {
     const unvalidatedVariables = new Set<TsVariable>();
+    const typedReturnKind = new Map<TsVariable, RawPayloadKind>();
+    const castPayloadVariables = new Set<TsVariable>();
     const aliasGroups = new Map<TsVariable, Set<TsVariable>>();
     const localFileTextVariables = new Set<TsVariable>();
     const namedGuards = new Map<TsVariable, ESTree.CallExpression[]>();
@@ -571,6 +751,8 @@ export default defineRule({
     /** Stop tracking one binding without changing aliases of its previous value. */
     const clearBinding = (variable: TsVariable): void => {
       unvalidatedVariables.delete(variable);
+      typedReturnKind.delete(variable);
+      castPayloadVariables.delete(variable);
       namedGuards.delete(variable);
       const group = aliasGroups.get(variable);
       aliasGroups.delete(variable);
@@ -582,33 +764,17 @@ export default defineRule({
       const group = aliasGroups.get(variable);
       if (group === undefined) {
         unvalidatedVariables.delete(variable);
+        typedReturnKind.delete(variable);
+        castPayloadVariables.delete(variable);
         return;
       }
       for (const alias of group) {
         unvalidatedVariables.delete(alias);
+        typedReturnKind.delete(alias);
+        castPayloadVariables.delete(alias);
         aliasGroups.delete(alias);
       }
       group.clear();
-    };
-
-    /** Reassignment to a fresh payload detaches the binding from any older aliases. */
-    const trackRawBinding = (variable: TsVariable): void => {
-      clearBinding(variable);
-      const group = new Set([variable]);
-      unvalidatedVariables.add(variable);
-      aliasGroups.set(variable, group);
-    };
-
-    /** Track `target = source` as two bindings of the same unvalidated payload. */
-    const trackAlias = (target: TsVariable, source: TsVariable): void => {
-      if (target === source) return;
-      const group = aliasGroups.get(source) ?? new Set([source]);
-      if (aliasGroups.get(target) === group) return;
-      clearBinding(target);
-      unvalidatedVariables.add(target);
-      group.add(target);
-      aliasGroups.set(source, group);
-      aliasGroups.set(target, group);
     };
 
     /** Require every destructured binding to be validated. */
@@ -638,16 +804,71 @@ export default defineRule({
       );
     };
 
-    const trackInitializer = (declarator: ESTree.VariableDeclarator, scope: Scope): void => {
-      const variable = declaredVariables(declarator)[0];
-      if (variable === undefined) return;
-      if (isRawPayloadSource(declarator.init, context, isLocalTextIn(scope))) {
-        trackRawBinding(variable);
+    const trackBindingValue = (
+      variable: TsVariable,
+      value: Node | null | undefined,
+      scope: Scope,
+      clearOnMiss: boolean,
+    ): void => {
+      const isLocalText = isLocalTextIn(scope);
+      const fieldPayload = rawPayloadKind(value, context, isLocalText, "field-access") !== null;
+      const returnKind = rawPayloadKind(value, context, isLocalText, "typed-return");
+      if (fieldPayload || returnKind !== null) {
+        trackRawBinding(variable, { fieldPayload, returnKind, asserted: hasNonOpenAssertion(value) });
         return;
       }
-      const source = unvalidatedVariableRef(declarator.init, scope, unvalidatedVariables);
-      if (source !== null) trackAlias(variable, source);
+      const source = trackedVariableRef(value, scope);
+      if (source !== null) trackAlias(variable, source, hasNonOpenAssertion(value));
+      else if (clearOnMiss) clearBinding(variable);
     };
+
+    /** Reassignment to a fresh payload detaches the binding from any older aliases. */
+    function trackRawBinding(
+      variable: TsVariable,
+      payload: { readonly fieldPayload: boolean; readonly returnKind: RawPayloadKind | null; readonly asserted: boolean },
+    ): void {
+      clearBinding(variable);
+      const group = new Set([variable]);
+      aliasGroups.set(variable, group);
+      if (payload.fieldPayload) unvalidatedVariables.add(variable);
+      if (payload.returnKind !== null) {
+        typedReturnKind.set(variable, payload.returnKind);
+        if (payload.asserted) castPayloadVariables.add(variable);
+      }
+    }
+
+    /** Track `target = source` as two bindings of the same unvalidated payload. */
+    function trackAlias(target: TsVariable, source: TsVariable, asserted: boolean): void {
+      if (target === source) {
+        if (asserted && typedReturnKind.has(target)) castPayloadVariables.add(target);
+        return;
+      }
+      const group = aliasGroups.get(source) ?? new Set([source]);
+      if (aliasGroups.get(target) === group) {
+        if (asserted && typedReturnKind.has(target)) castPayloadVariables.add(target);
+        return;
+      }
+      clearBinding(target);
+      if (unvalidatedVariables.has(source)) unvalidatedVariables.add(target);
+      const kind = typedReturnKind.get(source);
+      if (kind !== undefined) {
+        typedReturnKind.set(target, kind);
+        if (asserted || castPayloadVariables.has(source)) castPayloadVariables.add(target);
+      }
+      group.add(target);
+      aliasGroups.set(source, group);
+      aliasGroups.set(target, group);
+    }
+
+    function trackedVariableRef(node: Node | null | undefined, scope: Scope): TsVariable | null {
+      let unwrapped = unwrap(node);
+      if (unwrapped?.type === "AwaitExpression") unwrapped = unwrap(unwrapped.argument);
+      if (unwrapped?.type !== "Identifier") return null;
+      const variable = findVariable(scope, unwrapped.name);
+      return variable !== null && (unvalidatedVariables.has(variable) || typedReturnKind.has(variable))
+        ? variable
+        : null;
+    }
 
     /** Destructuring a raw payload, unless `narrowed`, or an alias of one reads its fields without validation. */
     const isUnvalidatedDestructuring = (value: Node | null, scope: Scope, narrowed: () => boolean): boolean =>
@@ -655,11 +876,47 @@ export default defineRule({
         ? !narrowed()
         : unvalidatedVariableRef(value, scope, unvalidatedVariables) !== null;
 
+    const isGuardedVariable = (variable: TsVariable, use: Node): boolean =>
+      Boolean(namedGuards.get(variable)?.some((call) => guardDominates(context.sourceCode, use, call))) ||
+      isUseWithinValidatedBranch(use, variable.name, variable);
+
     const isValidatedUse = (node: ESTree.MemberExpression, variable: TsVariable): boolean => {
-      if (namedGuards.get(variable)?.some((call) => guardDominates(context.sourceCode, node, call)) || isUseWithinValidatedBranch(node, variable.name)) return true;
+      if (isGuardedVariable(variable, node)) return true;
       const access = plainMemberAccess(node);
-      return (access !== null && isMemberUseWithinValidatedBranch(node, access)) ||
+      return (access !== null && isMemberUseWithinValidatedBranch(node, access, variable)) ||
         isFullyValidatedExtractedBinding(node, variable, context);
+    };
+
+    const checkReturnedPayload = (expr: Node, owner: ESTree.Function | ESTree.ArrowFunctionExpression): void => {
+      const asserted = hasNonOpenAssertion(expr);
+      let unwrapped = unwrap(expr);
+      if (unwrapped?.type === "AwaitExpression") unwrapped = unwrap(unwrapped.argument);
+      if (unwrapped?.type !== "Identifier") return;
+      const variable = findVariable(context.sourceCode.getScope(unwrapped), unwrapped.name);
+      const kind = variable !== null ? typedReturnKind.get(variable) : undefined;
+      if (
+        variable === null ||
+        kind === undefined ||
+        isGuardedVariable(variable, unwrapped) ||
+        (!asserted && !castPayloadVariables.has(variable) && !returnsTypeParameter(owner))
+      ) {
+        return;
+      }
+      context.report({
+        node: expr,
+        messageId: kind === "json-parse" ? "assertedJsonParseCast" : "assertedResponseCast",
+      });
+      clearAliasGroup(variable);
+    };
+
+    const checkNullishGenericReturn = (node: ESTree.TSAsExpression | ESTree.TSTypeAssertion): void => {
+      if (!isNullishLiteral(node.expression, context)) return;
+      const target = node.typeAnnotation;
+      if (target.type !== "TSTypeReference" || target.typeName.type !== "Identifier") return;
+      const owner = returnOwnerOf(outerExpression(node));
+      if (owner !== null && returnsPromiseTypeParameter(owner, target.typeName.name)) {
+        context.report({ node, messageId: "assertedNullishGenericReturn" });
+      }
     };
 
     const mayReadPayload = (object: Node): boolean =>
@@ -670,6 +927,8 @@ export default defineRule({
     return {
       before() {
         unvalidatedVariables.clear();
+        typedReturnKind.clear();
+        castPayloadVariables.clear();
         aliasGroups.clear();
         localFileTextVariables.clear();
         namedGuards.clear();
@@ -682,8 +941,10 @@ export default defineRule({
         const scope = context.sourceCode.getScope(node);
         if (node.id.type === "Identifier") {
           const variable = declaredVariables(node)[0];
-          if (variable !== undefined) updateLocalFileText(variable, node.init, scope);
-          trackInitializer(node, scope);
+          if (variable !== undefined) {
+            updateLocalFileText(variable, node.init, scope);
+            trackBindingValue(variable, node.init, scope, false);
+          }
           return;
         }
         if ((node.id.type === "ObjectPattern" || node.id.type === "ArrayPattern") &&
@@ -698,13 +959,7 @@ export default defineRule({
           const variable = findVariable(scope, left.name);
           if (variable === null) return;
           updateLocalFileText(variable, node.right, scope);
-          if (isRawPayloadSource(node.right, context, isLocalTextIn(scope))) {
-            trackRawBinding(variable);
-          } else {
-            const source = unvalidatedVariableRef(node.right, scope, unvalidatedVariables);
-            if (source === null) clearBinding(variable);
-            else trackAlias(variable, source);
-          }
+          trackBindingValue(variable, node.right, scope, true);
           return;
         }
         if ((left.type === "ObjectPattern" || left.type === "ArrayPattern") &&
@@ -714,8 +969,24 @@ export default defineRule({
       },
       CallExpression(node) {
         if (returnsAssertedResponseJson(node, context)) context.report({ node, messageId: "assertedResponseReturn" });
-        if (returnsCastResponseJson(node, context)) context.report({ node, messageId: "assertedResponseCast" });
-        if (node.callee.type !== "Identifier" || !GUARD_NAME_RE.test(node.callee.name) && !isGuardTestPosition(node)) return;
+        const castKind = directReturnCastKind(
+          node,
+          context,
+          (candidate) => localFileTextRef(candidate, context.sourceCode.getScope(node)) !== null,
+        );
+        if (castKind !== null) {
+          context.report({
+            node,
+            messageId: castKind === "json-parse" ? "assertedJsonParseCast" : "assertedResponseCast",
+          });
+        }
+        if (
+          (unvalidatedVariables.size === 0 && typedReturnKind.size === 0) ||
+          node.callee.type !== "Identifier" ||
+          (!GUARD_NAME_RE.test(node.callee.name) && !isGuardTestPosition(node))
+        ) {
+          return;
+        }
         const scope = context.sourceCode.getScope(node);
         for (const arg of node.arguments) {
           if (arg.type === "SpreadElement") continue;
@@ -730,6 +1001,17 @@ export default defineRule({
             }
           }
         }
+      },
+      TSAsExpression: checkNullishGenericReturn,
+      TSTypeAssertion: checkNullishGenericReturn,
+      ReturnStatement(node) {
+        if (typedReturnKind.size === 0 || node.argument === null) return;
+        const owner = enclosingFunction(node);
+        if (owner !== null) checkReturnedPayload(node.argument, owner);
+      },
+      ArrowFunctionExpression(node) {
+        if (typedReturnKind.size === 0 || node.body.type === "BlockStatement") return;
+        checkReturnedPayload(node.body, node);
       },
       MemberExpression(node) {
         const obj = unwrap(node.object);

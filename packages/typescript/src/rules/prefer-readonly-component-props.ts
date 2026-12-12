@@ -3,7 +3,7 @@
  */
 
 import { defineRule, type ESTree, type Node } from "../types.js";
-import { parentOf } from "../utils/ast.js";
+import { forEachAstChild, type VisitorKeys } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 
@@ -11,61 +11,21 @@ const NAME = "prefer-readonly-component-props";
 const DESCRIPTION = "Require readonly properties on exported React component prop contracts.";
 const PROPS_NAME_PATTERN = /^(?:[A-Z][A-Za-z0-9]*)?Props$/u;
 const PASCAL_CASE_PATTERN = /^[A-Z][A-Za-z0-9]*$/u;
+const NON_TS_JS_EXT = /\.[cm]?jsx?$/i;
+const NON_JSX_TS_EXT = /\.[cm]?ts$/i;
+const FC_TYPE_NAMES: ReadonlySet<string> = new Set(["FC", "FunctionComponent"]);
 
 type PropsDeclaration = ESTree.TSInterfaceDeclaration | ESTree.TSTypeAliasDeclaration;
+type ComponentFunction = ESTree.Function | ESTree.ArrowFunctionExpression;
 
-function isExported(node: Node): boolean {
-  const parent = parentOf(node);
-  return parent?.type === "ExportNamedDeclaration" || parent?.type === "ExportDefaultDeclaration";
+interface TopLevelPropsDecl {
+  readonly decl: PropsDeclaration;
+  readonly exported: boolean;
 }
 
-function isReadonlyWrapped(typeNode: ESTree.TSType): boolean {
-  return (
-    typeNode.type === "TSTypeReference" &&
-    typeNode.typeName.type === "Identifier" &&
-    typeNode.typeName.name === "Readonly"
-  );
-}
-
-function containsJsx(node: Node | null | undefined, seen = new Set<Node>()): boolean {
-  if (node === null || node === undefined || seen.has(node)) return false;
-  seen.add(node);
-  if (node.type === "JSXElement" || node.type === "JSXFragment") return true;
-  for (const [key, value] of Object.entries(node)) {
-    if (key === "parent" || value === null || value === undefined) continue;
-    if (Array.isArray(value)) {
-      for (const item of value) {
-        if (typeof item === "object" && item !== null && "type" in item && containsJsx(item as Node, seen)) {
-          return true;
-        }
-      }
-    } else if (typeof value === "object" && "type" in value && containsJsx(value as Node, seen)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function componentPropTypeNames(param: ESTree.ParamPattern | undefined): readonly string[] {
-  if (param === undefined) return [];
-  const target = param.type === "AssignmentPattern" ? param.left : param;
-  const typeNode =
-    target.type === "Identifier" || target.type === "ObjectPattern"
-      ? target.typeAnnotation?.typeAnnotation
-      : undefined;
-  if (typeNode === undefined || isReadonlyWrapped(typeNode)) return [];
-  if (typeNode.type === "TSTypeReference" && typeNode.typeName.type === "Identifier") {
-    return [typeNode.typeName.name];
-  }
-  return [];
-}
-
-function membersOf(node: PropsDeclaration): readonly ESTree.TSSignature[] | null {
-  if (node.declare) return null;
-  if (node.type === "TSInterfaceDeclaration") return node.body.body;
-  if (isReadonlyWrapped(node.typeAnnotation)) return null;
-  if (node.typeAnnotation.type === "TSTypeLiteral") return node.typeAnnotation.members;
-  return null;
+interface UnwrappedComponent {
+  readonly fn: ComponentFunction;
+  readonly forwardRefPropsType: ESTree.TSType | undefined;
 }
 
 export default defineRule({
@@ -80,9 +40,166 @@ export default defineRule({
     },
   },
   createOnce(context) {
-    const declarations = new Map<string, PropsDeclaration>();
+    const declarations = new Map<string, TopLevelPropsDecl[]>();
+    const exportedPropsNames = new Set<string>();
     const componentParamTypes = new Set<string>();
     const reported = new Set<ESTree.TSPropertySignature>();
+    let allowJsx = false;
+
+    function inspectStatement(statement: ESTree.Statement): void {
+      if (statement.type === "ExportNamedDeclaration") {
+        inspectExportNamed(statement);
+        return;
+      }
+      if (statement.type === "ExportDefaultDeclaration") {
+        inspectExportDefault(statement);
+        return;
+      }
+      if (
+        statement.type === "TSInterfaceDeclaration" ||
+        statement.type === "TSTypeAliasDeclaration" ||
+        statement.type === "FunctionDeclaration" ||
+        statement.type === "VariableDeclaration"
+      ) {
+        inspectDeclaration(statement, false);
+      }
+    }
+
+    function inspectExportNamed(statement: ESTree.ExportNamedDeclaration): void {
+      const { declaration } = statement;
+      if (declaration !== null) {
+        inspectDeclaration(declaration, true);
+        return;
+      }
+      if (statement.source !== null) return;
+      for (const specifier of statement.specifiers) {
+        if (specifier.local.type !== "Identifier") continue;
+        const exportedAsProps =
+          PROPS_NAME_PATTERN.test(specifier.local.name) ||
+          (specifier.exported.type === "Identifier" && PROPS_NAME_PATTERN.test(specifier.exported.name));
+        if (exportedAsProps) exportedPropsNames.add(specifier.local.name);
+      }
+    }
+
+    function inspectExportDefault(statement: ESTree.ExportDefaultDeclaration): void {
+      const { declaration } = statement;
+      if (declaration.type === "TSInterfaceDeclaration") {
+        recordDeclaration(declaration, true);
+        return;
+      }
+      if (!allowJsx) return;
+      if (declaration.type === "FunctionDeclaration") {
+        inspectFunctionDeclaration(declaration, true);
+        return;
+      }
+      if (
+        declaration.type === "ArrowFunctionExpression" ||
+        declaration.type === "FunctionExpression" ||
+        declaration.type === "CallExpression"
+      ) {
+        const unwrapped = unwrapComponentInit(declaration);
+        if (unwrapped !== null) {
+          inspectComponent(firstParamType(unwrapped.fn.params), unwrapped.forwardRefPropsType, unwrapped.fn.body);
+        }
+      }
+    }
+
+    function inspectDeclaration(declaration: ESTree.Declaration, exported: boolean): void {
+      if (declaration.type === "TSInterfaceDeclaration" || declaration.type === "TSTypeAliasDeclaration") {
+        recordDeclaration(declaration, exported);
+        return;
+      }
+      if (!allowJsx) return;
+      if (declaration.type === "FunctionDeclaration") {
+        inspectFunctionDeclaration(declaration, false);
+        return;
+      }
+      if (declaration.type === "VariableDeclaration") {
+        inspectVariableDeclaration(declaration);
+      }
+    }
+
+    function recordDeclaration(decl: PropsDeclaration, exported: boolean): void {
+      if (decl.declare) return;
+      const name = decl.id.name;
+      const existing = declarations.get(name);
+      if (existing === undefined) {
+        declarations.set(name, [{ decl, exported }]);
+        return;
+      }
+      existing.push({ decl, exported });
+    }
+
+    function inspectFunctionDeclaration(node: ESTree.Function, isDefaultExport: boolean): void {
+      const isComponentName = node.id === null ? isDefaultExport : PASCAL_CASE_PATTERN.test(node.id.name);
+      if (!isComponentName) return;
+      inspectComponent(firstParamType(node.params), undefined, node.body);
+    }
+
+    function inspectVariableDeclaration(declaration: ESTree.VariableDeclaration): void {
+      for (const declarator of declaration.declarations) {
+        if (declarator.id.type !== "Identifier" || !PASCAL_CASE_PATTERN.test(declarator.id.name)) continue;
+        const unwrapped = unwrapComponentInit(declarator.init);
+        if (unwrapped === null) continue;
+        const extraPropType = unwrapped.forwardRefPropsType ?? fcPropsType(declarator.id);
+        inspectComponent(firstParamType(unwrapped.fn.params), extraPropType, unwrapped.fn.body);
+      }
+    }
+
+    function inspectComponent(
+      paramType: ESTree.TSType | undefined,
+      extraPropType: ESTree.TSType | undefined,
+      body: Node | null | undefined,
+    ): void {
+      if (
+        (!hasInspectableType(paramType) && !hasInspectableType(extraPropType)) ||
+        !containsJsx(body, context.sourceCode.visitorKeys)
+      ) {
+        return;
+      }
+      if (paramType !== undefined) inspectTypeNode(paramType, true);
+      if (extraPropType !== undefined) inspectTypeNode(extraPropType, true);
+    }
+
+    function inspectRecordedDeclarations(): void {
+      for (const [name, entries] of declarations) {
+        const isNamedExport = exportedPropsNames.has(name);
+        const isComponentParam = componentParamTypes.has(name);
+        for (const { decl, exported } of entries) {
+          if (!(exported && PROPS_NAME_PATTERN.test(name)) && !isNamedExport && !isComponentParam) continue;
+          if (decl.type === "TSInterfaceDeclaration") {
+            reportMutableMembers(decl.body.body);
+          } else {
+            inspectTypeNode(decl.typeAnnotation, false);
+          }
+        }
+      }
+    }
+
+    function inspectTypeNode(typeNode: ESTree.TSType, collectRefs: boolean): void {
+      if (isReadonlyWrapped(typeNode)) return;
+      if (typeNode.type === "TSTypeLiteral") {
+        reportMutableMembers(typeNode.members);
+        return;
+      }
+      if (typeNode.type === "TSParenthesizedType") {
+        inspectTypeNode(typeNode.typeAnnotation, collectRefs);
+        return;
+      }
+      if (typeNode.type === "TSIntersectionType" || typeNode.type === "TSUnionType") {
+        for (const branch of typeNode.types) inspectTypeNode(branch, collectRefs);
+        return;
+      }
+      if (typeNode.type !== "TSTypeReference") return;
+      if (isPropsWithChildren(typeNode.typeName)) {
+        const wrapped = typeNode.typeArguments?.params[0];
+        if (wrapped !== undefined) inspectTypeNode(wrapped, collectRefs);
+        return;
+      }
+      if (collectRefs && typeNode.typeName.type === "Identifier") {
+        componentParamTypes.add(typeNode.typeName.name);
+      }
+    }
 
     function reportMutableMembers(members: readonly ESTree.TSSignature[]): void {
       for (const member of members) {
@@ -100,56 +217,124 @@ export default defineRule({
       }
     }
 
-    function inspectComponent(
-      name: string | undefined,
-      params: readonly ESTree.ParamPattern[],
-      body: Node | null | undefined,
-    ): void {
-      if (name === undefined || !PASCAL_CASE_PATTERN.test(name) || !containsJsx(body)) return;
-      const firstParam = params[0];
-      if (firstParam === undefined) return;
-      const target = firstParam.type === "AssignmentPattern" ? firstParam.left : firstParam;
-      const typeNode =
-        target.type === "Identifier" || target.type === "ObjectPattern"
-          ? target.typeAnnotation?.typeAnnotation
-          : undefined;
-      if (typeNode?.type === "TSTypeLiteral") {
-        reportMutableMembers(typeNode.members);
-        return;
-      }
-      for (const refName of componentPropTypeNames(firstParam)) componentParamTypes.add(refName);
-    }
-
     return {
       before() {
         declarations.clear();
+        exportedPropsNames.clear();
         componentParamTypes.clear();
         reported.clear();
-        return !isTestFile(context) && !isGeneratedFile(context, context.sourceCode.text);
-      },
-      TSInterfaceDeclaration(node) {
-        declarations.set(node.id.name, node);
-      },
-      TSTypeAliasDeclaration(node) {
-        declarations.set(node.id.name, node);
-      },
-      FunctionDeclaration(node) {
-        inspectComponent(node.id?.name, node.params, node.body);
-      },
-      VariableDeclarator(node) {
-        if (node.id.type !== "Identifier") return;
-        if (node.init?.type === "ArrowFunctionExpression" || node.init?.type === "FunctionExpression") {
-          inspectComponent(node.id.name, node.init.params, node.init.body);
+        const text = context.sourceCode.text;
+        if (isTestFile(context) || isGeneratedFile(context, text) || NON_TS_JS_EXT.test(context.filename)) {
+          return false;
         }
+        allowJsx = !NON_JSX_TS_EXT.test(context.filename);
+        if (!allowJsx) return text.includes("Props") && text.includes("export");
+        return text.includes("<") || text.includes("Props");
       },
-      "Program:exit"() {
-        for (const [name, decl] of declarations) {
-          const isExportedProps = isExported(decl) && PROPS_NAME_PATTERN.test(name);
-          if (!isExportedProps && !componentParamTypes.has(name)) continue;
-          const members = membersOf(decl);
-          if (members !== null) reportMutableMembers(members);
-        }
+      Program(program) {
+        for (const statement of program.body) inspectStatement(statement);
+        inspectRecordedDeclarations();
       },
     };
   },
 });
+
+function firstParamType(params: readonly ESTree.ParamPattern[]): ESTree.TSType | undefined {
+  const firstParam = params[0];
+  if (firstParam === undefined) return undefined;
+  const target = firstParam.type === "AssignmentPattern" ? firstParam.left : firstParam;
+  if (target.type === "Identifier" || target.type === "ObjectPattern") {
+    return target.typeAnnotation?.typeAnnotation;
+  }
+  return undefined;
+}
+
+function fcPropsType(id: ESTree.BindingIdentifier): ESTree.TSType | undefined {
+  const typeNode = id.typeAnnotation?.typeAnnotation;
+  if (
+    typeNode === undefined ||
+    typeNode.type !== "TSTypeReference" ||
+    !isReactTypeName(typeNode.typeName, (name) => FC_TYPE_NAMES.has(name))
+  ) {
+    return undefined;
+  }
+  return typeNode.typeArguments?.params[0];
+}
+
+function unwrapComponentInit(init: ESTree.Expression | null): UnwrappedComponent | null {
+  let current = init;
+  let forwardRefPropsType: ESTree.TSType | undefined;
+  while (current !== null) {
+    if (current.type === "ArrowFunctionExpression" || current.type === "FunctionExpression") {
+      return { fn: current, forwardRefPropsType };
+    }
+    if (current.type !== "CallExpression") return null;
+    const kind = callWrapperKind(current.callee);
+    if (kind === null) return null;
+    if (kind === "forwardRef" && forwardRefPropsType === undefined) {
+      forwardRefPropsType = current.typeArguments?.params[1];
+    }
+    const firstArg = current.arguments[0];
+    if (firstArg === undefined || firstArg.type === "SpreadElement") return null;
+    current = firstArg;
+  }
+  return null;
+}
+
+function callWrapperKind(callee: ESTree.Expression): "memo" | "forwardRef" | null {
+  if (callee.type === "Identifier") {
+    return callee.name === "memo" || callee.name === "forwardRef" ? callee.name : null;
+  }
+  if (
+    callee.type === "MemberExpression" &&
+    !callee.computed &&
+    callee.object.type === "Identifier" &&
+    callee.object.name === "React" &&
+    callee.property.type === "Identifier"
+  ) {
+    return callee.property.name === "memo" || callee.property.name === "forwardRef" ? callee.property.name : null;
+  }
+  return null;
+}
+
+function hasInspectableType(typeNode: ESTree.TSType | undefined): boolean {
+  if (typeNode === undefined || isReadonlyWrapped(typeNode)) return false;
+  if (typeNode.type === "TSTypeLiteral") return typeNode.members.length > 0;
+  if (typeNode.type === "TSParenthesizedType") return hasInspectableType(typeNode.typeAnnotation);
+  if (typeNode.type === "TSIntersectionType" || typeNode.type === "TSUnionType") {
+    return typeNode.types.some(hasInspectableType);
+  }
+  if (typeNode.type !== "TSTypeReference") return false;
+  if (isPropsWithChildren(typeNode.typeName)) {
+    return hasInspectableType(typeNode.typeArguments?.params[0]);
+  }
+  return typeNode.typeName.type === "Identifier";
+}
+
+function containsJsx(node: Node | null | undefined, visitorKeys: VisitorKeys): boolean {
+  if (node === null || node === undefined) return false;
+  if (node.type === "JSXElement" || node.type === "JSXFragment") return true;
+  return forEachAstChild(node, visitorKeys, (child) => containsJsx(child, visitorKeys));
+}
+
+function isReadonlyWrapped(typeNode: ESTree.TSType): boolean {
+  return (
+    typeNode.type === "TSTypeReference" &&
+    typeNode.typeName.type === "Identifier" &&
+    typeNode.typeName.name === "Readonly"
+  );
+}
+
+function isPropsWithChildren(typeName: ESTree.TSTypeName): boolean {
+  return isReactTypeName(typeName, (name) => name === "PropsWithChildren");
+}
+
+function isReactTypeName(typeName: ESTree.TSTypeName, matches: (name: string) => boolean): boolean {
+  if (typeName.type === "Identifier") return matches(typeName.name);
+  return (
+    typeName.type === "TSQualifiedName" &&
+    typeName.left.type === "Identifier" &&
+    typeName.left.name === "React" &&
+    matches(typeName.right.name)
+  );
+}

@@ -104,6 +104,7 @@ export interface TsrsChecker {
 export interface TsrsCompilerOptions {
   readonly strict?: boolean | undefined;
   readonly strictNullChecks?: boolean | undefined;
+  // eslint-disable-next-line @sarj/no-open-record-in-domain-model -- Mirrors TypeScript's open CompilerOptions bag so synthetic snapshots forward arbitrary tsconfig settings.
   readonly [option: string]: unknown;
 }
 

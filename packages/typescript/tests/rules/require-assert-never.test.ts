@@ -287,6 +287,29 @@ RULE_TESTER.run("require-assert-never", rule, typed({
         }
       `,
     },
+    {
+      name: "allows default returning a never-typed helper regardless of helper name",
+      code: `function fail(message: string): never { throw new Error(message); }
+        export function check(kind: 'a' | 'b'): void {
+          switch (kind) {
+            case 'a': return;
+            case 'b': return;
+            default: return fail('unexpected kind');
+          }
+        }
+      `,
+    },
+    {
+      name: "allows default returning the narrowed never discriminant directly",
+      code: `export function label(status: 'ready' | 'pending'): string {
+          switch (status) {
+            case 'ready': return 'Ready';
+            case 'pending': return 'Pending';
+            default: return status;
+          }
+        }
+      `,
+    },
   ],
   invalid: [
     {
