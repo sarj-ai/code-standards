@@ -158,8 +158,11 @@ class NoBoolCoupledNullableSlot(Rule):
                 "a `None`-initialized sibling `self.<payload>` (populated in a method), plus direct coupling evidence "
                 "in methods: flipping `self.<flag>` while clearing `self.<payload> = None` in the same block, toggling "
                 "the flag and payload in opposite directions across blocks, guarding `self.<flag>` or `not self.<flag>` "
-                "alongside `self.<payload> is not None` (`and`) or `self.<payload> is None` (`or`), or a sequential "
-                "early-exit flag guard followed by `assert self.<payload> is not None` or `if self.<payload> is None: raise`."
+                "alongside `self.<payload> is not None` (`and`) or `self.<payload> is None` (`or`), a one-way latch "
+                "guard (`if self.<payload> is None:`, `if not self.<flag>:`, or an early-exit `if self.<flag>: return` "
+                "/ `if self.<payload> is not None: return`) that flips `self.<flag>` and populates `self.<payload>` "
+                "together, or a sequential early-exit flag guard followed by `assert self.<payload> is not None` or "
+                "`if self.<payload> is None: raise`."
             ),
             "Reports at most one diagnostic per class on the first evidence site. Tests and generated files are skipped.",
         ),
@@ -299,6 +302,7 @@ def _collect_evidence(
         yield from _guard_evidence(method.body, activity)
         for block in statement_blocks(method.body):
             yield from _sequential_guard_evidence(block, activity)
+            yield from _latch_evidence(block, activity)
             writes = _block_writes(block, activity)
             yield from _flip_clears_evidence(block, writes, activity)
             _record_paired_toggles(block, writes, toggles)
@@ -326,6 +330,69 @@ def _sequential_guard_evidence(block: list[ast.stmt], activity: _LiveActivity) -
         guarded_flags = _terminating_flag_guard(stmt, activity.all_flags)
         if guarded_flags:
             yield from _tail_presence_evidence(block[index + 1 :], guarded_flags, activity.populated_nullables)
+
+
+def _latch_evidence(block: list[ast.stmt], activity: _LiveActivity) -> Iterator[_Evidence]:
+    for index, stmt in enumerate(block):
+        if not isinstance(stmt, ast.If):
+            continue
+        yield from _nested_latch_evidence(stmt, activity)
+        if not stmt.orelse and stmt.body and isinstance(stmt.body[-1], _EXITS):
+            yield from _early_exit_latch_evidence(stmt, block[index + 1 :], activity)
+
+
+def _nested_latch_evidence(stmt: ast.If, activity: _LiveActivity) -> Iterator[_Evidence]:
+    writes = _block_writes(stmt.body, activity)
+    if (payload := self_is_none(stmt.test, activity.populated_nullables)) is not None:
+        if payload in writes.populated_nullables:
+            for flag in _flipped_flags(writes, activity):
+                yield _Evidence(stmt, flag, payload)
+        return
+    if (flag := _initial_flag_test(stmt.test, activity)) is not None and flag in _flipped_flags(writes, activity):
+        for payload in writes.populated_nullables:
+            yield _Evidence(stmt, flag, payload)
+
+
+def _early_exit_latch_evidence(stmt: ast.If, tail: list[ast.stmt], activity: _LiveActivity) -> Iterator[_Evidence]:
+    writes = _block_writes(tail, activity)
+    if (payload := self_is_not_none(stmt.test, activity.populated_nullables)) is not None:
+        if payload in writes.populated_nullables:
+            for flag in _flipped_flags(writes, activity):
+                yield _Evidence(stmt, flag, payload)
+        return
+    if (flag := _latched_flag_test(stmt.test, activity)) is not None and flag in _flipped_flags(writes, activity):
+        for payload in writes.populated_nullables:
+            yield _Evidence(stmt, flag, payload)
+
+
+def _flipped_flags(writes: _BlockWrites, activity: _LiveActivity) -> list[str]:
+    return [flag for flag in writes.true_flags if flag in activity.live_false_flags] + [
+        flag for flag in writes.false_flags if flag in activity.live_true_flags
+    ]
+
+
+def _initial_flag_test(node: ast.expr, activity: _LiveActivity) -> str | None:
+    match node:
+        case ast.UnaryOp(op=ast.Not(), operand=ast.Attribute(value=ast.Name(id="self"), attr=attr)) if (
+            attr in activity.live_false_flags
+        ):
+            return attr
+        case ast.Attribute(value=ast.Name(id="self"), attr=attr) if attr in activity.live_true_flags:
+            return attr
+        case _:
+            return None
+
+
+def _latched_flag_test(node: ast.expr, activity: _LiveActivity) -> str | None:
+    match node:
+        case ast.Attribute(value=ast.Name(id="self"), attr=attr) if attr in activity.live_false_flags:
+            return attr
+        case ast.UnaryOp(op=ast.Not(), operand=ast.Attribute(value=ast.Name(id="self"), attr=attr)) if (
+            attr in activity.live_true_flags
+        ):
+            return attr
+        case _:
+            return None
 
 
 def _terminating_flag_guard(stmt: ast.stmt, all_flags: frozenset[str]) -> list[str]:
