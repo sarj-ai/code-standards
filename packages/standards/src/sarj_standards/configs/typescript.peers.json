@@ -13,9 +13,9 @@
     "trust policies for that install only."
   ],
   "peers": {
-    "@sarj/eslint-plugin": "19.102.0",
+    "@sarj/eslint-plugin": "19.101.0",
     "eslint-plugin-zod": "5.4.0",
-    "oxfmt": "0.82.0",
+    "oxfmt": "0.80.0",
     "oxlint": "1.95.0",
     "oxlint-plugin-eslint": "1.95.0",
     "oxlint-plugin-react-doctor": "0.9.23",
@@ -27,7 +27,7 @@
     "typescript": "npm:@typescript/typescript6@6.0.2"
   },
   "ageGatePreapprovals": {
-    "@sarj/eslint-plugin": "19.102.0"
+    "@sarj/eslint-plugin": "19.101.0"
   },
   "platformPackages": {
     "oxfmt": [

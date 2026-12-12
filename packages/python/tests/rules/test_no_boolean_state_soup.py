@@ -120,25 +120,32 @@ def test_reports_boolean_state_soup(tmp_path: Path, body: str) -> None:
         ),
         (
             "from dataclasses import dataclass\n\n"
-            "@dataclass\n"
-            "class StateRecord:\n"
+            "@dataclass(frozen=True)\n"
+            "class FrozenStateRecord:\n"
             "    a: bool = False\n"
             "    b: bool = False\n"
             "    c: bool = False\n"
-            "    def __init__(self) -> None:\n"
-            "        self.a = False\n"
-            "        self.b = False\n"
-            "        self.c = False\n"
             "    def m1(self) -> bool:\n"
-            "        self.a = True\n"
             "        return self.a and self.b\n"
             "    def m2(self) -> bool:\n"
-            "        self.b = True\n"
-            "        self.c = True\n"
             "        return self.b and self.c\n"
         ),
+        (
+            "from dataclasses import dataclass\n\n"
+            "@dataclass\n"
+            "class MethodlessFlags:\n"
+            "    a: bool = False\n"
+            "    b: bool = False\n"
+            "    c: bool = False\n"
+        ),
     ],
-    ids=["immutable-feature-flags", "only-two-bools", "single-guarding-method", "dataclass-skipped"],
+    ids=[
+        "immutable-feature-flags",
+        "only-two-bools",
+        "single-guarding-method",
+        "frozen-dataclass-skipped",
+        "methodless-dataclass-skipped",
+    ],
 )
 def test_skips_non_soup_classes(tmp_path: Path, body: str) -> None:
     assert _lines(tmp_path, body) == []
@@ -177,3 +184,23 @@ def test_flags_boolean_state_soup_mutated_via_tuple_unpacking(tmp_path: Path) ->
         "        return self._b and self._c\n"
     )
     assert _lines(tmp_path, body) == [1]
+
+
+def test_flags_mutable_dataclass_boolean_state_soup(tmp_path: Path) -> None:
+    body = (
+        "from dataclasses import dataclass\n\n"
+        "@dataclass\n"
+        "class Playback:\n"
+        "    started: bool = False\n"
+        "    cancelled: bool = False\n"
+        "    released: bool = False\n"
+        "    def start(self) -> None:\n"
+        "        if not self.started and not self.cancelled:\n"
+        "            self.started = True\n"
+        "    def release(self) -> None:\n"
+        "        if not self.started and not self.released:\n"
+        "            self.released = True\n"
+        "    def stop(self) -> None:\n"
+        "        self.cancelled = True\n"
+    )
+    assert _lines(tmp_path, body) == [4]

@@ -16,6 +16,7 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._ast_names import is_none
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._state_machine_ast import (
+    dataclass_field_defaults,
     is_skipped_stateful_class,
     scope_expressions,
     scope_statements,
@@ -131,8 +132,12 @@ class PreferExplicitStateUnion(Rule):
         category=RuleCategory.ARCHITECTURE,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Only inspects non-dataclass classes that do not inherit directly from `BaseModel`, `BaseSettings`, `TypedDict`, `NamedTuple`, `Enum`, `StrEnum`, `IntEnum`, or `Protocol`.",
-            "Requires at least two private `self._*` attributes initialized to `None` in `__init__` and direct mutual-exclusion evidence in methods: a transition block clearing one slot to `None` while assigning another to a non-`None` value, an `or` guard testing `self._a is not None or self._b is not None` on two live lifecycle slots, or an `if self._a is not None: ... elif self._b is not None:` chain.",
+            (
+                "Inspects stateful classes and non-frozen mutable `@dataclass` classes with mutating methods that do "
+                "not inherit directly from `BaseModel`, `BaseSettings`, `TypedDict`, `NamedTuple`, `Enum`, `StrEnum`, "
+                "`IntEnum`, or `Protocol`. Frozen dataclasses and methodless data records are skipped."
+            ),
+            "Requires at least two `None`-initialized lifecycle slots (private `self._*` attributes in `__init__` or `None`-defaulted fields on a mutable `@dataclass`) and direct mutual-exclusion evidence in methods: a transition block clearing one slot to `None` while assigning another to a non-`None` value, an `or` guard testing `self.<a_slot> is not None or self.<b_slot> is not None` on two live lifecycle slots, or an `if self.<a_slot> is not None: ... elif self.<b_slot> is not None:` chain.",
             "Reports at most one diagnostic per class on the first evidence site. Tests and generated files are skipped.",
         ),
         examples={
@@ -191,7 +196,7 @@ def _class_evidence(cls: ast.ClassDef) -> _Evidence | None:
     if is_skipped_stateful_class(cls):
         return None
     methods = [item for item in cls.body if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))]
-    slots = _init_nullable_slots(methods)
+    slots = _init_nullable_slots(cls, methods)
     if len(slots) < _MIN_SLOTS:
         return None
     non_init = [method for method in methods if method.name != "__init__"]
@@ -204,8 +209,8 @@ def _class_evidence(cls: ast.ClassDef) -> _Evidence | None:
     return min(candidates, key=lambda item: (item.node.lineno, item.node.col_offset))
 
 
-def _init_nullable_slots(methods: list[ast.FunctionDef | ast.AsyncFunctionDef]) -> frozenset[str]:
-    slots: set[str] = set()
+def _init_nullable_slots(cls: ast.ClassDef, methods: list[ast.FunctionDef | ast.AsyncFunctionDef]) -> frozenset[str]:
+    slots: set[str] = {write.attr for write in dataclass_field_defaults(cls) if is_none(write.value)}
     for method in methods:
         if method.name != "__init__":
             continue

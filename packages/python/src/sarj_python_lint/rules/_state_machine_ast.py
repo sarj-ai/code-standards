@@ -20,9 +20,34 @@ class SelfWrite(NamedTuple):
 
 
 def is_skipped_stateful_class(cls: ast.ClassDef) -> bool:
-    if any(_is_dataclass_decorator(decorator) for decorator in cls.decorator_list):
+    if any(base_name(base) in _SKIPPED_BASES for base in cls.bases):
         return True
-    return any(base_name(base) in _SKIPPED_BASES for base in cls.bases)
+    return any(_is_frozen_dataclass_decorator(decorator) for decorator in cls.decorator_list)
+
+
+def is_dataclass(cls: ast.ClassDef) -> bool:
+    return any(_is_dataclass_decorator(decorator) for decorator in cls.decorator_list)
+
+
+def dataclass_field_defaults(cls: ast.ClassDef) -> Iterator[SelfWrite]:
+    if not is_dataclass(cls):
+        return
+    for statement in cls.body:
+        if (
+            isinstance(statement, ast.AnnAssign)
+            and isinstance(statement.target, ast.Name)
+            and statement.value is not None
+        ):
+            yield SelfWrite(statement.target.id, statement.value)
+
+
+def _is_frozen_dataclass_decorator(decorator: ast.expr) -> bool:
+    if not isinstance(decorator, ast.Call) or not _is_dataclass_decorator(decorator):
+        return False
+    return any(
+        kw.arg == "frozen" and isinstance(kw.value, ast.Constant) and kw.value.value is True
+        for kw in decorator.keywords
+    )
 
 
 def _is_dataclass_decorator(decorator: ast.expr) -> bool:
