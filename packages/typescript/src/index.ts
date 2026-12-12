@@ -269,7 +269,6 @@ import requireCamelcaseProperties from "./rules/require-camelcase-properties.js"
 import requireConstrainedSchemaInteger from "./rules/require-constrained-schema-integer.js";
 import requireDraggableKeyboardAlternative from "./rules/require-draggable-keyboard-alternative.js";
 import requireEachTitlePlaceholder from "./rules/require-each-title-placeholder.js";
-import requireExhaustiveUnionSwitch from "./rules/require-exhaustive-union-switch.js";
 import requireExplicitContractImplementation from "./rules/require-explicit-contract-implementation.js";
 import requireExplicitServiceContract from "./rules/require-explicit-service-contract.js";
 import requireFetchTimeout from "./rules/require-fetch-timeout.js";
@@ -560,7 +559,6 @@ const RULES = {
   "require-constrained-schema-integer": requireConstrainedSchemaInteger,
   "require-draggable-keyboard-alternative": requireDraggableKeyboardAlternative,
   "require-each-title-placeholder": requireEachTitlePlaceholder,
-  "require-exhaustive-union-switch": requireExhaustiveUnionSwitch,
   "require-explicit-contract-implementation": requireExplicitContractImplementation,
   "require-explicit-service-contract": requireExplicitServiceContract,
   "require-fetch-timeout": requireFetchTimeout,

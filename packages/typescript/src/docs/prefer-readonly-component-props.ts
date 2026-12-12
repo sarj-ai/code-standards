@@ -12,8 +12,8 @@ export const PREFER_READONLY_COMPONENT_PROPS_DOCUMENTATION = {
   remediation: "Add the `readonly` modifier to each component prop property or wrap the props type in `Readonly<...>`.",
   category: "maintainability",
   limitations: [
-    "Checks exported `*Props` interfaces and type literals, as well as inline or same-file prop types referenced by PascalCase JSX-returning components. Cross-file imported prop definitions are checked in the module that exports them.",
-    "Test files and generated files are excluded.",
+    "Checks top-level exported `*Props` interfaces and type aliases (including intersections, unions, `PropsWithChildren`, and named re-exports), as well as inline or same-file prop types on top-level PascalCase or default-exported JSX components (including `React.FC`, `memo`, and `forwardRef`). Cross-file imported prop definitions are checked in the module that exports them.",
+    "Test files, generated files, ambient `declare` blocks, and plain JavaScript files are excluded.",
   ],
   examples: [
     {

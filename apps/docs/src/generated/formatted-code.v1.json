@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "39b2368181b996644d700efeb2fcd57d77ded30eb5f942b0dd401acb9adcc388",
-  "cliSha256": "de8cee783598890e2d57d6e68a31904c8fe4c6139da730b5be1dc02344d444fc",
+  "catalogSha256": "39e6645c8b710018fb70969e4383df8da52a9a6b1ca528fe52778bbb2559b1ac",
+  "cliSha256": "b7d7bf4f35624a928251d6a6a3b640be3fcd7a2ecbfb9b9e86b75e66bcf2d23f",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -16529,41 +16529,6 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Show the row name in the test result"
-        }
-      ],
-      "optionsSchemaSource": null
-    },
-    "oxlint:require-exhaustive-union-switch": {
-      "examples": [
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "src/status.ts",
-              "source": "function assertNever(value: never): never {\n  throw new Error(`Unexpected status: ${String(value)}`);\n}\nexport function label(status: \"open\" | \"closed\"): string {\n  switch (status) {\n    case \"open\":\n      return \"Open\";\n    case \"closed\":\n      return \"Closed\";\n    default:\n      return assertNever(status);\n  }\n}\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "src/status.ts",
-          "id": "accepts-exhaustive-default-with-assert-never",
-          "outcome": "accept",
-          "scenarioId": "primary",
-          "title": "Guard finite union switches with assertNever"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "src/status.ts",
-              "source": "export function label(status: \"open\" | \"closed\"): string {\n  switch (status) {\n    case \"open\":\n      return \"Open\";\n    case \"closed\":\n      return \"Closed\";\n  }\n}\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "src/status.ts",
-          "id": "rejects-union-switch-without-default",
-          "outcome": "reject",
-          "scenarioId": "primary",
-          "title": "Do not omit default in a finite union switch"
         }
       ],
       "optionsSchemaSource": null

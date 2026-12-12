@@ -115,16 +115,17 @@ def test_reports_mutually_exclusive_nullable_slots(tmp_path: Path, body: str) ->
         ),
         (
             "from dataclasses import dataclass\n\n"
-            "@dataclass\n"
-            "class DataHolder:\n"
+            "@dataclass(frozen=True)\n"
+            "class FrozenHolder:\n"
             "    _a: object | None = None\n"
             "    _b: object | None = None\n"
-            "    def __init__(self) -> None:\n"
-            "        self._a = None\n"
-            "        self._b = None\n"
-            "    def flip(self, val: object) -> None:\n"
-            "        self._a = None\n"
-            "        self._b = val\n"
+        ),
+        (
+            "from dataclasses import dataclass\n\n"
+            "@dataclass\n"
+            "class MethodlessHolder:\n"
+            "    _a: object | None = None\n"
+            "    _b: object | None = None\n"
         ),
         (
             "class ExplicitState:\n"
@@ -138,7 +139,8 @@ def test_reports_mutually_exclusive_nullable_slots(tmp_path: Path, body: str) ->
         "independent-caches",
         "single-slot",
         "never-cleared-or-guard",
-        "dataclass-skipped",
+        "frozen-dataclass-skipped",
+        "methodless-dataclass-skipped",
         "single-state-attr",
     ],
 )
@@ -199,3 +201,19 @@ def test_ignores_starred_tuple_unpacking_without_raising(tmp_path: Path) -> None
         "        self._a, *rest = items\n"
     )
     assert _lines(tmp_path, body) == []
+
+
+def test_flags_mutable_dataclass_mutually_exclusive_slots(tmp_path: Path) -> None:
+    body = (
+        "from dataclasses import dataclass\n\n"
+        "@dataclass\n"
+        "class Playback:\n"
+        "    timer: object | None = None\n"
+        "    handle: object | None = None\n"
+        "    def schedule(self, timer: object) -> None:\n"
+        "        self.timer = timer\n"
+        "    def start(self, handle: object) -> None:\n"
+        "        self.timer = None\n"
+        "        self.handle = handle\n"
+    )
+    assert _lines(tmp_path, body) == [10]

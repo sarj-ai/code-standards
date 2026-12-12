@@ -2767,7 +2767,16 @@ def test_changelog_issue_heading_is_durable(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "filename",
-    ["Dockerfile.nginx", "release.dockerfile", "workflow.yaml.tftpl", "settings.ini", ".env.example", "Justfile"],
+    [
+        "Dockerfile.nginx",
+        "release.dockerfile",
+        "workflow.yaml.tftpl",
+        "settings.ini",
+        ".env.example",
+        "Justfile",
+        "tsconfig.json",
+        "tsconfig.app.json",
+    ],
 )
 def test_extended_text_file_routing(filename: str) -> None:
     assert textlint.is_text_path(Path(filename))
@@ -3072,7 +3081,14 @@ def test_text_routing_with_known_dialect_never_reprobes(
 
 @pytest.mark.parametrize(
     ("filename", "expected"),
-    [("notes.md", True), ("Dockerfile", True), (".env.example.py", True), (".dockerignore", False)],
+    [
+        ("notes.md", True),
+        ("Dockerfile", True),
+        (".env.example.py", True),
+        ("tsconfig.json", True),
+        ("apps/web/tsconfig.app.json", True),
+        (".dockerignore", False),
+    ],
 )
 def test_public_text_routing_preserves_name_only_fastpaths(
     filename: str, expected: bool, monkeypatch: pytest.MonkeyPatch

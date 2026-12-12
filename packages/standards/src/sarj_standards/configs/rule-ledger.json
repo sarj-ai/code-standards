@@ -742,7 +742,6 @@
       "require-constrained-schema-integer",
       "require-draggable-keyboard-alternative",
       "require-each-title-placeholder",
-      "require-exhaustive-union-switch",
       "require-explicit-contract-implementation",
       "require-explicit-service-contract",
       "require-fetch-timeout",
@@ -1434,6 +1433,13 @@
       "status": "removed",
       "replacement": null,
       "note": "Delete the config entry and suppressions; there is no replacement."
+    },
+    {
+      "id": "@sarj/require-exhaustive-union-switch",
+      "kind": "oxlint",
+      "status": "removed",
+      "replacement": null,
+      "note": "Delete unpublished selections; `@sarj/require-assert-never` and `typescript/switch-exhaustiveness-check` already own union switch exhaustiveness."
     },
     {
       "id": "@sarj/require-interface-for-exported-class",
