@@ -5917,6 +5917,12 @@
       "family": "python",
       "ruleId": "no-placeholder-field-default",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/prefer-readonly-array-parameter",
+      "family": "typescript",
+      "ruleId": "prefer-readonly-array-parameter",
+      "state": "pending"
     }
   ]
 }
