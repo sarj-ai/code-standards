@@ -177,9 +177,17 @@ function exportedOwnership(program: ESTree.Program, source: SourceCode): Exporte
 }
 
 function processOwnershipWork(work: OwnershipWork, source: SourceCode, graph: OwnershipGraph): void {
-  if (work.kind === "syntax") processOwnershipSyntax(work.node, source, graph);
-  else if (work.kind === "type") processOwnershipType(work.identifier, source, graph);
-  else processOwnershipValue(work.identifier, source, graph);
+  switch (work.kind) {
+    case "syntax":
+      processOwnershipSyntax(work.node, source, graph);
+      return;
+    case "type":
+      processOwnershipType(work.identifier, source, graph);
+      return;
+    case "value":
+      processOwnershipValue(work.identifier, source, graph);
+      return;
+  }
 }
 
 function processOwnershipSyntax(node: Node, source: SourceCode, graph: OwnershipGraph): void {

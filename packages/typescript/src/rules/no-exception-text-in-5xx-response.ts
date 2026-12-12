@@ -208,7 +208,12 @@ export default defineRule({
       }
       const left = getStaticValue(unwrapExpression(value.left), sourceCode.getScope(value.left));
       if (left === null) return value.operator === "&&" ? [value.right] : [value.left, value.right];
-      const useRight = value.operator === "??" ? left.value == null : value.operator === "&&" ? Boolean(left.value) : !left.value;
+      let useRight: boolean;
+      switch (value.operator) {
+        case "??": useRight = left.value == null; break;
+        case "&&": useRight = Boolean(left.value); break;
+        case "||": useRight = !left.value; break;
+      }
       return useRight ? [value.right] : [];
     }
 
