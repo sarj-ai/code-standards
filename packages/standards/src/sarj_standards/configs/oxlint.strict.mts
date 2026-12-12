@@ -349,6 +349,7 @@ const RULES = {
   "@sarj/no-missing-money-as-zero": "warn",
   "@sarj/no-none-passthrough-parameter": "warn",
   "@sarj/no-unchecked-numeric-parse": "warn",
+  "@sarj/prefer-readonly-array-parameter": "warn",
   // ESLint core (native).
   "array-callback-return": ["error", {"allowImplicit": false, "checkForEach": false, "allowVoid": false}],
   "arrow-body-style": ["error", "as-needed"],

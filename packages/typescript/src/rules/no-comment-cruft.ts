@@ -731,7 +731,7 @@ export default defineRule({
           checkStandaloneComment(comment, texts, i);
         }
 
-        function checkStandaloneComment(comment: Comment, texts: string[], i: number): void {
+        function checkStandaloneComment(comment: Comment, texts: readonly string[], i: number): void {
           const [firstText] = texts;
           if (firstText === undefined) return;
           const firstTextStem = CALL_LABEL_RE.exec(firstText)?.[1];
@@ -772,7 +772,7 @@ export default defineRule({
             !runDocumentsHttpContract(comments, i);
         }
 
-        function checkNarration(comment: Comment, texts: string[], i: number, container: Node | null): void {
+        function checkNarration(comment: Comment, texts: readonly string[], i: number, container: Node | null): void {
           // Narration only for single-line comments (a multi-line block is
           // usually a real doc).
           const [onlyText, extraText] = texts;
