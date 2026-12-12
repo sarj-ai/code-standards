@@ -55,7 +55,7 @@ class NoAllStringRecord(ProjectRule):
     id = "no-all-string-record"
     code = "SARJ703"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Give all-string records explicit types for fields with known domains.",
         rationale="A record made entirely of raw strings often flattens identifiers, formats and choices into the same carrier.",
         remediation="Use names that carry the field domain, such as validated string aliases, nominal identifiers or Literal choices. Validate parsed records where they enter the application.",
@@ -109,5 +109,5 @@ class NoAllStringRecord(ProjectRule):
                 plain_str(field.annotation, origins, contracts) for field in fields.values()
             ):
                 yield Diagnostic(
-                    context.path, owner.lineno, owner.col_offset + 1, self.code, _MESSAGE, severity=Severity.WARNING
+                    context.path, owner.lineno, owner.col_offset + 1, self.code, _MESSAGE, severity=Severity.ERROR
                 )

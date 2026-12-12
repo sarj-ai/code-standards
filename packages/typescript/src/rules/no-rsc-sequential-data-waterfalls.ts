@@ -1,0 +1,210 @@
+/**
+ * @fileoverview no-rsc-sequential-data-waterfalls — run independent awaited reads concurrently in Server Components and route loaders.
+ */
+
+import { defineRule, type ESTree, type Node } from "../types.js";
+import { forEachOwnAstChild, parentOf, unwrapExpression } from "../utils/ast.js";
+import { docsUrl } from "../utils/docs-url.js";
+import { isGeneratedFile, isScriptFile, isTestFile, scopedFilename } from "../utils/paths.js";
+
+const NAME = "no-rsc-sequential-data-waterfalls";
+const ROUTE_ENTRY_RE = /(?:^|\/)app\/(?:.*\/)?(?:page|layout)\.[cm]?[jt]sx?$/u;
+const JSX_FILE_RE = /\.[jt]sx$/u;
+const SIDE_EFFECT_PREFIX_RE =
+  /^(?:set|save|create|insert|update|upsert|delete|remove|destroy|write|put|post|patch|send|emit|publish|dispatch|notify|log|audit|track|redirect|notFound|revalidate|invalidate|assert|require|verify|authorize|authenticate|ensure|guard|check|connect|close|flush|commit|rollback|lock|unlock|acquire|release|start|stop|init|setup|migrate|seed|clear|reset|purge|revoke|sign|logout|login|register|mutate|execute|run)(?:[A-Z0-9_]|$)/u;
+
+type AsyncFunction = ESTree.Function | ESTree.ArrowFunctionExpression;
+
+interface FileScope {
+  readonly isRouteEntry: boolean;
+  readonly isJsxFile: boolean;
+}
+
+interface AwaitedBinding {
+  readonly statement: ESTree.VariableDeclaration;
+  readonly awaitExpression: ESTree.AwaitExpression;
+  readonly bindings: ReadonlySet<string>;
+}
+
+function hasClientOrServerDirective(program: ESTree.Program): boolean {
+  for (const statement of program.body) {
+    if (statement.type !== "ExpressionStatement" || statement.directive == null) return false;
+    if (statement.directive === "use client" || statement.directive === "use server") return true;
+  }
+  return false;
+}
+
+function isEligibleAsyncFunction(fn: AsyncFunction, scope: FileScope): boolean {
+  if (!fn.async || fn.body?.type !== "BlockStatement") return false;
+  if (scope.isRouteEntry || isLoaderFunction(fn)) return true;
+  return scope.isJsxFile && containsJsx(fn.body);
+}
+
+function isLoaderFunction(fn: AsyncFunction): boolean {
+  const parent = parentOf(fn);
+  if (parent?.type === "Property" && !parent.computed && parent.value === fn) {
+    return parent.key.type === "Identifier" && parent.key.name === "loader";
+  }
+  if (fn.type === "FunctionDeclaration" && fn.id?.name === "loader") return true;
+  if (parent?.type === "VariableDeclarator" && parent.init === fn && parent.id.type === "Identifier") {
+    return parent.id.name === "loader";
+  }
+  return false;
+}
+
+function containsJsx(node: Node): boolean {
+  if (node.type === "JSXElement" || node.type === "JSXFragment") return true;
+  if (node.type === "ArrowFunctionExpression" || node.type === "FunctionDeclaration" || node.type === "FunctionExpression") {
+    return false;
+  }
+  return forEachOwnAstChild(node, containsJsx, (key) => key !== "tokens" && key !== "comments");
+}
+
+function inspectBlockStatements(
+  statements: readonly ESTree.Statement[],
+  report: (node: ESTree.AwaitExpression) => void,
+): void {
+  let activeBindings: Set<string> | null = null;
+  let reportedRun = false;
+
+  for (const statement of statements) {
+    const current = extractAwaitedBinding(statement);
+    if (current === null) {
+      activeBindings = null;
+      reportedRun = false;
+      continue;
+    }
+    if (activeBindings === null || expressionReferencesAny(current.awaitExpression.argument, activeBindings)) {
+      activeBindings = new Set(current.bindings);
+      reportedRun = false;
+      continue;
+    }
+    if (!reportedRun) {
+      report(current.awaitExpression);
+      reportedRun = true;
+    }
+    for (const name of current.bindings) activeBindings.add(name);
+  }
+}
+
+function extractAwaitedBinding(statement: ESTree.Statement): AwaitedBinding | null {
+  if (statement.type !== "VariableDeclaration" || statement.declarations.length !== 1) return null;
+  const declarator = statement.declarations[0];
+  if (declarator === undefined || declarator.init === null) return null;
+  const init = unwrapExpression(declarator.init);
+  if (init.type !== "AwaitExpression" || isLikelySideEffect(init.argument)) return null;
+  const bindings = new Set<string>();
+  collectPatternBindings(declarator.id, bindings);
+  if (bindings.size === 0) return null;
+  return { statement, awaitExpression: init, bindings };
+}
+
+function isLikelySideEffect(argument: Node): boolean {
+  const name = calleeActionName(argument);
+  return name !== null && SIDE_EFFECT_PREFIX_RE.test(name);
+}
+
+function calleeActionName(expression: Node): string | null {
+  const node = unwrapExpression(expression);
+  if (node.type !== "CallExpression") return null;
+  const callee = unwrapExpression(node.callee);
+  if (callee.type === "Identifier") return callee.name;
+  if (callee.type === "MemberExpression" && !callee.computed && callee.property.type === "Identifier") {
+    return callee.property.name;
+  }
+  return null;
+}
+
+function collectPatternBindings(pattern: Node, out: Set<string>): void {
+  switch (pattern.type) {
+    case "Identifier": {
+      out.add(pattern.name);
+      return;
+    }
+    case "AssignmentPattern": {
+      collectPatternBindings(pattern.left, out);
+      return;
+    }
+    case "RestElement": {
+      collectPatternBindings(pattern.argument, out);
+      return;
+    }
+    case "ArrayPattern": {
+      for (const element of pattern.elements) {
+        if (element !== null) collectPatternBindings(element, out);
+      }
+      return;
+    }
+    case "ObjectPattern": {
+      for (const property of pattern.properties) {
+        if (property.type === "RestElement") collectPatternBindings(property.argument, out);
+        else collectPatternBindings(property.value, out);
+      }
+      return;
+    }
+    default:
+      return;
+  }
+}
+
+function expressionReferencesAny(node: Node, names: ReadonlySet<string>): boolean {
+  if (node.type.startsWith("TS")) return false;
+  if (node.type === "Identifier") {
+    const parent = parentOf(node);
+    if (
+      (parent?.type === "MemberExpression" && !parent.computed && parent.property === node) ||
+      (parent?.type === "Property" && !parent.computed && parent.key === node)
+    ) {
+      return false;
+    }
+    return names.has(node.name);
+  }
+  return forEachOwnAstChild(node, (child) => expressionReferencesAny(child, names), (key) => key !== "tokens" && key !== "comments");
+}
+
+export default defineRule({
+  meta: {
+    type: "suggestion",
+    docs: {
+      description: "Run independent awaited reads concurrently with Promise.all in Server Components and route loaders.",
+      url: docsUrl(NAME),
+    },
+    schema: [],
+    messages: {
+      sequentialWaterfall:
+        "This awaited read does not depend on the preceding await. Combine independent reads with `await Promise.all([...])` to eliminate sequential waterfalls.",
+    },
+  },
+  createOnce(context) {
+    let fileScope: FileScope = { isRouteEntry: false, isJsxFile: false };
+
+    function checkFunction(node: AsyncFunction): void {
+      if (!isEligibleAsyncFunction(node, fileScope) || node.body?.type !== "BlockStatement") return;
+      inspectBlockStatements(node.body.body, (awaitNode) => {
+        context.report({ node: awaitNode, messageId: "sequentialWaterfall" });
+      });
+    }
+
+    return {
+      before() {
+        const file = { filename: context.filename, cwd: context.cwd };
+        if (
+          isTestFile(file) ||
+          isGeneratedFile(file, context.sourceCode.text) ||
+          isScriptFile(file) ||
+          hasClientOrServerDirective(context.sourceCode.ast)
+        ) {
+          return false;
+        }
+        const normalized = scopedFilename(file);
+        const isRouteEntry = ROUTE_ENTRY_RE.test(normalized);
+        const isJsxFile = JSX_FILE_RE.test(normalized);
+        fileScope = { isRouteEntry, isJsxFile };
+        return isRouteEntry || isJsxFile || context.sourceCode.text.includes("loader");
+      },
+      FunctionDeclaration: checkFunction,
+      FunctionExpression: checkFunction,
+      ArrowFunctionExpression: checkFunction,
+    };
+  },
+});

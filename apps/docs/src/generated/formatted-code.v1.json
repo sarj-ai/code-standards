@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "aba0c74f37458fc23a2fbdbfb6f765eb97b58140a3265feff7cebdfb8c115a23",
-  "cliSha256": "5f9218360cb9ecfe3acd7f5a4a991b1f079c8caef10ef88515bc4953f2447ab2",
+  "catalogSha256": "b6e23a3860753282bee73799e09ec58ab5abd1d4be7e662ded5a66be8cc1f111",
+  "cliSha256": "90bc43ba514d9587ad54f332b888beadb34e433c014492aaa8c5c4fb072a1d30",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -3896,6 +3896,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-boolean-state-soup": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/components/clone-voice-button.tsx",
+              "source": "import { useState } from \"react\";\n\ntype ClonePhase =\n  { kind: \"closed\" } | { kind: \"editing\" } | { kind: \"submitting\" } | { kind: \"done\" };\n\nexport function CloneVoiceButton() {\n  const [phase, setPhase] = useState<ClonePhase>({ kind: \"closed\" });\n  return (\n    <button type=\"button\" onClick={() => setPhase({ kind: \"editing\" })}>\n      {phase.kind}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/components/clone-voice-button.tsx",
+          "id": "discriminated-union-state",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Model workflow phases with a discriminated union"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/components/clone-voice-button.tsx",
+              "source": "import { useState } from \"react\";\n\nexport function CloneVoiceButton() {\n  const [open, setOpen] = useState(false);\n  const [isRecording, setIsRecording] = useState(false);\n  const [isSubmitting, setIsSubmitting] = useState(false);\n  const [isConfirming, setIsConfirming] = useState(false);\n  return (\n    <div\n      data-open={open}\n      data-rec={isRecording}\n      data-sub={isSubmitting}\n      data-conf={isConfirming}\n    />\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/components/clone-voice-button.tsx",
+          "id": "four-boolean-flags",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not stack four or more independent boolean useState flags"
+        }
+      ],
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": { \"max\": { \"minimum\": 2, \"type\": \"integer\" } },\n  \"type\": \"object\"\n}\n"
+    },
     "oxlint:no-broad-return-type": {
       "examples": [
         {
@@ -4601,6 +4636,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Object rest expresses the result directly"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-deprecated-zod-v3-api": {
+      "examples": [
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "src/user.ts",
+              "source": "import { z } from \"zod\";\nexport const UserSchema = z.object({ id: z.string().uuid() }).strict();\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/user.ts",
+          "id": "deprecated-zod-v3-chain",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Deprecated Zod v3 chained format and strict modifier"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/user.ts",
+              "source": "import { z } from \"zod\";\nexport const UserSchema = z.strictObject({ id: z.uuid() });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/user.ts",
+          "id": "native-zod-v4-schema",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Native Zod v4 top-level format and strictObject factory"
         }
       ],
       "optionsSchemaSource": null
@@ -7015,6 +7085,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-manual-async-state-triplet": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/components/voice-picker.tsx",
+              "source": "import { useEffect, useState } from \"react\";\n\nexport function VoicePicker() {\n  const [voices, setVoices] = useState([]);\n  const [isLoading, setIsLoading] = useState(true);\n  const [error, setError] = useState<string | null>(null);\n  useEffect(() => {\n    let cancelled = false;\n    async function run() {\n      setIsLoading(true);\n      try {\n        const result = await loadVoices();\n        if (!cancelled) setVoices(result);\n      } catch (err) {\n        if (!cancelled) setError(String(err));\n      } finally {\n        if (!cancelled) setIsLoading(false);\n      }\n    }\n    void run();\n    return () => {\n      cancelled = true;\n    };\n  }, []);\n  return <div>{isLoading ? \"Loading\" : (error ?? voices.length)}</div>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/components/voice-picker.tsx",
+          "id": "manual-async-triplet",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not hand-roll data, loading, and error state in an async useEffect"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/components/voice-picker.tsx",
+              "source": "import { useQuery } from \"@tanstack/react-query\";\n\nexport function VoicePicker() {\n  const {\n    data = [],\n    isLoading,\n    error,\n  } = useQuery({ queryKey: [\"voices\"], queryFn: loadVoices });\n  if (isLoading) return <p>Loading</p>;\n  if (error) return <p>Failed</p>;\n  return (\n    <ul>\n      {data.map((v) => (\n        <li key={v.id}>{v.name}</li>\n      ))}\n    </ul>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/components/voice-picker.tsx",
+          "id": "tanstack-query-loader",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Manage async server state with useQuery"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-message-origin-string-matching": {
       "examples": [
         {
@@ -7046,6 +7151,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Review a spoofable origin prefix"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-mirroring-query-data-in-state": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/components/user-list.tsx",
+              "source": "import { useEffect, useState } from \"react\";\nimport { useQuery } from \"@tanstack/react-query\";\n\nexport function UserList() {\n  const { data } = useQuery({ queryKey: [\"users\"], queryFn: fetchUsers });\n  const [users, setUsers] = useState([]);\n  useEffect(() => {\n    if (data) setUsers(data);\n  }, [data]);\n  return (\n    <ul>\n      {users.map((u) => (\n        <li key={u.id}>{u.name}</li>\n      ))}\n    </ul>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/components/user-list.tsx",
+          "id": "mirror-query-data-in-effect",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not copy query data into useState in useEffect"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/components/user-list.tsx",
+              "source": "import { useQuery } from \"@tanstack/react-query\";\n\nexport function UserList() {\n  const { data: users = [] } = useQuery({ queryKey: [\"users\"], queryFn: fetchUsers });\n  return (\n    <ul>\n      {users.map((u) => (\n        <li key={u.id}>{u.name}</li>\n      ))}\n    </ul>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/components/user-list.tsx",
+          "id": "read-query-directly",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Read server state directly from useQuery"
         }
       ],
       "optionsSchemaSource": null
@@ -8005,6 +8145,41 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allow\": {\n      \"description\": \"Regular-expression sources matched against the filename. Replaces the defaults.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    },\n    \"basePath\": {\n      \"description\": \"Static application URL base path without query strings, fragments or parent segments.\",\n      \"pattern\": \"^/(?!$)(?!.*[?#])(?!(?:.*/)?\\\\.\\\\.?(?:/|$))(?:[^/]+/)*[^/]+$\",\n      \"type\": \"string\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:no-raw-history-search-manipulation": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/app/calls/call-table-wrapper.tsx",
+              "source": "\"use client\";\nexport function updateFilter(status: string) {\n  const params = new URLSearchParams(window.location.search);\n  params.set(\"status\", status);\n  window.history.replaceState(null, \"\", `?${params.toString()}`);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/calls/call-table-wrapper.tsx",
+          "id": "raw-history-replace",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not bypass the router with window.history.replaceState"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/app/calls/call-table-wrapper.tsx",
+              "source": "\"use client\";\nimport { usePathname, useRouter, useSearchParams } from \"next/navigation\";\n\nexport function useUpdateFilter() {\n  const router = useRouter();\n  const pathname = usePathname();\n  const searchParams = useSearchParams();\n  return (status: string) => {\n    const next = new URLSearchParams(searchParams.toString());\n    next.set(\"status\", status);\n    router.replace(`${pathname}?${next.toString()}`, { scroll: false });\n  };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/calls/call-table-wrapper.tsx",
+          "id": "router-replace-search",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Update query parameters through the framework router"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-raw-sql-in-tests": {
       "examples": [
         {
@@ -8800,6 +8975,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not poll the whole route"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-rsc-sequential-data-waterfalls": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/app/calls/page.tsx",
+              "source": "export default async function CallsPage({\n  searchParams,\n}: {\n  searchParams: Promise<{ q?: string }>;\n}) {\n  const [params, pageSize, fields] = await Promise.all([\n    searchParams,\n    getSavedPageSize(),\n    getSavedFields(),\n  ]);\n  return (\n    <main data-size={pageSize} data-fields={fields.length}>\n      {params.q}\n    </main>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/calls/page.tsx",
+          "id": "parallel-rsc-reads",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Load independent server data with Promise.all"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/app/calls/page.tsx",
+              "source": "export default async function CallsPage({\n  searchParams,\n}: {\n  searchParams: Promise<{ q?: string }>;\n}) {\n  const params = await searchParams;\n  const pageSize = await getSavedPageSize();\n  return <main data-size={pageSize}>{params.q}</main>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/calls/page.tsx",
+          "id": "sequential-rsc-waterfall",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not await independent reads sequentially"
         }
       ],
       "optionsSchemaSource": null
@@ -10414,6 +10624,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-use-client-in-page-or-layout": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/app/calls/page.tsx",
+              "source": "import { CallsClient } from \"./calls-client\";\n\nexport default async function CallsPage() {\n  const calls = await loadCalls();\n  return <CallsClient initialCalls={calls} />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/calls/page.tsx",
+          "id": "server-page-shell",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Keep page.tsx as a Server Component"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/app/calls/page.tsx",
+              "source": "\"use client\";\n\nimport { useState } from \"react\";\n\nexport default function CallsPage() {\n  const [open, setOpen] = useState(false);\n  return (\n    <button type=\"button\" onClick={() => setOpen(!open)}>\n      Toggle\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/calls/page.tsx",
+          "id": "use-client-in-page",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not put use client in page.tsx"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-vague-suppression-description": {
       "examples": [
         {
@@ -10480,6 +10725,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "The operations contract has thirteen methods"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-zod-any-unknown-field": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/webhook.ts",
+              "source": "import { z } from \"zod\";\nconst PayloadSchema = z.strictObject({ status: z.enum([\"ok\", \"failed\"]) });\nexport const WebhookEventSchema = z.strictObject({\n  id: z.uuid(),\n  payload: PayloadSchema,\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/webhook.ts",
+          "id": "zod-object-with-typed-field",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Object schema declares a concrete payload schema"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/webhook.ts",
+              "source": "import { z } from \"zod\";\nexport const WebhookEventSchema = z.strictObject({\n  id: z.uuid(),\n  payload: z.unknown(),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/webhook.ts",
+          "id": "zod-object-with-unknown-field",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Object schema leaves a payload field unvalidated with z.unknown()"
         }
       ],
       "optionsSchemaSource": null
@@ -12655,6 +12935,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-react-state-machine": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/voice-panel.tsx",
+              "source": "import { useState } from \"react\";\nexport function VoicePanel() {\n  const [isConnecting, setIsConnecting] = useState(false);\n  const [isConnected, setIsConnected] = useState(false);\n  const [details, setDetails] = useState<string | null>(null);\n  const connect = async () => {\n    setIsConnecting(true);\n    setDetails(\"token\");\n    setIsConnected(true);\n    setIsConnecting(false);\n  };\n  const disconnect = () => {\n    setIsConnected(false);\n    setDetails(null);\n  };\n  return (\n    <button onClick={isConnected ? disconnect : connect}>\n      {isConnecting ? \"...\" : (details ?? \"idle\")}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/voice-panel.tsx",
+          "id": "coupled-connection-hooks",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Separate boolean and nullable hooks encode an implicit connection state machine"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/voice-panel.tsx",
+              "source": "import { useState } from \"react\";\ntype ConnectionState =\n  { kind: \"idle\" } | { kind: \"connecting\" } | { kind: \"connected\"; details: string };\nexport function VoicePanel() {\n  const [state, setState] = useState<ConnectionState>({ kind: \"idle\" });\n  const connect = () => {\n    setState({ kind: \"connecting\" });\n    setState({ kind: \"connected\", details: \"token\" });\n  };\n  const disconnect = () => {\n    setState({ kind: \"idle\" });\n  };\n  return (\n    <button onClick={state.kind === \"connected\" ? disconnect : connect}>\n      {state.kind === \"connected\" ? state.details : state.kind}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/voice-panel.tsx",
+          "id": "discriminated-connection-state",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "One discriminated union makes impossible connection states unrepresentable"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-readonly-record-fields": {
       "examples": [
         {
@@ -13616,6 +13931,76 @@
           "outcome": "reject",
           "scenarioId": "reflect-alias",
           "title": "Keep the target contract through an alias — before"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:prefer-url-search-params-for-view-state": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/app/admin/organizations/organization-tabs.tsx",
+              "source": "\"use client\";\nimport { useState } from \"react\";\n\nexport function OrganizationTabs() {\n  const [activeTab, setActiveTab] = useState(\"overview\");\n  return (\n    <button type=\"button\" onClick={() => setActiveTab(\"members\")}>\n      {activeTab}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/admin/organizations/organization-tabs.tsx",
+          "id": "ephemeral-active-tab",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not trap shareable route tab state in ephemeral useState"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/app/admin/organizations/organization-tabs.tsx",
+              "source": "\"use client\";\nimport { useSearchParams } from \"next/navigation\";\n\nexport function OrganizationTabs() {\n  const searchParams = useSearchParams();\n  const activeTab = searchParams.get(\"tab\") ?? \"overview\";\n  return <div data-tab={activeTab} />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/admin/organizations/organization-tabs.tsx",
+          "id": "url-synced-tab",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Read active tab from URL searchParams"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:prefer-use-over-promise-effect": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/app/filters.tsx",
+              "source": "\"use client\";\nimport { useEffect, useState } from \"react\";\n\nexport function OrgFilters({ organizations }: { organizations: Promise<string[]> }) {\n  const [list, setList] = useState<string[]>([]);\n  useEffect(() => {\n    organizations.then((result) => {\n      setList(result);\n    });\n  }, [organizations]);\n  return (\n    <ul>\n      {list.map((name) => (\n        <li key={name}>{name}</li>\n      ))}\n    </ul>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/filters.tsx",
+          "id": "promise-prop-in-effect",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not resolve a Promise prop into useState inside useEffect"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/app/filters.tsx",
+              "source": "\"use client\";\nimport { use } from \"react\";\n\nexport function OrgFilters({ organizations }: { organizations: Promise<string[]> }) {\n  const list = use(organizations);\n  return (\n    <ul>\n      {list.map((name) => (\n        <li key={name}>{name}</li>\n      ))}\n    </ul>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/filters.tsx",
+          "id": "react-use-promise-prop",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Unwrap a streamed Promise prop with React 19 use()"
         }
       ],
       "optionsSchemaSource": null
@@ -20213,6 +20598,49 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Before-validator normalizes the input value"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-future-annotations-py314": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/greet.py",
+              "source": "from __future__ import annotations\n\n\ndef greet(name: str) -> str:\n    return f\"Hello, {name}\"\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"app\"\nversion = \"0.1.0\"\nrequires-python = \">=3.14\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/greet.py",
+          "id": "future-annotations-in-py314-project",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A Python 3.14+ module keeps obsolete future annotations"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/greet.py",
+              "source": "def greet(name: str) -> str:\n    return f\"Hello, {name}\"\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"app\"\nversion = \"0.1.0\"\nrequires-python = \">=3.14\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/greet.py",
+          "id": "native-pep649-in-py314-project",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A Python 3.14+ module relies on PEP 649 directly"
         }
       ],
       "optionsSchemaSource": null
@@ -31656,6 +32084,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A pool checkout alone does not retain a lock"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:require-explicit-pydantic-model-config": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/orders.py",
+              "source": "from pydantic import BaseModel, ConfigDict\n\n\nclass CustomerOrder(BaseModel):\n    model_config = ConfigDict(frozen=True, extra=\"forbid\")\n    order_id: str\n    total_cents: int\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/orders.py",
+          "id": "model-with-explicit-config",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A domain BaseModel declares frozen=True and extra='forbid'"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/orders.py",
+              "source": "from pydantic import BaseModel\n\n\nclass CustomerOrder(BaseModel):\n    order_id: str\n    total_cents: int\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/orders.py",
+          "id": "model-without-config",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A domain BaseModel leaves frozen and extra implicit"
         }
       ],
       "optionsSchemaSource": null

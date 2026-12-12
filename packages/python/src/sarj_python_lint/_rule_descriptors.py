@@ -8,6 +8,24 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("require-explicit-pydantic-model-config"),
+        module="sarj_python_lint.rules.require_explicit_pydantic_model_config",
+        class_name="RequireExplicitPydanticModelConfig",
+        code="SARJ715",
+        description="Declare explicit frozen and extra policy in model_config on Pydantic domain models.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("no-future-annotations-py314"),
+        module="sarj_python_lint.rules.no_future_annotations_py314",
+        class_name="NoFutureAnnotationsPy314",
+        code="SARJ714",
+        description="Drop obsolete `from __future__ import annotations` in Python 3.14+ projects.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("prefer-model-validate-json"),
         module="sarj_python_lint.rules.prefer_model_validate_json",
         class_name="PreferModelValidateJson",

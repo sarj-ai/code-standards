@@ -68,7 +68,7 @@ class PreferOptionalFieldGroup(ProjectRule):
     id = "prefer-optional-field-group"
     code = "SARJ700"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Group nullable fields that every constructor sets together into one optional nested model.",
         rationale=(
             "When every producer sets several nullable fields under one condition and leaves them all None "

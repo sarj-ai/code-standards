@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_ZOD_INSTANT_SCHEMA_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Declare a datetime format or explicit time unit on Zod instant fields.",
   rationale: "A field that accepts any text can carry malformed timestamps. A numeric instant with no stated unit is easy to misinterpret when it moves between systems.",
   remediation: "Validate the serialized datetime with an ISO or named instant schema. Keep numeric wire values with an explicit time unit or use a named schema for their epoch or relative offset.",
