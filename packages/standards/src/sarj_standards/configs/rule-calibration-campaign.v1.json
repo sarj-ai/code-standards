@@ -5666,7 +5666,9 @@
       "task": "rule-audit/python/no-production-assert-narrowing",
       "family": "python",
       "ruleId": "no-production-assert-narrowing",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Scanned two consumer repositories and code-standards (6,943 Python files); inspected all 12 hits (12 in first consumer, 0 in second consumer, 0 in code-standards). Every finding was a confirmed production assert narrowing a nullable or union value (12/12 TP, 0 FP).",
+      "outcome": "Promoted SARJ727 to ERROR after full inspection of all consumer hits (12/12 TP, 0 FP)."
     },
     {
       "task": "rule-audit/typescript/no-arbitrary-tailwind-values",
