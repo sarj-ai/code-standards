@@ -20,9 +20,11 @@ import { MERGE_CONVERGING_ADJACENT_GUARDS_DOCUMENTATION } from "./merge-convergi
 import { MERGE_IDENTICAL_ADJACENT_CASES_DOCUMENTATION } from "./merge-identical-adjacent-cases.js";
 import { NAMED_CHILD_SCHEMA_TYPE_DOCUMENTATION } from "./named-child-schema-type.js";
 import { NO_ADJACENT_BOOLEAN_PARAMETERS_DOCUMENTATION } from "./no-adjacent-boolean-parameters.js";
+import { NO_ARBITRARY_TAILWIND_VALUES_DOCUMENTATION } from "./no-arbitrary-tailwind-values.js";
 import { NO_BARE_RETURN_FROM_TEST_CATCH_DOCUMENTATION } from "./no-bare-return-from-test-catch.js";
 import { NO_BARREL_ICON_IMPORT_DOCUMENTATION } from "./no-barrel-icon-import.js";
 import { NO_BESPOKE_API_CASE_CONVERSION_DOCUMENTATION } from "./no-bespoke-api-case-conversion.js";
+import { NO_BLOATED_CLASSNAME_DOCUMENTATION } from "./no-bloated-classname.js";
 import { NO_BLOCKED_INPUT_PASTE_DOCUMENTATION } from "./no-blocked-input-paste.js";
 import { NO_BOOLEAN_SELECTOR_PARAMETER_DOCUMENTATION } from "./no-boolean-selector-parameter.js";
 import { NO_BOOLEAN_STATE_SOUP_DOCUMENTATION } from "./no-boolean-state-soup.js";
@@ -82,6 +84,7 @@ import { NO_LOG_ONLY_CATCH_DOCUMENTATION } from "./no-log-only-catch.js";
 import { NO_LOGICAL_OR_FALLBACK_DOCUMENTATION } from "./no-logical-or-fallback.js";
 import { NO_LONG_COMMENT_DOCUMENTATION } from "./no-long-comment.js";
 import { NO_MAGIC_ARITHMETIC_DOCUMENTATION } from "./no-magic-arithmetic.js";
+import { NO_MAGIC_Z_INDEX_DOCUMENTATION } from "./no-magic-z-index.js";
 import { NO_MANUAL_ASYNC_STATE_TRIPLET_DOCUMENTATION } from "./no-manual-async-state-triplet.js";
 import { NO_MESSAGE_ORIGIN_STRING_MATCHING_DOCUMENTATION } from "./no-message-origin-string-matching.js";
 import { NO_MIRRORING_QUERY_DATA_IN_STATE_DOCUMENTATION } from "./no-mirroring-query-data-in-state.js";
@@ -116,6 +119,7 @@ import { NO_REDUNDANT_CN_WRAPPER_DOCUMENTATION } from "./no-redundant-cn-wrapper
 import { NO_REDUNDANT_CONSUMER_UNION_DOCUMENTATION } from "./no-redundant-consumer-union.js";
 import { NO_REDUNDANT_LOCAL_ALIAS_DOCUMENTATION } from "./no-redundant-local-alias.js";
 import { NO_REDUNDANT_OPTIONAL_ARRAY_DEFAULT_DOCUMENTATION } from "./no-redundant-optional-array-default.js";
+import { NO_REDUNDANT_OR_CONFLICTING_TAILWIND_DOCUMENTATION } from "./no-redundant-or-conflicting-tailwind.js";
 import { NO_RENAMED_DEFAULT_IMPORT_DOCUMENTATION } from "./no-renamed-default-import.js";
 import { NO_REPEATED_STRING_LITERAL_DOCUMENTATION } from "./no-repeated-string-literal.js";
 import { NO_RESTATED_COMMENT_DOCUMENTATION } from "./no-restated-comment.js";
@@ -135,11 +139,14 @@ import { NO_SHARED_MUTABLE_ZOD_DEFAULT_DOCUMENTATION } from "./no-shared-mutable
 import { NO_SILENT_PROMISE_CATCH_DOCUMENTATION } from "./no-silent-promise-catch.js";
 import { NO_SILENT_ZOD_RECOVERY_DOCUMENTATION } from "./no-silent-zod-recovery.js";
 import { NO_SLEEP_IN_TEST_BODY_DOCUMENTATION } from "./no-sleep-in-test-body.js";
+import { NO_SPACE_BETWEEN_UTILITIES_DOCUMENTATION } from "./no-space-between-utilities.js";
 import { NO_STALE_SEARCH_PARAMS_IN_TIMER_DOCUMENTATION } from "./no-stale-search-params-in-timer.js";
+import { NO_STATIC_INLINE_STYLE_DOCUMENTATION } from "./no-static-inline-style.js";
 import { NO_STORAGE_IN_STATELESS_MODULES_DOCUMENTATION } from "./no-storage-in-stateless-modules.js";
 import { NO_STRING_CONCAT_IN_LOOP_DOCUMENTATION } from "./no-string-concat-in-loop.js";
 import { NO_STUCK_BUSY_FLAG_DOCUMENTATION } from "./no-stuck-busy-flag.js";
 import { NO_SWAP_PRONE_POSITIONAL_PARAMETERS_DOCUMENTATION } from "./no-swap-prone-positional-parameters.js";
+import { NO_TAILWIND_IMPORTANT_DOCUMENTATION } from "./no-tailwind-important.js";
 import { NO_TAUTOLOGICAL_EXPECT_DOCUMENTATION } from "./no-tautological-expect.js";
 import { NO_TEST_COMMENTS_DOCUMENTATION } from "./no-test-comments.js";
 import { NO_TEST_METHOD_GRAFTING_DOCUMENTATION } from "./no-test-method-grafting.js";
@@ -285,9 +292,11 @@ export const RULE_DOCUMENTATION = {
   "merge-identical-adjacent-cases": MERGE_IDENTICAL_ADJACENT_CASES_DOCUMENTATION,
   "named-child-schema-type": NAMED_CHILD_SCHEMA_TYPE_DOCUMENTATION,
   "no-adjacent-boolean-parameters": NO_ADJACENT_BOOLEAN_PARAMETERS_DOCUMENTATION,
+  "no-arbitrary-tailwind-values": NO_ARBITRARY_TAILWIND_VALUES_DOCUMENTATION,
   "no-bare-return-from-test-catch": NO_BARE_RETURN_FROM_TEST_CATCH_DOCUMENTATION,
   "no-barrel-icon-import": NO_BARREL_ICON_IMPORT_DOCUMENTATION,
   "no-bespoke-api-case-conversion": NO_BESPOKE_API_CASE_CONVERSION_DOCUMENTATION,
+  "no-bloated-classname": NO_BLOATED_CLASSNAME_DOCUMENTATION,
   "no-blocked-input-paste": NO_BLOCKED_INPUT_PASTE_DOCUMENTATION,
   "no-boolean-selector-parameter": NO_BOOLEAN_SELECTOR_PARAMETER_DOCUMENTATION,
   "no-boolean-state-soup": NO_BOOLEAN_STATE_SOUP_DOCUMENTATION,
@@ -347,6 +356,7 @@ export const RULE_DOCUMENTATION = {
   "no-logical-or-fallback": NO_LOGICAL_OR_FALLBACK_DOCUMENTATION,
   "no-long-comment": NO_LONG_COMMENT_DOCUMENTATION,
   "no-magic-arithmetic": NO_MAGIC_ARITHMETIC_DOCUMENTATION,
+  "no-magic-z-index": NO_MAGIC_Z_INDEX_DOCUMENTATION,
   "no-manual-async-state-triplet": NO_MANUAL_ASYNC_STATE_TRIPLET_DOCUMENTATION,
   "no-message-origin-string-matching": NO_MESSAGE_ORIGIN_STRING_MATCHING_DOCUMENTATION,
   "no-mirroring-query-data-in-state": NO_MIRRORING_QUERY_DATA_IN_STATE_DOCUMENTATION,
@@ -381,6 +391,7 @@ export const RULE_DOCUMENTATION = {
   "no-redundant-consumer-union": NO_REDUNDANT_CONSUMER_UNION_DOCUMENTATION,
   "no-redundant-local-alias": NO_REDUNDANT_LOCAL_ALIAS_DOCUMENTATION,
   "no-redundant-optional-array-default": NO_REDUNDANT_OPTIONAL_ARRAY_DEFAULT_DOCUMENTATION,
+  "no-redundant-or-conflicting-tailwind": NO_REDUNDANT_OR_CONFLICTING_TAILWIND_DOCUMENTATION,
   "no-renamed-default-import": NO_RENAMED_DEFAULT_IMPORT_DOCUMENTATION,
   "no-repeated-string-literal": NO_REPEATED_STRING_LITERAL_DOCUMENTATION,
   "no-restated-comment": NO_RESTATED_COMMENT_DOCUMENTATION,
@@ -400,11 +411,14 @@ export const RULE_DOCUMENTATION = {
   "no-silent-promise-catch": NO_SILENT_PROMISE_CATCH_DOCUMENTATION,
   "no-silent-zod-recovery": NO_SILENT_ZOD_RECOVERY_DOCUMENTATION,
   "no-sleep-in-test-body": NO_SLEEP_IN_TEST_BODY_DOCUMENTATION,
+  "no-space-between-utilities": NO_SPACE_BETWEEN_UTILITIES_DOCUMENTATION,
   "no-stale-search-params-in-timer": NO_STALE_SEARCH_PARAMS_IN_TIMER_DOCUMENTATION,
+  "no-static-inline-style": NO_STATIC_INLINE_STYLE_DOCUMENTATION,
   "no-storage-in-stateless-modules": NO_STORAGE_IN_STATELESS_MODULES_DOCUMENTATION,
   "no-string-concat-in-loop": NO_STRING_CONCAT_IN_LOOP_DOCUMENTATION,
   "no-stuck-busy-flag": NO_STUCK_BUSY_FLAG_DOCUMENTATION,
   "no-swap-prone-positional-parameters": NO_SWAP_PRONE_POSITIONAL_PARAMETERS_DOCUMENTATION,
+  "no-tailwind-important": NO_TAILWIND_IMPORTANT_DOCUMENTATION,
   "no-tautological-expect": NO_TAUTOLOGICAL_EXPECT_DOCUMENTATION,
   "no-test-comments": NO_TEST_COMMENTS_DOCUMENTATION,
   "no-test-method-grafting": NO_TEST_METHOD_GRAFTING_DOCUMENTATION,

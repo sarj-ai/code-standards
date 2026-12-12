@@ -1,0 +1,65 @@
+// vitest: shared-module-graph
+import { expect, it } from "vitest";
+
+import { RULES } from "../../src/catalog.js";
+import rule from "../../src/rules/no-arbitrary-tailwind-values.js";
+import { verifyRuleExamples } from "../../src/verify-rule-examples.js";
+import { ruleTester } from "./_tester.js";
+
+const COMPONENT = "/repo/src/components/analytics-card.tsx";
+
+ruleTester({ lang: "tsx" }).run("no-arbitrary-tailwind-values", rule, {
+  valid: [
+    { name: "accepts standard scale utilities", code: '<div className="w-30 h-9 text-xs p-3 max-w-xl rounded-md gap-2" />', filename: COMPONENT },
+    { name: "allows CSS custom-property bracket tokens", code: '<div className="w-[var(--sidebar-width)] h-[var(--header-height)]" />', filename: COMPONENT },
+    { name: "allows Tailwind v4 parenthesized custom properties", code: '<div className="w-(--sidebar-width) h-(--header-height)" />', filename: COMPONENT },
+    { name: "allows data, aria, and child attribute selectors", code: '<div className="data-[state=open]:bg-accent aria-[invalid=true]:border-destructive [&_svg]:size-4 [&>*]:p-2" />', filename: COMPONENT },
+    { name: "allows default structural grid track prefixes", code: '<div className="grid grid-cols-[200px_1fr] grid-rows-[auto_1fr_auto]" />', filename: COMPONENT },
+    { name: "allows env safe-area expressions", code: '<div className="pb-[max(0.75rem,env(safe-area-inset-bottom))]" />', filename: COMPONENT },
+    { name: "allows configured allow entries", code: '<div className="max-h-[70vh]" />', filename: COMPONENT, options: [{ allow: ["max-h-[70vh]"] }] },
+    { name: "excludes components/ui primitives", code: '<div className="w-[120px] rounded-[7px]" />', filename: "/repo/src/components/ui/dialog.tsx" },
+    { name: "excludes design-system primitives", code: '<div className="text-[11px]" />', filename: "/repo/src/design-system/badge.tsx" },
+    { name: "excludes test files", code: '<div className="w-[120px]" />', filename: "/repo/src/components/analytics-card.test.tsx" },
+  ],
+  invalid: [
+    {
+      name: "flags arbitrary pixel width",
+      code: '<div className="w-[120px]" />',
+      filename: COMPONENT,
+      errors: [{ messageId: "arbitraryValue", data: { utility: "w-[120px]" } }],
+    },
+    {
+      name: "flags arbitrary font size",
+      code: '<span className="text-[11px]" />',
+      filename: COMPONENT,
+      errors: [{ messageId: "arbitraryValue", data: { utility: "text-[11px]" } }],
+    },
+    {
+      name: "flags arbitrary padding, radius, and z-index",
+      code: '<div className="p-[13px] rounded-[7px] z-[9999]" />',
+      filename: COMPONENT,
+      errors: [
+        { messageId: "arbitraryValue", data: { utility: "p-[13px]" } },
+        { messageId: "arbitraryValue", data: { utility: "rounded-[7px]" } },
+        { messageId: "arbitraryValue", data: { utility: "z-[9999]" } },
+      ],
+    },
+    {
+      name: "flags arbitrary value behind responsive variant in cn",
+      code: '<div className={cn("flex", "sm:max-w-[600px]")} />',
+      filename: COMPONENT,
+      errors: [{ messageId: "arbitraryValue", data: { utility: "sm:max-w-[600px]" } }],
+    },
+    {
+      name: "flags arbitrary grid-cols when allowedPrefixes is cleared",
+      code: '<div className="grid-cols-[200px_1fr]" />',
+      filename: COMPONENT,
+      options: [{ allowedPrefixes: [] }],
+      errors: [{ messageId: "arbitraryValue", data: { utility: "grid-cols-[200px_1fr]" } }],
+    },
+  ],
+});
+
+it("executes the documented examples", async () => {
+  await expect(verifyRuleExamples(RULES["no-arbitrary-tailwind-values"])).resolves.toBeGreaterThan(0);
+});
