@@ -81,6 +81,9 @@ _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("prefer-required-constructor-parameters", "defaulted-choice"): Severity.WARNING,
     ("prefer-required-constructor-parameters", "nullable-constructed-fallback"): Severity.WARNING,
     ("prefer-pydantic-model-assertion", "identity-fields"): Severity.WARNING,
+    ("prefer-collection-comprehension", "boolean-flag-search-loop"): Severity.WARNING,
+    ("prefer-defaultdict", "manual-frequency-counter"): Severity.WARNING,
+    ("prefer-defaultdict", "set-grouping"): Severity.WARNING,
 }
 
 _RENAMED_RULES = {

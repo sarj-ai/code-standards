@@ -24,10 +24,30 @@ if TYPE_CHECKING:
 _SPEECH_METHODS: Final = frozenset({"say", "generate_reply"})
 _SESSION_NAMES: Final = frozenset({"session", "_session"})
 _WAIT_METHODS: Final = frozenset({"wait_for_playout"})
+_ACTION_VERBS: Final = frozenset(
+    {
+        "commit",
+        "delete",
+        "disconnect",
+        "end",
+        "hangup",
+        "insert",
+        "mark",
+        "persist",
+        "remove",
+        "save",
+        "shutdown",
+        "store",
+        "terminate",
+        "transfer",
+        "transition",
+        "upsert",
+    }
+)
 _MESSAGE = (
-    "This waits for a speech handle and never looks at it again. "
-    "A failed or interrupted utterance completes the wait normally, so the code carries on as if the caller heard it. "
-    "After the wait, check handle.exception() is None and that speech actually started before continuing."
+    "This waits for speech and never checks whether it was heard, then {action} acts as if it was. "
+    "A failed or interrupted utterance completes the wait normally. "
+    "Before {action}, check handle.exception() is None and that the speech was not interrupted."
 )
 _BAD = """\
 async def confirm(session) -> None:
@@ -43,6 +63,11 @@ async def confirm(session) -> None:
         return
     mark_confirmed()
 """
+_LAST_LINE = """\
+async def ask_amount(self) -> None:
+    await self.session.say("How much would you like to send?")
+    self.asked = "amount"
+"""
 
 
 @final
@@ -51,15 +76,16 @@ class NoUninspectedSpeechHandleAwait(Rule):
     code = "SARJ651"
     documentation = RuleDocumentation(
         default_level=Severity.WARNING,
-        summary="Inspect a speech handle after awaiting it.",
+        summary="Inspect a speech handle before acting as if the speech was heard.",
         rationale=(
-            "Awaiting a real-time session's speech handle returns when playback ends, including when it failed "
-            "or never started. Code that continues straight after the await records success for speech the "
-            "caller never heard."
+            "Awaiting a real-time session's speech handle returns when playback ends, including when it failed, "
+            "was interrupted or never started. When the same function then saves, commits, marks or removes "
+            "something, or ends or transfers the call, it acts on speech the caller may never have heard: an "
+            "unheard offer is stored as spoken, or a farewell cut short by the caller still hangs up."
         ),
         remediation=(
-            "Keep the handle, and after the await continue only when handle.exception() is None and the speech "
-            "started; otherwise take the failure path."
+            "Keep the handle, and after the await take the consequential step only when handle.exception() is "
+            "None and the speech was not interrupted; otherwise take the failure path."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
@@ -72,7 +98,20 @@ class NoUninspectedSpeechHandleAwait(Rule):
                 "enclosing loop. Any later read, such as an attribute, a call argument, a return or a read in a "
                 "nested function, counts as inspection, including a helper that performs the checks."
             ),
-            "Handles stored on self, passed to callbacks or returned are not followed. Tests and generated files are excluded.",
+            (
+                "Reports only when a statement that can run after the wait, before the function returns, raises, "
+                "breaks or continues, is a call whose result is discarded and whose name starts with commit, "
+                "delete, disconnect, end, hangup, insert, mark, persist, remove, save, shutdown, store, terminate, "
+                "transfer, transition or upsert. Speech that ends the turn, or is followed only by assignments, "
+                "logging or more speech, is not reported. An async function in the same file whose speech is "
+                "unreported stands in for that speech where it is awaited as a statement by name or through self "
+                "or cls, so a farewell helper followed by its caller's hang-up is reported at the speech."
+            ),
+            (
+                "Handles stored on self, passed to callbacks or returned are not followed, nor are actions inside "
+                "called helpers, callers in other files or calls named by other verbs. Tests and generated files "
+                "are excluded."
+            ),
         ),
         examples={
             "speech-awaited-unchecked": RuleExample(
@@ -91,6 +130,13 @@ class NoUninspectedSpeechHandleAwait(Rule):
                 expected_count=0,
                 public=True,
             ),
+            "speech-ends-turn": RuleExample(
+                title="Only a hint is recorded after the last line of the turn",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"jobs/speech.py": "import livekit\n\n" + _LAST_LINE},
+                focus_path="jobs/speech.py",
+                expected_count=0,
+            ),
         },
     )
     description = documentation.summary
@@ -105,18 +151,18 @@ class NoUninspectedSpeechHandleAwait(Rule):
             or is_test_support_path(context.path)
         ):
             return []
+        functions = list(context.nodes(ast.AsyncFunctionDef))
         return [
             Diagnostic(
                 path=context.path,
-                line=waiting.lineno,
-                col=waiting.col_offset + 1,
+                line=unheard.speech.lineno,
+                col=unheard.speech.col_offset + 1,
                 code=self.code,
-                message=_MESSAGE,
+                message=_MESSAGE.format(action=unheard.action),
                 severity=Severity.WARNING,
             )
-            for function in context.nodes(ast.AsyncFunctionDef)
-            for waiting in _uninspected_waits(function)
-            if not context.suppressions.is_suppressed(waiting.lineno, self.code)
+            for unheard in _unheard_speech(functions)
+            if not context.suppressions.is_suppressed(unheard.speech.lineno, self.code)
         ]
 
 
@@ -147,7 +193,7 @@ def _position(line: int, column: int) -> int:
     return line * _LINE_WIDTH + column
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _Region:
     start: int
     end: int
@@ -161,6 +207,153 @@ class _Region:
 
     def contains(self, point: int) -> bool:
         return self.start <= point <= self.end
+
+
+@dataclass(frozen=True, slots=True)
+class _Unheard:
+    speech: ast.Await
+    action: str
+
+
+@dataclass(frozen=True, slots=True)
+class _Wait:
+    node: ast.Await
+    origins: frozenset[ast.Await]
+
+
+@dataclass(frozen=True, slots=True)
+class _Path:
+    statements: list[ast.stmt]
+    exits: bool
+
+
+type _Speaking = dict[str, frozenset[ast.Await]]
+
+
+def _unheard_speech(functions: list[ast.AsyncFunctionDef]) -> list[_Unheard]:
+    direct = {
+        id(function): [_Wait(wait, frozenset({wait})) for wait in _uninspected_waits(function)]
+        for function in functions
+    }
+    speaking: _Speaking = {}
+    reported: dict[int, _Unheard] = {}
+    while True:
+        unheard = _propagate(functions, direct, speaking, reported)
+        if unheard == speaking:
+            return list(reported.values())
+        speaking = unheard
+
+
+def _propagate(
+    functions: list[ast.AsyncFunctionDef],
+    direct: dict[int, list[_Wait]],
+    speaking: _Speaking,
+    reported: dict[int, _Unheard],
+) -> _Speaking:
+    unheard: _Speaking = {}
+    for function in functions:
+        for wait in [*direct[id(function)], *_speaking_calls(function, speaking)]:
+            action = _following_action(function, wait.node)
+            if action is None:
+                unheard[function.name] = unheard.get(function.name, frozenset()) | wait.origins
+                continue
+            for origin in wait.origins:
+                reported.setdefault(id(origin), _Unheard(origin, action))
+    return unheard
+
+
+def _speaking_calls(function: ast.AsyncFunctionDef, speaking: _Speaking) -> list[_Wait]:
+    return [
+        _Wait(node.value, speaking[name])
+        for node in _own_nodes(function)
+        if isinstance(node, ast.Expr)
+        and isinstance(node.value, ast.Await)
+        and (name := _local_callee(node.value.value)) in speaking
+    ]
+
+
+def _local_callee(value: ast.expr) -> str | None:
+    match value:
+        case (
+            ast.Call(func=ast.Name(id=name))
+            | ast.Call(func=ast.Attribute(value=ast.Name(id="self" | "cls"), attr=name))
+        ):
+            return name
+        case _:
+            return None
+
+
+def _following_action(function: ast.AsyncFunctionDef, wait: ast.Await) -> str | None:
+    found = _following(function.body, _position(wait.lineno, wait.col_offset))
+    statements = found.statements if found is not None else []
+    actions = [
+        name
+        for statement in statements
+        for node in _own_nodes_of(statement)
+        if isinstance(node, ast.Expr) and (name := _discarded_call_name(node.value)) is not None and _is_action(name)
+    ]
+    return actions[0] if actions else None
+
+
+def _following(body: list[ast.stmt], point: int) -> _Path | None:
+    for index, statement in enumerate(body):
+        if not _Region.of(statement).contains(point):
+            continue
+        inner = next(
+            (found for block in _blocks(statement) if (found := _following(block, point)) is not None),
+            _Path([], exits=False),
+        )
+        if inner.exits:
+            return inner
+        rest = _until_exit(body[index + 1 :])
+        return _Path([*inner.statements, *rest.statements], exits=rest.exits)
+    return None
+
+
+def _until_exit(statements: list[ast.stmt]) -> _Path:
+    for index, statement in enumerate(statements):
+        match statement:
+            case ast.Return() | ast.Raise() | ast.Break() | ast.Continue():
+                return _Path(statements[: index + 1], exits=True)
+            case _:
+                pass
+    return _Path(statements, exits=False)
+
+
+def _blocks(statement: ast.stmt) -> list[list[ast.stmt]]:
+    match statement:
+        case ast.Match(cases=cases):
+            return [case.body for case in cases]
+        case (
+            ast.Try(body=body, handlers=handlers, orelse=orelse, finalbody=finalbody)
+            | ast.TryStar(body=body, handlers=handlers, orelse=orelse, finalbody=finalbody)
+        ):
+            return [body, *(handler.body for handler in handlers), orelse, finalbody]
+        case (
+            ast.If(body=body, orelse=orelse)
+            | ast.For(body=body, orelse=orelse)
+            | ast.AsyncFor(body=body, orelse=orelse)
+            | ast.While(body=body, orelse=orelse)
+        ):
+            return [body, orelse]
+        case ast.With(body=body) | ast.AsyncWith(body=body):
+            return [body]
+        case _:
+            return []
+
+
+def _discarded_call_name(value: ast.expr) -> str | None:
+    match value:
+        case ast.Await(value=ast.Call(func=ast.Name(id=name) | ast.Attribute(attr=name))):
+            return name
+        case ast.Call(func=ast.Name(id=name) | ast.Attribute(attr=name)):
+            return name
+        case _:
+            return None
+
+
+def _is_action(name: str) -> bool:
+    return name.lstrip("_").split("_", 1)[0].lower() in _ACTION_VERBS
 
 
 def _uninspected_waits(function: ast.AsyncFunctionDef) -> list[ast.Await]:
@@ -217,8 +410,12 @@ def _awaited_speech_call(value: ast.expr) -> bool:
 
 
 def _own_nodes(function: ast.AsyncFunctionDef) -> list[ast.AST]:
+    return [node for statement in function.body for node in _own_nodes_of(statement)]
+
+
+def _own_nodes_of(statement: ast.stmt) -> list[ast.AST]:
     found: list[ast.AST] = []
-    pending: list[ast.AST] = list(function.body)
+    pending: list[ast.AST] = [statement]
     while pending:
         node = pending.pop()
         found.append(node)

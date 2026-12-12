@@ -330,3 +330,59 @@ def test_copy_input_cannot_manufacture_a_schema_contract() -> None:
         )
         == []
     )
+
+
+@pytest.mark.parametrize(
+    ("columns", "expected_cols"),
+    [
+        (
+            "is_preprocessed BOOLEAN NOT NULL DEFAULT FALSE, is_transcribed BOOLEAN NOT NULL DEFAULT FALSE, is_aligned BOOLEAN NOT NULL DEFAULT FALSE",
+            ("is_aligned", "is_preprocessed", "is_transcribed"),
+        ),
+        (
+            "is_submitted BOOLEAN NOT NULL, is_approved BOOLEAN NOT NULL, is_archived BOOLEAN NOT NULL",
+            ("is_approved", "is_archived", "is_submitted"),
+        ),
+        (
+            "started BOOLEAN NOT NULL, completed BOOLEAN NOT NULL, failed BOOLEAN NOT NULL, cancelled BOOLEAN NOT NULL",
+            ("cancelled", "completed", "failed", "started"),
+        ),
+    ],
+)
+def test_flags_three_or_more_unguarded_lifecycle_booleans(columns: str, expected_cols: tuple[str, ...]) -> None:
+    findings = _check(f"CREATE TABLE pipeline_item (id UUID PRIMARY KEY, {columns});")
+    assert len(findings) == 1
+    assert findings[0].code == "SARJ129"
+    assert findings[0].severity is DefaultLevel.WARNING
+    for col in expected_cols:
+        assert col in findings[0].message
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [
+        "is_active BOOLEAN NOT NULL, is_public BOOLEAN NOT NULL, is_featured BOOLEAN NOT NULL, is_pinned BOOLEAN NOT NULL",
+        "is_test BOOLEAN NOT NULL, is_mock BOOLEAN NOT NULL, is_verified BOOLEAN NOT NULL, is_completed BOOLEAN NOT NULL",
+        "email_verified BOOLEAN NOT NULL, phone_verified BOOLEAN NOT NULL, identity_verified BOOLEAN NOT NULL",
+        "is_verified BOOLEAN NOT NULL, was_verified BOOLEAN NOT NULL, has_verified BOOLEAN NOT NULL",
+        "is_preprocessed BOOLEAN NOT NULL, is_transcribed BOOLEAN NOT NULL",
+        "is_preprocessed BOOLEAN GENERATED ALWAYS AS (TRUE) STORED, is_transcribed BOOLEAN NOT NULL, is_aligned BOOLEAN NOT NULL",
+    ],
+)
+def test_ignores_feature_toggles_duplicate_stages_or_fewer_than_three_lifecycle_flags(columns: str) -> None:
+    assert _check(f"CREATE TABLE item (id UUID PRIMARY KEY, {columns});") == []
+
+
+def test_checked_lifecycle_booleans_are_not_double_reported_as_unguarded() -> None:
+    source = (
+        "CREATE TABLE pipeline_item (\n"
+        "  is_preprocessed BOOLEAN NOT NULL,\n"
+        "  is_transcribed BOOLEAN NOT NULL,\n"
+        "  is_aligned BOOLEAN NOT NULL,\n"
+        "  CHECK (NOT is_transcribed OR is_preprocessed),\n"
+        "  CHECK (NOT is_aligned OR is_transcribed)\n"
+        ");"
+    )
+    findings = _check(source)
+    assert len(findings) == 1
+    assert findings[0].message.startswith("CHECK restricts combinations")

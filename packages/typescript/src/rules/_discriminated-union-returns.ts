@@ -151,16 +151,15 @@ export function returnContract(node: Producer, sourceCode: SourceCode): Contract
   if (!isPresent(annotation)) return undefined;
   let type = annotation.typeAnnotation;
   if (node.async && type.type === "TSTypeReference" && type.typeName.type === "Identifier" &&
-    type.typeName.name === "Promise" && isPresent(type.typeArguments) && type.typeArguments.params.length === 1 && definitions(type, sourceCode).length === 0) {
-    const inner = type.typeArguments.params[0];
-    if (inner === undefined) return undefined;
-    type = inner;
+    type.typeName.name === "Promise" && isPresent(type.typeArguments) && definitions(type, sourceCode).length === 0) {
+    const [inner, extra] = type.typeArguments.params;
+    if (inner !== undefined && extra === undefined) type = inner;
   }
   if (type.type === "TSTypeLiteral") return { members: type.members, reportNode: annotation };
   if (type.type !== "TSTypeReference" || isPresent(type.typeArguments)) return undefined;
-  const bindings = definitions(type, sourceCode);
-  if (bindings.length !== 1) return undefined;
-  const declaration = bindings[0]?.node;
+  const [binding, extraBinding] = definitions(type, sourceCode);
+  if (binding === undefined || extraBinding !== undefined) return undefined;
+  const declaration = binding.node;
   if (declaration?.type === "TSTypeAliasDeclaration" && !isPresent(declaration.typeParameters) &&
     declaration.typeAnnotation.type === "TSTypeLiteral") {
     return { members: declaration.typeAnnotation.members, reportNode: declaration };

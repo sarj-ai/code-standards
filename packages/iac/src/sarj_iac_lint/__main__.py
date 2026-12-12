@@ -22,6 +22,7 @@ from sarj_iac_lint.json_boundary import is_object_mapping, parse_json
 from sarj_iac_lint.rule_base import DefaultLevel, Diagnostic, is_suppressed
 from sarj_iac_lint.rules import REGISTRY
 from sarj_iac_lint.rules.conditional_resource_presence import ConditionalResourcePresence
+from sarj_iac_lint.rules.no_coupled_bool_payload_variables import NoCoupledBoolPayloadVariables
 from sarj_iac_lint.rules.no_environment_conditional import NoEnvironmentConditional
 from sarj_iac_lint.rules.no_hardcoded_deployment_location import NoHardcodedDeploymentLocation
 from sarj_iac_lint.rules.no_literal_key_option_bag import NoLiteralKeyOptionBag
@@ -31,6 +32,7 @@ from sarj_iac_lint.rules.no_terraform_comments import NoTerraformComments
 from sarj_iac_lint.rules.no_terraform_guard_blocks import NoTerraformGuardBlocks, guard_blocks
 from sarj_iac_lint.rules.prefer_write_only_secret import PreferWriteOnlySecret
 from sarj_iac_lint.rules.require_bounded_terraform_version import RequireBoundedTerraformVersion
+from sarj_iac_lint.rules.require_closed_string_enum_validation import RequireClosedStringEnumValidation
 from sarj_iac_lint.rules.require_precise_variable_type import RequirePreciseVariableType
 from sarj_iac_lint.rules.unstable_sorted_instance_identity import UnstableSortedInstanceIdentity
 from sarj_iac_lint.terraform import TerraformSession, is_terraform, is_terraform_override, terraform_blocks
@@ -67,6 +69,7 @@ _MAX_FILE_BYTES = 500_000
 _SESSION_RULES = MappingProxyType(
     {
         ConditionalResourcePresence.id: ConditionalResourcePresence,
+        NoCoupledBoolPayloadVariables.id: NoCoupledBoolPayloadVariables,
         NoEnvironmentConditional.id: NoEnvironmentConditional,
         NoHardcodedDeploymentLocation.id: NoHardcodedDeploymentLocation,
         NoLiteralKeyOptionBag.id: NoLiteralKeyOptionBag,
@@ -74,6 +77,7 @@ _SESSION_RULES = MappingProxyType(
         NoStringAbsenceSentinel.id: NoStringAbsenceSentinel,
         PreferWriteOnlySecret.id: PreferWriteOnlySecret,
         RequireBoundedTerraformVersion.id: RequireBoundedTerraformVersion,
+        RequireClosedStringEnumValidation.id: RequireClosedStringEnumValidation,
         RequirePreciseVariableType.id: RequirePreciseVariableType,
         UnstableSortedInstanceIdentity.id: UnstableSortedInstanceIdentity,
     }

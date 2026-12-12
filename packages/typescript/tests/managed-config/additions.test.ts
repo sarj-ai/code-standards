@@ -12,6 +12,18 @@ function sampleContexts(id: string, files: string | undefined): { on: readonly s
   if (id.startsWith("vitest/")) return { on: [CONTEXTS["test-ts"]], off: [CONTEXTS["source-ts"], CONTEXTS["test-bun-ts"], CONTEXTS["test-playwright-ts"]] };
   if (files === "non-test") return { on: [CONTEXTS["source-ts"]], off: [CONTEXTS["test-ts"]] };
   if (files === "Next.js app sources only") return { on: [NEXT_APP_PAGE], off: [CONTEXTS["source-ts"]] };
+  if (files === "App sources only") {
+    return {
+      on: [NEXT_APP_PAGE, "apps/web/src/components/index.ts"],
+      off: [CONTEXTS["source-ts"], "packages/ui/src/index.ts", "libraries/sdk/src/index.ts", "apps/web/src/types/index.d.ts"],
+    };
+  }
+  if (files === "TSX app sources only") {
+    return {
+      on: [CONTEXTS["source-tsx"], NEXT_APP_PAGE],
+      off: [CONTEXTS["source-ts"], CONTEXTS["test-ts"], "src/components/ui/button.tsx", "src/example.test.tsx", "src/routeTree.gen.tsx"],
+    };
+  }
   if (files === "non-JSX") return { on: [CONTEXTS["source-ts"], CONTEXTS["test-ts"]], off: [CONTEXTS["source-tsx"], CONTEXTS["config-ts"]] };
   if (files === "JavaScript and syntax-only configuration") return { on: [CONTEXTS["source-js"], CONTEXTS["source-jsx"], CONTEXTS["config-ts"]], off: [CONTEXTS["source-ts"], CONTEXTS["source-tsx"], CONTEXTS["test-ts"]] };
   return { on: [CONTEXTS["source-ts"], CONTEXTS["source-tsx"]], off: [] };

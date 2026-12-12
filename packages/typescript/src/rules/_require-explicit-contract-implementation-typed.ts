@@ -354,8 +354,9 @@ export function contractFindings(file: TsrsFile, cwd: string, call: RemoteNode, 
     }
     const parents = (declaration["heritageClauses"] as List)?.find((clause) => clause["token"] === k["ExtendsKeyword"])?.["types"] as List;
     if (parents === undefined) return false;
-    if (parents.length !== 1) return null;
-    const parentSymbol = canonicalSymbol(parents[0]!["expression"] as RemoteNode);
+    const [onlyParent, extraParent] = parents;
+    if (onlyParent === undefined || extraParent !== undefined) return null;
+    const parentSymbol = canonicalSymbol(onlyParent["expression"] as RemoteNode);
     if (parentSymbol === undefined) return null;
     if (parentSymbol.id === target.id) return true;
     const inherited = classDeclaration(parentSymbol);
@@ -377,8 +378,9 @@ export function contractFindings(file: TsrsFile, cwd: string, call: RemoteNode, 
   function behavioralContract(type: Type): Type | null {
     if (type.isUnionType()) {
       const substantive = type.getTypes().filter((member) => (member.flags & (flags.Null | flags.Undefined)) === 0);
-      if (substantive.length !== 1) return null;
-      return behavioralContract(substantive[0]!);
+      const [only, extra] = substantive;
+      if (only === undefined || extra !== undefined) return null;
+      return behavioralContract(only);
     }
     if ((type.flags & (flags.Any | flags.Unknown)) !== 0) return null;
     const declaration = type.getSymbol()?.declarations.filter((handle) => handle.kind === k["ClassDeclaration"])

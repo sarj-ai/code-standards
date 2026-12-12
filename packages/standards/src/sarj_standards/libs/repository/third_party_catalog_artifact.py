@@ -609,11 +609,14 @@ class _StylesheetRuleOptions(BaseModel):
     severity: Literal["error", "warning"] | None = None
 
 
+type _StylesheetRulePrimary = bool | int | str | list[str] | dict[str, list[str]]
+
+
 class _StylesheetConfig(BaseModel):
     model_config = ConfigDict(extra="ignore", frozen=True, strict=True)
 
     default_severity: Literal["error", "warning"] = Field(alias="defaultSeverity")
-    rules: dict[str, bool | dict[str, list[str]] | tuple[bool | dict[str, list[str]], _StylesheetRuleOptions]]
+    rules: dict[str, _StylesheetRulePrimary | tuple[_StylesheetRulePrimary, _StylesheetRuleOptions]]
 
     def level(self, rule: str) -> Literal["error", "warning"]:
         definition = self.rules[rule]

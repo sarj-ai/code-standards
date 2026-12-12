@@ -28,9 +28,9 @@ function isInput(node: Node | null | undefined, name: string): boolean {
 }
 
 function singleStatement(node: ESTree.Statement | null): ESTree.Statement | null {
-  return node?.type === "BlockStatement"
-    ? node.body.length === 1 ? node.body[0] ?? null : null
-    : node;
+  if (node?.type !== "BlockStatement") return node;
+  const [only, extra] = node.body;
+  return only !== undefined && extra === undefined ? only : null;
 }
 
 function returnsInput(node: ESTree.Statement | null, name: string): boolean {
@@ -89,7 +89,8 @@ function switchDomain(node: ESTree.SwitchStatement, name: string): string[] | nu
 function acceptedCaseValue(branch: ESTree.SwitchCase, name: string): string | null {
   const value = branch.test === null ? null : staticString(branch.test);
   if (value === null || branch.consequent.length > 1) return null;
-  return branch.consequent.length === 0 || returnsInput(branch.consequent[0] ?? null, name) ? value : null;
+  const [only] = branch.consequent;
+  return only === undefined || returnsInput(only, name) ? value : null;
 }
 
 function comparisonDomain(node: Node, name: string, reject: boolean): string[] | null {

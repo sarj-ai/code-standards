@@ -1,6 +1,6 @@
 [project]
 name = "sarj-python-lint"
-version = "1.348.0"
+version = "1.372.0"
 description = "Custom Python lint rules — AST-based, pre-commit-friendly, hypermodern defaults"
 readme = "packages/python/README.md"
 authors = [{ name = "sarj-ai" }]
@@ -14,7 +14,7 @@ classifiers = [
   "Programming Language :: Python :: 3.14",
   "Topic :: Software Development :: Quality Assurance",
 ]
-dependencies = ["sarj-rule-contracts==0.9.0", "sarj-sql-lint==0.60.0", "packaging==26.4", "ruff>=0.17.6", "sqlglot==30.35.0", "typer==0.29.3"]
+dependencies = ["sarj-rule-contracts==0.9.0", "sarj-sql-lint==0.64.0", "packaging==26.4", "ruff>=0.17.6", "sqlglot==30.40.0", "typer==0.29.3"]
 
 [tool.ruff]
 extend = ".ruff-strict.toml"

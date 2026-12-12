@@ -41,7 +41,7 @@ class PreferWriteOnlySecret(Rule):
     id = "prefer-write-only-secret"
     code = "SARJ246"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Keep generated and stored secrets out of Terraform state with write-only arguments.",
         rationale=(
             "A secret version's secret_data and the result of a managed random_password, random_bytes or "
@@ -126,7 +126,7 @@ class PreferWriteOnlySecret(Rule):
                         if source_key
                         else "secret_data saves the secret in Terraform state; write it with secret_data_wo and "
                         "secret_data_wo_version instead",
-                        severity=DefaultLevel.WARNING,
+                        severity=DefaultLevel.ERROR,
                     )
                 )
             elif kind in _GENERATORS:
@@ -138,7 +138,7 @@ class PreferWriteOnlySecret(Rule):
                         self.code,
                         f'{kind}.{name} saves its result in Terraform state; declare it as ephemeral "{kind}" and '
                         "pass the result to a write-only argument such as secret_data_wo",
-                        severity=DefaultLevel.WARNING,
+                        severity=DefaultLevel.ERROR,
                     )
                 )
         return findings

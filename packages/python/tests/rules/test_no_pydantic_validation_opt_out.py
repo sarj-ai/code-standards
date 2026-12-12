@@ -114,7 +114,7 @@ def test_validation_opt_outs(source: str, lines: list[int]) -> None:
     diagnostics = NoPydanticValidationOptOut().check(_MODEL_PATH, _IMPORTS + source)
 
     assert [issue.line for issue in diagnostics] == lines
-    assert all(issue.severity is Severity.WARNING and not issue.fixes for issue in diagnostics)
+    assert all(issue.severity is Severity.ERROR and not issue.fixes for issue in diagnostics)
 
 
 @pytest.mark.parametrize(

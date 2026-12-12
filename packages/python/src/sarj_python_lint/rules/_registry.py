@@ -55,6 +55,7 @@ from sarj_python_lint.rules.no_dual_shape_model_field_reader import NoDualShapeM
 from sarj_python_lint.rules.no_dunder_all import NoDunderAll
 from sarj_python_lint.rules.no_duplicate_dunder_all_entry import NoDuplicateDunderAllEntry
 from sarj_python_lint.rules.no_excessive_cognitive_complexity import NoExcessiveCognitiveComplexity
+from sarj_python_lint.rules.no_fail_open_settings import NoFailOpenSettings
 from sarj_python_lint.rules.no_fastapi_on_event import NoFastapiOnEvent
 from sarj_python_lint.rules.no_file_level_escape_hatch_suppression import (
     NoFileLevelEscapeHatchSuppression,
@@ -84,6 +85,7 @@ from sarj_python_lint.rules.no_missing_money_as_zero import NoMissingMoneyAsZero
 from sarj_python_lint.rules.no_mocked_pydantic_value_object import NoMockedPydanticValueObject
 from sarj_python_lint.rules.no_mutating_container_transform import NoMutatingContainerTransform
 from sarj_python_lint.rules.no_mutating_input_with_result import NoMutatingInputWithResult
+from sarj_python_lint.rules.no_naive_cursor_datetime import NoNaiveCursorDatetime
 from sarj_python_lint.rules.no_nested_pydantic_field_validator import NoNestedPydanticFieldValidator
 from sarj_python_lint.rules.no_nullable_dependency_fallback import NoNullableDependencyFallback
 from sarj_python_lint.rules.no_offset_pagination import NoOffsetPagination
@@ -106,6 +108,7 @@ from sarj_python_lint.rules.no_select_star import NoSelectStar
 from sarj_python_lint.rules.no_service_behavior_in_settings import NoServiceBehaviorInSettings
 from sarj_python_lint.rules.no_shallow_container_type_guard import NoShallowContainerTypeGuard
 from sarj_python_lint.rules.no_string_concat_in_loop import NoStringConcatInLoop
+from sarj_python_lint.rules.no_stringified_optional import NoStringifiedOptional
 from sarj_python_lint.rules.no_swallowed_asyncio_cancellation import NoSwallowedAsyncioCancellation
 from sarj_python_lint.rules.no_task_spawn_in_constructor import NoTaskSpawnInConstructor
 from sarj_python_lint.rules.no_tautological_expect import NoTautologicalExpect
@@ -260,6 +263,7 @@ from sarj_python_lint.rules.no_bool_coupled_nullable_slot import NoBoolCoupledNu
 from sarj_python_lint.rules.no_boolean_state_soup import NoBooleanStateSoup
 from sarj_python_lint.rules.no_call_recording_double import NoCallRecordingDouble
 from sarj_python_lint.rules.no_call_time_credential_check import NoCallTimeCredentialCheck
+from sarj_python_lint.rules.no_check_then_subscript import NoCheckThenSubscript
 from sarj_python_lint.rules.no_collaborator_factory_parameter import NoCollaboratorFactoryParameter
 from sarj_python_lint.rules.no_conflicting_pydantic_alias_validation import NoConflictingPydanticAliasValidation
 from sarj_python_lint.rules.no_contradictory_type_guard import NoContradictoryTypeGuard
@@ -287,31 +291,38 @@ from sarj_python_lint.rules.no_field_by_field_model_copy import NoFieldByFieldMo
 from sarj_python_lint.rules.no_fixed_message_property_on_model import NoFixedMessagePropertyOnModel
 from sarj_python_lint.rules.no_folded_bad_request_not_found import NoFoldedBadRequestNotFound
 from sarj_python_lint.rules.no_formatted_error_return import NoFormattedErrorReturn
+from sarj_python_lint.rules.no_future_annotations_py314 import NoFutureAnnotationsPy314
 from sarj_python_lint.rules.no_gather_first_exception_reraise import NoGatherFirstExceptionReraise
 from sarj_python_lint.rules.no_http_exception_in_services import NoHttpExceptionInServices
 from sarj_python_lint.rules.no_imperative_enum_subset_rejection import NoImperativeEnumSubsetRejection
 from sarj_python_lint.rules.no_impossible_pydantic_field_bounds import NoImpossiblePydanticFieldBounds
+from sarj_python_lint.rules.no_impure_value_model_or_property import NoImpureValueModelOrProperty
 from sarj_python_lint.rules.no_injected_dependency_close import NoInjectedDependencyClose
 from sarj_python_lint.rules.no_invalid_pydantic_bypass import NoInvalidPydanticBypass
 from sarj_python_lint.rules.no_invalid_pydantic_validator_return import NoInvalidPydanticValidatorReturn
 from sarj_python_lint.rules.no_json_schema_example_values import NoJsonSchemaExampleValues
 from sarj_python_lint.rules.no_keyed_accessor_helper import NoKeyedAccessorHelper
 from sarj_python_lint.rules.no_literal_flag_argument import NoLiteralFlagArgument
+from sarj_python_lint.rules.no_logical_or_fallback import NoLogicalOrFallback
 from sarj_python_lint.rules.no_magic_arithmetic import NoMagicArithmetic
 from sarj_python_lint.rules.no_model_dump_json_default import NoModelDumpJsonDefault
 from sarj_python_lint.rules.no_model_dump_revalidate import NoModelDumpRevalidate
 from sarj_python_lint.rules.no_model_fields_set_merge import NoModelFieldsSetMerge
+from sarj_python_lint.rules.no_mutable_field_on_frozen_model import NoMutableFieldOnFrozenModel
+from sarj_python_lint.rules.no_mutable_module_state import NoMutableModuleState
 from sarj_python_lint.rules.no_nested_pool_acquisition import NoNestedPoolAcquisition
 from sarj_python_lint.rules.no_nominal_rebrand import NoNominalRebrand
 from sarj_python_lint.rules.no_none_passthrough_parameter import NoNonePassthroughParameter
 from sarj_python_lint.rules.no_nonlocal_statement import NoNonlocalStatement
 from sarj_python_lint.rules.no_nullable_collaborator import NoNullableCollaborator
+from sarj_python_lint.rules.no_nullable_tenant_scope import NoNullableTenantScope
 from sarj_python_lint.rules.no_optional_nominal_rewrap import NoOptionalNominalRewrap
 from sarj_python_lint.rules.no_optional_status_enum_field import NoOptionalStatusEnumField
 from sarj_python_lint.rules.no_partial_type_is import NoPartialTypeIs
 from sarj_python_lint.rules.no_per_call_client import NoPerCallClient
 from sarj_python_lint.rules.no_per_call_http_client import NoPerCallHttpClient
 from sarj_python_lint.rules.no_per_call_type_adapter import NoPerCallTypeAdapter
+from sarj_python_lint.rules.no_production_assert_narrowing import NoProductionAssertNarrowing
 from sarj_python_lint.rules.no_psycopg_execution_in_loop import NoPsycopgExecutionInLoop
 from sarj_python_lint.rules.no_pydantic_validation_opt_out import NoPydanticValidationOptOut
 from sarj_python_lint.rules.no_pydantic_validator_decorator import NoPydanticValidatorDecorator
@@ -331,6 +342,9 @@ from sarj_python_lint.rules.no_state_dependent_nullable import NoStateDependentN
 from sarj_python_lint.rules.no_swallowed_exception import NoSwallowedException
 from sarj_python_lint.rules.no_sys_path_mutation import NoSysPathMutation
 from sarj_python_lint.rules.no_type_checking_only_model_annotation import NoTypeCheckingOnlyModelAnnotation
+from sarj_python_lint.rules.no_unguarded_min_max import NoUnguardedMinMax
+from sarj_python_lint.rules.no_unguarded_next import NoUnguardedNext
+from sarj_python_lint.rules.no_unguarded_split_index import NoUnguardedSplitIndex
 from sarj_python_lint.rules.no_unimplemented_test_double import NoUnimplementedTestDouble
 from sarj_python_lint.rules.no_unknown_pydantic_validator_field import NoUnknownPydanticValidatorField
 from sarj_python_lint.rules.no_unobserved_task_exception import NoUnobservedTaskException
@@ -365,6 +379,7 @@ from sarj_python_lint.rules.prefer_named_literal_alias import PreferNamedLiteral
 from sarj_python_lint.rules.prefer_named_sql_parameters import PreferNamedSqlParameters
 from sarj_python_lint.rules.prefer_next_over_search_loop import PreferNextOverSearchLoop
 from sarj_python_lint.rules.prefer_nominal_mapping_keys import PreferNominalMappingKeys
+from sarj_python_lint.rules.prefer_nonempty_collection_contract import PreferNonemptyCollectionContract
 from sarj_python_lint.rules.prefer_openai_sdk_client import PreferOpenaiSdkClient
 from sarj_python_lint.rules.prefer_optional_composite import PreferOptionalComposite
 from sarj_python_lint.rules.prefer_optional_field_group import PreferOptionalFieldGroup
@@ -383,6 +398,7 @@ from sarj_python_lint.rules.prefer_shared_nonempty_str import PreferSharedNonemp
 from sarj_python_lint.rules.prefer_single_parametrize_contract import PreferSingleParametrizeContract
 from sarj_python_lint.rules.prefer_single_psycopg_cursor import PreferSinglePsycopgCursor
 from sarj_python_lint.rules.prefer_typed_cli import PreferTypedCli
+from sarj_python_lint.rules.prefer_typed_range_object import PreferTypedRangeObject
 from sarj_python_lint.rules.prefer_typed_settings_field import PreferTypedSettingsField
 from sarj_python_lint.rules.prefer_unique_collection_type import PreferUniqueCollectionType
 from sarj_python_lint.rules.prefer_url_field_type import PreferUrlFieldType
@@ -392,9 +408,11 @@ from sarj_python_lint.rules.preserve_json_merge_patch_nulls import PreserveJsonM
 from sarj_python_lint.rules.pytest_fixture_returns_closed_resource import PytestFixtureReturnsClosedResource
 from sarj_python_lint.rules.pytest_test_size_budget import PytestTestSizeBudget
 from sarj_python_lint.rules.redundant_test_constructor_forwarder import RedundantTestConstructorForwarder
+from sarj_python_lint.rules.require_bounded_while_loop import RequireBoundedWhileLoop
 from sarj_python_lint.rules.require_entry_point_lifecycle import RequireEntryPointLifecycle
 from sarj_python_lint.rules.require_exp_on_jwt_decode import RequireExpOnJwtDecode
 from sarj_python_lint.rules.require_explicit_frozen_settings_model import RequireExplicitFrozenSettingsModel
+from sarj_python_lint.rules.require_explicit_pydantic_model_config import RequireExplicitPydanticModelConfig
 from sarj_python_lint.rules.require_hidden_settings_input import RequireHiddenSettingsInput
 from sarj_python_lint.rules.require_none_default_in_override_settings import RequireNoneDefaultInOverrideSettings
 from sarj_python_lint.rules.require_oauth_callback_error_params import RequireOauthCallbackErrorParams
@@ -414,11 +432,29 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoUnguardedMinMax.id: NoUnguardedMinMax,
+        NoUnguardedSplitIndex.id: NoUnguardedSplitIndex,
+        NoUnguardedNext.id: NoUnguardedNext,
+        RequireBoundedWhileLoop.id: RequireBoundedWhileLoop,
+        NoMutableModuleState.id: NoMutableModuleState,
+        NoImpureValueModelOrProperty.id: NoImpureValueModelOrProperty,
+        NoLogicalOrFallback.id: NoLogicalOrFallback,
+        NoMutableFieldOnFrozenModel.id: NoMutableFieldOnFrozenModel,
+        NoProductionAssertNarrowing.id: NoProductionAssertNarrowing,
+        PreferNonemptyCollectionContract.id: PreferNonemptyCollectionContract,
+        NoNullableTenantScope.id: NoNullableTenantScope,
+        NoCheckThenSubscript.id: NoCheckThenSubscript,
+        PreferTypedRangeObject.id: PreferTypedRangeObject,
+        RequireExplicitPydanticModelConfig.id: RequireExplicitPydanticModelConfig,
+        NoFutureAnnotationsPy314.id: NoFutureAnnotationsPy314,
         PreferModelValidateJson.id: PreferModelValidateJson,
         PreferDataclassSlots.id: PreferDataclassSlots,
         PreferOpenaiSdkClient.id: PreferOpenaiSdkClient,
         NoCallTimeCredentialCheck.id: NoCallTimeCredentialCheck,
         NoUnusedSuppression.id: NoUnusedSuppression,
+        NoNaiveCursorDatetime.id: NoNaiveCursorDatetime,
+        NoStringifiedOptional.id: NoStringifiedOptional,
+        NoFailOpenSettings.id: NoFailOpenSettings,
         NoEmptyNominalId.id: NoEmptyNominalId,
         NoPermissivePydanticInputConfig.id: NoPermissivePydanticInputConfig,
         NoMissingMoneyAsZero.id: NoMissingMoneyAsZero,

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import ast
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
@@ -14,7 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._model_scope import SPREAD, config_entries, pydantic_models
+from sarj_python_lint.rules._model_scope import SPREAD, config_entries, mutates_itself, pydantic_models
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -42,7 +41,7 @@ class RequireExplicitFrozenSettingsModel(Rule):
     id = "require-explicit-frozen-settings-model"
     code = "SARJ684"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Pydantic Config and Settings classes must set frozen explicitly in model_config.",
         rationale=(
             "Configuration is read at startup and shared. A mutable model lets any caller change a value that other "
@@ -109,7 +108,7 @@ class RequireExplicitFrozenSettingsModel(Rule):
             ):
                 continue
             entries = config_entries(node, models)
-            if "frozen" in entries or SPREAD in entries or "validate_assignment" in entries or _mutates_itself(node):
+            if "frozen" in entries or SPREAD in entries or "validate_assignment" in entries or mutates_itself(node):
                 continue
             findings.append(
                 Diagnostic(
@@ -118,32 +117,7 @@ class RequireExplicitFrozenSettingsModel(Rule):
                     node.col_offset + 1,
                     self.code,
                     _MESSAGE.format(name=node.name),
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return findings
-
-
-def _mutates_itself(model: ast.ClassDef) -> bool:
-    return any(
-        _assigns_to_receiver(node)
-        for method in model.body
-        if isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef)
-        for node in ast.walk(method)
-    )
-
-
-def _assigns_to_receiver(node: ast.AST) -> bool:
-    match node:
-        case ast.Assign(targets=targets):
-            return any(_is_receiver_attribute(target) for target in targets)
-        case ast.AugAssign(target=target) | ast.AnnAssign(target=target):
-            return _is_receiver_attribute(target)
-        case _:
-            return False
-
-
-def _is_receiver_attribute(target: ast.expr) -> bool:
-    return (
-        isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) and target.value.id in {"self", "cls"}
-    )

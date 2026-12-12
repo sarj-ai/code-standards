@@ -775,8 +775,9 @@ export default defineRule({
         function checkNarration(comment: Comment, texts: string[], i: number, container: Node | null): void {
           // Narration only for single-line comments (a multi-line block is
           // usually a real doc).
-          if (comment.type === "Line" && texts.length === 1) {
-            const body = texts[0];
+          const [onlyText, extraText] = texts;
+          if (comment.type === "Line" && onlyText !== undefined && extraText === undefined) {
+            const body = onlyText;
             const statement = restatableStatementBelow(comment, sourceCode);
             const standalone = !isInsideCommentRun(comments, i);
             const nested = container !== null && !STATEMENT_CONTAINERS.has(container.type);

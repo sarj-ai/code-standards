@@ -340,7 +340,7 @@ const OPERATIONS: Readonly<Record<string, Operation>> = {
     let value: unknown = quasis[0]?.value.cooked;
     for (let i = 0; i < expressions.length; ++i) {
       value = (value as string) + (expressions[i] as string);
-      value = (value as string) + (quasis[i + 1]?.value.cooked as string);
+      value = (value as string) + (quasis[i + 1]?.value.cooked ?? "");
     }
     return { value };
   },

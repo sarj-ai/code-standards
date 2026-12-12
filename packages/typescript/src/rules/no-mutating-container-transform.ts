@@ -1,8 +1,8 @@
 /**
  * @fileoverview no-mutating-container-transform — Return array replacements without mutating borrowed array inputs.
  *
- * Port of the 18.x `no-mutating-container-transform` rule. The file
- * gate moves to `before()`; the analysis is unchanged.
+ * Port of the 18.x `no-mutating-container-transform` rule, extended with sound
+ * loop and switch dataflow tracking.
  *
  * Examples: https://github.com/sarj-ai/code-standards/blob/main/packages/typescript/tests/rules/no-mutating-container-transform.test.ts
  */
@@ -41,19 +41,42 @@ function returnsArray(node: FunctionNode, sourceCode: SourceCode): boolean {
 }
 
 function supported(statements: readonly Node[]): boolean {
-  return statements.every(statement => {
+  return statements.every((statement) => {
     switch (statement.type) {
       case "ExpressionStatement":
       case "VariableDeclaration":
       case "ReturnStatement":
       case "ThrowStatement":
-      case "EmptyStatement": return true;
+      case "EmptyStatement":
+      case "BreakStatement":
+      case "ContinueStatement": return true;
       case "BlockStatement": return supported(statement.body);
       case "IfStatement":
         return supported([statement.consequent]) && (statement.alternate === null || supported([statement.alternate]));
+      case "ForOfStatement":
+      case "ForInStatement":
+      case "ForStatement":
+      case "WhileStatement":
+      case "DoWhileStatement":
+        return supported([statement.body]);
+      case "SwitchStatement":
+        return statement.cases.every((switchCase) => supported(switchCase.consequent));
       default: return false;
     }
   });
+}
+
+function intersectOrigins(left: Origins, right: Origins): Origins {
+  const merged: Origins = new Map();
+  for (const [variable, owner] of left) {
+    if (right.get(variable) === owner) merged.set(variable, owner);
+  }
+  return merged;
+}
+
+function replaceOrigins(target: Origins, next: Origins): void {
+  target.clear();
+  for (const [variable, owner] of next) target.set(variable, owner);
 }
 
 export default defineRule({
@@ -103,7 +126,7 @@ export default defineRule({
           case "CallExpression": mutationCall(current, state); break;
           default: break;
         }
-        forEachOwnAstChild(current, child => expression(child, state), key => key !== "typeAnnotation" && key !== "returnType");
+        forEachOwnAstChild(current, (child) => expression(child, state), (key) => key !== "typeAnnotation" && key !== "returnType");
       }
 
       function assignment(current: ESTree.AssignmentExpression, state: Origins): void {
@@ -158,6 +181,14 @@ export default defineRule({
         switch (current.type) {
           case "BlockStatement": return statements(current.body, state);
           case "IfStatement": return branch(current, state);
+          case "ForOfStatement":
+          case "ForInStatement": return forIterLoop(current, state);
+          case "ForStatement": return forLoop(current, state);
+          case "WhileStatement": return whileLoop(current, state);
+          case "DoWhileStatement": return doWhileLoop(current, state);
+          case "SwitchStatement": return switchStmt(current, state);
+          case "BreakStatement":
+          case "ContinueStatement": return true;
           case "VariableDeclaration": declarations(current, state); return false;
           case "ReturnStatement":
           case "ThrowStatement":
@@ -166,6 +197,78 @@ export default defineRule({
           case "ExpressionStatement": expression(current.expression, state); return false;
           default: return false;
         }
+      }
+
+      function forIterLoop(current: ESTree.ForOfStatement | ESTree.ForInStatement, state: Origins): boolean {
+        expression(current.right, state);
+        const bodyState: Origins = new Map(state);
+        statement(current.body, bodyState);
+        replaceOrigins(state, intersectOrigins(state, bodyState));
+        return false;
+      }
+
+      function forLoop(current: ESTree.ForStatement, state: Origins): boolean {
+        if (current.init !== null) {
+          if (current.init.type === "VariableDeclaration") declarations(current.init, state);
+          else expression(current.init, state);
+        }
+        if (current.test !== null) expression(current.test, state);
+        const bodyState: Origins = new Map(state);
+        const bodyEnds = statement(current.body, bodyState);
+        if (!bodyEnds && current.update !== null) expression(current.update, bodyState);
+        replaceOrigins(state, intersectOrigins(state, bodyState));
+        return false;
+      }
+
+      function whileLoop(current: ESTree.WhileStatement, state: Origins): boolean {
+        expression(current.test, state);
+        const test = unwrapExpression(current.test);
+        if (test.type === "Literal" && !test.value) return false;
+        const bodyState: Origins = new Map(state);
+        statement(current.body, bodyState);
+        replaceOrigins(state, intersectOrigins(state, bodyState));
+        return false;
+      }
+
+      function doWhileLoop(current: ESTree.DoWhileStatement, state: Origins): boolean {
+        const bodyState: Origins = new Map(state);
+        statement(current.body, bodyState);
+        expression(current.test, bodyState);
+        replaceOrigins(state, intersectOrigins(state, bodyState));
+        return false;
+      }
+
+      function switchStmt(current: ESTree.SwitchStatement, state: Origins): boolean {
+        expression(current.discriminant, state);
+        const exits: Origins[] = [];
+        let fallthrough: Origins | null = null;
+        let hasDefault = false;
+        for (const switchCase of current.cases) {
+          if (switchCase.test !== null) expression(switchCase.test, state);
+          else hasDefault = true;
+          const caseState: Origins = fallthrough === null ? new Map(state) : intersectOrigins(state, fallthrough);
+          let stopped = false;
+          for (const item of switchCase.consequent) {
+            if (item.type === "BreakStatement") {
+              exits.push(caseState);
+              stopped = true;
+              break;
+            }
+            if (statement(item, caseState)) {
+              stopped = true;
+              break;
+            }
+          }
+          fallthrough = stopped ? null : caseState;
+        }
+        if (fallthrough !== null) exits.push(fallthrough);
+        if (!hasDefault) exits.push(new Map(state));
+        const [firstExit] = exits;
+        if (firstExit === undefined) return true;
+        let merged = firstExit;
+        for (let i = 1; i < exits.length; i += 1) merged = intersectOrigins(merged, exits[i]!);
+        replaceOrigins(state, merged);
+        return false;
       }
 
       function branch(current: ESTree.IfStatement, state: Origins): boolean {

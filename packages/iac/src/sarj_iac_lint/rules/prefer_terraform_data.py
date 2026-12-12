@@ -24,7 +24,7 @@ class PreferTerraformData(Rule):
     id = "prefer-terraform-data"
     code = "SARJ247"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Use the built-in terraform_data resource instead of null_resource.",
         rationale=(
             "null_resource needs the separate hashicorp/null provider and only takes a string map of triggers; "
@@ -74,7 +74,7 @@ class PreferTerraformData(Rule):
                 self.code,
                 "null_resource needs the hashicorp/null provider; use the built-in terraform_data with "
                 "triggers_replace and a moved block",
-                severity=DefaultLevel.WARNING,
+                severity=DefaultLevel.ERROR,
             )
             for block in top
             if block.type == "resource" and block.labels[:1] == ("null_resource",)

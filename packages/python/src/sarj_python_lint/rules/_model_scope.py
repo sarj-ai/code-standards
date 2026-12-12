@@ -220,3 +220,30 @@ def _entries(value: ast.expr) -> Iterator[tuple[str, ast.expr]]:
                         continue
         case _:
             yield SPREAD, value
+
+
+def mutates_itself(model: ast.ClassDef) -> bool:
+    return any(
+        _assigns_to_receiver(node)
+        for method in model.body
+        if isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef)
+        for node in ast.walk(method)
+    )
+
+
+def _assigns_to_receiver(node: ast.AST) -> bool:
+    match node:
+        case ast.Assign(targets=targets):
+            return any(_is_receiver_attribute(target) for target in targets)
+        case ast.AugAssign(target=target) | ast.AnnAssign(target=target):
+            return _is_receiver_attribute(target)
+        case _:
+            return False
+
+
+def _is_receiver_attribute(target: ast.expr) -> bool:
+    match target:
+        case ast.Attribute(value=ast.Name(id="self" | "cls")):
+            return True
+        case _:
+            return False

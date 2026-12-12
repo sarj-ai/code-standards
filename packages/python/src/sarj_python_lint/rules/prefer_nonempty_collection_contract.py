@@ -1,0 +1,463 @@
+from __future__ import annotations
+
+import ast
+from typing import TYPE_CHECKING, Final, final, override
+
+from sarj_python_lint.rule_base import (
+    AutofixPolicy,
+    Diagnostic,
+    ExampleOutcome,
+    Rule,
+    RuleCategory,
+    RuleDocumentation,
+    RuleExample,
+    Severity,
+)
+from sarj_python_lint.rules._ast_names import terminal_name
+from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from sarj_python_lint._file_context import PythonFileContext
+
+
+_COLLECTION_CONTAINERS: Final = frozenset({"list", "Sequence", "MutableSequence"})
+_EXITS: Final = (ast.Return, ast.Raise, ast.Continue, ast.Break)
+_SCOPES: Final = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+_GUARD_RAISE_EXEMPT_PREFIXES: Final = ("parse_", "validate_", "_validate_", "check_", "ensure_", "from_", "new_")
+_VALIDATOR_DECORATORS: Final = frozenset({"model_validator", "field_validator", "root_validator"})
+_HTTP_ROUTE_METHODS: Final = frozenset({"get", "post", "put", "patch", "delete", "options", "head", "api_route"})
+_TOP_GUARD_WINDOW: Final = 3
+_VARIADIC_TUPLE_LEN: Final = 2
+
+_BAD_EXAMPLE: Final = """\
+from collections.abc import Sequence
+
+
+def first_item(items: Sequence[str]) -> str:
+    return items[0]
+"""
+
+_GOOD_EXAMPLE: Final = """\
+from collections.abc import Sequence
+
+
+def first_item(first: str, rest: Sequence[str] = ()) -> str:
+    _ = rest
+    return first
+"""
+
+
+@final
+class PreferNonemptyCollectionContract(Rule):
+    id = "prefer-nonempty-collection-contract"
+    code = "SARJ726"
+    documentation = RuleDocumentation(
+        default_level=Severity.WARNING,
+        summary="Encode non-empty collection requirements in the signature instead of indexing `[0]`/`[-1]` unguarded or raising at entry.",
+        rationale=(
+            "Indexing `items[0]` or `items[-1]` on a parameter typed `list[T]`, `Sequence[T]`, or `tuple[T, ...]` "
+            "without a dominating emptiness check can fail with `IndexError` at runtime, while repeating "
+            "`if not items: raise ValueError(...)` at the top of internal functions validates what the type contract "
+            "should already prove."
+        ),
+        remediation=(
+            "Encode non-emptiness in the contract: accept `(first: T, rest: Sequence[T])`, use a `NonEmptySequence[T]` "
+            "value object, or constrain Pydantic inputs with `Field(min_length=1)`."
+        ),
+        category=RuleCategory.CORRECTNESS,
+        autofix=AutofixPolicy.NONE,
+        limitations=(
+            (
+                "Reports parameters annotated `list[T]`, `Sequence[T]`, `MutableSequence[T]`, or variadic "
+                "`tuple[T, ...]` when the function either reads `param[0]`/`param[-1]` without a dominating "
+                "emptiness guard or immediately executes `if not param: raise ...` / `if len(param) == 0: raise ...` "
+                "at function entry."
+            ),
+            (
+                "Exempts fixed-length tuples (`tuple[T, U]`), `Annotated` parameters carrying `min_length >= 1` / "
+                "`MinLen`, mutable single-element reference cells (`param[0] = ...` / `param[0] += ...`), `IndexError` "
+                "handlers, boundary parsers/validators (`parse_*`, `validate_*`, `from_*`, Pydantic validators, FastAPI "
+                "route handlers) for entry guards, and `NonEmpty*` wrapper constructors."
+            ),
+            "Tests, test-support modules, and generated files are excluded.",
+        ),
+        examples={
+            "unguarded-first-index": RuleExample(
+                title="Sequence parameter is indexed at [0] without an emptiness check",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/batch.py": _BAD_EXAMPLE},
+                focus_path="app/batch.py",
+                expected_count=1,
+                public=True,
+            ),
+            "head-and-tail-contract": RuleExample(
+                title="Non-emptiness is represented directly in the signature",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/batch.py": _GOOD_EXAMPLE},
+                focus_path="app/batch.py",
+                expected_count=0,
+                public=True,
+            ),
+        },
+    )
+    description = documentation.summary
+
+    @override
+    def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        if (
+            context.tree is None
+            or context.generated
+            or is_test_path(context.path)
+            or is_test_support_path(context.path)
+        ):
+            return []
+        diagnostics: list[Diagnostic] = []
+        for fn in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
+            diagnostics.extend(_check_function(fn, context, self.code))
+        return sorted(diagnostics, key=lambda item: (item.line, item.col))
+
+
+def _check_function(
+    fn: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext, code: str
+) -> list[Diagnostic]:
+    params = _variable_length_collection_params(fn)
+    if not params:
+        return []
+    diagnostics: list[Diagnostic] = []
+    reported: set[str] = set()
+    if not _is_boundary_validator(fn, context):
+        for param, guard_stmt in _entry_emptiness_raises(fn.body, params):
+            if param in reported or context.suppressions.is_suppressed(guard_stmt.lineno, code):
+                continue
+            reported.add(param)
+            message = (
+                f"`{fn.name}` rejects an empty `{param}` at runtime; encode non-emptiness in the signature "
+                "(e.g. `NonEmptySequence[T]`, `(first, rest)`, or `Field(min_length=1)`)."
+            )
+            diagnostics.append(
+                Diagnostic(context.path, guard_stmt.lineno, guard_stmt.col_offset + 1, code, message, Severity.WARNING)
+            )
+    for sub in _edge_subscript_reads(fn, params - reported - _mutated_or_rebound_params(fn, params)):
+        if not isinstance(sub.value, ast.Name):
+            continue
+        param = sub.value.id
+        if param in reported or context.suppressions.is_suppressed(sub.lineno, code):
+            continue
+        if _is_guarded(sub, param, fn, context):
+            continue
+        reported.add(param)
+        index_text = ast.unparse(sub.slice)
+        message = (
+            f"`{param}[{index_text}]` assumes `{param}` is non-empty without a dominating check; "
+            "encode non-emptiness in the type contract (e.g. `NonEmptySequence[T]` or `(first, rest)`) or guard it."
+        )
+        diagnostics.append(Diagnostic(context.path, sub.lineno, sub.col_offset + 1, code, message, Severity.WARNING))
+    return diagnostics
+
+
+def _variable_length_collection_params(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
+    found: set[str] = set()
+    for arg in (*fn.args.posonlyargs, *fn.args.args, *fn.args.kwonlyargs):
+        if arg.arg in {"self", "cls"} or arg.annotation is None:
+            continue
+        if _is_unconstrained_variable_collection(arg.annotation):
+            found.add(arg.arg)
+    return found
+
+
+def _is_unconstrained_variable_collection(annotation: ast.expr) -> bool:
+    current = annotation
+    while isinstance(current, ast.Subscript) and terminal_name(current.value) == "Annotated":
+        if isinstance(current.slice, ast.Tuple):
+            if any(_has_nonempty_metadata(meta) for meta in current.slice.elts[1:]):
+                return False
+            current = current.slice.elts[0]
+        else:
+            current = current.slice
+    if not isinstance(current, ast.Subscript):
+        return False
+    container = terminal_name(current.value)
+    if container in _COLLECTION_CONTAINERS:
+        return True
+    if container == "tuple" and isinstance(current.slice, ast.Tuple) and len(current.slice.elts) == _VARIADIC_TUPLE_LEN:
+        return isinstance(current.slice.elts[1], ast.Constant) and current.slice.elts[1].value is Ellipsis
+    return False
+
+
+def _has_nonempty_metadata(meta: ast.expr) -> bool:
+    if isinstance(meta, ast.Call):
+        callee = terminal_name(meta.func)
+        if callee == "MinLen":
+            return True
+        if callee == "Field":
+            for kw in meta.keywords:
+                if kw.arg == "min_length" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, int):
+                    return kw.value.value >= 1
+    return False
+
+
+def _is_boundary_validator(fn: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext) -> bool:
+    if fn.name.startswith(_GUARD_RAISE_EXEMPT_PREFIXES):
+        return True
+    owner = context.parents.get(fn)
+    if (
+        isinstance(owner, ast.ClassDef)
+        and fn.name in {"__init__", "__new__", "__post_init__"}
+        and any(token in owner.name for token in ("NonEmpty", "Chain", "Ring", "Pool"))
+    ):
+        return True
+    for decorator in fn.decorator_list:
+        target = decorator.func if isinstance(decorator, ast.Call) else decorator
+        if terminal_name(target) in _VALIDATOR_DECORATORS:
+            return True
+        if (
+            isinstance(decorator, ast.Call)
+            and isinstance(decorator.func, ast.Attribute)
+            and decorator.func.attr in _HTTP_ROUTE_METHODS
+        ):
+            return True
+    return False
+
+
+def _entry_emptiness_raises(body: Sequence[ast.stmt], params: set[str]) -> list[tuple[str, ast.If]]:
+    stmts = list(body)
+    if (
+        stmts
+        and isinstance(stmts[0], ast.Expr)
+        and isinstance(stmts[0].value, ast.Constant)
+        and isinstance(stmts[0].value.value, str)
+    ):
+        stmts = stmts[1:]
+    hits: list[tuple[str, ast.If]] = []
+    for stmt in stmts[:_TOP_GUARD_WINDOW]:
+        if not isinstance(stmt, ast.If) or stmt.orelse or not stmt.body or not isinstance(stmt.body[-1], ast.Raise):
+            continue
+        hits.extend((param, stmt) for param in params if _test_checks_empty(stmt.test, param))
+    return hits
+
+
+def _mutated_or_rebound_params(fn: ast.FunctionDef | ast.AsyncFunctionDef, params: set[str]) -> set[str]:
+    excluded: set[str] = set()
+    stack: list[ast.AST] = list(fn.body)
+    while stack:
+        current = stack.pop()
+        if isinstance(current, _SCOPES):
+            continue
+        match current:
+            case ast.Name(id=name, ctx=ast.Store() | ast.Del()) if name in params:
+                excluded.add(name)
+            case ast.Subscript(value=ast.Name(id=name), ctx=ast.Store() | ast.Del()) if name in params:
+                excluded.add(name)
+            case _:
+                pass
+        stack.extend(ast.iter_child_nodes(current))
+    return excluded
+
+
+def _edge_subscript_reads(fn: ast.FunctionDef | ast.AsyncFunctionDef, params: set[str]) -> list[ast.Subscript]:
+    if not params:
+        return []
+    found: list[ast.Subscript] = []
+    stack: list[ast.AST] = list(fn.body)
+    while stack:
+        current = stack.pop()
+        if isinstance(current, _SCOPES):
+            continue
+        if (
+            isinstance(current, ast.Subscript)
+            and isinstance(current.ctx, ast.Load)
+            and isinstance(current.value, ast.Name)
+            and current.value.id in params
+            and _is_zero_or_neg_one(current.slice)
+        ):
+            found.append(current)
+        stack.extend(ast.iter_child_nodes(current))
+    return sorted(found, key=lambda node: (node.lineno, node.col_offset))
+
+
+def _is_zero_or_neg_one(node: ast.expr) -> bool:
+    match node:
+        case ast.Constant(value=0) | ast.UnaryOp(op=ast.USub(), operand=ast.Constant(value=1)):
+            return True
+        case _:
+            return False
+
+
+def _is_guarded(
+    sub: ast.Subscript, param: str, fn: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext
+) -> bool:
+    child: ast.AST = sub
+    parent = context.parents.get(sub)
+    while parent is not None:
+        if _parent_guards_child(parent, child, param):
+            return True
+        if isinstance(child, ast.stmt) and any(
+            _statement_dominates_nonempty(prev, param) for prev in _preceding_statements(parent, child)
+        ):
+            return True
+        if parent is fn:
+            return False
+        child = parent
+        parent = context.parents.get(parent)
+    return False
+
+
+def _parent_guards_child(parent: ast.AST, child: ast.AST, param: str) -> bool:
+    match parent:
+        case ast.If(test=test, body=body, orelse=orelse):
+            return (child in body and _test_implies_nonempty(test, param)) or (
+                child in orelse and _test_checks_empty(test, param)
+            )
+        case ast.IfExp(test=test, body=body, orelse=orelse):
+            return (child is body and _test_implies_nonempty(test, param)) or (
+                child is orelse and _test_checks_empty(test, param)
+            )
+        case ast.BoolOp():
+            return _boolop_guards_child(parent, child, param)
+        case ast.While(test=test, body=body) if child in body:
+            return _test_implies_nonempty(test, param)
+        case ast.Try(body=body, handlers=handlers) if child in body:
+            return any(_catches_index_error(handler) for handler in handlers)
+        case ast.match_case(pattern=pattern, body=body) if child in body:
+            return isinstance(pattern, ast.MatchSequence) and bool(pattern.patterns)
+        case ast.comprehension(ifs=ifs):
+            return any(_test_implies_nonempty(cond, param) for cond in ifs)
+        case _:
+            return False
+
+
+def _boolop_guards_child(parent: ast.BoolOp, child: ast.AST, param: str) -> bool:
+    if child not in parent.values:
+        return False
+    earlier = parent.values[: parent.values.index(child)]  # pyright: ignore[reportArgumentType] -- child is a member of values.
+    match parent.op:
+        case ast.And():
+            return any(_test_implies_nonempty(item, param) for item in earlier)
+        case ast.Or():
+            return any(_test_checks_empty(item, param) for item in earlier)
+        case _:
+            return False
+
+
+def _catches_index_error(handler: ast.ExceptHandler) -> bool:
+    if handler.type is None:
+        return True
+    types = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
+    return any(terminal_name(t) in {"IndexError", "LookupError", "Exception"} for t in types)
+
+
+def _preceding_statements(parent: ast.AST, child: ast.stmt) -> list[ast.stmt]:
+    blocks: list[list[ast.stmt]] = []
+    match parent:
+        case ast.If() | ast.For() | ast.AsyncFor() | ast.While():
+            blocks = [parent.body, parent.orelse]
+        case ast.Try() | ast.TryStar():
+            blocks = [parent.body, parent.orelse, parent.finalbody]
+        case (
+            ast.FunctionDef()
+            | ast.AsyncFunctionDef()
+            | ast.With()
+            | ast.AsyncWith()
+            | ast.ExceptHandler()
+            | ast.match_case()
+        ):
+            blocks = [parent.body]
+        case _:
+            pass
+    for block in blocks:
+        if child in block:
+            return block[: block.index(child)]
+    return []
+
+
+def _statement_dominates_nonempty(stmt: ast.stmt, param: str) -> bool:
+    match stmt:
+        case ast.Assert(test=test):
+            return _test_implies_nonempty(test, param)
+        case ast.If(test=test, body=body, orelse=[]) if body and isinstance(body[-1], _EXITS):
+            return _test_checks_empty(test, param)
+        case _:
+            return False
+
+
+def _test_implies_nonempty(test: ast.expr, param: str) -> bool:
+    match test:
+        case ast.Name(id=name) if name == param:
+            return True
+        case ast.Call(func=ast.Name(id="bool" | "len"), args=[ast.Name(id=name)], keywords=[]) if name == param:
+            return True
+        case ast.BoolOp(op=ast.And(), values=values):
+            return any(_test_implies_nonempty(v, param) for v in values)
+        case ast.Compare(left=left, ops=[op], comparators=[right]):
+            return _len_compare_implies_nonempty(left, op, right, param)
+        case _:
+            return False
+
+
+def _test_checks_empty(test: ast.expr, param: str) -> bool:
+    match test:
+        case ast.UnaryOp(op=ast.Not(), operand=operand):
+            return _test_implies_nonempty(operand, param)
+        case ast.BoolOp(op=ast.Or(), values=values):
+            return any(_test_checks_empty(v, param) for v in values)
+        case ast.Compare(left=left, ops=[op], comparators=[right]):
+            return _len_compare_checks_empty(left, op, right, param)
+        case _:
+            return False
+
+
+def _is_len_of(node: ast.expr, param: str) -> bool:
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "len"
+        and len(node.args) == 1
+        and not node.keywords
+        and isinstance(node.args[0], ast.Name)
+        and node.args[0].id == param
+    )
+
+
+def _int_const(node: ast.expr) -> int | None:
+    if isinstance(node, ast.Constant) and isinstance(node.value, int) and not isinstance(node.value, bool):
+        return node.value
+    return None
+
+
+def _len_compare_implies_nonempty(left: ast.expr, op: ast.cmpop, right: ast.expr, param: str) -> bool:
+    if _is_len_of(left, param) and (val := _int_const(right)) is not None:
+        return (
+            (isinstance(op, ast.Gt) and val >= 0)
+            or (isinstance(op, ast.GtE) and val >= 1)
+            or (isinstance(op, ast.Eq) and val >= 1)
+            or (isinstance(op, ast.NotEq) and val == 0)
+        )
+    if _is_len_of(right, param) and (val := _int_const(left)) is not None:
+        return (
+            (isinstance(op, ast.Lt) and val >= 0)
+            or (isinstance(op, ast.LtE) and val >= 1)
+            or (isinstance(op, ast.Eq) and val >= 1)
+            or (isinstance(op, ast.NotEq) and val == 0)
+        )
+    return False
+
+
+def _len_compare_checks_empty(left: ast.expr, op: ast.cmpop, right: ast.expr, param: str) -> bool:
+    if _is_len_of(left, param) and (val := _int_const(right)) is not None:
+        return (
+            (isinstance(op, ast.Eq) and val == 0)
+            or (isinstance(op, ast.LtE) and val >= 0)
+            or (isinstance(op, ast.Lt) and val >= 1)
+            or (isinstance(op, ast.NotEq) and val >= 1)
+        )
+    if _is_len_of(right, param) and (val := _int_const(left)) is not None:
+        return (
+            (isinstance(op, ast.Eq) and val == 0)
+            or (isinstance(op, ast.GtE) and val >= 0)
+            or (isinstance(op, ast.Gt) and val >= 1)
+            or (isinstance(op, ast.NotEq) and val >= 1)
+        )
+    return False

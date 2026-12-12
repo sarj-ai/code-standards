@@ -161,7 +161,8 @@ async function readOptions(argv: readonly string[]): Promise<Options> {
   const ruleNames =
     args.rules !== undefined && args.rules !== "" ? args.rules.split(",") : Object.keys(settings);
   if (ruleNames.length === 0) throw new Error("--rules or --settings is required");
-  const unlisted = Object.keys(settings).filter((name) => !ruleNames.includes(name));
+  const ruleNameSet = new Set(ruleNames);
+  const unlisted = Object.keys(settings).filter((name) => !ruleNameSet.has(name));
   if (unlisted.length > 0)
     throw new Error(`--settings names rules missing from --rules: ${unlisted.join(", ")}`);
   const rules = Object.fromEntries(ruleNames.map((name) => [name, settings[name] ?? "error"]));

@@ -1,0 +1,319 @@
+from __future__ import annotations
+
+import ast
+from pathlib import PurePosixPath
+from typing import TYPE_CHECKING, Final, final, override
+
+from sarj_python_lint.rule_base import (
+    AutofixPolicy,
+    Diagnostic,
+    ExampleOutcome,
+    Rule,
+    RuleCategory,
+    RuleDocumentation,
+    RuleExample,
+    Severity,
+)
+from sarj_python_lint.rules._ast_names import terminal_name
+from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
+from sarj_python_lint.rules.prefer_typed_range_object import is_model_or_dataclass
+
+
+if TYPE_CHECKING:
+    from sarj_python_lint._file_context import PythonFileContext
+
+
+_TENANT_PARAM_NAMES: Final = frozenset({"organization_id", "tenant_id"})
+_OWNER_CLASS_SUFFIXES: Final = (
+    "Store",
+    "Repository",
+    "Repo",
+    "Service",
+    "ServiceImpl",
+    "Reader",
+    "Writer",
+    "Dao",
+    "Queries",
+    "Sweep",
+    "Sweeper",
+)
+_OWNER_FILE_SUFFIXES: Final = ("_store.py", "_repository.py", "_repo.py", "_service.py", "store.py", "service.py")
+_FILTER_CLASS_SUFFIXES: Final = (
+    "Filter",
+    "Filters",
+    "Query",
+    "QueryParams",
+    "Criteria",
+    "Scope",
+    "SweepInput",
+    "ExportParams",
+)
+_FILTER_ACTION_PREFIXES: Final = ("List", "Search", "Find", "Query", "Count", "Export", "Delete", "Purge", "Sweep")
+_FILTER_ACTION_SUFFIXES: Final = ("Input", "Request", "Params", "Filter", "Filters", "Query", "Options")
+_EXEMPT_FUNCTION_PREFIXES: Final = ("to_", "from_", "parse_", "require_", "_require_")
+_EXEMPT_FUNCTION_SUFFIXES: Final = ("_from_row", "_from_columns", "_to_row", "_to_model", "_from_model")
+_HTTP_ROUTE_METHODS: Final = frozenset({"get", "post", "put", "patch", "delete", "options", "head", "api_route"})
+_VALIDATOR_DECORATORS: Final = frozenset({"model_validator", "field_validator", "root_validator"})
+_FASTAPI_MARKERS: Final = frozenset({"Query", "Header", "Cookie", "Path", "Depends", "Security"})
+
+_BAD_EXAMPLE: Final = """\
+from typing import NewType
+
+OrganizationId = NewType("OrganizationId", str)
+
+
+class DocumentStore:
+    def delete_many(self, organization_id: OrganizationId | None) -> int:
+        return 0 if organization_id is None else 1
+"""
+
+_GOOD_EXAMPLE: Final = """\
+from dataclasses import dataclass
+from typing import NewType
+
+OrganizationId = NewType("OrganizationId", str)
+
+
+@dataclass(frozen=True, slots=True)
+class SingleOrganizationScope:
+    organization_id: OrganizationId
+
+
+@dataclass(frozen=True, slots=True)
+class AllOrganizationsScope:
+    pass
+
+
+type TenantScope = SingleOrganizationScope | AllOrganizationsScope
+
+
+class DocumentStore:
+    def delete_many(self, scope: TenantScope) -> int:
+        match scope:
+            case SingleOrganizationScope():
+                return 1
+            case AllOrganizationsScope():
+                return 0
+"""
+
+
+@final
+class NoNullableTenantScope(Rule):
+    id = "no-nullable-tenant-scope"
+    code = "SARJ725"
+    documentation = RuleDocumentation(
+        default_level=Severity.WARNING,
+        summary="Use an explicit tenant scope sum type instead of a nullable tenant identifier in stores and filters.",
+        rationale=(
+            "Accepting `organization_id: OrganizationId | None` or `tenant_id: TenantId | None` in a store, "
+            "service, or query filter overloads `None` as 'all tenants', turning an accidental missing ID into a "
+            "fail-open cross-tenant read or destructive sweep."
+        ),
+        remediation=(
+            "Replace the nullable ID parameter or filter field with an explicit scope union such as "
+            "`SingleOrganizationScope(organization_id) | AllOrganizationsScope`, and dispatch exhaustively "
+            "with `match`."
+        ),
+        category=RuleCategory.SECURITY,
+        autofix=AutofixPolicy.NONE,
+        limitations=(
+            (
+                "Reports parameters named `organization_id` or `tenant_id` annotated with a nullable nominal ID type "
+                "inside store, service, repository, reader, writer, or sweep classes and modules, as well as matching "
+                "fields on query, filter, list, search, export, delete, or sweep input models."
+            ),
+            (
+                "Exempts domain entity and row models where an unowned record legitimately has no tenant, pure row "
+                "mappers, scope-requirement guards (`require_*`), Pydantic validators, and FastAPI HTTP boundary "
+                "parameter adapters."
+            ),
+            "Tests, test-support modules, and generated files are excluded.",
+        ),
+        examples={
+            "nullable-org-scope": RuleExample(
+                title="Store method accepts nullable OrganizationId that fails open across tenants",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/document_store.py": _BAD_EXAMPLE},
+                focus_path="app/document_store.py",
+                expected_count=1,
+                public=True,
+            ),
+            "explicit-tenant-scope-union": RuleExample(
+                title="Store method requires an explicit TenantScope sum type",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/document_store.py": _GOOD_EXAMPLE},
+                focus_path="app/document_store.py",
+                expected_count=0,
+                public=True,
+            ),
+        },
+    )
+    description = documentation.summary
+
+    @override
+    def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        if (
+            context.tree is None
+            or context.generated
+            or is_test_path(context.path)
+            or is_test_support_path(context.path)
+        ):
+            return []
+        is_owner_file = PurePosixPath(str(context.path)).name.endswith(_OWNER_FILE_SUFFIXES)
+        diagnostics: list[Diagnostic] = []
+        for cls in context.nodes(ast.ClassDef):
+            if _is_filter_model(cls):
+                diagnostics.extend(_check_filter_class(cls, context, self.code))
+        for fn in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
+            diagnostics.extend(_check_scope_function(fn, context, is_owner_file=is_owner_file, code=self.code))
+        return sorted(diagnostics, key=lambda item: (item.line, item.col))
+
+
+def _check_filter_class(cls: ast.ClassDef, context: PythonFileContext, code: str) -> list[Diagnostic]:
+    diagnostics: list[Diagnostic] = []
+    for stmt in cls.body:
+        if not isinstance(stmt, ast.AnnAssign) or not isinstance(stmt.target, ast.Name):
+            continue
+        field_name = stmt.target.id
+        if field_name not in _TENANT_PARAM_NAMES:
+            continue
+        if (nominal := _nullable_nominal_id_name(stmt.annotation)) is None:
+            continue
+        if context.suppressions.is_suppressed(stmt.lineno, code) or context.suppressions.is_suppressed(
+            cls.lineno, code
+        ):
+            continue
+        message = (
+            f"Filter model `{cls.name}` uses nullable tenant scope `{field_name}: {nominal} | None`; "
+            "replace it with an explicit scope sum type (e.g. `SingleOrganizationScope | AllOrganizationsScope`)."
+        )
+        diagnostics.append(Diagnostic(context.path, stmt.lineno, stmt.col_offset + 1, code, message, Severity.WARNING))
+    return diagnostics
+
+
+def _check_scope_function(
+    fn: ast.FunctionDef | ast.AsyncFunctionDef,
+    context: PythonFileContext,
+    *,
+    is_owner_file: bool,
+    code: str,
+) -> list[Diagnostic]:
+    if _is_exempt_function(fn):
+        return []
+    owner = context.parents.get(fn)
+    in_owner_class = isinstance(owner, ast.ClassDef) and _is_owner_class(owner.name)
+    in_module_owner = isinstance(owner, ast.Module) and is_owner_file
+    if not (in_owner_class or in_module_owner):
+        return []
+    diagnostics: list[Diagnostic] = []
+    for arg in (*fn.args.posonlyargs, *fn.args.args, *fn.args.kwonlyargs):
+        if arg.arg not in _TENANT_PARAM_NAMES or arg.annotation is None:
+            continue
+        if _has_fastapi_marker(arg.annotation):
+            continue
+        if (nominal := _nullable_nominal_id_name(arg.annotation)) is None:
+            continue
+        if context.suppressions.is_suppressed(fn.lineno, code) or context.suppressions.is_suppressed(arg.lineno, code):
+            continue
+        target_label = f"{owner.name}.{fn.name}" if isinstance(owner, ast.ClassDef) else fn.name
+        message = (
+            f"`{target_label}` accepts nullable tenant scope `{arg.arg}: {nominal} | None`, which risks fail-open "
+            "cross-tenant access; use an explicit scope sum type (e.g. `SingleOrganizationScope | AllOrganizationsScope`)."
+        )
+        diagnostics.append(Diagnostic(context.path, arg.lineno, arg.col_offset + 1, code, message, Severity.WARNING))
+    return diagnostics
+
+
+def _is_owner_class(name: str) -> bool:
+    return name.endswith(_OWNER_CLASS_SUFFIXES)
+
+
+def _is_filter_model(cls: ast.ClassDef) -> bool:
+    if not is_model_or_dataclass(cls):
+        return False
+    name = cls.name.lstrip("_")
+    if "Webhook" in name:
+        return False
+    if name.endswith(_FILTER_CLASS_SUFFIXES):
+        return True
+    return name.startswith(_FILTER_ACTION_PREFIXES) and name.endswith(_FILTER_ACTION_SUFFIXES)
+
+
+def _is_exempt_function(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    if fn.name.startswith("__") and fn.name.endswith("__"):
+        return True
+    if fn.name.startswith(_EXEMPT_FUNCTION_PREFIXES) or fn.name.endswith(_EXEMPT_FUNCTION_SUFFIXES):
+        return True
+    for decorator in fn.decorator_list:
+        target = decorator.func if isinstance(decorator, ast.Call) else decorator
+        if terminal_name(target) in _VALIDATOR_DECORATORS:
+            return True
+        if (
+            isinstance(decorator, ast.Call)
+            and isinstance(decorator.func, ast.Attribute)
+            and decorator.func.attr in _HTTP_ROUTE_METHODS
+        ):
+            return True
+    return False
+
+
+def _has_fastapi_marker(annotation: ast.expr) -> bool:
+    if not isinstance(annotation, ast.Subscript) or terminal_name(annotation.value) != "Annotated":
+        return False
+    if not isinstance(annotation.slice, ast.Tuple):
+        return False
+    for meta in annotation.slice.elts[1:]:
+        target = meta.func if isinstance(meta, ast.Call) else meta
+        if terminal_name(target) in _FASTAPI_MARKERS:
+            return True
+    return False
+
+
+def _nullable_nominal_id_name(annotation: ast.expr) -> str | None:
+    if (members := _union_members(_unwrap_annotated(annotation))) is None:
+        return None
+    has_none = any(isinstance(member, ast.Constant) and member.value is None for member in members)
+    if not has_none:
+        return None
+    non_none = [member for member in members if not (isinstance(member, ast.Constant) and member.value is None)]
+    if len(non_none) != 1:
+        return None
+    name = terminal_name(_unwrap_annotated(non_none[0]))
+    if name is None or not _is_nominal_tenant_id(name):
+        return None
+    return name
+
+
+def _is_nominal_tenant_id(name: str) -> bool:
+    if name in {"str", "int", "UUID", "Any", "object"}:
+        return False
+    return name.endswith("Id") or "OrganizationId" in name or "TenantId" in name or "OrgId" in name
+
+
+def _unwrap_annotated(annotation: ast.expr) -> ast.expr:
+    current = annotation
+    while isinstance(current, ast.Subscript) and terminal_name(current.value) == "Annotated":
+        current = (
+            current.slice.elts[0] if isinstance(current.slice, ast.Tuple) and current.slice.elts else current.slice
+        )
+    return current
+
+
+def _union_members(node: ast.expr) -> list[ast.expr] | None:
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+        members: list[ast.expr] = []
+        stack: list[ast.expr] = [node]
+        while stack:
+            current = stack.pop()
+            if isinstance(current, ast.BinOp) and isinstance(current.op, ast.BitOr):
+                stack.extend((current.right, current.left))
+            else:
+                members.append(current)
+        return members
+    if isinstance(node, ast.Subscript):
+        wrapper = terminal_name(node.value)
+        if wrapper == "Optional":
+            return [node.slice, ast.Constant(value=None)]
+        if wrapper == "Union" and isinstance(node.slice, ast.Tuple):
+            return list(node.slice.elts)
+    return None

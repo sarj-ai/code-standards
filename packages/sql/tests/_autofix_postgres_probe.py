@@ -1,6 +1,9 @@
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import (
+    asdict,  # ruff: ignore[banned-api] -- serialize internal test probe dataclass report to JSON stdout.
+    dataclass,
+)
 from hashlib import sha256
 import json
 import os

@@ -67,7 +67,7 @@ class ReleaseStage(BaseModel):
     status: str
     elapsed_seconds: float = Field(default=0, serialization_alias="elapsedSeconds")
     queue_seconds: float = Field(default=0, serialization_alias="queueSeconds")
-    url: str = ""
+    url: str = ""  # sarj-noqa: SARJ643, SARJ681 -- Wire schema serializes absent URL as empty string.
     jobs: tuple[ReleaseJobStatus, ...] = ()
 
 

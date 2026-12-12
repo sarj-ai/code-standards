@@ -73,8 +73,7 @@ const RESHAPING_METHODS: ReadonlySet<string> = new Set([
   "transform",
 ]);
 
-function finiteNumber(argument: ESTree.Argument | undefined): number | null {
-  if (argument === undefined) return null;
+function finiteNumber(argument: ESTree.Argument): number | null {
   const node = unwrapExpression(argument);
   const signed = node.type === "UnaryExpression" && (node.operator === "-" || node.operator === "+");
   const literal = signed ? unwrapExpression(node.argument) : node;
@@ -322,7 +321,8 @@ export default defineRule({
           continue;
         }
         const semantic = ZERO_BOUNDS.get(method) ?? null;
-        const value = semantic?.value ?? finiteNumber(node.arguments[0]);
+        const firstArg = node.arguments[0];
+        const value = semantic?.value ?? (firstArg === undefined ? null : finiteNumber(firstArg));
         if (value === null || !numeric && value < 0 || semantic !== null && node.arguments.length !== 0) return null;
         addBound(method, semantic, value);
       }

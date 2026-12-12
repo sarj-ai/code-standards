@@ -53,6 +53,10 @@ _MESSAGE = (
     '"Task exception was never retrieved" at garbage collection; await or gather it where its owner stops, '
     "or add a done callback that logs task.exception()"
 )
+_UNSTORED_MESSAGE = (
+    "this unstored asyncio task or executor future is discarded immediately, so CPython may garbage-collect "
+    "it mid-flight and silently drop its exception; store a strong reference owned by the lifecycle or await it"
+)
 _BAD = """import asyncio
 
 
@@ -94,23 +98,24 @@ class NoUnobservedTaskException(Rule):
     code = "SARJ574"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
         default_level=Severity.ERROR,
-        summary="Observe the outcome of every stored asyncio task.",
+        summary="Observe the outcome of every asyncio task and executor future.",
         rationale=(
-            "A failed task that nothing awaits, gathers or inspects reports its exception only as "
-            '"Task exception was never retrieved" when it is garbage-collected: late, without the logging '
-            "context of the code that started it, and never while a reference keeps it alive."
+            "An unstored task or executor future is only weakly referenced by the event loop, so CPython can "
+            "garbage-collect it mid-flight, and a failed task that nothing awaits, gathers or inspects reports "
+            'its exception only as "Task exception was never retrieved" at garbage collection—late, without the '
+            "logging context of the code that started it."
         ),
         remediation=(
-            "Give the task one owner that observes its outcome: await it, or gather it with "
-            "return_exceptions=True where the owner stops; create it with TaskGroup.create_task inside the scope "
-            "that waits for it; or add a done callback that checks task.cancelled() and logs task.exception() "
-            "with the starting code's context. Returning the task or passing it to the component that joins it "
-            "also observes it."
+            "Give every task or executor future one owner that retains a strong reference and observes its "
+            "outcome: await it, or gather it with return_exceptions=True where the owner stops; create it with "
+            "TaskGroup.create_task inside the scope that waits for it; or add a done callback that checks "
+            "task.cancelled() and logs task.exception() with the starting code's context. Returning the task or "
+            "passing it to the component that joins it also observes it."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Recognizes import-proven asyncio.create_task, asyncio.ensure_future of a call, and create_task on a loop from asyncio.get_running_loop, get_event_loop or new_event_loop. TaskGroup tasks and custom factories are not reported. Ruff RUF006 owns discarded results and never-read local bindings.",
+            "Recognizes import-proven asyncio.create_task, asyncio.ensure_future of a call, and create_task or bare run_in_executor on a loop from asyncio.get_running_loop, get_event_loop or new_event_loop. TaskGroup tasks and custom factories are not reported. Ruff RUF006 still owns never-read local bindings.",
             "Follows a task through local and closure names, private module names, private attributes of its own class, and set, list or dict containers those names build. Public attributes, parameters, other objects' attributes, global or nonlocal rebinding and reflective attribute access abstain because another component may own the task. Subclasses in other files are not inspected.",
             "Await, result(), exception(), return, yield, asyncio.gather/wait/wait_for/shield and every unrecognized consumer count as observation, including asyncio.wait results that are never read. A done callback observes unless it resolves in the file to a container discard/remove or to a function whose task parameter is only cancelled, inspected for state or discarded.",
             "A coroutine resolved in the file whose whole body is one try statement with a non-re-raising except Exception or BaseException handler observes its own failures. Lifespan tasks reported by cancel-owned-task-without-join are left to that rule.",
@@ -141,21 +146,31 @@ class NoUnobservedTaskException(Rule):
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if context.generated or context.tree is None:
             return []
-        if "create_task" not in context.symbol_source and "ensure_future" not in context.symbol_source:
+        if (
+            "create_task" not in context.symbol_source
+            and "ensure_future" not in context.symbol_source
+            and "run_in_executor" not in context.symbol_source
+        ):
             return []
         analysis = _TaskObservation(context)
-        return [
-            Diagnostic(
-                path=context.path,
-                line=call.lineno,
-                col=call.col_offset + 1,
-                code=self.code,
-                severity=Severity.ERROR,
-                message=_MESSAGE,
+        diagnostics: list[Diagnostic] = []
+        for call in context.nodes(ast.Call):
+            if context.suppressions.is_suppressed(call.lineno, self.code):
+                continue
+            message = analysis.diagnostic_message(call)
+            if message is None:
+                continue
+            diagnostics.append(
+                Diagnostic(
+                    path=context.path,
+                    line=call.lineno,
+                    col=call.col_offset + 1,
+                    code=self.code,
+                    severity=Severity.ERROR,
+                    message=message,
+                )
             )
-            for call in context.nodes(ast.Call)
-            if analysis.unobserved(call) and not context.suppressions.is_suppressed(call.lineno, self.code)
-        ]
+        return diagnostics
 
 
 @final
@@ -172,6 +187,13 @@ class _TaskObservation:
         for node in context.nodes(ast.Attribute):
             self._attributes[node.attr].append(node)
         self._reflected = _reflected_attributes(context)
+
+    def diagnostic_message(self, call: ast.Call) -> str | None:
+        if isinstance(self._parents.get(call), ast.Expr):
+            if self._creates_task(call) or self._runs_in_executor(call):
+                return _UNSTORED_MESSAGE
+            return None
+        return _MESSAGE if self.unobserved(call) else None
 
     def unobserved(self, call: ast.Call) -> bool:
         if not self._creates_task(call) or isinstance(self._parents.get(call), ast.Expr):
@@ -220,6 +242,13 @@ class _TaskObservation:
             return isinstance(call.args[0], ast.Call)
         match call.func:
             case ast.Attribute(value=loop, attr="create_task"):
+                return self._event_loop(loop, call)
+            case _:
+                return False
+
+    def _runs_in_executor(self, call: ast.Call) -> bool:
+        match call.func:
+            case ast.Attribute(value=loop, attr="run_in_executor"):
                 return self._event_loop(loop, call)
             case _:
                 return False

@@ -83,7 +83,9 @@ const FILES: Readonly<Record<string, string>> = {
   "src/web-obsolete.jsx": '<img alt="" importance="high" />\n',
   "src/web-markup.jsx": [
     '<div><img src="/image.png" /><iframe src="https://example.com" />',
-    '<button aria-hidden="true">Close</button><a href="/next" tabIndex={1}>Next</a>',
+    '<button aria-hidden="true" role="button">Close</button><a href="/next" tabIndex={1}>Next</a>',
+    '<div onClick={() => {}} role="heading">Interactive</div>',
+    '<div onClick={() => {}}>Clickable static</div>',
     '<link rel="preload" as="font" href="/font.woff2" />',
     '<img src="/hero.png" alt="View" loading="lazy" fetchPriority="high" />',
     '<form><input type="password" name="password" onPaste={event => event.preventDefault()} /></form></div>;',
@@ -283,8 +285,12 @@ describe("the managed Oxlint config in a consumer", () => {
     expect(codesOf("dist/built.ts")).toEqual([]);
   });
 
-  it("preserves unresolved label adapters and render-prop roles", () => {
-    expect(codesOf("src/web-adapters.jsx").filter(code => code.startsWith("jsx-a11y("))).toEqual([]);
+  it("preserves unresolved label adapters without blocking render-prop roles", () => {
+    expect(
+      codesOf("src/web-adapters.jsx").filter(
+        (code) => code.startsWith("jsx-a11y(") && code !== "jsx-a11y(prefer-tag-over-role)",
+      ),
+    ).toEqual([]);
   });
 
   it("covers the obsolete attribute still accepted by the native upstream rule", () => {
@@ -296,8 +302,12 @@ describe("the managed Oxlint config in a consumer", () => {
     expect(codesOf("src/web-markup.jsx")).toEqual(
       expect.arrayContaining([
         "jsx-a11y(alt-text)",
+        "jsx-a11y(click-events-have-key-events)",
         "jsx-a11y(iframe-has-title)",
         "jsx-a11y(no-aria-hidden-on-focusable)",
+        "jsx-a11y(no-redundant-roles)",
+        "jsx-a11y(no-static-element-interactions)",
+        "jsx-a11y(prefer-tag-over-role)",
         "jsx-a11y(tabindex-no-positive)",
         "@sarj(no-invalid-web-resource-hints)",
         "@sarj(no-password-get-form)",

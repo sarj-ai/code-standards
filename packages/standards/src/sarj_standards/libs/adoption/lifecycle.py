@@ -3,7 +3,12 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Callable, Generator, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import (
+    asdict,  # ruff: ignore[banned-api] -- serialize lifecycle inspection dataclass report to JSON output.
+    dataclass,
+    field,
+    replace,
+)
 from datetime import timedelta
 from functools import partial
 from importlib.metadata import version as distribution_version

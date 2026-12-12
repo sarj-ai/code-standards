@@ -41,7 +41,7 @@ _REBRAND = "def rebrand(organization: OrgId) -> UserId:\n    return UserId(organ
         ),
         ("class Carrier: pass\n" + _DECLARATIONS.replace(", str)", ", Carrier)"), _REBRAND, 1),
         (_DECLARATIONS, _REBRAND.replace("OrgId)", "str)"), 0),
-        (_DECLARATIONS, _REBRAND.replace("OrgId)", "UserId)"), 0),
+        (_DECLARATIONS, _REBRAND.replace("OrgId)", "UserId)"), 1),
         (_DECLARATIONS.replace('OrgId", str', 'OrgId", bytes'), _REBRAND, 0),
         (_DECLARATIONS, _REBRAND + "UserId = alternate\n", 0),
         (_DECLARATIONS, _REBRAND.replace("    return", "    UserId = alternate\n    return"), 0),
@@ -75,7 +75,7 @@ def test_source_proven_rebrands(declarations: str, source: str, expected: int) -
         ("from .ids import OrgId, UserId", "OrgId", "UserId", 1),
         ("try:\n    load_ids()\nexcept ImportError:\n    from .ids import OrgId, UserId", "OrgId", "UserId", 1),
         ("from app.ids import OrgId\nfrom elsewhere import UserId", "OrgId", "UserId", 0),
-        ("from app.ids import UserId as Origin, UserId as Target", "Origin", "Target", 0),
+        ("from app.ids import UserId as Origin, UserId as Target", "Origin", "Target", 1),
     ],
 )
 def test_first_party_nominal_identity(
