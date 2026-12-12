@@ -4,7 +4,9 @@ import { z } from "zod";
 const RecordSchema = z.record(z.string(), z.unknown());
 const TextSchema = z.string();
 
-export function record(value: unknown, label: string): Record<string, unknown> {
+export type JsonObject = Record<string, unknown>;
+
+export function record(value: unknown, label: string): JsonObject {
   const result = RecordSchema.safeParse(value);
   assert.ok(result.success, `${label} must be an object`);
   return result.data;
