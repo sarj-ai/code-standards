@@ -82,6 +82,11 @@ export const RETIRED_RULES: Readonly<Record<string, RetiredRule>> = {
     removedIn: "4.0.0",
     reason: "Delete the config entry and suppressions; there is no replacement.",
   },
+  "require-exhaustive-union-switch": {
+    removedIn: "19.103.0",
+    reason:
+      "Delete unpublished selections; `@sarj/require-assert-never` and `typescript/switch-exhaustiveness-check` already own union switch exhaustiveness.",
+  },
   "require-parameterized-tests": {
     removedIn: "4.0.0",
     reason: "Delete stale references; the rule was never registered.",

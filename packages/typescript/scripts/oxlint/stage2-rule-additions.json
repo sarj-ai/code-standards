@@ -975,9 +975,6 @@
     "@sarj/no-unvalidated-json-response-cast": {
       "level": "warn"
     },
-    "@sarj/require-exhaustive-union-switch": {
-      "level": "warn"
-    },
     "@sarj/prefer-readonly-component-props": {
       "level": "warn"
     },
