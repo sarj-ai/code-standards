@@ -21,7 +21,7 @@ const SKIPPED_DIRECTORY = /^(?:node_modules|dist|build|coverage|out|\.\w.*)$/u;
 const BRAND_CALL = /\.brand<\s*(["'])(\w+)\1\s*>\(\s*\)/gu;
 const MAX_FILE_BYTES = 1_048_576;
 
-interface Declaration {
+export interface Declaration {
   readonly path: string;
   readonly name: string;
   readonly base: string;
@@ -31,7 +31,7 @@ interface Declaration {
   readonly line: number;
 }
 
-interface BrandIndex {
+export interface BrandIndex {
   readonly byBrand: ReadonlyMap<string, readonly Declaration[]>;
   /** Declarations reachable through an exported name, so a re-brand of an imported schema resolves to its source. */
   readonly byExport: ReadonlyMap<string, readonly Declaration[]>;
@@ -41,7 +41,7 @@ const indexes = new Map<string, BrandIndex>();
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/u;
 const EXPORT_LIST = /export\s*\{([^}]*)\}(?!\s*from)/gu;
 
-function declarations(text: string, path: string): Declaration[] {
+export function declarations(text: string, path: string): Declaration[] {
   const found: Declaration[] = [];
   for (const match of text.matchAll(BRAND_CALL)) {
     const name = match[2];
@@ -84,6 +84,13 @@ function isExportedConst(text: string, start: number): boolean {
   const declaration = text.lastIndexOf("const ", start);
   const lineStart = text.lastIndexOf("\n", declaration) + 1;
   return declaration >= 0 && /^export\s+$/u.test(text.slice(lineStart, declaration));
+}
+
+/** The brand declarations under `root`, built once per process. */
+export function brandIndex(root: string): BrandIndex {
+  const index = indexes.get(root) ?? buildIndex(root);
+  indexes.set(root, index);
+  return index;
 }
 
 function buildIndex(root: string): BrandIndex {
@@ -169,8 +176,7 @@ export default defineRule({
         const text = context.sourceCode.text;
         root = context.cwd;
         if (!text.includes(".brand<") || relative(root, context.filename).startsWith("..") || isTestFile(file) || isGeneratedFile(file, text)) return false;
-        const index = indexes.get(root) ?? buildIndex(root);
-        indexes.set(root, index);
+        const index = brandIndex(root);
         for (const own of declarations(text, context.filename)) {
           const other = conflict(own, index);
           if (other !== null) pending.set(own.start, { own, other });

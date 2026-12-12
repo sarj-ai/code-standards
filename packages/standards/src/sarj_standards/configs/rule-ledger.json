@@ -614,6 +614,7 @@
       "no-redundant-optional-array-default",
       "no-redundant-or-conflicting-tailwind",
       "no-renamed-default-import",
+      "no-renamed-zod-brand",
       "no-repeated-string-literal",
       "no-restated-comment",
       "no-restated-jsdoc",

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "364eedac8e42126d2bf3843ae2ebf416ccbb15ad44cb03d8f383ca654ae5f72b",
-  "cliSha256": "4ad6944bcb285dee2c556e53d14297577e4224a0a3fa55e86b9113bfebb49de0",
+  "catalogSha256": "2e2b42e4c0a027b38fd049331d555d4094c31c13043b48bacda0290808231c6a",
+  "cliSha256": "4f7b7c3f4be12ba7800762d0aed064b3b6f072781af5d4819bcf5c3e63309e9d",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -9805,6 +9805,49 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not rename a named default export"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-renamed-zod-brand": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/ids.ts",
+              "source": "import { z } from \"zod\";\nexport const TenantIdSchema = z.uuid().brand<\"TenantId\">();\n"
+            },
+            {
+              "path": "src/panel.ts",
+              "source": "import { z } from \"zod\";\nconst PanelTenantIdSchema = z.string().brand<\"PanelTenantId\">();\nexport const PanelSchema = z.object({\n  tenantId: PanelTenantIdSchema,\n  label: z.string(),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/panel.ts",
+          "id": "renamed-brand",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not rename the brand for one component"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/ids.ts",
+              "source": "import { z } from \"zod\";\nexport const TenantIdSchema = z.uuid().brand<\"TenantId\">();\n"
+            },
+            {
+              "path": "src/panel.ts",
+              "source": "import { z } from \"zod\";\nimport { TenantIdSchema } from \"./ids\";\nexport const PanelSchema = z.object({ tenantId: TenantIdSchema, label: z.string() });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/panel.ts",
+          "id": "shared-brand",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Import the identifier's brand"
         }
       ],
       "optionsSchemaSource": null
