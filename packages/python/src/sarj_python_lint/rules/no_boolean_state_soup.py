@@ -97,7 +97,7 @@ class NoBooleanStateSoup(Rule):
     id = "no-boolean-state-soup"
     code = "SARJ697"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Collapse correlated mutable lifecycle booleans into an explicit state enum or union.",
         rationale=(
             "A stateful class with three or more mutable boolean flags on `self` combined across multiple method "
@@ -157,7 +157,7 @@ class NoBooleanStateSoup(Rule):
                     f"({_format_flags(evidence.flags)}) combined in guards across {len(evidence.methods)} methods. "
                     "Collapse correlated lifecycle booleans into an explicit state enum or a `self._state` union of "
                     "`@final @dataclass(frozen=True, slots=True)` variants.",
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return diagnostics
