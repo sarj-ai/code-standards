@@ -1,6 +1,10 @@
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, replace
+from dataclasses import (
+    asdict,  # ruff: ignore[banned-api] -- serialize format-only protocol dataclass payload for JSON framing.
+    dataclass,
+    replace,
+)
 import hashlib
 import json
 import os

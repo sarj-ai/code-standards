@@ -251,6 +251,7 @@
   "typescript/no-extra-non-null-assertion": "Disallow extra non-null assertions",
   "typescript/no-extraneous-class": "Disallow classes used as namespaces",
   "typescript/no-floating-promises": "Require Promise-like statements to be handled appropriately",
+  "typescript/no-for-in-array": "Disallow iterating over an array with a for-in loop",
   "typescript/no-generated-empty-object-type": "Disallow type operations that resolve to the \"empty object\" type",
   "typescript/no-implied-eval": "Disallow the use of `eval()`-like functions",
   "typescript/no-import-type-side-effects": "Enforce the use of top-level import type qualifier when an import only has specifiers with inline type qualifiers",
