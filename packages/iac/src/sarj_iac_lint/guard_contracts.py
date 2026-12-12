@@ -6,7 +6,7 @@ import json
 from pathlib import Path, PurePosixPath
 import posixpath
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from sarj_iac_lint._hcl import (
     Attribute,
@@ -147,7 +147,10 @@ class _Carried:
     guard: Block
 
 
-def _blocks(sources: Mapping[str, str], block_type: str) -> tuple[_Located, ...]:
+type _BlockType = Literal["module", "moved", "resource", "variable"]
+
+
+def _blocks(sources: Mapping[str, str], block_type: _BlockType) -> tuple[_Located, ...]:
     found: list[_Located] = []
     for path, source in sorted(sources.items()):
         parsed = document_result(source)

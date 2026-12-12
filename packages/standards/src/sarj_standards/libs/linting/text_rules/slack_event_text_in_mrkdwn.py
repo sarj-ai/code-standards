@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path, PurePosixPath
 import re
 import shlex
-from typing import final, override
+from typing import Literal, final, override
 
 import yaml
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
@@ -26,7 +26,10 @@ _TRIGGER_PROFILE = _PR_TRIGGERS | {"push", "workflow_dispatch"}
 _EVENT_GUARD = re.compile(r"github\.event_name\s*(==|!=)\s*'([^']*)'", re.IGNORECASE | re.ASCII)
 
 
-def _example(markup: str) -> dict[str, str]:
+type _Markup = Literal["mrkdwn", "plain_text"]
+
+
+def _example(markup: _Markup) -> dict[str, str]:
     workflow = (
         "name: Notify\non: pull_request\njobs:\n  notify:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n"
         "      - id: payload\n        env:\n          TITLE: ${{ github.event.pull_request.title }}\n"

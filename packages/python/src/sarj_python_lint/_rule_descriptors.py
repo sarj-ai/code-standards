@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("prefer-literal-argument-domain"),
+        module="sarj_python_lint.rules.prefer_literal_argument_domain",
+        class_name="PreferLiteralArgumentDomain",
+        code="SARJ627",
+        description="Annotate a private `str` parameter with a `Literal` when every call passes one of a few fixed values.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("prefer-optional-slot-composite"),
         module="sarj_python_lint.rules.prefer_optional_slot_composite",
         class_name="PreferOptionalSlotComposite",

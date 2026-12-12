@@ -10,7 +10,7 @@ import re
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- only catch bounded runner timeout failures.
 import tempfile
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Literal
 
 from sarj_standards.libs.diagnostics import (
     Completion,
@@ -629,8 +629,11 @@ def _compose_report(root: Path, paths: tuple[Path, ...], runner: ProcessExecutor
         return _failed("compose-static", error, len(paths))
 
 
+type _DevopsSource = Literal["actionlint", "hadolint", "terraform", "tflint"]
+
+
 def _diagnostic(
-    source: str,
+    source: _DevopsSource,
     rule: str,
     message: str,
     filename: str,

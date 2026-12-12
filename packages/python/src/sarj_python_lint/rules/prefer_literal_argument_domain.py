@@ -1,0 +1,526 @@
+import ast
+from collections import defaultdict
+import re
+from typing import TYPE_CHECKING, Final, NamedTuple, final, override
+
+from sarj_python_lint.rule_base import (
+    AutofixPolicy,
+    Diagnostic,
+    ExampleOutcome,
+    Rule,
+    RuleCategory,
+    RuleDocumentation,
+    RuleExample,
+    Severity,
+)
+from sarj_python_lint.rules._imports import TYPING_SOURCES
+from sarj_python_lint.rules._literal_domains import literal_aliases, string_literal_members
+from sarj_python_lint.rules._paths import is_test_path
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator, Mapping
+
+    from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._imports import ImportIndex
+
+
+type _Function = ast.FunctionDef | ast.AsyncFunctionDef
+type _Domain = frozenset[str] | None
+
+_TOKEN: Final = re.compile(r"[a-z][a-z0-9_]{0,40}")
+_OPEN_PARAMETER: Final = re.compile(
+    r"(^|_)(attr|attribute|builtin|code|description|env|event|field|key|label|lang|language|locale|log|member|message|"
+    r"method|msg|name|path|prefix|prompt|query|suffix|symbol|template|text|title|url)s?$"
+)
+_RECEIVERS: Final = frozenset({"self", "cls"})
+_BINDING_DECORATORS: Final = frozenset({"classmethod", "staticmethod"})
+_KEY_VIEWS: Final = frozenset({"items", "keys"})
+_KEYED_CONTAINERS: Final = frozenset(
+    {"AbstractSet", "Counter", "Mapping", "MutableMapping", "MutableSet", "OrderedDict", "Set", "defaultdict", "dict"}
+    | {"Sequence", "frozenset", "list", "set", "tuple"}
+)
+_MIN_VALUES: Final = 2
+_PREVIEW: Final = 4
+
+_MATCH = """\
+from collections import Counter
+from typing import Literal
+
+type _SkipReason = Literal["overloaded", "late"]
+
+
+class Handoff:
+    def route(self, route_id: str, *, keyed: bool) -> None:
+        if keyed:
+            self._send(route_id, source="keypad")
+        else:
+            self._send(route_id, source="model")
+
+    def _send(self, route_id: str, source: str) -> None:
+        emit(route_id=route_id, source=source)
+
+
+class Shadow:
+    def __init__(self) -> None:
+        self._skips: Counter[_SkipReason] = Counter()
+
+    def flush(self) -> None:
+        for reason, count in self._skips.items():
+            self._skip(reason, count)
+
+    def fail(self) -> None:
+        self._skip("error")
+
+    def _skip(self, reason: str, count: int = 1) -> None:
+        skipped.labels(reason).inc(count)
+"""
+
+_NO_MATCH = """\
+from collections import Counter
+from typing import Literal
+
+type _SkipReason = Literal["overloaded", "late"]
+type _RouteSource = Literal["keypad", "model"]
+type _ShadowSkip = _SkipReason | Literal["error"]
+
+
+class Handoff:
+    def route(self, route_id: str, *, keyed: bool) -> None:
+        if keyed:
+            self._send(route_id, source="keypad")
+        else:
+            self._send(route_id, source="model")
+
+    def _send(self, route_id: str, source: _RouteSource) -> None:
+        emit(route_id=route_id, source=source)
+
+
+class Shadow:
+    def __init__(self) -> None:
+        self._skips: Counter[_SkipReason] = Counter()
+
+    def flush(self) -> None:
+        for reason, count in self._skips.items():
+            self._skip(reason, count)
+
+    def fail(self) -> None:
+        self._skip("error")
+
+    def _skip(self, reason: _ShadowSkip, count: int = 1) -> None:
+        skipped.labels(reason).inc(count)
+"""
+
+
+class _Parameter(NamedTuple):
+    node: ast.arg
+    position: int | None
+
+
+class _Candidate(NamedTuple):
+    function: _Function
+    parameters: tuple[_Parameter, ...]
+
+
+@final
+class PreferLiteralArgumentDomain(Rule):
+    id = "prefer-literal-argument-domain"
+    code = "SARJ627"
+    documentation = RuleDocumentation(
+        default_level=Severity.WARNING,
+        summary="Annotate a private `str` parameter with a `Literal` when every call passes one of a few fixed values.",
+        rationale=(
+            "When every call of a module-private function passes a string literal, or a member of a `Literal` "
+            "the caller already holds, the parameter is a closed set that `str` hides. A misspelt value then "
+            "type-checks, and readers and metric or event consumers cannot see which values exist."
+        ),
+        remediation=(
+            "Name the values once as a `Literal` alias or `StrEnum` (reusing an existing one when it already "
+            "names them) and annotate the parameter, and anything it is forwarded to, with it."
+        ),
+        category=RuleCategory.MAINTAINABILITY,
+        autofix=AutofixPolicy.NONE,
+        limitations=(
+            (
+                "Checks parameters annotated `str` or `str | None` of functions and methods whose name starts with "
+                "one underscore, defined once in the module, undecorated (except `staticmethod`/`classmethod`) "
+                "and used only as direct calls (`_f(...)`, `self._f(...)`, `cls._f(...)`) in the same module."
+            ),
+            (
+                "Every call must supply the argument, or the parameter must have a string default. An argument "
+                "counts when it is a string literal, `None`, a conditional expression of those, a parameter of the "
+                "calling function annotated with a module `Literal` alias, a `str` parameter of another such "
+                "private function that itself qualifies, or the key of a `for` loop over a module or `self` "
+                "attribute annotated as a `Counter`/`dict`/`Mapping`/`set` keyed by a module `Literal` alias."
+            ),
+            (
+                "Reports only when the calls pass at least two distinct lowercase token values and the parameter "
+                "name is not an open-text name (message, label, name, key, text, path, url and similar). Public "
+                "functions are skipped because unseen callers may pass other values. Tests and generated files "
+                "are skipped."
+            ),
+        ),
+        examples={
+            "fixed-argument-values": RuleExample(
+                title="Every call passes a fixed source or a skip reason",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/handoff.py": _MATCH},
+                focus_path="app/handoff.py",
+                expected_count=2,
+                public=True,
+            ),
+            "named-argument-domain": RuleExample(
+                title="The parameters name their closed sets",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/handoff.py": _NO_MATCH},
+                focus_path="app/handoff.py",
+                expected_count=0,
+                public=True,
+            ),
+        },
+    )
+    description = documentation.summary
+
+    @override
+    def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        tree = context.tree
+        if tree is None or context.generated or is_test_path(context.path) or context.path.suffix == ".pyi":
+            return []
+        candidates = _candidates(tree)
+        if not candidates:
+            return []
+        domains = _Domains(tree, context, candidates)
+        findings: list[Diagnostic] = []
+        for candidate in candidates.values():
+            for parameter in candidate.parameters:
+                values = domains.parameter(candidate, parameter)
+                if (
+                    values is None
+                    or len(values) < _MIN_VALUES
+                    or not all(_TOKEN.fullmatch(value) for value in values)
+                    or context.suppressions.is_suppressed(parameter.node.lineno, self.code)
+                ):
+                    continue
+                shown = ", ".join(f'"{value}"' for value in sorted(values)[:_PREVIEW])
+                more = ", ..." if len(values) > _PREVIEW else ""
+                findings.append(
+                    Diagnostic(
+                        context.path,
+                        parameter.node.lineno,
+                        parameter.node.col_offset + 1,
+                        self.code,
+                        f"Every call passes `{parameter.node.arg}` to `{candidate.function.name}` as one of "
+                        f"{len(values)} fixed values ({shown}{more}); annotate a named `Literal` or `StrEnum` "
+                        "instead of `str`.",
+                        severity=Severity.WARNING,
+                    )
+                )
+        return sorted(findings, key=lambda item: (item.line, item.col))
+
+
+class _Domains:
+    def __init__(self, tree: ast.Module, context: PythonFileContext, candidates: Mapping[str, _Candidate]) -> None:
+        self._context = context
+        self._candidates = candidates
+        self._calls = _direct_calls(tree, candidates)
+        self._aliases = {alias.name: alias.members for alias in literal_aliases(tree, context.imports)}
+        self._collections = _annotated_collections(tree)
+        self._memo: dict[tuple[str, str], _Domain] = {}
+
+    def parameter(self, candidate: _Candidate, parameter: _Parameter) -> _Domain:
+        key = (candidate.function.name, parameter.node.arg)
+        if key in self._memo:
+            return self._memo[key]
+        self._memo[key] = None
+        values: set[str] = set()
+        for call in self._calls.get(candidate.function.name, ()):
+            if _unpacks(call):
+                return None
+            argument = _argument(call, parameter)
+            domain = _string(_default(candidate.function, parameter)) if argument is None else self._value(argument)
+            if domain is None:
+                return None
+            values |= domain
+        result = frozenset(values)
+        self._memo[key] = result
+        return result
+
+    def _value(self, argument: ast.expr) -> _Domain:
+        if (literal := _literal(argument)) is not None:
+            return literal
+        if not isinstance(argument, ast.Name):
+            return None
+        if (caller := _enclosing_function(argument, self._context.parents)) is None:
+            return None
+        if (parameter := _parameter(caller, argument.id)) is not None:
+            return self._forwarded(caller, parameter)
+        return self._loop_key(caller, argument.id)
+
+    def _forwarded(self, caller: _Function, parameter: ast.arg) -> _Domain:
+        if parameter.annotation is not None and (domain := self._annotation(parameter.annotation)) is not None:
+            return domain
+        candidate = self._candidates.get(caller.name)
+        if candidate is None or candidate.function is not caller:
+            return None
+        forwarded = next((item for item in candidate.parameters if item.node is parameter), None)
+        return None if forwarded is None else self.parameter(candidate, forwarded)
+
+    def _loop_key(self, caller: _Function, name: str) -> _Domain:
+        loops = [node for node in ast.walk(caller) if isinstance(node, ast.For) and _binds_key(node.target, name)]
+        if len(loops) != 1 or _rebinds(caller, name, loops[0]):
+            return None
+        collection = _keyed_collection(loops[0].iter)
+        annotation = self._collections.get(collection) if collection is not None else None
+        return None if annotation is None else self._key_domain(annotation)
+
+    def _key_domain(self, annotation: ast.expr) -> _Domain:
+        match annotation:
+            case ast.Subscript(value=ast.Name(id=container) | ast.Attribute(attr=container), slice=key) if (
+                container in _KEYED_CONTAINERS
+            ):
+                first = key.elts[0] if isinstance(key, ast.Tuple) and key.elts else key
+                return self._annotation(first)
+            case _:
+                return None
+
+    def _annotation(self, annotation: ast.expr) -> _Domain:
+        match annotation:
+            case ast.Name(id=name) if name in self._aliases:
+                return self._aliases[name]
+            case ast.Subscript() if _is_literal(annotation.value, self._context.imports):
+                return string_literal_members(annotation, minimum=1)
+            case ast.BinOp(op=ast.BitOr(), left=left, right=right):
+                members: set[str] = set()
+                for side in (left, right):
+                    if _is_none(side):
+                        continue
+                    if (part := self._annotation(side)) is None:
+                        return None
+                    members |= part
+                return frozenset(members) if members else None
+            case _:
+                return None
+
+
+def _candidates(tree: ast.Module) -> dict[str, _Candidate]:
+    functions: defaultdict[str, list[_Function]] = defaultdict(list)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            functions[node.name].append(node)
+    found: dict[str, _Candidate] = {}
+    for name, defined in functions.items():
+        if len(defined) != 1 or not _private(name) or not _plain(defined[0]):
+            continue
+        parameters = tuple(_string_parameters(defined[0]))
+        if parameters:
+            found[name] = _Candidate(defined[0], parameters)
+    if not found:
+        return found
+    escaped = _escaped_references(tree, frozenset(found))
+    return {name: candidate for name, candidate in found.items() if name not in escaped}
+
+
+def _private(name: str) -> bool:
+    return name.startswith("_") and not name.startswith("__")
+
+
+def _plain(function: _Function) -> bool:
+    return all(
+        isinstance(decorator, ast.Name) and decorator.id in _BINDING_DECORATORS for decorator in function.decorator_list
+    )
+
+
+def _string_parameters(function: _Function) -> Iterator[_Parameter]:
+    arguments = function.args
+    positional = [*arguments.posonlyargs, *arguments.args]
+    bound = 1 if positional and positional[0].arg in _RECEIVERS and not _static(function) else 0
+    for index, node in enumerate(positional):
+        if index >= bound and _is_str(node.annotation) and not _OPEN_PARAMETER.search(node.arg):
+            yield _Parameter(node, index - bound)
+    for node in arguments.kwonlyargs:
+        if _is_str(node.annotation) and not _OPEN_PARAMETER.search(node.arg):
+            yield _Parameter(node, None)
+
+
+def _static(function: _Function) -> bool:
+    return any(isinstance(item, ast.Name) and item.id == "staticmethod" for item in function.decorator_list)
+
+
+def _is_str(annotation: ast.expr | None) -> bool:
+    match annotation:
+        case ast.Name(id="str"):
+            return True
+        case ast.BinOp(op=ast.BitOr(), left=left, right=right):
+            return (_is_str(left) and _is_none(right)) or (_is_none(left) and _is_str(right))
+        case _:
+            return False
+
+
+def _is_none(node: ast.expr) -> bool:
+    return isinstance(node, ast.Constant) and node.value is None
+
+
+def _is_literal(node: ast.expr, imports: ImportIndex) -> bool:
+    return imports.resolves(node, sources=TYPING_SOURCES, symbol="Literal")
+
+
+def _escaped_references(tree: ast.Module, names: frozenset[str]) -> set[str]:
+    called: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and _direct_callee(node.func) in names:
+            called.add(id(node.func))
+    escaped: set[str] = set()
+    for node in ast.walk(tree):
+        match node:
+            case ast.Name(id=name) | ast.Attribute(attr=name) if name in names and id(node) not in called:
+                escaped.add(name)
+            case _:
+                pass
+    return escaped
+
+
+def _direct_callee(func: ast.expr) -> str | None:
+    match func:
+        case ast.Name(id=name):
+            return name
+        case ast.Attribute(value=ast.Name(id=receiver), attr=name) if receiver in _RECEIVERS:
+            return name
+        case _:
+            return None
+
+
+def _direct_calls(tree: ast.Module, candidates: Mapping[str, _Candidate]) -> dict[str, list[ast.Call]]:
+    calls: defaultdict[str, list[ast.Call]] = defaultdict(list)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and (name := _direct_callee(node.func)) is not None and name in candidates:
+            calls[name].append(node)
+    return calls
+
+
+def _unpacks(call: ast.Call) -> bool:
+    return any(isinstance(item, ast.Starred) for item in call.args) or any(
+        keyword.arg is None for keyword in call.keywords
+    )
+
+
+def _argument(call: ast.Call, parameter: _Parameter) -> ast.expr | None:
+    for keyword in call.keywords:
+        if keyword.arg == parameter.node.arg:
+            return keyword.value
+    if parameter.position is not None and parameter.position < len(call.args):
+        return call.args[parameter.position]
+    return None
+
+
+def _default(function: _Function, parameter: _Parameter) -> ast.expr | None:
+    arguments = function.args
+    if parameter.position is None:
+        index = arguments.kwonlyargs.index(parameter.node)
+        return arguments.kw_defaults[index]
+    positional = [*arguments.posonlyargs, *arguments.args]
+    offset = len(positional) - len(arguments.defaults)
+    index = positional.index(parameter.node) - offset
+    return arguments.defaults[index] if index >= 0 else None
+
+
+def _string(node: ast.expr | None) -> _Domain:
+    return None if node is None else _literal(node)
+
+
+def _literal(node: ast.expr) -> _Domain:
+    match node:
+        case ast.Constant(value=str() as value):
+            return frozenset({value})
+        case ast.Constant(value=None):
+            return frozenset()
+        case ast.IfExp(body=body, orelse=orelse):
+            left, right = _literal(body), _literal(orelse)
+            return None if left is None or right is None else left | right
+        case _:
+            return None
+
+
+def _enclosing_function(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> _Function | None:
+    current = parents.get(node)
+    while current is not None:
+        match current:
+            case ast.FunctionDef() | ast.AsyncFunctionDef():
+                return current
+            case ast.Lambda() | ast.ClassDef():
+                return None
+            case _:
+                current = parents.get(current)
+    return None
+
+
+def _parameter(function: _Function, name: str) -> ast.arg | None:
+    arguments = function.args
+    return next(
+        (item for item in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs) if item.arg == name), None
+    )
+
+
+def _binds_key(target: ast.expr, name: str) -> bool:
+    match target:
+        case ast.Name(id=bound):
+            return bound == name
+        case ast.Tuple(elts=[ast.Name(id=bound), *_]):
+            return bound == name
+        case _:
+            return False
+
+
+def _rebinds(function: _Function, name: str, loop: ast.For) -> bool:
+    for node in ast.walk(function):
+        if node is loop:
+            continue
+        match node:
+            case ast.Assign(targets=targets) if any(_assigns(target, name) for target in targets):
+                return True
+            case ast.AnnAssign(target=target) | ast.AugAssign(target=target) | ast.For(target=target) if _assigns(
+                target, name
+            ):
+                return True
+            case ast.NamedExpr(target=ast.Name(id=bound)) if bound == name:
+                return True
+            case _:
+                pass
+    return False
+
+
+def _assigns(target: ast.expr, name: str) -> bool:
+    return any(isinstance(node, ast.Name) and node.id == name for node in ast.walk(target))
+
+
+def _keyed_collection(iterable: ast.expr) -> str | None:
+    match iterable:
+        case ast.Call(func=ast.Attribute(value=inner, attr=view), args=[], keywords=[]) if view in _KEY_VIEWS:
+            return _collection_name(inner)
+        case _:
+            return _collection_name(iterable)
+
+
+def _collection_name(node: ast.expr) -> str | None:
+    match node:
+        case ast.Name(id=name):
+            return name
+        case ast.Attribute(value=ast.Name(id="self"), attr=attribute):
+            return f"self.{attribute}"
+        case _:
+            return None
+
+
+def _annotated_collections(tree: ast.Module) -> dict[str, ast.expr]:
+    annotated: dict[str, ast.expr] = {}
+    for statement in tree.body:
+        if isinstance(statement, ast.AnnAssign) and isinstance(statement.target, ast.Name):
+            annotated[statement.target.id] = statement.annotation
+    for node in ast.walk(tree):
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Attribute):
+            if (name := _collection_name(node.target)) is not None:
+                annotated.setdefault(name, node.annotation)
+        elif isinstance(node, ast.ClassDef):
+            for statement in node.body:
+                if isinstance(statement, ast.AnnAssign) and isinstance(statement.target, ast.Name):
+                    annotated.setdefault(f"self.{statement.target.id}", statement.annotation)
+    return annotated

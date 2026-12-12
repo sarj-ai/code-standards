@@ -1002,7 +1002,10 @@ def _first_existing(root: Path, names: Sequence[str]) -> Path | None:
     return next((root / name for name in names if (root / name).is_file()), None)
 
 
-def _mobile_capability_root(root: Path, capability: str) -> Path:
+type _MobileCapability = Literal["detekt", "ktlint", "swiftformat", "swiftlint"]
+
+
+def _mobile_capability_root(root: Path, capability: _MobileCapability) -> Path:
     adopted = manifest.load(root)
     if adopted is None:
         return root

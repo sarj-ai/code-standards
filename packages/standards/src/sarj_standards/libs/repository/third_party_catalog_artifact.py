@@ -714,7 +714,7 @@ def _embedded_sql_projection() -> _ToolProjection:
 
 
 def _mobile_rule(
-    *, provider: str, rule_id: RuleId, display_id: DisplayRuleId, context_label: str, context_id: ContextId
+    *, provider: ProviderEngine, rule_id: RuleId, display_id: DisplayRuleId, context_label: str, context_id: ContextId
 ) -> _Rule:
     match provider:
         case "detekt":

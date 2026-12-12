@@ -153,6 +153,7 @@ from sarj_python_lint.rules.prefer_injected_dependency_over_monkeypatch import (
 )
 from sarj_python_lint.rules.prefer_injected_service import PreferInjectedService
 from sarj_python_lint.rules.prefer_library_fake import PreferLibraryFake
+from sarj_python_lint.rules.prefer_literal_argument_domain import PreferLiteralArgumentDomain
 from sarj_python_lint.rules.prefer_literal_over_choice_pattern import PreferLiteralOverChoicePattern
 from sarj_python_lint.rules.prefer_match_assert_never import PreferMatchAssertNever
 from sarj_python_lint.rules.prefer_match_exception_dispatch import PreferMatchExceptionDispatch
@@ -439,6 +440,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        PreferLiteralArgumentDomain.id: PreferLiteralArgumentDomain,
         PreferOptionalSlotComposite.id: PreferOptionalSlotComposite,
         NoMirrorModel.id: NoMirrorModel,
         NoErasedNumericBound.id: NoErasedNumericBound,
