@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
+from sarj_python_lint.rules._caught_builtin_calls import builtin_error_name, caught_builtin_calls
 from sarj_python_lint.rules._exception_classes import exception_class_facts, plain_body
 
 
@@ -63,6 +64,10 @@ class PreferExceptionPropagation(ProjectRule):
                 "other handler statements remain allowed. Finally blocks must remain when removing a redundant handler. "
                 "A required generic public/privacy boundary needs an exact-code justified exception. Shadowed builtins, "
                 "dynamic bindings, generated and malformed files abstain."
+            ),
+            (
+                "Pydantic turns only ValueError and AssertionError raised in a validator into a ValidationError, so a "
+                "ValueError wrapper of any other caught class in a validator, or in a function it calls directly, abstains."
             ),
         ),
         examples={
@@ -139,6 +144,20 @@ class PreferExceptionPropagation(ProjectRule):
                 expected_count=0,
                 public=False,
             ),
+            "validator-conversion": RuleExample(
+                title="A validator converts a read failure into a validation error",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/config.py": "from pydantic import BaseModel, field_validator\nclass Config(BaseModel):\n"
+                    "    key_file: str\n    @field_validator('key_file')\n    @classmethod\n"
+                    "    def readable(cls, value: str) -> str:\n        try:\n            open(value).close()\n"
+                    "        except OSError:\n            raise ValueError('key file is not readable') from None\n"
+                    "        return value\n"
+                },
+                focus_path="app/config.py",
+                expected_count=0,
+                public=False,
+            ),
         },
     )
     description = documentation.summary
@@ -153,14 +172,15 @@ class PreferExceptionPropagation(ProjectRule):
         findings: list[Diagnostic] = []
         for node in context.nodes(ast.Try, ast.TryStar):
             for handler in node.handlers:
-                if _suppressed_header(handler, context):
+                error = _message_only_raise(handler, facts)
+                if error is None or _suppressed_header(handler, context) or _validation_error(handler, error, facts):
                     continue
-                if _message_only_wrapper(handler, facts):
+                if _generic_error(error, facts):
                     message = (
                         "This handler only replaces the failure with a generic message; let the original exception propagate. "
                         "Preserve cleanup and use an exact-code exception for a required public/privacy boundary."
                     )
-                elif (relabel := _first_party_relabel(handler, context, facts)) is not None:
+                elif (relabel := _first_party_relabel(error, context)) is not None:
                     message = relabel
                 else:
                     continue
@@ -182,19 +202,26 @@ def _suppressed_header(handler: ast.ExceptHandler, context: PythonFileContext) -
     return any(context.suppressions.is_suppressed(line, "SARJ585") for line in range(handler.lineno, stop))
 
 
-def _message_only_wrapper(handler: ast.ExceptHandler, facts: AnnotationOrigins) -> bool:
-    error = _message_only_raise(handler, facts)
-    return error is not None and any(
+def _generic_error(error: ast.Call, facts: AnnotationOrigins) -> bool:
+    return any(
         facts.builtin(error.func, name, error) or facts.qualified(error.func, error) == f"builtins.{name}"
         for name in _GENERIC_ERRORS
     )
 
 
-def _first_party_relabel(
-    handler: ast.ExceptHandler, context: PythonFileContext, facts: AnnotationOrigins
-) -> str | None:
-    error = _message_only_raise(handler, facts)
-    if error is None or not isinstance(error.func, ast.Name):
+def _validation_error(handler: ast.ExceptHandler, error: ast.Call, facts: AnnotationOrigins) -> bool:
+    caught = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
+    scope = facts.provenance.scope(handler)
+    return (
+        builtin_error_name(error.func, facts) == "ValueError"
+        and any(choice is None or builtin_error_name(choice, facts) != "ValueError" for choice in caught)
+        and isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef)
+        and scope in caught_builtin_calls(facts.context).validators
+    )
+
+
+def _first_party_relabel(error: ast.Call, context: PythonFileContext) -> str | None:
+    if not isinstance(error.func, ast.Name):
         return None
     name = error.func.id
     classes = exception_class_facts(context)

@@ -4250,8 +4250,8 @@
       "family": "python",
       "ruleId": "prefer-exception-propagation",
       "state": "pending",
-      "evidence": "Executable cases distinguish unchanged caught messages copied into generic builtin errors from privacy, retry metadata, domain errors, cleanup, logging, additional context, malformed input and exact suppressions. Bounded isolated labeled and actual before/after source calibration plus repeated measurements are retained privately. This finite sample does not establish fleet-wide precision or recall; field calibration remains pending.",
-      "outcome": "Currently enforce SARJ585 at ERROR without autofix for the proven message-only wrapper boundary. Preserve cleanup, public/privacy exception contracts and exact explained exceptions; Ruff TRY201/TRY203 still own bare rethrows. Core preserves the published warning fingerprint across message changes, with file/staged accepted-debt and new-error controls. Broader field calibration remains pending; this record does not claim completed consumer adoption."
+      "evidence": "On five consumer snapshots the rule reported 5 Pydantic validators that wrap a non-ValueError failure into ValueError, 4 of them blind-labelled harmful to unwrap, while a blind sample of its other findings scored 1/24 true, mostly constant messages that add context and relabels a caller handles.",
+      "outcome": "Abstain on ValueError wrappers of non-ValueError failures in validators and their direct callees; ERROR is kept pending a separate fix for contextual constant messages and handled relabels, which must reach 90% blind precision or move the rule to WARNING."
     },
     {
       "task": "rule-audit/python/prefer-named-literal-alias",
