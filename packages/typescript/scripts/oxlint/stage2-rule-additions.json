@@ -852,7 +852,7 @@
       "level": "warn"
     },
     "@sarj/no-stuck-busy-flag": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-inverted-type-predicate": {
       "level": "warn"

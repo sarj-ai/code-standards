@@ -273,7 +273,7 @@
       "ruleId": "no-naive-cursor-datetime",
       "state": "pending",
       "evidence": "Replayed on the 27 labelled naive-datetime ledger rows: 2 of the 21 positives reported (the two cursor-decoder rows; the others are plain datetime fields and boundary patches this rule does not judge) and 0 of 6 negatives, including the decoder that rejects an offset-less cursor. Five consumer heads have 6/0/0/0/0 findings, each a cursor decoder that the ledger already lists.",
-      "outcome": "Ship SARJ704 at WARNING without autofix. All 6 head findings are ledger-recorded positives, so it qualifies for ERROR after one warning release."
+      "outcome": "Promote the released warning to error without autofix. All 6 consumer-head findings are recorded positives and independent blind labels scored 6/6."
     },
     {
       "task": "rule-audit/python/no-missing-money-as-zero",

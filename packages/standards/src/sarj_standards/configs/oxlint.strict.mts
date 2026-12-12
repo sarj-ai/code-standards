@@ -300,7 +300,7 @@ const RULES = {
   "@sarj/no-redeclared-zod-brand": "error",
   "@sarj/no-redundant-cn-wrapper": "error",
   "@sarj/no-silent-zod-recovery": "warn",
-  "@sarj/no-stuck-busy-flag": "warn",
+  "@sarj/no-stuck-busy-flag": "error",
   "@sarj/prefer-react-state-machine": "warn",
   "@sarj/no-deprecated-zod-v3-api": "warn",
   "@sarj/no-zod-any-unknown-field": "warn",

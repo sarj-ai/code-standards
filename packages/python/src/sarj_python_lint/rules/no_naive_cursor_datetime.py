@@ -51,7 +51,7 @@ class NoNaiveCursorDatetime(Rule):
     id = "no-naive-cursor-datetime"
     code = "SARJ704"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Reject offset-less timestamps when decoding a page cursor.",
         rationale=(
             "A cursor is client text. `datetime.fromisoformat` accepts a timestamp without an offset and returns "
@@ -105,7 +105,7 @@ class NoNaiveCursorDatetime(Rule):
                 call.col_offset + 1,
                 self.code,
                 f"`{ast.unparse(call)}` accepts a cursor timestamp without an offset; reject it when `tzinfo` is None.",
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
             )
             for call in context.nodes(ast.Call)
             if isinstance(call.func, ast.Attribute)
