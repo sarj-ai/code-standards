@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_STUCK_BUSY_FLAG_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Reset a React busy flag in `finally` when the awaited work between the set and the reset can reject.",
   rationale: "`setBusy(true); await action(); setBusy(false);` skips the reset when the action rejects, so the control stays disabled until the component remounts.",
   remediation: "Put the awaited work in `try { … } finally { setBusy(false); }`, or await a call that settles into a result.",
