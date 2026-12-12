@@ -1,6 +1,6 @@
 {
   "name": "@sarj/eslint-plugin",
-  "version": "19.108.0",
+  "version": "19.110.0",
   "packageManager": "npm@12.2.3",
   "description": "Custom Oxlint rules for hypermodern TypeScript / React / Next.js projects",
   "type": "module",
@@ -102,7 +102,7 @@
     "oxlint-plugin-eslint": "1.95.0",
     "oxlint-plugin-react-doctor": "0.9.23",
     "oxlint-tsgolint": "7.0.2009",
-    "postcss": "8.5.34",
+    "postcss": "8.5.35",
     "prettier": "3.10.2",
     "stylelint": "18.2.0",
     "syncpack": "15.5.0",
