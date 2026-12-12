@@ -16,7 +16,7 @@ from sarj_iac_lint.rules.no_boolean_enable_variable import NoBooleanEnableVariab
 from sarj_iac_lint.rules.no_hardcoded_deployment_location import NoHardcodedDeploymentLocation
 from sarj_iac_lint.rules.no_terraform_comments import NoTerraformComments
 from sarj_iac_lint.rules.no_terraform_guard_blocks import NoTerraformGuardBlocks
-from sarj_iac_lint.terraform import terraform_blocks
+from sarj_iac_lint.terraform import TerraformSession, terraform_blocks
 
 
 @pytest.mark.parametrize("extension", [".tf", ".tf.json"])
@@ -449,3 +449,23 @@ def test_shared_comment_inventory_is_lexical(source: str, comments: tuple[str, .
     from sarj_iac_lint.terraform import comment_texts  # ruff: ignore[import-outside-top-level] -- exercise the public lexical metadata proof directly.
 
     assert comment_texts(source) == comments
+
+
+def test_terraform_session_file_blocks_returns_per_file_blocks_and_none_for_unknown() -> None:
+    variables_path = Path("mod/variables.tf")
+    main_path = Path("mod/main.tf")
+    session = TerraformSession(
+        {
+            variables_path: 'variable "flag" {\n  type = bool\n}\n',
+            main_path: "locals {\n  enabled = var.flag\n}\n",
+        }
+    )
+
+    variable_blocks = session.file_blocks(variables_path)
+    main_blocks = session.file_blocks(main_path)
+
+    assert variable_blocks is not None
+    assert [block.type for block in variable_blocks] == ["variable"]
+    assert main_blocks is not None
+    assert [block.type for block in main_blocks] == ["locals"]
+    assert session.file_blocks(Path("mod/missing.tf")) is None

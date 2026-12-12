@@ -333,9 +333,15 @@ def json_expression(value: JSONValue, *, literal: bool = False) -> str:
 class TerraformSession:
     def __init__(self, sources: Mapping[Path, str]) -> None:
         self._modules: dict[Path, list[_hcl.Block]] = {}
+        self._files: dict[Path, tuple[_hcl.Block, ...]] = {}
         self._overridden_modules = frozenset(path.parent for path in sources if is_terraform_override(path))
         for path, source in sources.items():
-            self._modules.setdefault(path.parent, []).extend(terraform_blocks(path, source))
+            parsed = terraform_blocks(path, source)
+            self._files[path] = parsed
+            self._modules.setdefault(path.parent, []).extend(parsed)
+
+    def file_blocks(self, path: Path) -> tuple[_hcl.Block, ...] | None:
+        return self._files.get(path)
 
     def blocks(self, path: Path) -> tuple[_hcl.Block, ...]:
         return tuple(self._modules.get(path.parent, ()))

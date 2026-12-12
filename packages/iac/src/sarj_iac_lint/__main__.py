@@ -26,6 +26,7 @@ from sarj_iac_lint.rules.no_coupled_bool_payload_variables import NoCoupledBoolP
 from sarj_iac_lint.rules.no_environment_conditional import NoEnvironmentConditional
 from sarj_iac_lint.rules.no_hardcoded_deployment_location import NoHardcodedDeploymentLocation
 from sarj_iac_lint.rules.no_literal_key_option_bag import NoLiteralKeyOptionBag
+from sarj_iac_lint.rules.no_nullable_boolean_variable import NoNullableBooleanVariable
 from sarj_iac_lint.rules.no_plaintext_secret_env import NoPlaintextSecretEnv
 from sarj_iac_lint.rules.no_string_absence_sentinel import NoStringAbsenceSentinel
 from sarj_iac_lint.rules.no_terraform_comments import NoTerraformComments
@@ -73,6 +74,7 @@ _SESSION_RULES = MappingProxyType(
         NoEnvironmentConditional.id: NoEnvironmentConditional,
         NoHardcodedDeploymentLocation.id: NoHardcodedDeploymentLocation,
         NoLiteralKeyOptionBag.id: NoLiteralKeyOptionBag,
+        NoNullableBooleanVariable.id: NoNullableBooleanVariable,
         NoPlaintextSecretEnv.id: NoPlaintextSecretEnv,
         NoStringAbsenceSentinel.id: NoStringAbsenceSentinel,
         PreferWriteOnlySecret.id: PreferWriteOnlySecret,
