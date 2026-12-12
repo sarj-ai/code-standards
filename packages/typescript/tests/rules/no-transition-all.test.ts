@@ -8,12 +8,25 @@ import { ruleTester } from "./_tester.js";
 
 ruleTester({ lang: "tsx" }).run("no-transition-all", rule, {
   valid: [
+    '<button className="transition duration-150" />',
+    '<button className="transition-none" />',
     '<button className="transition-colors duration-150" />',
     '<button className="transition-opacity transition-transform" />',
     '<button className="transition-[width,opacity] duration-200" />',
+    '<button className="transition-[var(--all)]" />',
+    '<button className="transition-[--all]" />',
+    '<button className="transition-[my_all_prop]" />',
+    '<button className="transition-[color,box-shadow]" />',
+    '<button className="[transition:opacity_200ms_ease]" />',
+    '<button className="[transition:var(--all)_200ms]" />',
+    '<div className="transition-all" className="transition-colors" />',
     '<div title="transition-all" />',
+    'const chip = clsx({ "transition-all": false });',
     'const card = cva("transition-shadow duration-200");',
     { code: '<button className="transition-all" />', filename: "/repo/src/button.test.tsx" },
+    { code: '<button className="transition-all" />', filename: "/repo/src/button.stories.tsx" },
+    { code: '<button className="transition-all" />', filename: "/repo/src/generated/button.tsx" },
+    '// @generated\nexport const x = <button className="transition-all" />;',
   ],
   invalid: [
     {
@@ -21,8 +34,63 @@ ruleTester({ lang: "tsx" }).run("no-transition-all", rule, {
       errors: [{ messageId: "noTransitionAll", data: { utility: "transition-all" } }],
     },
     {
+      code: '<button className="transition-all duration-200" {...props} />',
+      errors: [{ messageId: "noTransitionAll", data: { utility: "transition-all" } }],
+    },
+    {
+      code: '<button className={cn("rounded-md transition-all", className)} {...props} />',
+      errors: [{ messageId: "noTransitionAll", data: { utility: "transition-all" } }],
+    },
+    {
       code: '<div className={cn("rounded-md", active && "motion-safe:transition-all")} />',
       errors: [{ messageId: "noTransitionAll", data: { utility: "motion-safe:transition-all" } }],
+    },
+    {
+      code: '<button className="!transition-all" />',
+      errors: [{ messageId: "noTransitionAll", data: { utility: "!transition-all" } }],
+    },
+    {
+      code: '<button className="transition-all!" />',
+      errors: [{ messageId: "noTransitionAll", data: { utility: "transition-all!" } }],
+    },
+    {
+      code: '<button className="hover:!transition-all" />',
+      errors: [{ messageId: "noTransitionAll", data: { utility: "hover:!transition-all" } }],
+    },
+    {
+      code: '<button className="transition-[all]" />',
+      errors: [{ messageId: "noTransitionAll", data: { utility: "transition-[all]" } }],
+    },
+    {
+      code: '<button className="hover:transition-[opacity,_all]" />',
+      errors: [
+        { messageId: "noTransitionAll", data: { utility: "hover:transition-[opacity,_all]" } },
+      ],
+    },
+    {
+      code: '<button className="[transition:all_200ms_ease]" />',
+      errors: [{ messageId: "noTransitionAll", data: { utility: "[transition:all_200ms_ease]" } }],
+    },
+    {
+      code: '<button className="hover:[transition-property:opacity,all]" />',
+      errors: [
+        {
+          messageId: "noTransitionAll",
+          data: { utility: "hover:[transition-property:opacity,all]" },
+        },
+      ],
+    },
+    {
+      code: '<div className={`rounded ${active ? "transition-all" : ""}`} />',
+      errors: [{ messageId: "noTransitionAll", data: { utility: "transition-all" } }],
+    },
+    {
+      code: '<div className={customClass || "transition-all"} />',
+      errors: [{ messageId: "noTransitionAll", data: { utility: "transition-all" } }],
+    },
+    {
+      code: '<div className="transition-all transition-all" />',
+      errors: [{ messageId: "noTransitionAll", data: { utility: "transition-all" } }],
     },
     {
       code: 'const chip = clsx({ "transition-all": animated });',
@@ -30,6 +98,18 @@ ruleTester({ lang: "tsx" }).run("no-transition-all", rule, {
     },
     {
       code: 'const card = cva("rounded", { variants: { interactive: { true: "transition-all" } } });',
+      errors: [{ messageId: "noTransitionAll", data: { utility: "transition-all" } }],
+    },
+    {
+      code: 'const panel = tv({ base: "transition-all" });',
+      errors: [{ messageId: "noTransitionAll", data: { utility: "transition-all" } }],
+    },
+    {
+      code: '<button className={"\\x74ransition-all"} />',
+      errors: [{ messageId: "noTransitionAll", data: { utility: "transition-all" } }],
+    },
+    {
+      code: '<button className={"\\u0074ransition-all"} />',
       errors: [{ messageId: "noTransitionAll", data: { utility: "transition-all" } }],
     },
   ],

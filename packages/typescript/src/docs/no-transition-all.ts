@@ -11,7 +11,7 @@ export const NO_TRANSITION_ALL_DOCUMENTATION = {
     "Replace transition-all with a targeted transition utility such as transition-colors, transition-opacity, transition-transform, or transition-[width,opacity].",
   category: "performance",
   limitations: [
-    "Inspects static Tailwind class tokens in JSX className attributes and cn/clsx/cva/tv calls. Tests, stories, fixtures, and generated files are excluded.",
+    "Inspects static Tailwind class tokens (transition-all, transition-[all], [transition:all...], and [transition-property:all]) in JSX className attributes (including elements with trailing prop spreads) and cn/clsx/cva/tv calls. Tests, stories, fixtures, and generated files are excluded.",
   ],
   examples: [
     {
