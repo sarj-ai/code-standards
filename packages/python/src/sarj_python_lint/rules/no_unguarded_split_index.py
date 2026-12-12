@@ -1,4 +1,6 @@
 import ast
+from dataclasses import dataclass
+import re
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
@@ -11,9 +13,10 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._nonempty_guards import in_try_except
+from sarj_python_lint.rules._ast_index import NodeIndex
+from sarj_python_lint.rules._nonempty_guards import assigned_value, in_try_except
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
-from sarj_python_lint.rules._suite_flow import previous_statements
+from sarj_python_lint.rules._suite_flow import previous_statements, statement_dominates
 
 
 if TYPE_CHECKING:
@@ -23,8 +26,28 @@ if TYPE_CHECKING:
 _SPLIT_METHODS: Final = frozenset({"rsplit", "split", "splitlines"})
 _INDEX_EXCEPTIONS: Final = frozenset({"Exception", "IndexError", "LookupError"})
 _RE_SOURCES: Final = frozenset({"re", "regex"})
+_NON_STR_SPLIT_SOURCES: Final = frozenset({"ntpath", "numpy", "os.path", "posixpath", "re", "regex", "shlex", "torch"})
+_OS_SOURCES: Final = frozenset({"os"})
 _EXITS: Final = (ast.Return, ast.Raise, ast.Break, ast.Continue)
-_LEAF_SEPARATORS: Final = frozenset({".", "/", "_", "\n", "\r"})
+_LEAF_SEPARATORS: Final = frozenset({".", "/", "_", ",", "\n", "\r", b".", b"/", b"_", b",", b"\n", b"\r"})
+_STRIP_METHODS: Final = frozenset({"lstrip", "rstrip", "strip"})
+_RIGHT_STRIP_METHODS: Final = frozenset({"rstrip", "strip"})
+_CASE_METHODS: Final = frozenset({"casefold", "lower", "upper"})
+_FIND_METHODS: Final = frozenset({"find", "rfind"})
+_SPLIT_CALL_RE: Final = re.compile(r"\.(?:r?split|splitlines)\s*\(")
+_CALL_SUBSCRIPT_RE: Final = re.compile(r"\)(?:[\s\\]|#[^\n]*)*\[")
+_MAX_GUARD_DEPTH: Final = 4
+_TWO_PARTS: Final = 2
+_MIN_NEG_OUT_OF_RANGE: Final = -2
+_MAXSPLIT_ARG_COUNT: Final = 2
+_FLIP_OP: Final[dict[type[ast.cmpop], type[ast.cmpop]]] = {
+    ast.Eq: ast.Eq,
+    ast.Gt: ast.Lt,
+    ast.GtE: ast.LtE,
+    ast.Lt: ast.Gt,
+    ast.LtE: ast.GtE,
+    ast.NotEq: ast.NotEq,
+}
 
 _BAD_EXAMPLE = """\
 def extract_bearer_token(authorization: str) -> str:
@@ -38,6 +61,36 @@ def extract_bearer_token(authorization: str) -> str | None:
         return None
     return token
 """
+
+
+@dataclass(frozen=True, slots=True)
+class _ExprKey:
+    name: str | None
+    const_value: object
+    is_const: bool
+    node_type: type[ast.AST]
+    dump: str | None
+    prefix_names: frozenset[str]
+    prefix_dumps: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
+class _SepInfo:
+    node: ast.expr
+    key: _ExprKey
+    value: str | bytes | None
+
+
+@dataclass(frozen=True, slots=True)
+class _GuardSpec:
+    receiver: ast.expr
+    recv_key: _ExprKey
+    method: str
+    sep: _SepInfo | None
+    maxsplit: int | None
+    min_parts: int
+    at: ast.AST
+    context: PythonFileContext
 
 
 @final
@@ -58,8 +111,8 @@ class NoUnguardedSplitIndex(Rule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Flags `s.split(...)[k]`, `s.rsplit(...)[k]`, and `s.splitlines()[k]` in production code when `k >= 1`, or when `k == -1` on `split(sep)`/`rsplit(sep)` with an explicit non-leaf delimiter (excluding `/`, `.`, `_`, `\\n`, `\\r` leaf extractions).",
-            "Exempts constant string literals containing the delimiter, `re.split` / compiled regex calls, `s.split()[0]`, `try ... except IndexError`, and dominating `if sep in s:` / `len(...)` / `s.count(sep)` guards.",
+            "Flags `s.split(...)[k]`, `s.rsplit(...)[k]`, and `s.splitlines()[k]` in production code when `k >= 1`, `k <= -2`, `splitlines()[0]` or `splitlines()[-1]`, or when `k == -1` on `split(sep)`/`rsplit(sep)` with an explicit non-leaf delimiter (excluding `.`, `/`, `_`, `,`, `\\n`, `\\r` and their `bytes` equivalents).",
+            "Exempts constant, f-string, and literal-loop receivers with sufficient parts, non-`str` splits (`re`, `regex`, `os.path`, `posixpath`, `ntpath`, `shlex`, `numpy`, `torch`, and compiled regexes), `s.split(sep)[0]`, `try ... except IndexError`, and dominating `in`, `startswith`/`endswith` (including `.strip()`/`.lower()`/`.casefold()` wrappers and single-assignment boolean flags), `count()`, `find()`/`rfind()`, `len(s.split(...))`, and non-emptiness guards for `splitlines()[0]`/`[-1]`, with invalidation on receiver rebinding.",
             "Test files, test-support modules, and generated files are excluded.",
         ),
         examples={
@@ -86,132 +139,869 @@ class NoUnguardedSplitIndex(Rule):
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if (
-            context.tree is None
-            or context.generated
-            or is_test_path(context.path)
+            is_test_path(context.path)
             or is_test_support_path(context.path)
-            or "split" not in context.source
+            or not _has_split_subscript(context.symbol_source)
+            or context.generated
+            or (tree := context.tree) is None
         ):
             return []
         return [
             finding
-            for node in context.nodes(ast.Subscript)
+            for node in _candidate_subscripts(context, tree)
             if (finding := _check_subscript(node, context, self.code)) is not None
         ]
 
 
+def _has_split_subscript(source: str) -> bool:
+    match = _SPLIT_CALL_RE.search(source)
+    return match is not None and _CALL_SUBSCRIPT_RE.search(source, match.end()) is not None
+
+
+def _candidate_subscripts(context: PythonFileContext, tree: ast.Module) -> list[ast.Subscript]:
+    subscripts = (
+        context.nodes(ast.Subscript)
+        if NodeIndex.shared(tree) is not None
+        else (node for node in ast.walk(tree) if isinstance(node, ast.Subscript))
+    )
+    return [
+        node
+        for node in subscripts
+        if isinstance(node.value, ast.Call)
+        and isinstance(node.value.func, ast.Attribute)
+        and node.value.func.attr in _SPLIT_METHODS
+    ]
+
+
 def _check_subscript(node: ast.Subscript, context: PythonFileContext, code: str) -> Diagnostic | None:
     call = node.value
-    if not isinstance(call, ast.Call):
-        return None
-    func = call.func
-    if not isinstance(func, ast.Attribute) or func.attr not in _SPLIT_METHODS or _is_regex_split(call, context):
+    if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Attribute):
         return None
     if (index := _int_literal(node.slice)) is None:
         return None
-    method = func.attr
-    receiver = func.value
+    method = call.func.attr
+    receiver = call.func.value
     sep_node = _separator_arg(call, method)
     sep_value = _str_or_bytes_literal(sep_node) if sep_node is not None else None
-    if index >= 1:
-        return _check_positive_split(
-            node,
-            receiver,
+    if (classification := _classify_split_index(method, index, sep_node, sep_value)) is None:
+        return None
+    kind, min_parts = classification
+    maxsplit = _maxsplit_literal(call, method)
+    bounded_out = maxsplit is not None and maxsplit >= 0 and min_parts > maxsplit + 1
+    if (
+        not bounded_out
+        and isinstance(receiver, ast.Constant)
+        and (sep_node is None or sep_value is not None)
+        and _literal_has_min_parts(receiver.value, method, sep_value, maxsplit, min_parts)
+    ):
+        return None
+    if _is_non_str_split(call, context) or in_try_except(node, context, _INDEX_EXCEPTIONS):
+        return None
+    if not bounded_out:
+        sep_info = (
+            _SepInfo(node=sep_node, key=_make_expr_key(sep_node), value=sep_value) if sep_node is not None else None
+        )
+        spec = _GuardSpec(
+            receiver=receiver,
+            recv_key=_make_expr_key(receiver),
             method=method,
-            sep_node=sep_node,
-            sep_value=sep_value,
-            index=index,
+            sep=sep_info,
+            maxsplit=maxsplit,
+            min_parts=min_parts,
+            at=node,
             context=context,
-            code=code,
         )
-    if index == -1 and method in {"split", "rsplit"} and sep_node is not None:
-        return _check_negative_split(
-            node, receiver, method=method, sep_node=sep_node, sep_value=sep_value, context=context, code=code
-        )
-    return None
-
-
-def _check_positive_split(
-    node: ast.Subscript,
-    receiver: ast.expr,
-    *,
-    method: str,
-    sep_node: ast.expr | None,
-    sep_value: str | bytes | None,
-    index: int,
-    context: PythonFileContext,
-    code: str,
-) -> Diagnostic | None:
-    if (
-        _literal_receiver_has_enough_parts(receiver, method, sep_value, index)
-        or in_try_except(node, context, _INDEX_EXCEPTIONS)
-        or _dominated_by_split_guard(node, receiver, sep_node, index, context)
-    ):
-        return None
-    preferred = "rpartition" if method == "rsplit" else "partition"
-    suggestion = (
-        f"use `{preferred}()` and check the separator"
-        if method != "splitlines" and index == 1
-        else "check `len(parts)` or guard with `if sep in s:`"
-    )
+        if _receiver_provably_has_parts(spec) or _dominated_by_split_guard(spec):
+            return None
     return Diagnostic(
         path=context.path,
         line=node.lineno,
         col=node.col_offset + 1,
         code=code,
         severity=Severity.WARNING,
-        message=f"Unguarded `.{method}()[{index}]` raises `IndexError` when fewer than {index + 1} parts exist; {suggestion}.",
-    )
-
-
-def _check_negative_split(
-    node: ast.Subscript,
-    receiver: ast.expr,
-    *,
-    method: str,
-    sep_node: ast.expr,
-    sep_value: str | bytes | None,
-    context: PythonFileContext,
-    code: str,
-) -> Diagnostic | None:
-    if (
-        sep_value in _LEAF_SEPARATORS
-        or _literal_receiver_has_enough_parts(receiver, method, sep_value, 1)
-        or in_try_except(node, context, _INDEX_EXCEPTIONS)
-        or _dominated_by_split_guard(node, receiver, sep_node, 1, context)
-    ):
-        return None
-    preferred = "rpartition" if method == "rsplit" else "partition"
-    return Diagnostic(
-        path=context.path,
-        line=node.lineno,
-        col=node.col_offset + 1,
-        code=code,
-        severity=Severity.WARNING,
-        message=(
-            f"`.{method}(sep)[-1]` silently returns the whole string when the delimiter is absent; "
-            f"prefer `{preferred}()` and check the separator."
+        message=_format_message(
+            kind=kind,
+            method=method,
+            index=index,
+            min_parts=min_parts,
+            sep_node=sep_node,
+            bounded_out=bounded_out,
         ),
     )
 
 
-def _is_regex_split(call: ast.Call, context: PythonFileContext) -> bool:
-    if context.imports.resolves(call.func, sources=_RE_SOURCES, symbol="split"):
-        return True
-    if not isinstance(call.func, ast.Attribute):
+def _classify_split_index(
+    method: str, index: int, sep_node: ast.expr | None, sep_value: str | bytes | None
+) -> tuple[str, int] | None:
+    if index == 0:
+        return ("out_of_range", 1) if method == "splitlines" else None
+    if index >= 1:
+        return ("out_of_range", index + 1)
+    if index <= _MIN_NEG_OUT_OF_RANGE:
+        return ("out_of_range", -index)
+    if method == "splitlines":
+        return ("out_of_range", 1)
+    if sep_node is not None and sep_value not in _LEAF_SEPARATORS:
+        return ("silent_whole", _TWO_PARTS)
+    return None
+
+
+def _maxsplit_literal(call: ast.Call, method: str) -> int | None:
+    if method == "splitlines":
+        return None
+    if len(call.args) >= _MAXSPLIT_ARG_COUNT:
+        return _int_literal(call.args[1])
+    return next((_int_literal(kw.value) for kw in call.keywords if kw.arg == "maxsplit"), None)
+
+
+def _is_non_str_split(call: ast.Call, context: PythonFileContext) -> bool:
+    func = call.func
+    if not isinstance(func, ast.Attribute) or func.attr != "split":
         return False
-    receiver = call.func.value
+    if context.imports.resolves(func, sources=_NON_STR_SPLIT_SOURCES, symbol="split"):
+        return True
+    receiver = func.value
+    if context.imports.resolves(receiver, sources=_OS_SOURCES, symbol="path"):
+        return True
+    if isinstance(receiver, ast.Call):
+        return context.imports.resolves(receiver.func, sources=_RE_SOURCES, symbol="compile")
     if not isinstance(receiver, ast.Name):
         return False
     if (binding := context.static_resource_provenance.binding(receiver.id, call)) is None:
         return False
-    parent = context.parents.get(binding)
-    value: ast.expr | None = None
-    if (isinstance(parent, ast.Assign) and len(parent.targets) == 1 and parent.targets[0] is binding) or (
-        isinstance(parent, ast.AnnAssign) and parent.target is binding
-    ):
-        value = parent.value
+    value = assigned_value(context.parents.get(binding), binding)
     return isinstance(value, ast.Call) and context.imports.resolves(value.func, sources=_RE_SOURCES, symbol="compile")
+
+
+def _receiver_provably_has_parts(spec: _GuardSpec) -> bool:
+    receiver = spec.receiver
+    sep_value = spec.sep.value if spec.sep is not None else None
+    if isinstance(receiver, ast.JoinedStr):
+        return _joined_str_has_min_parts(receiver, spec.method, sep_value, spec.min_parts)
+    if not isinstance(receiver, ast.Name):
+        return False
+    if (binding := spec.context.static_resource_provenance.binding(receiver.id, spec.at)) is None:
+        return False
+    parent = spec.context.parents.get(binding)
+    if (value := assigned_value(parent, binding)) is not None:
+        if not _is_single_constant_binding(receiver.id, binding, spec.context):
+            return False
+        if isinstance(value, ast.Constant) and (spec.sep is None or sep_value is not None):
+            return _literal_has_min_parts(value.value, spec.method, sep_value, spec.maxsplit, spec.min_parts)
+        return isinstance(value, ast.JoinedStr) and _joined_str_has_min_parts(
+            value, spec.method, sep_value, spec.min_parts
+        )
+    if spec.sep is not None and sep_value is None:
+        return False
+    return _loop_binding_has_min_parts(receiver.id, binding, parent, spec)
+
+
+def _joined_str_has_min_parts(expr: ast.JoinedStr, method: str, sep_value: str | bytes | None, min_parts: int) -> bool:
+    if method == "splitlines":
+        return min_parts == 1 and any(
+            isinstance(part, ast.Constant) and isinstance(part.value, str) and bool(part.value) for part in expr.values
+        )
+    if isinstance(sep_value, str) and sep_value:
+        total = sum(
+            part.value.count(sep_value)
+            for part in expr.values
+            if isinstance(part, ast.Constant) and isinstance(part.value, str)
+        )
+        return total >= min_parts - 1
+    return False
+
+
+def _loop_binding_has_min_parts(name: str, binding: ast.AST, parent: ast.AST | None, spec: _GuardSpec) -> bool:
+    match parent:
+        case (
+            ast.For(target=target, iter=iter_expr, body=body) | ast.AsyncFor(target=target, iter=iter_expr, body=body)
+        ) if (
+            target is binding
+            and _is_single_constant_binding(name, binding, spec.context)
+            and _node_in_suite(spec.at, body, spec.context)
+        ):
+            pass
+        case ast.comprehension(target=target, iter=iter_expr) if target is binding:
+            pass
+        case _:
+            return False
+    seq = _resolve_literal_sequence(iter_expr, parent, spec.context)
+    if seq is None or not seq.elts:
+        return False
+    sep_value = spec.sep.value if spec.sep is not None else None
+    return all(
+        isinstance(elt, ast.Constant)
+        and _literal_has_min_parts(elt.value, spec.method, sep_value, spec.maxsplit, spec.min_parts)
+        for elt in seq.elts
+    )
+
+
+def _node_in_suite(node: ast.AST, suite: list[ast.stmt], context: PythonFileContext) -> bool:
+    current: ast.AST | None = node
+    while current is not None:
+        if isinstance(current, ast.stmt) and current in suite:
+            return True
+        current = context.parents.get(current)
+    return False
+
+
+def _resolve_literal_sequence(
+    expr: ast.expr, at: ast.AST, context: PythonFileContext
+) -> ast.Tuple | ast.List | ast.Set | None:
+    if isinstance(expr, ast.Tuple | ast.List | ast.Set):
+        return expr
+    if not isinstance(expr, ast.Name):
+        return None
+    if (binding := context.static_resource_provenance.binding(expr.id, at)) is None:
+        return None
+    if not _is_single_constant_binding(expr.id, binding, context):
+        return None
+    value = assigned_value(context.parents.get(binding), binding)
+    return value if isinstance(value, ast.Tuple | ast.List | ast.Set) else None
+
+
+def _dominated_by_split_guard(spec: _GuardSpec) -> bool:
+    current: ast.AST = spec.at
+    while (parent := spec.context.parents.get(current)) is not None:
+        if isinstance(current, ast.stmt):
+            for sibling in reversed(previous_statements(current, parent)):
+                if _stmt_guards_split(sibling, spec):
+                    return True
+                if _spec_rebound_by(sibling, spec):
+                    return False
+        if _branch_guards_split(parent, current, spec):
+            return True
+        if isinstance(parent, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+            return False
+        current = parent
+    return False
+
+
+def _stmt_guards_split(statement: ast.stmt, spec: _GuardSpec) -> bool:
+    match statement:
+        case ast.If(test=test, body=body, orelse=orelse):
+            if body and isinstance(body[-1], _EXITS):
+                return not any(_spec_rebound_by(stmt, spec) for stmt in orelse) and _negative_split_guard(test, spec)
+            if orelse and isinstance(orelse[-1], _EXITS) and not isinstance(orelse[0], ast.If):
+                return not any(_spec_rebound_by(stmt, spec) for stmt in body) and _positive_split_guard(test, spec)
+            return False
+        case ast.Assert(test=test):
+            return _positive_split_guard(test, spec)
+        case _:
+            return False
+
+
+def _branch_guards_split(parent: ast.AST, child: ast.AST, spec: _GuardSpec) -> bool:
+    match parent:
+        case ast.If(test=test, body=body, orelse=orelse):
+            if child in body:
+                return _positive_split_guard(test, spec)
+            if child in orelse:
+                return _negative_split_guard(test, spec)
+        case ast.IfExp(test=test, body=body, orelse=orelse):
+            if child is body:
+                return _positive_split_guard(test, spec)
+            if child is orelse:
+                return _negative_split_guard(test, spec)
+        case ast.BoolOp(op=op, values=values) if isinstance(child, ast.expr) and child in values:
+            predicate = _positive_split_guard if isinstance(op, ast.And) else _negative_split_guard
+            return any(predicate(prev, spec) for prev in values[: values.index(child)])
+        case ast.comprehension() | ast.ListComp() | ast.SetComp() | ast.DictComp() | ast.GeneratorExp():
+            return _comp_guards_split(parent, child, spec)
+        case _:
+            pass
+    return False
+
+
+def _comp_guards_split(
+    parent: ast.comprehension | ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp,
+    child: ast.AST,
+    spec: _GuardSpec,
+) -> bool:
+    if isinstance(parent, ast.comprehension):
+        if isinstance(child, ast.expr) and child in parent.ifs:
+            return any(_positive_split_guard(cond, spec) for cond in parent.ifs[: parent.ifs.index(child)])
+        return False
+    gens = parent.generators
+    prior_gens = gens[: gens.index(child)] if isinstance(child, ast.comprehension) and child in gens else gens
+    return any(_positive_split_guard(cond, spec) for gen in prior_gens for cond in gen.ifs)
+
+
+def _positive_split_guard(test: ast.expr, spec: _GuardSpec, *, depth: int = 0) -> bool:
+    if depth >= _MAX_GUARD_DEPTH:
+        return False
+    if spec.method == "splitlines" and spec.min_parts == 1 and _positive_nonempty_guard(test, spec):
+        return True
+    match test:
+        case ast.BoolOp(op=ast.And(), values=values):
+            return any(_positive_split_guard(v, spec, depth=depth + 1) for v in values)
+        case ast.UnaryOp(op=ast.Not(), operand=operand):
+            return _negative_split_guard(operand, spec, depth=depth + 1)
+        case ast.Call():
+            return _positive_call_guard(test, spec)
+        case ast.Compare(left=left, ops=[op], comparators=[right]):
+            return _positive_compare_guard(left, op, right, spec)
+        case ast.Name():
+            guard_expr = _resolve_flag_expr(test, spec)
+            return guard_expr is not None and _positive_split_guard(guard_expr, spec, depth=depth + 1)
+        case _:
+            return False
+
+
+def _negative_split_guard(test: ast.expr, spec: _GuardSpec, *, depth: int = 0) -> bool:
+    if depth >= _MAX_GUARD_DEPTH:
+        return False
+    if spec.method == "splitlines" and spec.min_parts == 1 and _negative_nonempty_guard(test, spec):
+        return True
+    match test:
+        case ast.BoolOp(op=ast.Or(), values=values):
+            return any(_negative_split_guard(v, spec, depth=depth + 1) for v in values)
+        case ast.UnaryOp(op=ast.Not(), operand=operand):
+            return _positive_split_guard(operand, spec, depth=depth + 1)
+        case ast.Compare(left=left, ops=[op], comparators=[right]):
+            return _negative_compare_guard(left, op, right, spec)
+        case ast.Name():
+            guard_expr = _resolve_flag_expr(test, spec)
+            return guard_expr is not None and _negative_split_guard(guard_expr, spec, depth=depth + 1)
+        case _:
+            return False
+
+
+def _positive_nonempty_guard(test: ast.expr, spec: _GuardSpec) -> bool:
+    if _matches_receiver(test, spec, allow_strip=True, allow_case=True):
+        return True
+    match test:
+        case ast.Call(func=ast.Name(id="bool" | "len"), args=[inner], keywords=[]):
+            return _matches_receiver(inner, spec, allow_strip=True, allow_case=True)
+        case ast.Compare(left=left, ops=[ast.In()], comparators=[right]):
+            return _matches_receiver(right, spec, allow_strip=True, allow_case=True) and not (
+                isinstance(left, ast.Constant) and not left.value
+            )
+        case ast.Compare(left=left, ops=[op], comparators=[right]):
+            if _is_empty_str_neq(left, op, right, spec):
+                return True
+            if (norm := _normalize_compare(left, op, right)) is None:
+                return False
+            lhs, op_type, num = norm
+            return _is_len_of_receiver(lhs, spec) and _proves_at_least(op_type, num, 1, min_possible=0)
+        case _:
+            return False
+
+
+def _negative_nonempty_guard(test: ast.expr, spec: _GuardSpec) -> bool:
+    match test:
+        case ast.Compare(left=left, ops=[ast.NotIn()], comparators=[right]):
+            return _matches_receiver(right, spec, allow_strip=True, allow_case=True) and not (
+                isinstance(left, ast.Constant) and not left.value
+            )
+        case ast.Compare(left=left, ops=[op], comparators=[right]):
+            if _is_empty_str_eq(left, op, right, spec):
+                return True
+            if (norm := _normalize_compare(left, op, right)) is None:
+                return False
+            lhs, op_type, num = norm
+            return _is_len_of_receiver(lhs, spec) and _proves_below(op_type, num, 1, min_possible=0)
+        case _:
+            return False
+
+
+def _is_empty_str_neq(left: ast.expr, op: ast.cmpop, right: ast.expr, spec: _GuardSpec) -> bool:
+    if not isinstance(op, ast.NotEq):
+        return False
+    return (_is_empty_literal(right) and _matches_receiver(left, spec, allow_strip=True, allow_case=True)) or (
+        _is_empty_literal(left) and _matches_receiver(right, spec, allow_strip=True, allow_case=True)
+    )
+
+
+def _is_empty_str_eq(left: ast.expr, op: ast.cmpop, right: ast.expr, spec: _GuardSpec) -> bool:
+    if not isinstance(op, ast.Eq):
+        return False
+    return (_is_empty_literal(right) and _matches_receiver(left, spec, allow_strip=True, allow_case=True)) or (
+        _is_empty_literal(left) and _matches_receiver(right, spec, allow_strip=True, allow_case=True)
+    )
+
+
+def _positive_call_guard(call: ast.Call, spec: _GuardSpec) -> bool:
+    if spec.min_parts == _TWO_PARTS and _is_matching_count_call(call, spec):
+        return True
+    if not isinstance(call.func, ast.Attribute) or call.func.attr not in {"startswith", "endswith"}:
+        return False
+    if not call.args or call.keywords:
+        return False
+    if not _matches_receiver(call.func.value, spec, allow_strip=True, allow_case=_sep_case_invariant(spec)):
+        return False
+    affixes = _resolve_affixes(call.args[0], spec)
+    if not affixes:
+        return False
+    return _affixes_guarantee_parts(affixes, call.func.attr, spec, single_arg=len(call.args) == 1)
+
+
+def _resolve_affixes(expr: ast.expr, spec: _GuardSpec) -> tuple[str | bytes, ...] | None:
+    if (direct := _extract_affix_literals(expr)) is not None:
+        return direct
+    if not isinstance(expr, ast.Name):
+        return None
+    if (binding := spec.context.static_resource_provenance.binding(expr.id, spec.at)) is None:
+        return None
+    if not _is_single_constant_binding(expr.id, binding, spec.context):
+        return None
+    value = assigned_value(spec.context.parents.get(binding), binding)
+    return _extract_affix_literals(value) if value is not None else None
+
+
+def _extract_affix_literals(expr: ast.expr) -> tuple[str | bytes, ...] | None:
+    if isinstance(expr, ast.Constant) and isinstance(expr.value, str | bytes):
+        return (expr.value,)
+    if isinstance(expr, ast.Tuple) and expr.elts:
+        values: list[str | bytes] = []
+        for elt in expr.elts:
+            if not isinstance(elt, ast.Constant) or not isinstance(elt.value, str | bytes):
+                return None
+            values.append(elt.value)
+        return tuple(values)
+    return None
+
+
+def _affixes_guarantee_parts(
+    affixes: tuple[str | bytes, ...], attr: str, spec: _GuardSpec, *, single_arg: bool
+) -> bool:
+    if spec.method == "splitlines":
+        if spec.min_parts == 1:
+            return all(bool(affix) for affix in affixes)
+        return all(len(affix.splitlines()) >= spec.min_parts for affix in affixes)
+    if spec.sep is not None:
+        sep_val = spec.sep.value
+        if sep_val is None or not sep_val:
+            return False
+        return all(_affix_count(affix, sep_val) >= spec.min_parts - 1 for affix in affixes)
+    right_stripped = attr == "startswith" and single_arg and _receiver_is_right_stripped(spec)
+    return all(
+        len(affix.split()) >= spec.min_parts
+        or (right_stripped and affix != affix.rstrip() and len(affix.split()) >= spec.min_parts - 1)
+        for affix in affixes
+    )
+
+
+def _affix_count(affix: str | bytes, sep: str | bytes) -> int:
+    if isinstance(affix, str) and isinstance(sep, str):
+        return affix.count(sep)
+    if isinstance(affix, bytes) and isinstance(sep, bytes):
+        return affix.count(sep)
+    return 0
+
+
+def _receiver_is_right_stripped(spec: _GuardSpec) -> bool:
+    recv = spec.receiver
+    if _is_plain_right_strip_call(recv):
+        return True
+    if not isinstance(recv, ast.Name):
+        return False
+    if (binding := spec.context.static_resource_provenance.binding(recv.id, spec.at)) is None:
+        return False
+    if not _is_single_constant_binding(recv.id, binding, spec.context):
+        return False
+    parent = spec.context.parents.get(binding)
+    value = assigned_value(parent, binding)
+    return (
+        value is not None
+        and _is_plain_right_strip_call(value)
+        and isinstance(parent, ast.stmt)
+        and statement_dominates(parent, spec.at, spec.context.parents)
+    )
+
+
+def _is_plain_right_strip_call(expr: ast.expr) -> bool:
+    return (
+        isinstance(expr, ast.Call)
+        and isinstance(expr.func, ast.Attribute)
+        and expr.func.attr in _RIGHT_STRIP_METHODS
+        and not expr.args
+        and not expr.keywords
+    )
+
+
+def _positive_compare_guard(left: ast.expr, op: ast.cmpop, right: ast.expr, spec: _GuardSpec) -> bool:
+    if (
+        isinstance(op, ast.In)
+        and spec.sep is not None
+        and spec.min_parts == _TWO_PARTS
+        and _matches_expr_key(left, spec.sep.key)
+        and _matches_receiver(right, spec, allow_strip=True, allow_case=_sep_case_invariant(spec))
+    ):
+        return True
+    if (norm := _normalize_compare(left, op, right)) is None:
+        return False
+    lhs, op_type, num = norm
+    if _is_matching_count_call(lhs, spec):
+        return _proves_at_least(op_type, num, spec.min_parts - 1, min_possible=0)
+    if _is_matching_len_split(lhs, spec):
+        min_possible = _split_min_len(spec)
+        return _proves_at_least(op_type, num, spec.min_parts, min_possible=min_possible)
+    if spec.min_parts == _TWO_PARTS and _is_matching_find_call(lhs, spec):
+        return _proves_at_least(op_type, num, 0, min_possible=-1)
+    return False
+
+
+def _negative_compare_guard(left: ast.expr, op: ast.cmpop, right: ast.expr, spec: _GuardSpec) -> bool:
+    if (
+        isinstance(op, ast.NotIn)
+        and spec.sep is not None
+        and spec.min_parts == _TWO_PARTS
+        and _matches_expr_key(left, spec.sep.key)
+        and _matches_receiver(right, spec, allow_strip=True, allow_case=_sep_case_invariant(spec))
+    ):
+        return True
+    if (norm := _normalize_compare(left, op, right)) is None:
+        return False
+    lhs, op_type, num = norm
+    if _is_matching_count_call(lhs, spec):
+        return _proves_below(op_type, num, spec.min_parts - 1, min_possible=0)
+    if _is_matching_len_split(lhs, spec):
+        min_possible = _split_min_len(spec)
+        return _proves_below(op_type, num, spec.min_parts, min_possible=min_possible)
+    if spec.min_parts == _TWO_PARTS and _is_matching_find_call(lhs, spec):
+        return _proves_below(op_type, num, 0, min_possible=-1)
+    return False
+
+
+def _split_min_len(spec: _GuardSpec) -> int:
+    return 1 if spec.method != "splitlines" and spec.sep is not None and bool(spec.sep.value) else 0
+
+
+def _is_matching_len_split(expr: ast.expr, spec: _GuardSpec) -> bool:
+    if not (
+        isinstance(expr, ast.Call)
+        and isinstance(expr.func, ast.Name)
+        and expr.func.id == "len"
+        and len(expr.args) == 1
+        and not expr.keywords
+    ):
+        return False
+    inner = expr.args[0]
+    if not isinstance(inner, ast.Call) or not isinstance(inner.func, ast.Attribute):
+        return False
+    attr = inner.func.attr
+    if spec.method == "splitlines":
+        return attr == "splitlines" and _matches_receiver(
+            inner.func.value, spec, allow_strip=spec.min_parts == 1, allow_case=True
+        )
+    if attr not in {"split", "rsplit"}:
+        return False
+    if not _matches_receiver(inner.func.value, spec, allow_strip=True, allow_case=_sep_case_invariant(spec)):
+        return False
+    inner_sep = _separator_arg(inner, attr)
+    if spec.sep is None:
+        return inner_sep is None
+    return inner_sep is not None and _matches_expr_key(inner_sep, spec.sep.key)
+
+
+def _is_matching_find_call(expr: ast.expr, spec: _GuardSpec) -> bool:
+    if spec.sep is None or not isinstance(expr, ast.Call) or not isinstance(expr.func, ast.Attribute):
+        return False
+    return (
+        expr.func.attr in _FIND_METHODS
+        and len(expr.args) >= 1
+        and not expr.keywords
+        and _matches_receiver(expr.func.value, spec, allow_strip=True, allow_case=_sep_case_invariant(spec))
+        and _matches_expr_key(expr.args[0], spec.sep.key)
+    )
+
+
+def _is_matching_count_call(expr: ast.expr, spec: _GuardSpec) -> bool:
+    if spec.sep is None or not isinstance(expr, ast.Call) or not isinstance(expr.func, ast.Attribute):
+        return False
+    return (
+        expr.func.attr == "count"
+        and len(expr.args) >= 1
+        and not expr.keywords
+        and _matches_receiver(expr.func.value, spec, allow_strip=True, allow_case=_sep_case_invariant(spec))
+        and _matches_expr_key(expr.args[0], spec.sep.key)
+    )
+
+
+def _resolve_flag_expr(name_node: ast.Name, spec: _GuardSpec) -> ast.expr | None:
+    if (binding := spec.context.static_resource_provenance.binding(name_node.id, spec.at)) is None:
+        return None
+    scope = spec.context.static_resource_provenance.scope(binding)
+    if not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef):
+        return None
+    bindings = spec.context.runtime_bindings.lookup(scope, name_node.id)
+    if not bindings or len(bindings) != 1 or bindings[0] is not binding:
+        return None
+    parent = spec.context.parents.get(binding)
+    value = assigned_value(parent, binding)
+    if value is None or not isinstance(parent, ast.stmt):
+        return None
+    if not statement_dominates(parent, spec.at, spec.context.parents) or _rebound_between(parent, spec):
+        return None
+    return value
+
+
+def _rebound_between(flag_stmt: ast.stmt, spec: _GuardSpec) -> bool:
+    parents = spec.context.parents
+    if (owner := parents.get(flag_stmt)) is None:
+        return True
+    current: ast.AST = spec.at
+    while (parent := parents.get(current)) is not None:
+        if isinstance(current, ast.stmt):
+            prev = previous_statements(current, parent)
+            if parent is owner:
+                return flag_stmt not in prev or _any_rebound(prev[prev.index(flag_stmt) + 1 :], spec)
+            if _any_rebound(prev, spec):
+                return True
+        if isinstance(parent, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+            return True
+        current = parent
+    return True
+
+
+def _any_rebound(statements: tuple[ast.stmt, ...], spec: _GuardSpec) -> bool:
+    return any(_spec_rebound_by(stmt, spec) for stmt in statements)
+
+
+def _spec_rebound_by(statement: ast.stmt, spec: _GuardSpec) -> bool:
+    if _statement_rebinds(statement, spec.recv_key):
+        return True
+    return spec.sep is not None and not spec.sep.key.is_const and _statement_rebinds(statement, spec.sep.key)
+
+
+def _statement_rebinds(statement: ast.stmt, key: _ExprKey) -> bool:
+    if key.is_const:
+        return False
+    stack: list[ast.AST] = [statement]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda):
+            continue
+        if _node_rebinds(node, key):
+            return True
+        stack.extend(ast.iter_child_nodes(node))
+    return False
+
+
+def _node_rebinds(node: ast.AST, key: _ExprKey) -> bool:
+    match node:
+        case ast.Assign(targets=targets):
+            return any(_target_rebinds(lhs, key) for lhs in targets)
+        case ast.AnnAssign(target=lhs, value=value) if value is not None:
+            return _target_rebinds(lhs, key)
+        case ast.AugAssign(target=lhs):
+            return _target_rebinds(lhs, key)
+        case ast.Delete(targets=targets):
+            return any(_target_rebinds(lhs, key) for lhs in targets)
+        case ast.NamedExpr(target=lhs) | ast.For(target=lhs) | ast.AsyncFor(target=lhs):
+            return _target_rebinds(lhs, key)
+        case ast.withitem(optional_vars=lhs) if lhs is not None:
+            return _target_rebinds(lhs, key)
+        case ast.ExceptHandler(name=exc_name) if exc_name is not None:
+            return exc_name == key.name or exc_name in key.prefix_names
+        case _:
+            return False
+
+
+def _target_rebinds(lhs: ast.expr, key: _ExprKey) -> bool:
+    match lhs:
+        case ast.Tuple(elts=elts) | ast.List(elts=elts):
+            return any(_target_rebinds(elt, key) for elt in elts)
+        case ast.Starred(value=inner):
+            return _target_rebinds(inner, key)
+        case _:
+            return _matches_or_prefix(lhs, key)
+
+
+def _matches_or_prefix(node: ast.expr, key: _ExprKey) -> bool:
+    if _matches_expr_key(node, key):
+        return True
+    if isinstance(node, ast.Name):
+        return node.id in key.prefix_names
+    return bool(key.prefix_dumps) and ast.dump(node) in key.prefix_dumps
+
+
+def _format_message(
+    *,
+    kind: str,
+    method: str,
+    index: int,
+    min_parts: int,
+    sep_node: ast.expr | None,
+    bounded_out: bool,
+) -> str:
+    preferred = "rpartition" if method == "rsplit" else "partition"
+    if kind == "silent_whole":
+        return (
+            f"`.{method}(sep)[-1]` silently returns the whole string when the delimiter is absent; "
+            f"prefer `{preferred}()` and check the separator."
+        )
+    if method == "splitlines":
+        if min_parts == 1:
+            return (
+                f"Unguarded `.splitlines()[{index}]` raises `IndexError` on empty input; "
+                "guard non-emptiness (`if s:`) or check `len(lines)` before indexing."
+            )
+        return (
+            f"Unguarded `.splitlines()[{index}]` raises `IndexError` when fewer than {min_parts} lines exist; "
+            "check `len(lines)` before indexing."
+        )
+    if sep_node is None:
+        return (
+            f"Unguarded `.{method}()[{index}]` raises `IndexError` when fewer than {min_parts} parts exist; "
+            "check `len(parts)` before indexing."
+        )
+    suggestion = (
+        f"use `{preferred}()` and check the separator"
+        if min_parts == _TWO_PARTS and not bounded_out
+        else "check `len(parts)` or guard with `s.count(sep)`"
+    )
+    return (
+        f"Unguarded `.{method}()[{index}]` raises `IndexError` when fewer than {min_parts} parts exist; {suggestion}."
+    )
+
+
+def _make_expr_key(expr: ast.expr) -> _ExprKey:
+    match expr:
+        case ast.Name(id=name):
+            return _ExprKey(
+                name=name,
+                const_value=None,
+                is_const=False,
+                node_type=ast.Name,
+                dump=None,
+                prefix_names=frozenset(),
+                prefix_dumps=frozenset(),
+            )
+        case ast.Constant(value=value):
+            return _ExprKey(
+                name=None,
+                const_value=value,
+                is_const=True,
+                node_type=ast.Constant,
+                dump=None,
+                prefix_names=frozenset(),
+                prefix_dumps=frozenset(),
+            )
+        case _:
+            pass
+    prefix_names: set[str] = set()
+    prefix_dumps: set[str] = set()
+    current: ast.expr = expr
+    while True:
+        match current:
+            case ast.Attribute(value=inner) | ast.Subscript(value=inner):
+                current = inner
+            case ast.Call(func=inner):
+                current = inner
+            case _:
+                break
+        if isinstance(current, ast.Name):
+            prefix_names.add(current.id)
+        else:
+            prefix_dumps.add(ast.dump(current))
+    return _ExprKey(
+        name=None,
+        const_value=None,
+        is_const=False,
+        node_type=type(expr),
+        dump=ast.dump(expr),
+        prefix_names=frozenset(prefix_names),
+        prefix_dumps=frozenset(prefix_dumps),
+    )
+
+
+def _matches_expr_key(node: ast.expr, key: _ExprKey) -> bool:
+    if key.name is not None:
+        return isinstance(node, ast.Name) and node.id == key.name
+    if key.is_const:
+        return (
+            isinstance(node, ast.Constant)
+            and type(node.value) is type(key.const_value)
+            and node.value == key.const_value
+        )
+    return type(node) is key.node_type and ast.dump(node) == key.dump
+
+
+def _matches_receiver(expr: ast.expr, spec: _GuardSpec, *, allow_strip: bool, allow_case: bool) -> bool:
+    if _matches_expr_key(expr, spec.recv_key):
+        return True
+    unwrapped = _unwrap_receiver_expr(expr, allow_strip=allow_strip, allow_case=allow_case)
+    return unwrapped is not expr and _matches_expr_key(unwrapped, spec.recv_key)
+
+
+def _unwrap_receiver_expr(expr: ast.expr, *, allow_strip: bool, allow_case: bool) -> ast.expr:
+    current = expr
+    while (
+        isinstance(current, ast.Call)
+        and isinstance(current.func, ast.Attribute)
+        and not current.args
+        and not current.keywords
+    ):
+        attr = current.func.attr
+        if (allow_strip and attr in _STRIP_METHODS) or (allow_case and attr in _CASE_METHODS):
+            current = current.func.value
+        else:
+            break
+    return current
+
+
+def _sep_case_invariant(spec: _GuardSpec) -> bool:
+    if spec.sep is None:
+        return True
+    sep_val = spec.sep.value
+    if sep_val is None:
+        return False
+    if isinstance(sep_val, str):
+        return sep_val.lower() == sep_val and sep_val.upper() == sep_val and sep_val.casefold() == sep_val
+    return sep_val.lower() == sep_val and sep_val.upper() == sep_val
+
+
+def _is_len_of_receiver(expr: ast.expr, spec: _GuardSpec) -> bool:
+    return (
+        isinstance(expr, ast.Call)
+        and isinstance(expr.func, ast.Name)
+        and expr.func.id == "len"
+        and len(expr.args) == 1
+        and not expr.keywords
+        and _matches_receiver(expr.args[0], spec, allow_strip=True, allow_case=True)
+    )
+
+
+def _is_empty_literal(expr: ast.expr) -> bool:
+    return isinstance(expr, ast.Constant) and isinstance(expr.value, str | bytes) and not expr.value
+
+
+def _normalize_compare(left: ast.expr, op: ast.cmpop, right: ast.expr) -> tuple[ast.expr, type[ast.cmpop], int] | None:
+    if (num := _int_literal(right)) is not None:
+        return (left, type(op), num)
+    if (num := _int_literal(left)) is not None and (flipped := _FLIP_OP.get(type(op))) is not None:
+        return (right, flipped, num)
+    return None
+
+
+def _proves_at_least(op_type: type[ast.cmpop], num: int, threshold: int, *, min_possible: int) -> bool:
+    return (
+        (op_type is ast.GtE and num >= threshold)
+        or (op_type is ast.Gt and num >= threshold - 1)
+        or (op_type is ast.Eq and num >= threshold)
+        or (op_type is ast.NotEq and num == min_possible and threshold == min_possible + 1)
+    )
+
+
+def _proves_below(op_type: type[ast.cmpop], num: int, threshold: int, *, min_possible: int) -> bool:
+    return (
+        (op_type is ast.Lt and num >= threshold)
+        or (op_type is ast.LtE and num >= threshold - 1)
+        or (op_type is ast.Eq and num == min_possible and threshold == min_possible + 1)
+        or (op_type is ast.NotEq and num >= threshold)
+    )
+
+
+def _is_single_constant_binding(name: str, binding: ast.AST, context: PythonFileContext) -> bool:
+    scope = context.static_resource_provenance.scope(binding)
+    if scope is context.tree:
+        return name not in context.static_resource_provenance.mutated
+    if isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef):
+        bindings = context.runtime_bindings.lookup(scope, name)
+        return bool(bindings) and len(bindings) == 1 and bindings[0] is binding
+    return False
 
 
 def _separator_arg(call: ast.Call, method: str) -> ast.expr | None:
@@ -242,138 +1032,31 @@ def _int_literal(expr: ast.expr) -> int | None:
             return None
 
 
-def _literal_receiver_has_enough_parts(receiver: ast.expr, method: str, sep: str | bytes | None, index: int) -> bool:
-    if not isinstance(receiver, ast.Constant):
-        return False
-    val = receiver.value
+def _literal_has_min_parts(
+    val: object, method: str, sep: str | bytes | None, maxsplit: int | None, min_parts: int
+) -> bool:
     if isinstance(val, str):
         if method == "splitlines":
-            return len(val.splitlines()) > index
-        if isinstance(sep, str) or sep is None:
-            return len(val.split(sep)) > index
+            return len(val.splitlines()) >= min_parts
+        if sep is None or (isinstance(sep, str) and bool(sep)):
+            parts = _split_str(val, method, sep, maxsplit)
+            return len(parts) >= min_parts
     if isinstance(val, bytes):
         if method == "splitlines":
-            return len(val.splitlines()) > index
-        if isinstance(sep, bytes) or sep is None:
-            return len(val.split(sep)) > index
+            return len(val.splitlines()) >= min_parts
+        if sep is None or (isinstance(sep, bytes) and bool(sep)):
+            parts = _split_bytes(val, method, sep, maxsplit)
+            return len(parts) >= min_parts
     return False
 
 
-def _dominated_by_split_guard(
-    node: ast.Subscript,
-    receiver: ast.expr,
-    sep: ast.expr | None,
-    index: int,
-    context: PythonFileContext,
-) -> bool:
-    recv_dump = ast.dump(receiver)
-    sep_dump = ast.dump(sep) if sep is not None else None
-    current: ast.AST = node
-    while (parent := context.parents.get(current)) is not None:
-        if _branch_guards_split(parent, current, recv_dump, sep_dump, index):
-            return True
-        if isinstance(current, ast.stmt) and any(
-            _stmt_guards_split(sibling, recv_dump, sep_dump, index) for sibling in previous_statements(current, parent)
-        ):
-            return True
-        if isinstance(parent, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
-            return False
-        current = parent
-    return False
+def _split_str(val: str, method: str, sep: str | None, maxsplit: int | None) -> list[str]:
+    if method == "rsplit":
+        return val.rsplit(sep) if maxsplit is None else val.rsplit(sep, maxsplit)
+    return val.split(sep) if maxsplit is None else val.split(sep, maxsplit)
 
 
-def _branch_guards_split(parent: ast.AST, child: ast.AST, recv: str, sep: str | None, index: int) -> bool:
-    match parent:
-        case ast.If(test=test, body=body, orelse=orelse):
-            if child in body:
-                return _positive_split_guard(test, recv, sep, index)
-            if child in orelse:
-                return _negative_split_guard(test, recv, sep, index)
-        case ast.IfExp(test=test, body=body, orelse=orelse):
-            if child is body:
-                return _positive_split_guard(test, recv, sep, index)
-            if child is orelse:
-                return _negative_split_guard(test, recv, sep, index)
-        case ast.BoolOp(op=ast.And(), values=values) if isinstance(child, ast.expr) and child in values:
-            return any(_positive_split_guard(prev, recv, sep, index) for prev in values[: values.index(child)])
-        case (
-            ast.ListComp(generators=gens)
-            | ast.SetComp(generators=gens)
-            | ast.DictComp(generators=gens)
-            | ast.GeneratorExp(generators=gens)
-        ):
-            return any(_positive_split_guard(cond, recv, sep, index) for gen in gens for cond in gen.ifs)
-        case _:
-            pass
-    return False
-
-
-def _stmt_guards_split(statement: ast.stmt, recv: str, sep: str | None, index: int) -> bool:
-    match statement:
-        case ast.If(test=test, body=[*_, last]) if isinstance(last, _EXITS) and not statement.orelse:
-            return _negative_split_guard(test, recv, sep, index)
-        case ast.Assert(test=test):
-            return _positive_split_guard(test, recv, sep, index)
-        case _:
-            return False
-
-
-def _positive_split_guard(test: ast.expr, recv: str, sep: str | None, index: int) -> bool:
-    match test:
-        case ast.BoolOp(op=ast.And(), values=values):
-            return any(_positive_split_guard(v, recv, sep, index) for v in values)
-        case ast.UnaryOp(op=ast.Not(), operand=operand):
-            return _negative_split_guard(operand, recv, sep, index)
-        case ast.Compare(left=left, ops=[ast.In()], comparators=[right]) if sep is not None and index == 1:
-            return ast.dump(left) == sep and ast.dump(right) == recv
-        case ast.Compare(left=left, ops=[op], comparators=[right]):
-            return _positive_count_guard(left, op, right, recv=recv, sep=sep, index=index)
-        case _:
-            return False
-
-
-def _negative_split_guard(test: ast.expr, recv: str, sep: str | None, index: int) -> bool:
-    match test:
-        case ast.BoolOp(op=ast.Or(), values=values):
-            return any(_negative_split_guard(v, recv, sep, index) for v in values)
-        case ast.UnaryOp(op=ast.Not(), operand=operand):
-            return _positive_split_guard(operand, recv, sep, index)
-        case ast.Compare(left=left, ops=[ast.NotIn()], comparators=[right]) if sep is not None and index == 1:
-            return ast.dump(left) == sep and ast.dump(right) == recv
-        case ast.Compare(left=left, ops=[op], comparators=[right]):
-            return _negative_count_guard(left, op, right, recv=recv, sep=sep, index=index)
-        case _:
-            return False
-
-
-def _positive_count_guard(
-    left: ast.expr, op: ast.cmpop, right: ast.expr, *, recv: str, sep: str | None, index: int
-) -> bool:
-    num = _int_literal(right)
-    if num is None or sep is None or not _is_matching_count_call(left, recv, sep):
-        return False
-    return (
-        (isinstance(op, ast.GtE) and num >= index)
-        or (isinstance(op, ast.Gt) and num >= index - 1)
-        or (isinstance(op, ast.Eq) and num >= index)
-    )
-
-
-def _negative_count_guard(
-    left: ast.expr, op: ast.cmpop, right: ast.expr, *, recv: str, sep: str | None, index: int
-) -> bool:
-    num = _int_literal(right)
-    if num is None or sep is None or not _is_matching_count_call(left, recv, sep):
-        return False
-    return (isinstance(op, ast.Lt) and num >= index) or (isinstance(op, ast.LtE) and num >= index - 1)
-
-
-def _is_matching_count_call(expr: ast.expr, recv: str, sep: str) -> bool:
-    if not isinstance(expr, ast.Call) or not isinstance(expr.func, ast.Attribute):
-        return False
-    return (
-        expr.func.attr == "count"
-        and len(expr.args) == 1
-        and ast.dump(expr.func.value) == recv
-        and ast.dump(expr.args[0]) == sep
-    )
+def _split_bytes(val: bytes, method: str, sep: bytes | None, maxsplit: int | None) -> list[bytes]:
+    if method == "rsplit":
+        return val.rsplit(sep) if maxsplit is None else val.rsplit(sep, maxsplit)
+    return val.split(sep) if maxsplit is None else val.split(sep, maxsplit)

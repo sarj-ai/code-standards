@@ -44,6 +44,56 @@ def test_documented_examples() -> None:
             "silently returns the whole string",
             id="split-neg-one-space",
         ),
+        pytest.param(
+            'def penult(text: str) -> str:\n    return text.split(":")[-2]\n',
+            "fewer than 2 parts",
+            id="split-neg-two",
+        ),
+        pytest.param(
+            'def parent_dir(path: str) -> str:\n    return path.rsplit("/", 1)[-2]\n',
+            "rpartition",
+            id="rsplit-neg-two",
+        ),
+        pytest.param(
+            "def prev_line(text: str) -> str:\n    return text.splitlines()[-2]\n",
+            "fewer than 2 lines",
+            id="splitlines-neg-two",
+        ),
+        pytest.param(
+            "def first_line(text: str) -> str:\n    return text.splitlines()[0]\n",
+            "empty input",
+            id="splitlines-zero",
+        ),
+        pytest.param(
+            "def last_line(text: str) -> str:\n    return text.splitlines()[-1]\n",
+            "empty input",
+            id="splitlines-neg-one",
+        ),
+        pytest.param(
+            'def third(text: str) -> str:\n    if text.count(":") >= 2:\n        return text.split(":", 1)[2]\n    return ""\n',
+            "fewer than 3 parts",
+            id="maxsplit-upper-bound",
+        ),
+        pytest.param(
+            'def rebound(s: str, other: str) -> str:\n    if ":" not in s:\n        return ""\n    s = other\n    return s.split(":")[1]\n',
+            "IndexError",
+            id="rebound-invalidates-guard",
+        ),
+        pytest.param(
+            'def cased(s: str) -> str:\n    if s.lower().startswith("a"):\n        return s.split("A")[1]\n    return ""\n',
+            "IndexError",
+            id="cased-delim-under-lower",
+        ),
+        pytest.param(
+            'def unstripped(line: str) -> str:\n    if line.startswith("-r "):\n        return line.split(maxsplit=1)[1]\n    return ""\n',
+            "len(parts)",
+            id="unstripped-whitespace-startswith",
+        ),
+        pytest.param(
+            'def bad_comp(s: str) -> list[str]:\n    return [x for x in s.split(":")[1] if ":" in s]\n',
+            "IndexError",
+            id="comp-guard-ordering",
+        ),
     ],
 )
 def test_flags_unguarded_split_index(source: str, expected_snippet: str) -> None:
@@ -52,6 +102,27 @@ def test_flags_unguarded_split_index(source: str, expected_snippet: str) -> None
     assert finding.code == "SARJ718"
     assert finding.severity is Severity.WARNING
     assert expected_snippet in finding.message
+
+
+@pytest.mark.parametrize(
+    ("source", "forbidden_snippet"),
+    [
+        pytest.param(
+            "def second_word(text: str) -> str:\n    return text.split()[1]\n",
+            "partition",
+            id="whitespace-split-no-partition-advice",
+        ),
+        pytest.param(
+            "def second_line(text: str) -> str:\n    return text.splitlines()[1]\n",
+            "if sep in s:",
+            id="splitlines-no-sep-advice",
+        ),
+    ],
+)
+def test_message_avoids_inapplicable_suggestions(source: str, forbidden_snippet: str) -> None:
+    [finding] = _check(source)
+
+    assert forbidden_snippet not in finding.message
 
 
 @pytest.mark.parametrize(
@@ -74,6 +145,22 @@ def test_flags_unguarded_split_index(source: str, expected_snippet: str) -> None
             id="count-guard",
         ),
         pytest.param(
+            'def parse(text: str) -> str:\n    if 2 <= text.count("-"):\n        return text.split("-")[2]\n    return ""\n',
+            id="reversed-count-guard",
+        ),
+        pytest.param(
+            'def parse(text: str) -> str:\n    if text.count("-") != 0:\n        return text.split("-")[1]\n    return ""\n',
+            id="count-neq-zero-guard",
+        ),
+        pytest.param(
+            'def parse(text: str) -> str:\n    if text.find(":") != -1:\n        return text.split(":")[1]\n    return ""\n',
+            id="find-neq-neg-one-guard",
+        ),
+        pytest.param(
+            'def parse(text: str) -> str:\n    if text.rfind(":") >= 0:\n        return text.rsplit(":", 1)[1]\n    return ""\n',
+            id="rfind-gte-zero-guard",
+        ),
+        pytest.param(
             'def parse(header: str) -> str | None:\n    try:\n        return header.split(" ", 1)[1]\n    except IndexError:\n        return None\n',
             id="try-except-index-error",
         ),
@@ -86,12 +173,108 @@ def test_flags_unguarded_split_index(source: str, expected_snippet: str) -> None
             id="leaf-dot-rsplit-neg-one",
         ),
         pytest.param(
+            'def last_ip(forwarded_for: str) -> str:\n    return forwarded_for.split(",")[-1].strip()\n',
+            id="leaf-comma-split-neg-one",
+        ),
+        pytest.param(
+            'def bytes_leaves(raw: bytes) -> tuple[bytes, bytes]:\n    return raw.rsplit(b"/", 1)[-1], raw.split(b",")[-1]\n',
+            id="leaf-bytes-separators",
+        ),
+        pytest.param(
             'import re\n_SEP = re.compile(r"\\s+")\ndef tail(text: str) -> str:\n    return _SEP.split(text)[-1]\n',
             id="compiled-regex-split",
         ),
         pytest.param(
+            "import os\nimport posixpath\nimport shlex\nfrom os.path import split\ndef non_str(p: str, cmd: str) -> tuple[str, str, str, str]:\n    return os.path.split(p)[1], posixpath.split(p)[1], shlex.split(cmd)[1], split(p)[1]\n",
+            id="non-str-stdlib-splits",
+        ),
+        pytest.param(
             'def const_split() -> str:\n    return "a:b".split(":")[1]\n',
             id="constant-literal-receiver",
+        ),
+        pytest.param(
+            'NODE = "pkg/mod.py::test_fn"\ndef fn_name() -> str:\n    return NODE.rsplit("::", 1)[-1]\n',
+            id="module-constant-receiver",
+        ),
+        pytest.param(
+            'def local_const() -> str:\n    node = "a::b"\n    return node.rsplit("::", 1)[-1]\n',
+            id="local-constant-receiver",
+        ),
+        pytest.param(
+            'def fstr_split(a: str, b: str) -> str:\n    return f"{a}:{b}".split(":")[1]\n',
+            id="fstring-receiver",
+        ),
+        pytest.param(
+            'def loop_literals() -> list[str]:\n    out: list[str] = []\n    for pkg in ("a.b", "c.d"):\n        out.append(pkg.rsplit(".", 1)[1])\n    return out\n',
+            id="literal-tuple-loop",
+        ),
+        pytest.param(
+            'def prefixed(token: str) -> str:\n    if token.startswith("local."):\n        return token.split(".")[1]\n    return ""\n',
+            id="startswith-direct",
+        ),
+        pytest.param(
+            'def suffixed(token: str) -> str:\n    if token.endswith((".json", ".yaml")):\n        return token.rsplit(".", 1)[1]\n    return ""\n',
+            id="endswith-tuple",
+        ),
+        pytest.param(
+            'def stripped_prefix(token: str) -> str:\n    if token.strip().startswith("rate="):\n        return token.split("=", 1)[1]\n    return ""\n',
+            id="strip-startswith-guard",
+        ),
+        pytest.param(
+            'def bearer(header: str) -> str:\n    if header and header.lower().startswith("bearer "):\n        return header.split(" ", 1)[1].strip()\n    return ""\n',
+            id="lower-startswith-guard",
+        ),
+        pytest.param(
+            'PREFIX = "mode:"\ndef const_prefix(val: str) -> str:\n    if val.startswith(PREFIX):\n        return val.split(":", 1)[1]\n    return ""\n',
+            id="module-constant-startswith",
+        ),
+        pytest.param(
+            'def flag_guard(value: str) -> str:\n    is_prefixed = value.lower().startswith("mode:")\n    if is_prefixed:\n        value = value.split(":", 1)[1]\n    return value\n',
+            id="boolean-flag-guard",
+        ),
+        pytest.param(
+            'def req_line(raw: str) -> str:\n    line = raw.strip()\n    if line.startswith(("-r ", "--requirement ")):\n        return line.split(maxsplit=1)[1]\n    return ""\n',
+            id="stripped-local-whitespace-startswith",
+        ),
+        pytest.param(
+            'def comp_startswith(items: list[str]) -> set[str]:\n    return {msg.split("`", maxsplit=2)[1] for msg in items if msg.startswith("`") and "`" in msg[1:]}\n',
+            id="comp-startswith-guard",
+        ),
+        pytest.param(
+            'def len_gte(s: str) -> str:\n    if len(s.split(":")) >= 2:\n        return s.split(":")[1]\n    return ""\n',
+            id="len-split-gte",
+        ),
+        pytest.param(
+            'def len_early_return(s: str) -> str:\n    if len(s.split(":")) < 2:\n        return ""\n    return s.split(":")[1]\n',
+            id="len-split-early-return",
+        ),
+        pytest.param(
+            'def len_reversed(s: str) -> str:\n    if 2 <= len(s.split(":")):\n        return s.split(":")[1]\n    return ""\n',
+            id="len-split-reversed",
+        ),
+        pytest.param(
+            'def len_splitlines(s: str) -> str:\n    if len(s.splitlines()) >= 2:\n        return s.splitlines()[1]\n    return ""\n',
+            id="len-splitlines-gte",
+        ),
+        pytest.param(
+            'def or_guard(s: str) -> bool:\n    return ":" not in s or s.split(":")[1] == "ok"\n',
+            id="or-short-circuit-guard",
+        ),
+        pytest.param(
+            'def else_exit(s: str) -> str | None:\n    if ":" in s:\n        x = 1\n    else:\n        return None\n    return s.split(":")[1]\n',
+            id="else-exit-guard",
+        ),
+        pytest.param(
+            'def guarded_lines(s: str) -> str:\n    if s:\n        return s.splitlines()[0]\n    return ""\n',
+            id="splitlines-zero-truthy-guard",
+        ),
+        pytest.param(
+            'def guarded_prefix_line(s: str) -> str:\n    if s.startswith("#"):\n        return s.splitlines()[-1]\n    return ""\n',
+            id="splitlines-neg-one-startswith-guard",
+        ),
+        pytest.param(
+            'def guarded_early_empty(s: str) -> str:\n    if not s:\n        return ""\n    return s.splitlines()[-1]\n',
+            id="splitlines-neg-one-early-return",
         ),
     ],
 )
@@ -103,3 +286,12 @@ def test_skips_tests_and_generated_files() -> None:
     bad = 'def f(s: str) -> str:\n    return s.split(":")[1]\n'
     assert _check(bad, path="tests/test_parsing.py") == []
     assert _check("# Generated by tool. Do not edit.\n" + bad, path="app/parsing.py") == []
+
+
+def test_handles_malformed_syntax_and_inline_suppression(tmp_path: Path) -> None:
+    assert _check("def broken(:\n    return x.split(':')[1]\n") == []
+    target = tmp_path / "parsing.py"
+    target.write_text(
+        'def parse(s: str) -> str:\n    return s.split(":")[1]  # sarj-noqa: SARJ718 -- verified invariant\n'
+    )
+    assert analyze([NoUnguardedSplitIndex.id], [target]) == []
