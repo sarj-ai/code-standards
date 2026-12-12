@@ -470,6 +470,7 @@ def _mobile_projections(root: Path) -> _ToolProjection:
             _mobile_rule(
                 provider="swiftlint",
                 rule_id=RuleId(rule_id),
+                display_id=DisplayRuleId(rule_id),
                 context_label="Swift source",
                 context_id=ContextId("swift-source"),
             )
@@ -479,6 +480,7 @@ def _mobile_projections(root: Path) -> _ToolProjection:
             _mobile_rule(
                 provider="ktlint",
                 rule_id=RuleId(rule_id),
+                display_id=DisplayRuleId(rule_id),
                 context_label="Kotlin source",
                 context_id=ContextId("kotlin-source"),
             )
@@ -488,6 +490,7 @@ def _mobile_projections(root: Path) -> _ToolProjection:
             _mobile_rule(
                 provider="detekt",
                 rule_id=RuleId(rule_id),
+                display_id=DisplayRuleId(rule_id),
                 context_label="Kotlin source",
                 context_id=ContextId("kotlin-source"),
             )
@@ -710,7 +713,9 @@ def _embedded_sql_projection() -> _ToolProjection:
     return _ToolProjection((provider,), rules)
 
 
-def _mobile_rule(*, provider: str, rule_id: RuleId, context_label: str, context_id: ContextId) -> _Rule:
+def _mobile_rule(
+    *, provider: str, rule_id: RuleId, display_id: DisplayRuleId, context_label: str, context_id: ContextId
+) -> _Rule:
     match provider:
         case "detekt":
             family, name = rule_id.split(":", maxsplit=1)
@@ -724,7 +729,7 @@ def _mobile_rule(*, provider: str, rule_id: RuleId, context_label: str, context_
         key=f"{provider}:{rule_id}",
         provider=provider,
         id=rule_id,
-        display_id=DisplayRuleId(rule_id),
+        display_id=display_id,
         summary="Explicitly enabled by the canonical strict mobile configuration.",
         docs_url=docs_url,
         family=rule_id.split(":", maxsplit=1)[0] if ":" in rule_id else None,
