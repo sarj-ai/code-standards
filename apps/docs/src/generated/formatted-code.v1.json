@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "d67611e49c9ec2dac7c7d266b959e6c5ad713f523ec7074876dff3310fc17a9f",
-  "cliSha256": "0a9535209a75914ac97b04481b9785f6b6a47479e815cf5915f67cd79ab03164",
+  "catalogSha256": "91458640eb0a37d23e9e3335ff34f777b88e86eca2efd97438eb6a32d872b817",
+  "cliSha256": "750dc899cf9daeac1b5a261a8ffadd1edef7c84c3bfc7710552862cb353135af",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -4365,6 +4365,57 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-copied-generated-enum": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"web\" }\n"
+            },
+            {
+              "path": "src/api/schema.gen.ts",
+              "source": "export type MeasurementComponent = \"llm\" | \"stt\" | \"tts\";\n"
+            },
+            {
+              "path": "src/labels.ts",
+              "source": "export const COMPONENTS: Record<string, string> = {\n  llm: \"Model\",\n  stt: \"Speech to text\",\n  tts: \"Speech\",\n};\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/labels.ts",
+          "id": "copied-enum",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not re-spell a generated enum"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"web\" }\n"
+            },
+            {
+              "path": "src/api/schema.gen.ts",
+              "source": "export type MeasurementComponent = \"llm\" | \"stt\" | \"tts\";\n"
+            },
+            {
+              "path": "src/labels.ts",
+              "source": "import type { MeasurementComponent } from \"./api/schema.gen\";\nexport const COMPONENTS = {\n  llm: \"Model\",\n  stt: \"Speech to text\",\n  tts: \"Speech\",\n} satisfies Record<MeasurementComponent, string>;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/labels.ts",
+          "id": "imported-enum",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Import the generated enum"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-cors-wildcard-with-credentials": {
       "examples": [
         {
@@ -6451,6 +6502,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Validate a primitive at the boundary"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-inverted-type-predicate": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/guards.ts",
+              "source": "import { z } from \"zod\";\nconst DefinitionSchema = z.object({ content: z.string() });\ntype Definition = z.infer<typeof DefinitionSchema>;\nexport function isDefinition(value: unknown): value is Definition {\n  return DefinitionSchema.safeParse(value).success;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/guards.ts",
+          "id": "checked-predicate",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Return the parse result"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/guards.ts",
+              "source": "import { z } from \"zod\";\nconst DefinitionSchema = z.object({ content: z.string() });\ntype Definition = z.infer<typeof DefinitionSchema>;\nexport function isDefinition(value: unknown): value is Definition {\n  const definition = DefinitionSchema.safeParse(value);\n  if (!definition.success) return true;\n  return definition.data.content.length > 0;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/guards.ts",
+          "id": "inverted-predicate",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not accept a value the schema rejected"
         }
       ],
       "optionsSchemaSource": null
@@ -8822,6 +8908,49 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-renamed-default-import": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/main.ts",
+              "source": "import serializeState from \"./serialize\";\nexport const text = serializeState(\"ready\");\n"
+            },
+            {
+              "path": "src/serialize.ts",
+              "source": "export default function serializeState(state: string): string {\n  return state;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/main.ts",
+          "id": "declared-name",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Import under the declared name"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/main.ts",
+              "source": "import serializeState from \"./serialize\";\nexport const text = serializeState(\"ready\");\n"
+            },
+            {
+              "path": "src/serialize.ts",
+              "source": "export default function serializesState(state: string): string {\n  return state;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/main.ts",
+          "id": "renamed-default",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not rename a named default export"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-repeated-string-literal": {
       "examples": [
         {
@@ -9960,6 +10089,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not rebuild a growing string in a loop"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-stuck-busy-flag": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/verify-button.tsx",
+              "source": "import { useState } from \"react\";\ndeclare function verifyConnector(id: string): Promise<{ ok: boolean }>;\nexport function useVerify(id: string) {\n  const [busy, setBusy] = useState(false);\n  const verify = async () => {\n    setBusy(true);\n    const result = await verifyConnector(id);\n    setBusy(false);\n    return result;\n  };\n  return { busy, verify };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/verify-button.tsx",
+          "id": "reset-after-await",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not reset only after the await resolves"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/verify-button.tsx",
+              "source": "import { useState } from \"react\";\ndeclare function verifyConnector(id: string): Promise<{ ok: boolean }>;\nexport function useVerify(id: string) {\n  const [busy, setBusy] = useState(false);\n  const verify = async () => {\n    setBusy(true);\n    try {\n      return await verifyConnector(id);\n    } finally {\n      setBusy(false);\n    }\n  };\n  return { busy, verify };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/verify-button.tsx",
+          "id": "reset-in-finally",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Reset the flag in finally"
         }
       ],
       "optionsSchemaSource": null
@@ -13768,6 +13932,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Reuse a named enum schema"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:prefer-strict-request-schema": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/router.ts",
+              "source": "import { z } from \"zod\";\nconst ArchiveSchema = z.strictObject({ mode: z.enum([\"audit\", \"apply\"]) });\nconst BackfillQuerySchema = z.strictObject({\n  dryRun: z.enum([\"true\", \"false\"]).optional(),\n});\nexport const routes = [\n  {\n    path: \"/archive\",\n    request: { body: { content: { \"application/json\": { schema: ArchiveSchema } } } },\n  },\n  { path: \"/backfill\", request: { query: BackfillQuerySchema } },\n];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/router.ts",
+          "id": "strict-requests",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Reject unknown request keys"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/router.ts",
+              "source": "import { z } from \"zod\";\nconst ArchiveSchema = z.strictObject({ mode: z.enum([\"audit\", \"apply\"]) });\nconst BackfillQuerySchema = z.object({ dryRun: z.enum([\"true\", \"false\"]).optional() });\nexport const routes = [\n  {\n    path: \"/archive\",\n    request: { body: { content: { \"application/json\": { schema: ArchiveSchema } } } },\n  },\n  { path: \"/backfill\", request: { query: BackfillQuerySchema } },\n];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/router.ts",
+          "id": "strip-request",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not strip a request key in a strict module"
         }
       ],
       "optionsSchemaSource": null
@@ -20233,6 +20432,71 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-fail-open-settings": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/settings.py",
+              "source": "from pydantic import Field, ValidationError\nfrom pydantic_settings import BaseSettings\n\n\nclass CrmSettings(BaseSettings):\n    client_secret: str = Field(alias=\"CRM_CLIENT_SECRET\")\n\n\ndef load_crm() -> CrmSettings:\n    return CrmSettings()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/settings.py",
+          "id": "raised-settings-error",
+          "outcome": "accept",
+          "scenarioId": "swallowed-load",
+          "title": "A missing variable stops startup"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/settings.py",
+              "source": "from pydantic_settings import BaseSettings\n\n\nclass Settings(BaseSettings):\n    allowed_origins: list[str]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/settings.py",
+          "id": "required-allow-list",
+          "outcome": "accept",
+          "scenarioId": "wildcard-default",
+          "title": "Each deployment states its allow-list"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/settings.py",
+              "source": "from pydantic import Field, ValidationError\nfrom pydantic_settings import BaseSettings\n\n\nclass CrmSettings(BaseSettings):\n    client_secret: str = Field(alias=\"CRM_CLIENT_SECRET\")\n\n\ndef load_crm() -> CrmSettings | None:\n    try:\n        return CrmSettings()\n    except ValidationError:\n        return None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/settings.py",
+          "id": "swallowed-settings-error",
+          "outcome": "reject",
+          "scenarioId": "swallowed-load",
+          "title": "A missing variable disables the integration silently"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/settings.py",
+              "source": "from pydantic_settings import BaseSettings\n\n\nclass Settings(BaseSettings):\n    allowed_origins: list[str] = [\"*\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/settings.py",
+          "id": "wildcard-default",
+          "outcome": "reject",
+          "scenarioId": "wildcard-default",
+          "title": "An unset allow-list admits every origin"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-failure-conflated-with-absence": {
       "examples": [
         {
@@ -22069,6 +22333,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Send a replacement and keep the input unchanged"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-naive-cursor-datetime": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/pagination.py",
+              "source": "from datetime import datetime\nfrom typing import NamedTuple\n\n\nclass PageCursor(NamedTuple):\n    created_at: datetime\n    row_id: str\n\n    @staticmethod\n    def decode(cursor: str) -> PageCursor:\n        created_at, _, row_id = cursor.rpartition(\"|\")\n        after = PageCursor(datetime.fromisoformat(created_at), row_id)\n        if after.created_at.tzinfo is None:\n            raise ValueError(\"cursor timestamp needs an offset\")\n        return after\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/pagination.py",
+          "id": "aware-cursor",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A cursor timestamp without an offset is rejected"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/pagination.py",
+              "source": "from datetime import datetime\nfrom typing import NamedTuple\n\n\nclass PageCursor(NamedTuple):\n    created_at: datetime\n    row_id: str\n\n    @staticmethod\n    def decode(cursor: str) -> PageCursor:\n        created_at, _, row_id = cursor.rpartition(\"|\")\n        return PageCursor(datetime.fromisoformat(created_at), row_id)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/pagination.py",
+          "id": "naive-cursor",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A cursor timestamp is accepted without an offset"
         }
       ],
       "optionsSchemaSource": null
@@ -24619,6 +24918,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "String accumulator grown on every iteration"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-stringified-optional": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/onboarding.py",
+              "source": "from pydantic import BaseModel\n\n\nclass ProfileArgs(BaseModel):\n    invitation_code: str | None = None\n\n\nclass CreateProfileRequest(BaseModel):\n    invitation_code: str | None = None\n\n\ndef build(args: ProfileArgs) -> CreateProfileRequest:\n    return CreateProfileRequest(invitation_code=args.invitation_code)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/onboarding.py",
+          "id": "optional-passed-through",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The optional invitation code reaches the request unchanged"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/onboarding.py",
+              "source": "from pydantic import BaseModel\n\n\nclass ProfileArgs(BaseModel):\n    invitation_code: str | None = None\n\n\nclass CreateProfileRequest(BaseModel):\n    invitation_code: str | None = None\n\n\ndef build(args: ProfileArgs) -> CreateProfileRequest:\n    return CreateProfileRequest(invitation_code=str(args.invitation_code))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/onboarding.py",
+          "id": "stringified-optional",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A missing invitation code is sent as the text 'None'"
         }
       ],
       "optionsSchemaSource": null

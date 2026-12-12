@@ -171,6 +171,51 @@ _PYRIGHT_REPORT_DEPRECATED = re.compile(
     r"^\s*[\"']?reportDeprecated[\"']?\s*(?::|=)\s*(?P<value>[^,#/\n]+)", re.MULTILINE
 )
 _PYRIGHT_DIAGNOSTIC_LEVELS: Final = MappingProxyType({"none": 0, "hint": 1, "information": 2, "warning": 3, "error": 4})
+_NON_PRODUCTION_PATH: Final = re.compile(
+    r"(?:^|/)(?:__tests__|__mocks__|tests?|testing|specs?|e2e|fixtures?|scripts)(?:/|$)"
+    r"|(?:^|/)(?:test_[^/]*|conftest\.py)$|[._-](?:test|spec)\b"
+)
+_TYPING_OXLINT_RULES: Final = frozenset(
+    {
+        "typescript/strict-boolean-expressions",
+        "typescript/no-unsafe-argument",
+        "typescript/no-unsafe-assignment",
+        "typescript/no-unsafe-call",
+        "typescript/no-unsafe-member-access",
+        "typescript/no-unsafe-return",
+        "typescript/no-unsafe-type-assertion",
+        "typescript/no-unsafe-enum-comparison",
+        "typescript/consistent-type-assertions",
+        "typescript/no-explicit-any",
+        "typescript/no-non-null-assertion",
+        "@sarj/prefer-nominal-id-types",
+        "@sarj/no-runtime-typeof",
+    }
+)
+_OXLINT_RULE_OFF: Final = re.compile(
+    r"""(?P<quote>["'])(?P<rule>(?:@typescript-eslint|typescript|@sarj)/[\w-]+)(?P=quote)\s*:\s*"""
+    r"""(?:\[\s*)?(?:(?P<off>["'])off(?P=off)|0\b)"""
+)
+_JS_TOKEN: Final = re.compile(
+    r"""//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`|[{}\[\]]""", re.DOTALL
+)
+_JS_RULES_KEY: Final = re.compile(r"""(?:\brules|"rules"|'rules')\s*:\s*\{\Z""")
+_JS_FILES_KEY: Final = re.compile(r"""(?:\bfiles|"files"|'files')\s*:\s*""")
+_RUFF_TYPING_RULES: Final = MappingProxyType(
+    {
+        "ANN001": "missing-type-function-argument",
+        "ANN002": "missing-type-args",
+        "ANN003": "missing-type-kwargs",
+        "ANN201": "missing-return-type-undocumented-public-function",
+        "ANN202": "missing-return-type-private-function",
+        "ANN204": "missing-return-type-special-method",
+        "ANN205": "missing-return-type-static-method",
+        "ANN206": "missing-return-type-class-method",
+        "ANN401": "any-type",
+        "TID251": "banned-api",
+    }
+)
+_RUFF_SELECTOR: Final = re.compile(r"(?P<linter>[A-Z]+)(?P<code>[0-9]*)")
 _RUFF_CONFIG_NAMES: Final = frozenset({".ruff.toml", "ruff.toml", "pyproject.toml"})
 _STANDALONE_RUFF_CONFIG_NAMES: Final = (".ruff.toml", "ruff.toml")
 _RUFF_REPLACEMENT_KEYS: Final = frozenset({"ignore", "per-file-ignores", "select"})
@@ -964,8 +1009,9 @@ def _check_ruff_file_policy(root: Path, path: Path) -> Iterator[Finding]:
             "doctor.ruff.replaces-policy",
             "remove the local `banned-api` table after contributing any additional bans to Standards",
         )
+    prefix = "tool.ruff." if path.name == "pyproject.toml" else ""
+    yield from _ruff_typing_ignores(path.relative_to(root).as_posix(), ruff, prefix=prefix)
     if Path(extended).name == ".ruff-strict.toml":
-        prefix = "tool.ruff." if path.name == "pyproject.toml" else ""
         for key in _restated_settings(ruff, _ruff_section(path.parent / extended), prefix):
             yield Finding(
                 Level.WARN,
@@ -974,6 +1020,56 @@ def _check_ruff_file_policy(root: Path, path: Path) -> Iterator[Finding]:
                 "doctor.ruff.restated-setting",
                 f"remove `{key}`",
             )
+
+
+def _ruff_typing_ignores(
+    config: str,
+    ruff: Mapping[str, object],  # sarj-noqa: SARJ528 -- parsed TOML stays opaque until a caller reads a field.
+    *,
+    prefix: str,
+) -> Iterator[Finding]:
+    if _NON_PRODUCTION_PATH.search(config):
+        return
+    for table, section in ((prefix, ruff), (f"{prefix}lint.", manifest.table_field(ruff, "lint"))):
+        for setting, selector in _ruff_ignored_selectors(table, section):
+            rules = [code for code, name in _RUFF_TYPING_RULES.items() if _ruff_selects(selector, code, name)]
+            if rules:
+                yield Finding(
+                    Level.WARN,
+                    f"{config}: [{setting}] {selector}",
+                    f"ignores {', '.join(rules)} in production files; the managed preset enforces these typing rules",
+                    "doctor.ruff.typing-rule-ignored",
+                    f"remove `{selector}` and fix the reported sites, or suppress single sites with a stated reason",
+                )
+
+
+def _ruff_ignored_selectors(
+    table: str,
+    section: Mapping[str, object],  # sarj-noqa: SARJ528 -- parsed TOML stays opaque until a caller reads a field.
+) -> Iterator[tuple[str, str]]:
+    owners: list[tuple[str, list[object]]] = [
+        (f"{table}{key}", manifest.list_field(section, key)) for key in ("ignore", "extend-ignore")
+    ]
+    for key in ("per-file-ignores", "extend-per-file-ignores"):
+        ignores = manifest.table_field(section, key)
+        owners.extend(
+            (f'{table}{key}."{glob}"', manifest.list_field(ignores, glob))
+            for glob in ignores
+            if not _NON_PRODUCTION_PATH.search(glob)
+        )
+    for setting, selectors in owners:
+        yield from ((setting, selector) for selector in selectors if isinstance(selector, str))
+
+
+def _ruff_selects(selector: str, code: str, name: str) -> bool:
+    wanted = _RUFF_SELECTOR.fullmatch(selector)
+    actual = _RUFF_SELECTOR.fullmatch(code)
+    return selector == name or (
+        wanted is not None
+        and actual is not None
+        and wanted["linter"] == actual["linter"]
+        and actual["code"].startswith(wanted["code"])
+    )
 
 
 def _ruff_section(
@@ -1669,6 +1765,8 @@ def _check_typescript_wiring(root: Path, typescript_root: Path | None, adopted: 
             f"make each package config extend createConfig() from {OXLINT_PRESET}, or remove the shadowing config",
         )
     yield from _check_legacy_eslint_configs(root, typescript_root, files)
+    for path in _named(files, OXLINT_CONFIG_NAMES):
+        yield from _check_oxlint_typing_offs(root, path)
     yield from _check_oxfmt_config(root, typescript_root)
     yield from _check_typescript_peer_set(root, typescript_root)
     yield from _check_node_linker(root, typescript_root)
@@ -1684,6 +1782,85 @@ def _check_typescript_wiring(root: Path, typescript_root: Path | None, adopted: 
 
 def _named(files: Sequence[Path], names: Collection[str]) -> tuple[Path, ...]:
     return tuple(path for path in files if path.name in names)
+
+
+@dataclass(frozen=True)
+class _JsSpan:
+    start: int
+    end: int
+
+
+@dataclass(frozen=True)
+class _JsSource:
+    text: str
+    brackets: tuple[_JsSpan, ...]
+    strings: tuple[_JsSpan, ...]
+
+    def enclosing(self, position: int) -> list[_JsSpan]:
+        inside = (span for span in self.brackets if span.start < position < span.end)
+        return sorted(inside, key=lambda span: span.start, reverse=True)
+
+
+def _check_oxlint_typing_offs(root: Path, path: Path) -> Iterator[Finding]:
+    source = _js_source(_read(path))
+    keys = frozenset(span.start for span in source.strings)
+    for match in _OXLINT_RULE_OFF.finditer(source.text):
+        rule = match.group("rule").replace("@typescript-eslint/", "typescript/")
+        if rule not in _TYPING_OXLINT_RULES or match.start() not in keys:
+            continue
+        globs = _oxlint_rule_scope(source, match.start())
+        if globs is None or (globs and all(_NON_PRODUCTION_PATH.search(glob) for glob in globs)):
+            continue
+        line = source.text.count("\n", 0, match.start()) + 1
+        yield Finding(
+            Level.WARN,
+            f"{path.relative_to(root)}:{line}: {rule}",
+            f"turns off the typing rule `{rule}` for production files; the managed preset enforces it",
+            "doctor.typescript.typing-rule-off",
+            "remove the override and fix the reported sites, or suppress single sites with a stated reason",
+        )
+
+
+def _js_source(text: str) -> _JsSource:
+    brackets: list[_JsSpan] = []
+    strings: list[_JsSpan] = []
+    opened: list[int] = []
+    for token in _JS_TOKEN.finditer(text):
+        match token.group()[0]:
+            case "{" | "[":
+                opened.append(token.start())
+            case "}" | "]" if opened:
+                brackets.append(_JsSpan(opened.pop(), token.end()))
+            case "'" | '"' | "`":
+                strings.append(_JsSpan(token.start(), token.end()))
+            case _:
+                pass
+    return _JsSource(text, tuple(brackets), tuple(strings))
+
+
+def _oxlint_rule_scope(source: _JsSource, position: int) -> tuple[str, ...] | None:
+    match source.enclosing(position):
+        case [rules, owner, *_] if _JS_RULES_KEY.search(source.text, max(0, rules.start - 64), rules.start + 1):
+            keys = [
+                key.end()
+                for key in _JS_FILES_KEY.finditer(source.text, owner.start, owner.end)
+                if source.enclosing(key.start())[0] == owner
+            ]
+            return _js_string_array(source, keys[0]) if keys else ()
+        case _:
+            return None
+
+
+def _js_string_array(source: _JsSource, start: int) -> tuple[str, ...] | None:
+    value = next((span for span in source.brackets if span.start == start), None)
+    if value is None or source.text[start] != "[":
+        return None
+    inner = source.text[start + 1 : value.end - 1]
+    if _JS_TOKEN.sub(lambda token: "" if token.group()[0] in "\"'`/" else token.group(), inner).strip(" \t\r\n,"):
+        return None
+    return tuple(
+        source.text[span.start + 1 : span.end - 1] for span in source.strings if start < span.start < value.end
+    )
 
 
 def _check_legacy_eslint_configs(root: Path, typescript_root: Path, files: Sequence[Path]) -> Iterator[Finding]:
@@ -2080,7 +2257,7 @@ def _check_tsconfigs(root: Path, files: Sequence[Path]) -> Iterator[Finding]:
             continue
         resolved = _merged_compiler_options(path, documents, options)
         if document.get("files") != [] or "include" in document:
-            yield from _check_tsconfig_strictness(where, resolved)
+            yield from _check_tsconfig_strictness(where, resolved, production=_compiles_production(where, document))
         if path not in extended:
             yield from _check_tsconfig_project_wiring(
                 path.name, where, resolved.options, unreferenced=path in unreferenced
@@ -2105,6 +2282,7 @@ class _CompilerOptions(BaseModel):
     enforce_index_signature_brackets: StrictBool | None = Field(
         default=None, alias="noPropertyAccessFromIndexSignature"
     )
+    erasable_syntax_only: StrictBool | None = Field(default=None, alias="erasableSyntaxOnly")
 
 
 _TS_STRICT_FLAGS: Final = (
@@ -2119,6 +2297,13 @@ _TS_STRICT_FLAGS: Final = (
     "exactOptionalPropertyTypes",
     "noImplicitOverride",
     "noPropertyAccessFromIndexSignature",
+)
+_TS_PRESET_FLAGS: Final = (*_TS_STRICT_FLAGS, "erasableSyntaxOnly")
+_TS_BELOW_PRESET_FLAGS: Final = (
+    "noUncheckedIndexedAccess",
+    "exactOptionalPropertyTypes",
+    "noPropertyAccessFromIndexSignature",
+    "erasableSyntaxOnly",
 )
 _MANAGED_TSCONFIGS: Final = frozenset({"@sarj/tsconfig/base.json", "@sarj/tsconfig/strict.json"})
 
@@ -2151,15 +2336,24 @@ def _merged_compiler_options(
             case Path() if current in options:
                 merged.update(options[current].model_dump(exclude_unset=True, by_alias=True))
             case str() if current in _MANAGED_TSCONFIGS:
-                merged.update(dict.fromkeys(_TS_STRICT_FLAGS, True))
+                merged.update(dict.fromkeys(_TS_PRESET_FLAGS, True))
             case _:
                 strictness_resolved = False
-                for flag in _TS_STRICT_FLAGS:
+                for flag in _TS_PRESET_FLAGS:
                     merged.pop(flag, None)
     return _ResolvedCompilerOptions(_CompilerOptions.model_validate(merged), strictness_resolved)
 
 
-def _check_tsconfig_strictness(where: str, resolved: _ResolvedCompilerOptions) -> Iterator[Finding]:
+def _compiles_production(where: str, document: Mapping[str, JsonValue]) -> bool:
+    inputs = [item for key in ("include", "files") for item in manifest.list_field(document, key)]
+    return not _NON_PRODUCTION_PATH.search(where) and not (
+        inputs and all(isinstance(item, str) and _NON_PRODUCTION_PATH.search(item) for item in inputs)
+    )
+
+
+def _check_tsconfig_strictness(
+    where: str, resolved: _ResolvedCompilerOptions, *, production: bool
+) -> Iterator[Finding]:
     settings: Mapping[str, JsonValue] = resolved.options.model_dump(by_alias=True)
     disabled = [f"`{flag}`" for flag in _TS_STRICT_FLAGS if settings[flag] is False]
     if disabled:
@@ -2177,6 +2371,17 @@ def _check_tsconfig_strictness(where: str, resolved: _ResolvedCompilerOptions) -
             "tsconfig does not explicitly enable strict type checking",
             "doctor.typescript.tsconfig",
             "set `strict: true` in compilerOptions or extend `@sarj/tsconfig/strict.json`",
+        )
+    below = [
+        f"`{flag}`" for flag in _TS_BELOW_PRESET_FLAGS if settings[flag] is not True and f"`{flag}`" not in disabled
+    ]
+    if resolved.strictness_resolved and below and production:
+        yield Finding(
+            Level.WARN,
+            where,
+            f"tsconfig leaves {', '.join(below)} off although `@sarj/tsconfig/base.json` enables them",
+            "doctor.typescript.tsconfig-below-preset",
+            "extend `@sarj/tsconfig/base.json`, or set the listed compiler options to true",
         )
 
 

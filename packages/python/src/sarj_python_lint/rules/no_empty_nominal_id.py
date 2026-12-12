@@ -40,19 +40,22 @@ class NoEmptyNominalId(Rule):
     code = "SARJ706"
     documentation = RuleDocumentation(
         default_level=Severity.WARNING,
-        summary="A nominal id must not be built from an empty string.",
+        summary="A nominal id must not be built from an empty string or display text.",
         rationale=(
-            "An empty string is never a valid id, but wrapping it in a NewType makes it type as one, so the "
-            "missing value reaches lookups, requests and stored rows as if it were present."
+            "An empty string or a label with spaces is never a valid id, but wrapping it in a NewType makes it "
+            "type as one, so the missing or display value reaches lookups, requests and stored rows as an id."
         ),
-        remediation="Return or pass `Id | None` and branch on None, or fail before the id is needed.",
+        remediation=(
+            "Return or pass `Id | None` and branch on None, or fail before the id is needed; "
+            "carry a display label in its own `str` field."
+        ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
                 "Reports a call of a first-party `NewType` over `str` whose only argument is the `''` literal or an "
-                "`or` expression ending in `''`. The constructor must resolve to its declaration in available "
-                "first-party source."
+                "`or` expression ending in `''`, or a string literal containing whitespace when the NewType's name "
+                "ends in `Id`. The constructor must resolve to its declaration in available first-party source."
             ),
             "Empty strings passed to an id-typed parameter or field without the constructor are not reported.",
             "Tests and generated files are excluded.",
@@ -74,6 +77,13 @@ class NoEmptyNominalId(Rule):
                 expected_count=0,
                 public=True,
             ),
+            "display-label-account-id": RuleExample(
+                title="A display label is branded as an account id",
+                outcome=ExampleOutcome.MATCH,
+                files={_PATH: _BAD.replace('AccountId("")', 'AccountId("Savings Account")')},
+                focus_path=_PATH,
+                expected_count=1,
+            ),
         },
     )
     description = documentation.summary
@@ -88,10 +98,12 @@ class NoEmptyNominalId(Rule):
         findings: list[Diagnostic] = []
         for call in context.nodes(ast.Call):
             match call:
-                case ast.Call(args=[value], keywords=[]) if _empty(value):
-                    pass
+                case ast.Call(args=[value], keywords=[]):
+                    empty = _empty(value)
                 case _:
                     continue
+            if not (empty or _display_text(value)):
+                continue
             brand = bindings.brand(call.func, call.func, runtime=True)
             if (
                 brand is None
@@ -100,17 +112,32 @@ class NoEmptyNominalId(Rule):
             ):
                 continue
             name = brand.declaration.id
+            if not (empty or name.endswith("Id")):
+                continue
+            message = (
+                f"`{ast.unparse(call)}` builds an empty `{name}`; pass `{name} | None` and branch on None instead."
+                if empty
+                else f"`{ast.unparse(call)}` brands display text as a `{name}`; carry the label in its own `str` field."
+            )
             findings.append(
                 Diagnostic(
                     context.path,
                     call.lineno,
                     call.col_offset + 1,
                     self.code,
-                    f"`{ast.unparse(call)}` builds an empty `{name}`; pass `{name} | None` and branch on None instead.",
+                    message,
                     severity=Severity.WARNING,
                 )
             )
         return findings
+
+
+def _display_text(value: ast.expr) -> bool:
+    match value:
+        case ast.Constant(value=str(text)):
+            return any(character.isspace() for character in text)
+        case _:
+            return False
 
 
 def _empty(value: ast.expr) -> bool:

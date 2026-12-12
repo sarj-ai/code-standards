@@ -847,6 +847,21 @@
       "level": "warn",
       "files": "TSX app sources only",
       "note": "Prevent React god components and oversized render functions (<= 180 non-blank, non-comment lines)."
+    },
+    "@sarj/no-copied-generated-enum": {
+      "level": "warn"
+    },
+    "@sarj/no-stuck-busy-flag": {
+      "level": "warn"
+    },
+    "@sarj/no-inverted-type-predicate": {
+      "level": "warn"
+    },
+    "@sarj/no-renamed-default-import": {
+      "level": "warn"
+    },
+    "@sarj/prefer-strict-request-schema": {
+      "level": "warn"
     }
   },
   "later": {}
