@@ -49,7 +49,7 @@ class NoNominalRebrand(ProjectRule):
     id = "no-nominal-rebrand"
     code = "SARJ608"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Preserve NewType identity across constructor calls.",
         rationale=(
             "NewType returns its argument unchanged at runtime. Converting directly between nominal types "
@@ -112,7 +112,7 @@ class NoNominalRebrand(ProjectRule):
                     call.col_offset + 1,
                     self.code,
                     message,
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return findings

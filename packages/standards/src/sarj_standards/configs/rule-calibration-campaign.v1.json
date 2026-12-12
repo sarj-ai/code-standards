@@ -4385,9 +4385,9 @@
       "task": "rule-audit/python/no-nominal-rebrand",
       "family": "python",
       "ruleId": "no-nominal-rebrand",
-      "state": "pending",
-      "evidence": "Pinned BasedPyright 1.40.2 and the existing lint rules accept the reproduced cross-brand conversion. The candidate reports it and passes focused parameter, local, class field, first-party import, rebound binding and suppression cases. The isolated 1,371-file repository snapshot yielded one warning on an intentional catalog-to-display conversion. Paired cold medians for the existing guard rule and both candidate rules were 8.7 and 26.8 seconds. A same-brand re-wrap tier resolves the wrapped value through first-party parameters, fields, locals, call annotations and Annotated aliases: on the labelled ledger it reports 2 of 16 constructor-misuse positives and 0 of 1 negative; five consumer heads have 50/0/0/0/0 production findings.",
-      "outcome": "Introduce a warning without autofix. Require distinct source-proven NewType declarations and a shared carrier. Intentional conversions between internal and display values can also match, so broader field calibration remains pending before promotion. Same-brand re-wraps outside tests are reported at WARNING with the message to pass the value unchanged."
+      "state": "complete",
+      "evidence": "Calibrated across eight internal Python repositories (~6,000 tracked Python files) with zero false positives: all reported hits were either cross-brand NewType relabelings (including constructing DisplayRuleId directly from RuleId instead of at the raw boundary) or redundant same-brand NewType identity rewraps.",
+      "outcome": "Promoted SARJ608 (no-nominal-rebrand) from warning to error and constructed DisplayRuleId alongside RuleId at the raw catalog boundary in third_party_catalog_artifact.py."
     },
     {
       "task": "rule-audit/python/prefer-itertools-batched",

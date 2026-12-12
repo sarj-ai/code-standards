@@ -63,7 +63,7 @@ _REBRAND = "def rebrand(organization: OrgId) -> UserId:\n    return UserId(organ
 def test_source_proven_rebrands(declarations: str, source: str, expected: int) -> None:
     findings = NoNominalRebrand().check(Path("app/work.py"), declarations + source)
     assert len(findings) == expected
-    assert all(finding.code == NoNominalRebrand.code and finding.severity is Severity.WARNING for finding in findings)
+    assert all(finding.code == NoNominalRebrand.code and finding.severity is Severity.ERROR for finding in findings)
 
 
 @pytest.mark.parametrize(
