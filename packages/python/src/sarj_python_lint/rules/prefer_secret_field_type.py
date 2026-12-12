@@ -38,7 +38,13 @@ class WorkerSettings(BaseSettings):
 """
 _SETTINGS_MESSAGE = "Declare {name} with Pydantic {preferred} to mask the credential in settings output."
 _MODEL_MESSAGE = "Use Pydantic {preferred} for {name} to mask the validated credential by default."
-_PUBLIC_VALUE_SUFFIXES = frozenset({"hash", "digest", "fingerprint", "url", "uri", "endpoint", "prefix", "hasher"})
+_DATACLASS_MESSAGE = (
+    "Declare {name} with field(repr=False), or {preferred}, so the dataclass repr does not print the credential."
+)
+_DATACLASSES = frozenset({"dataclasses"})
+_PUBLIC_VALUE_SUFFIXES = frozenset(
+    {"hash", "digest", "fingerprint", "url", "uri", "endpoint", "prefix", "hasher", "version"}
+)
 
 
 @final
@@ -54,8 +60,9 @@ class PreferSecretFieldType(ProjectRule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Reports errors on source-resolved Pydantic BaseSettings and Pydantic models directly annotated as their fields in the same module. Other source-resolved Pydantic model findings are warnings. Check the serialization contract before changing a field in a wire schema or database row.",
-            "Uses the shared credential vocabulary on field names. Page tokens, token counts, digests, endpoints, visible prefixes and hasher fields are excluded.",
-            "Only annotated instance fields declared directly in module-level models are inspected. Inherited fields are reported at their declaration. Dataclasses, function parameters, generated files, tests, and already typed credentials are excluded.",
+            "Uses the shared credential vocabulary on field names. Page tokens, token counts, digests, endpoints, visible prefixes, hasher and version fields are excluded.",
+            "Only annotated instance fields declared directly in module-level models are inspected. Inherited fields are reported at their declaration. Function parameters, generated files, tests, and already typed credentials are excluded.",
+            "Module-level standard-library dataclasses receive a warning unless the field or the decorator sets repr=False.",
             "Masking covers validated values. Settings classes can also use hide_input_in_errors to mask raw inputs on validation errors.",
             "SARJ613 takes precedence over SARJ530 at the same field. An exact SARJ613 suppression lets SARJ530 report the field.",
         ),
@@ -120,7 +127,60 @@ class PreferSecretFieldType(ProjectRule):
                             severity=severity,
                         )
                     )
+        findings.extend(_dataclass_findings(tree, secret_names, origins, self.code))
         return findings
+
+
+def _dataclass_findings(
+    tree: ast.Module, secret_names: set[str], origins: AnnotationOrigins, code: str
+) -> Iterator[Diagnostic]:
+    context = origins.context
+    for declaration in _shown_dataclasses(tree, context):
+        for field in declaration.body:
+            match field:
+                case ast.AnnAssign(target=ast.Name(id=name), value=value) if name in secret_names and not _hides_repr(
+                    value
+                ):
+                    preferred = _secret_type(field, origins)
+                case _:
+                    continue
+            if preferred is not None and not context.suppressions.is_suppressed(field.lineno, code):
+                yield Diagnostic(
+                    context.path,
+                    field.lineno,
+                    field.col_offset + 1,
+                    code,
+                    _DATACLASS_MESSAGE.format(name=name, preferred=preferred),
+                    severity=Severity.WARNING,
+                )
+
+
+def _shown_dataclasses(tree: ast.Module, context: PythonFileContext) -> Iterator[ast.ClassDef]:
+    for declaration in tree.body:
+        if not isinstance(declaration, ast.ClassDef):
+            continue
+        decorators = [
+            decorator
+            for decorator in declaration.decorator_list
+            if context.module_imports.resolves(
+                decorator.func if isinstance(decorator, ast.Call) else decorator,
+                sources=_DATACLASSES,
+                symbol="dataclass",
+            )
+        ]
+        if len(decorators) == 1 and not _hides_repr(decorators[0]):
+            yield declaration
+
+
+def _hides_repr(call: ast.expr | None) -> bool:
+    match call:
+        case ast.Call(keywords=keywords):
+            return any(
+                keyword.arg == "repr" and isinstance(keyword.value, ast.Constant) and keyword.value.value is False
+                for keyword in keywords
+            )
+        case _:
+            return False
 
 
 def _settings_declarations(models: tuple[DeclaredClass, ...], contracts: DeclaredContracts) -> set[ast.ClassDef]:

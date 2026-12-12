@@ -28,7 +28,7 @@ class RequireBoundedTerraformVersion(Rule):
     id = "require-bounded-terraform-version"
     code = "SARJ249"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Bound a root module's required_version above as well as below.",
         rationale=(
             "A root that only states a floor such as >= 1.9 accepts every future Terraform release, so the version "
@@ -87,7 +87,7 @@ class RequireBoundedTerraformVersion(Rule):
                 self.code,
                 f'required_version = "{constraint}" has no upper bound; pin the series the repository uses, '
                 'for example "~> 1.16"',
-                severity=DefaultLevel.WARNING,
+                severity=DefaultLevel.ERROR,
             )
             for block in top
             if block.type == "terraform"

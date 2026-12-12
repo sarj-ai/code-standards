@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "provenance": {
-    "bundleVersion": "9.415.0",
-    "consumerBaseSha": "245c49b80106a00586a4fb690546ad66dd0833b5",
-    "catalogDigest": "b1eade0bb889be41b0ba2822c47e7f2c8723c88210cd449735708eb3e3e02f10"
+    "bundleVersion": "9.436.0",
+    "consumerBaseSha": "01c1bcf4e93e99a3fdb8557ae2239c57bc5b24b2",
+    "catalogDigest": "9bb089fec25671c412b69c4b8e4aa1650e9f2cbac2234e080b0bc5bd96c78024"
   },
   "diagnostics": [
     {
@@ -4142,6 +4142,489 @@
       "ruleId": "no-test-comments",
       "path": "packages/standards/tests/test_zizmor_native_boundaries.py",
       "count": 1
+    },
+    {
+      "fingerprint": "c904b6440239d5a4380204ab90e377d98110b4631e76d3623970b916758509b7",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/contracts/src/sarj_rule_contracts/contracts.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "945b667c8b54ebf2580f8090a7ef35e74347c87c3d89fe58ccd964556fb8d289",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/iac/src/sarj_iac_lint/rules/no_dead_environment_input.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "d489d5c59f166d5c7e66844ab272e375102b1e850b5dcaa275b353b9797660c3",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/python/src/sarj_python_lint/feature_flag_options.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "b01f1118426f1a46eadb78616cd7cda495355475c78ef898edf9a16175a71424",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/python/src/sarj_python_lint/rules/_ast_index.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "353c3472712a99ec5e506807ed45f3af06fcfdff5e8d4d045a97ff3da8213e45",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/python/src/sarj_python_lint/rules/_nominal_project.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "d70df26800807f46f808579d743b4e763a35b62c4fdf9a59534be56ea66316d5",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/python/src/sarj_python_lint/rules/_runtime_registry.py",
+      "count": 5
+    },
+    {
+      "fingerprint": "7a58aaa614676c54cde34ab77eda7890c52b5004ed30584e9c8abdf2afb5e8bd",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/python/src/sarj_python_lint/rules/no_invalid_pydantic_bypass.py",
+      "count": 4
+    },
+    {
+      "fingerprint": "dcf54668b8622202e250c2728ef96f2cb71b80815f9566cb893420efe6456249",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/python/src/sarj_python_lint/rules/no_repeated_test_body.py",
+      "count": 4
+    },
+    {
+      "fingerprint": "03224fa6c7961e4b6b2ecdf2caaaa3a36e69122ec069aa147170bc2a0d696700",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/python/src/sarj_python_lint/rules/prefer_pydantic_json_value.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "de5a91e3caeb81067e23f4bc3266a4b3f0f61909fc681ef782d713225dd55485",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/python/tests/conftest.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "2b355c5295c637ed8b0bf4433b3e59b8a509e3940203a36da2f8f3e03e41b030",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/python/tests/rules/test_async_mock_call_without_await_assertion.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "affb2f70b6b22fd74ffc46dc1cb8370f02d6d2b8278114dc286bd82e977f5f3c",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/python/tests/rules/test_prefer_or_pattern.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "bc5cab3fd1f4d6e08aa3992837efffb1aef8ec7bf47e414ecbca203e5020a3ad",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/python/tests/rules/test_prefer_self_documenting_constant.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "baaf53914c528694c16abd2c0b7b668a7c37fa4eb573dcbd9da874729d7f2c83",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/python/tests/test_autofix_aliases.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "8b55211636b31ccddc0fc16fa4c15aadf00b0fdb18ba21effd57ce6fb2bbbbb8",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/python/tests/test_autofix_security.py",
+      "count": 3
+    },
+    {
+      "fingerprint": "0596aec0995e0298430aeec494f5a7da4c05ecc9a23d4469aba3302cb2774051",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/python/tests/test_copy_on_write_integration.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "f7f69f85e11deffe4d073c46812f42fc5cbc18544ea18aaecc64777ad82b71d3",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/sql/src/sarj_sql_lint/_autofix_literals.py",
+      "count": 3
+    },
+    {
+      "fingerprint": "6dc00e111f74a9d9a5741cebadaa13087a0e33671c8872762217ed79d824e4c4",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/sql/src/sarj_sql_lint/clickhouse_options.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "dccd2950f476ccc9dd8194a5f3502ea51f539eb1c47f70a9c87485cf0223518e",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/sql/src/sarj_sql_lint/rule_base.py",
+      "count": 4
+    },
+    {
+      "fingerprint": "cacceb5838eb73fcc1196cfcfba43b7e841f879b1f8169fe3315465974c0e9be",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/sql/src/sarj_sql_lint/rules/require_fk_index.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "50d77f19e31945840294e45fd38e702c333bebb06edf9356985463f164742db1",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/api.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "f727db84e25485ebf3cecc8c284f47dac9ea7a87f4f75914009b9bee1cb892dd",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/cli/main.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "a0fdfbae3de7c8ee26a6aee0095f74801e31d1c463c614c8e8d19ff9ff30a61a",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/adoption/doctor.py",
+      "count": 6
+    },
+    {
+      "fingerprint": "da0a29eabfb3b1a1523c963fbb9a33a46517c82180babf86be62e177b69c5313",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/adoption/hooks.py",
+      "count": 13
+    },
+    {
+      "fingerprint": "17e7300743f3c0b75afea4a5a08849929cd66f9a6dbe0defec9eac4684cfb6ef",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/adoption/manifest.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "0bb84837ef600ade2ee1c6581212d13d5f468327502c6b4d7b69bcad0593d233",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/adoption/scaffold.py",
+      "count": 7
+    },
+    {
+      "fingerprint": "537a592696b1fa7360a5c9293307db6262a24b6a434e98539ad344cdc02bc388",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/diagnostics/baseline.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "2ee95b4fa4e5daf604089d0fca6bcad0e2812aa63e583e879b93f95b154ba94a",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/linting/_cloudbuild_autofix.py",
+      "count": 6
+    },
+    {
+      "fingerprint": "ec95ec24cda63fbdc015b81a86b4c7726945d5470d83f645df7341885047923d",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/linting/cloudbuild_schema.py",
+      "count": 4
+    },
+    {
+      "fingerprint": "5616b72b08e3d89de029cb817dae011c79163068c34a630243c56ab1fd36002e",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/linting/devops_programs.py",
+      "count": 10
+    },
+    {
+      "fingerprint": "d398d67028ed72fcc481769c07326799d5588bf341cf6433ed74780d19ac7d2e",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/linting/devops_programs.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "3cbc7d401ce58fc37813a765c5b700fb433ed2718d2a136512e361a014a4abee",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/linting/devops_source.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "b2fe12b3775af922efeea3a55c6d777bd809fbedec8a0fab2bb4f5cecdc76c9a",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/linting/external.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "44ce3199ad2b2a10d04827d9a7e82827686bfc7a6f31fd9bcc19bb2579f5692e",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/linting/library_policy.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "7de520bef779a2b9ef28e74af581dfde3a8d6cc1c8e6973942bbf6672bb16597",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/linting/prepared_devops.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "e690e3281769fa7e94fa68e10e8856f7577e35f9a3d6eeb08f349b5722542e41",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/linting/prepared_kubernetes.py",
+      "count": 9
+    },
+    {
+      "fingerprint": "b363bc79bbf74340fce96dbe8b5f27e59eca441ca248fc40eda36ded41cdb51a",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/linting/security_tools.py",
+      "count": 5
+    },
+    {
+      "fingerprint": "dbc4d037f7555f5d1a4c41530e93249f192a49be27e31abe897f3157018a826e",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/linting/text_rules/no_bare_python_script_launch.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "b83cf07a07eae2035787c1196ad5f3ea4f20b0b10009a39633f05a6a37e9a443",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/linting/textlint.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "86926768f32553bebcbe406d07e6acc214840b7435f0bcd357a45871225a4c2f",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/linting/toml_literals.py",
+      "count": 7
+    },
+    {
+      "fingerprint": "01fb6b202ef97ba04afabd719aa75335510ca737f59cb5759aefc115c9267b63",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/release/_values.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "5563fa969f7ca253d092e2ddff5823f211980e7a25645952082979ef7ec9fb33",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/release/metadata_verification.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "e7e3fa1a4d6a5643879c5125094fb9dae3877bf4455079d36c3c06ab9a5eea4b",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/release/rollout.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "b8de42521872ac4a3a307f6b3ecffa885bdd41c291bf04e0d506bea4d8b2669b",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/release/tags.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "4d81a3679b82bb4e95bd006ca81c8b7965fd77dbf7326c821a8acef4ec0a4303",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/release/typescript.py",
+      "count": 6
+    },
+    {
+      "fingerprint": "6bf2bd4d63b8c2d0cd169f495bd9705585abdbcca85ad18d1f2d4f01968cb3c5",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/repository/cli_examples.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "2860f46c74b7fb1aa7ba8c72e04458e7d73238aaffd39260231d002a4d79cb87",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/repository/docs.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "f43c9607cdc37ec6be162f79f89e634710a2ad8e7870a9ff097700bbba0e1620",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/repository/repository.py",
+      "count": 7
+    },
+    {
+      "fingerprint": "80ab4f39aaeb17771c3def24f3b965d1bc974425b7b9375b2d14d6be70cdf085",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/repository/ruff_freshness.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "61c8eb60c6ab51d2cce3c05b8f27def2ce32f381f3eae2f82c9d03ef9144c9ba",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/repository/rule_dependencies.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "bd6f3013490aabaa7d5906cd17d56ad078ae5876ca8ccdd151309bbd57326737",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/repository/rule_maintenance.py",
+      "count": 3
+    },
+    {
+      "fingerprint": "f575d24691d0be35684cbef2f84f5045a127cc6f8922b71fdd7915976df3e408",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/repository/rule_registration.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "1aa566e270c9d787f7fe34bc8e3a8c1be8849a99535490bfa3557dd90a536cdf",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/schema_boundary.py",
+      "count": 6
+    },
+    {
+      "fingerprint": "1cd46144ccfaa6be43355e4fad679b89612ec7f9c4986bcdb29bd4b74c43eb0c",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/src/sarj_standards/libs/yaml_boundary.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "ade04dda8d0424ddaf36cce1faa0354cf2dd8d8bcacac90863e7296328be3920",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/tests/conftest.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "1564c21ddd65272d4e98d98019c560e16fbc0ec34960c0e990e02d830012a2a3",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/tests/release/test_registry_publication.py",
+      "count": 5
+    },
+    {
+      "fingerprint": "713e1e4328f254b82bcaa495c77e618cb150d96418a5e84666a78ec850e8e48b",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/tests/release/test_rollout_workflow.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "2a3d169def6e15e8e82e909d64ab159ddbafac794e7f136191914fd8ece2fe66",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/tests/release/test_workflow.py",
+      "count": 3
+    },
+    {
+      "fingerprint": "2349a510abf3a46298248af6721cd047bb8826436f4269824c21a3b54dc868c9",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/tests/test_adoption.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "79195da101fc36143ad5cd60b9fc4a7633e7e8be81b3c68927df92988e76043f",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/tests/test_adoption.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "deb7bc700cf0a1aaa199698dff7063ec069631a575e25d381b3b8ebf6b448bb3",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/tests/test_adoption_service.py",
+      "count": 3
+    },
+    {
+      "fingerprint": "ba068b69e9c06a816cd8c47b99fa0e76501848bafd4885d4912d8838aa5f0a9b",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/tests/test_code_allocation.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "8de7f4a4fb7175e59009945ccb0b71ca9f7d620aff78d0fd548b1985547b1df9",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/tests/test_diagnostics.py",
+      "count": 3
+    },
+    {
+      "fingerprint": "8a173606c513579c883b1333cbc16baecf5508f388af6c53a04efe361cffe1c0",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/tests/test_doctor_object_table.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "77fe3b8dc52da5935153bfc44501fef7854af70e177618e556e7102c589c0ea9",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/tests/test_mobile_config_assets.py",
+      "count": 3
+    },
+    {
+      "fingerprint": "8a3cf60302990a125626b624823a53d834b86d53471e620662042d7be9eb50b4",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/tests/test_shell_quotation_execution.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "da2f5d7643362fa16b1ce634cd2590828bd2711f2dd61360f238a0ac10719e8e",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/tests/test_staged_routing.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "84707aa3ed4c98d9d65e7ebb98d469c708a2e40bba61d63edd0e72f4c72039fe",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/tests/test_supply_chain.py",
+      "count": 9
+    },
+    {
+      "fingerprint": "a69a4b717abd3dc50b183994f04c0e32aeeea58d9437e19e567cca27bccf6099",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unused-suppression",
+      "path": "packages/standards/tests/test_supply_chain.py",
+      "count": 4
     },
     {
       "fingerprint": "19c8b56fe5eaba62be16faf7ad82ddaae4e4fecdff7de475ca529ff11707fb9a",

@@ -35,7 +35,7 @@ class PreferDigestFieldType(ProjectRule):
     id = "prefer-digest-field-type"
     code = "SARJ702"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Give digest-named fields a type that states the accepted format.",
         rationale="A primitive string annotation allows arbitrary values where a record carries a digest or Git object identifier.",
         remediation="Reuse or declare a named digest alias. Keep the supported encoding and full or abbreviated width, and validate parsed input where the record enters the application.",
@@ -83,7 +83,7 @@ class PreferDigestFieldType(ProjectRule):
         contracts = DeclaredContracts(context)
         origins = AnnotationOrigins(context)
         return [
-            Diagnostic(context.path, field.lineno, field.col_offset + 1, self.code, _MESSAGE, severity=Severity.WARNING)
+            Diagnostic(context.path, field.lineno, field.col_offset + 1, self.code, _MESSAGE, severity=Severity.ERROR)
             for model in declared_value_models(contracts, include_typing_records=True, include_dataclasses=True)
             for name, field in contracts.model_fields(model).items()
             if name.lower().rsplit("_", 1)[-1] in _DIGEST_NAMES

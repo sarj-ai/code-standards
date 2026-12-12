@@ -51,7 +51,7 @@ _PROFILES: Final = {
 
 
 class _NativeConfig(BaseModel):
-    model_config = ConfigDict(extra="ignore", strict=True)
+    model_config = ConfigDict(frozen=True, extra="ignore", strict=True)
 
     kind: NativeKind
     native_version: str = Field(min_length=1)

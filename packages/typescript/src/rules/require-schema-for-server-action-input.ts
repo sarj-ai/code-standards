@@ -1,8 +1,11 @@
 /** @fileoverview require-schema-for-server-action-input — validate a Server Action argument before destructuring it. */
 
-import { defineRule, type Node } from "../types.js";
+import { defineRule, type Node, type SourceCode } from "../types.js";
+import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { stableConstInitializer } from "../utils/stable-value-binding.js";
+import { getPropertyName } from "../utils/static-string.js";
 
 import { hasDirective } from "./_import-binding.js";
 import { inputFunctionExports } from "./_input-function-exports.js";
@@ -19,6 +22,7 @@ export default defineRule({
     schema: [],
     messages: {
       destructuredActionInput: "This Server Action destructures its argument before runtime validation. Accept the argument whole, parse it with a module-level Zod schema, and destructure the parsed value in the function body.",
+      unparsedActionInput: "This Server Action uses its argument as an object key, a cookie name or a redirect target without runtime validation; any client can send any value. Parse it with a module-level Zod schema before that use.",
     },
   },
   createOnce(context) {
@@ -34,8 +38,8 @@ export default defineRule({
         for (const action of actions) {
           if (!action.async) continue;
           for (const parameter of action.params) {
-            if (!destructuresArgument(parameter)) continue;
-            context.report({ node: parameter, messageId: "destructuredActionInput" });
+            if (destructuresArgument(parameter)) context.report({ node: parameter, messageId: "destructuredActionInput" });
+            else if (usedBeforeParse(action, parameter, context.sourceCode)) context.report({ node: parameter, messageId: "unparsedActionInput" });
           }
         }
       },
@@ -47,4 +51,49 @@ function destructuresArgument(parameter: Node): boolean {
   const target = parameter.type === "AssignmentPattern" ? parameter.left :
     parameter.type === "RestElement" ? parameter.argument : parameter;
   return target.type === "ObjectPattern" || target.type === "ArrayPattern";
+}
+
+const PARSE_METHODS: ReadonlySet<string> = new Set(["parse", "parseAsync", "safeParse", "safeParseAsync"]);
+const REDIRECTS: ReadonlySet<string> = new Set(["redirect", "permanentRedirect"]);
+
+/** A positional parameter reaches an object index, a cookie name or a redirect, and no schema parses it. */
+function usedBeforeParse(action: Node, parameter: Node, source: SourceCode): boolean {
+  const identifier = parameter.type === "AssignmentPattern" ? parameter.left : parameter;
+  if (identifier.type !== "Identifier") return false;
+  const references = source.getDeclaredVariables(action).filter(({ name }) => name === identifier.name)
+    .flatMap((variable) => variable.references.map(({ identifier: use }) => use));
+  const uses = references.map((reference) => localUse(reference, source));
+  return !uses.includes("parsed") && uses.includes("local");
+}
+
+/** Walk the expression around one reference: `parsed` inside a schema parse, `local` at an index, cookie name or redirect. */
+function localUse(reference: Node, source: SourceCode): "parsed" | "local" | null {
+  let node = reference;
+  let found: "local" | null = null;
+  for (let parent = parentOf(node); parent !== null; node = parent, parent = parentOf(node)) {
+    if (parent.type === "MemberExpression" && parent.computed && parent.property === node) found = "local";
+    else if (parent.type === "CallExpression" && parent.arguments.some((argument) => argument === node)) {
+      const callee = unwrapExpression(parent.callee);
+      if (callee.type === "MemberExpression" && PARSE_METHODS.has(getPropertyName(callee) ?? "")) return "parsed";
+      if (callee.type === "Identifier" && REDIRECTS.has(callee.name) || parent.arguments[0] === node && isCookieWrite(callee, source)) found = "local";
+    } else if (!isExpressionStep(parent)) {
+      return found;
+    }
+  }
+  return found;
+}
+
+function isExpressionStep(node: Node): boolean {
+  return node.type.endsWith("Expression") && node.type !== "ArrowFunctionExpression" && node.type !== "FunctionExpression" ||
+    node.type === "TemplateLiteral" || node.type === "Property" || node.type === "SpreadElement";
+}
+
+/** `store.set(name, …)` / `store.delete(name)` where the store is `cookies()` or a const bound to it. */
+function isCookieWrite(callee: Node, source: SourceCode): boolean {
+  if (callee.type !== "MemberExpression" || !["set", "delete"].includes(getPropertyName(callee) ?? "")) return false;
+  let store = unwrapExpression(callee.object);
+  if (store.type === "Identifier") store = unwrapExpression(stableConstInitializer(source, store)?.value ?? store);
+  if (store.type === "AwaitExpression") store = unwrapExpression(store.argument);
+  const factory = store.type === "CallExpression" ? unwrapExpression(store.callee) : null;
+  return factory?.type === "Identifier" && factory.name === "cookies";
 }

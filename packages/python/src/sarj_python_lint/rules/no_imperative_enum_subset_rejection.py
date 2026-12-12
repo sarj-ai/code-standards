@@ -96,7 +96,7 @@ class NoImperativeEnumSubsetRejection(ProjectRule):
     id = "no-imperative-enum-subset-rejection"
     code = "SARJ698"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Narrow the input contract instead of rejecting specific enum members imperatively.",
         rationale=(
             "Accepting a broad `Enum`/`StrEnum` parameter or request model field and immediately rejecting specific "
@@ -160,7 +160,7 @@ class NoImperativeEnumSubsetRejection(ProjectRule):
                         "runtime instead of narrowing the input contract. Declare a subset `StrEnum`, `Literal[...]`, "
                         "or discriminated union on the parameter or input model so forbidden variants fail "
                         "declaratively at parse time.",
-                        severity=Severity.WARNING,
+                        severity=Severity.ERROR,
                     )
                 )
         return diagnostics

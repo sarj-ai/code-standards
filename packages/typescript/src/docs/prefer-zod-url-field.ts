@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_ZOD_URL_FIELD_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Validate URL-named Zod fields with a URL or path schema.",
   rationale: "Validating URL syntax on a field can reject malformed addresses before they reach a client or a redirect.",
   remediation: "Choose the schema for the intended URL scheme, or reuse a named relative-path schema where the field carries paths.",

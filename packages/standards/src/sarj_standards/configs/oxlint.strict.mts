@@ -72,8 +72,21 @@ const SHADCN_EXEMPT_FILES = [
   "**/components/ui/**",
   "**/components/design-system/**",
 ];
-// Barrel files defeat Next.js's per-route bundling.
+const TSX_FILES = ["**/*.tsx"];
 const NEXT_APP_FILES = ["**/app/**", "**/pages/**"];
+// Barrel files defeat route/module tree-shaking and HMR in app source trees.
+const APP_BARREL_FORBIDDEN_FILES = [...NEXT_APP_FILES, "**/apps/*/src/**"];
+const BARREL_EXEMPT_FILES = [
+  "**/packages/*/src/index.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+  "**/libraries/*/src/index.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+  "**/*.d.{ts,mts,cts}",
+];
+const COMPONENT_SIZE_EXEMPT_FILES = [
+  ...TEST_FILES,
+  ...SHADCN_EXEMPT_FILES,
+  "**/*.gen.{js,jsx,ts,tsx}",
+  "**/*.generated.{js,jsx,ts,tsx}",
+];
 
 /**
  * Build output, generated code and lint configs. `lib/` often holds authored
@@ -266,30 +279,43 @@ const RULES = {
   "@sarj/fakes-in-shared-location": "error",
   "@sarj/inline-single-use-local": "error",
   "@sarj/merge-converging-adjacent-guards": "warn",
-  "@sarj/no-default-on-nullable-override": "warn",
+  "@sarj/no-copied-generated-enum": "warn",
+  "@sarj/no-default-on-nullable-override": "error",
   "@sarj/no-default-retry-on-post-client": "warn",
   "@sarj/no-delete-from-object-copy": "error",
   "@sarj/no-hardcoded-model-id-list": "warn",
   "@sarj/no-hardcoded-model-render-condition": "warn",
+  "@sarj/no-inverted-type-predicate": "warn",
   "@sarj/no-inline-zod-refinement": "error",
   "@sarj/no-invalid-web-resource-hints": "error",
   "@sarj/no-magic-arithmetic": "warn",
   "@sarj/no-one-sided-normalized-comparison": "warn",
+  "@sarj/no-renamed-default-import": "warn",
+  "@sarj/no-pass-through-wrapper-component": "warn",
+  "@sarj/no-pass-through-wrapper-function": "warn",
   "@sarj/no-password-get-form": "error",
   "@sarj/no-blocked-input-paste": "error",
   "@sarj/no-placeholder-analytics-id": "warn",
   "@sarj/no-raw-sql-in-tests": "warn",
-  "@sarj/no-redeclared-zod-brand": "warn",
+  "@sarj/no-redeclared-zod-brand": "error",
+  "@sarj/no-redundant-cn-wrapper": "error",
   "@sarj/no-silent-zod-recovery": "warn",
+  "@sarj/no-stuck-busy-flag": "error",
+  "@sarj/prefer-react-state-machine": "warn",
+  "@sarj/no-deprecated-zod-v3-api": "warn",
+  "@sarj/no-zod-any-unknown-field": "warn",
   "@sarj/no-test-method-grafting": "error",
+  "@sarj/no-trivial-reexport-module": "warn",
+  "@sarj/no-unnecessary-div-wrapper": "warn",
   "@sarj/prefer-collection-projection": "error",
   "@sarj/prefer-group-by": "warn",
   "@sarj/prefer-msw-over-fetch-stub": "warn",
+  "@sarj/prefer-strict-request-schema": "warn",
   "@sarj/prefer-shared-nonempty-string-schema": "warn",
   "@sarj/prefer-stub-env-in-tests": "error",
   "@sarj/prefer-zod-array-parse": "error",
-  "@sarj/prefer-zod-instant-schema": "warn",
-  "@sarj/prefer-zod-url-field": "warn",
+  "@sarj/prefer-zod-instant-schema": "error",
+  "@sarj/prefer-zod-url-field": "error",
   "@sarj/repeated-test-composition": "warn",
   "@sarj/repeated-wide-object-argument-in-test": "warn",
   "@sarj/require-analytics-position-context": "warn",
@@ -627,6 +653,7 @@ const RULES = {
   "unicorn/no-useless-length-check": "error",
   "unicorn/no-useless-promise-resolve-reject": "error",
   "unicorn/no-useless-spread": "error",
+  "unicorn/no-useless-undefined": "error",
   "unicorn/prefer-add-event-listener": "error",
   "unicorn/prefer-array-flat": "error",
   "unicorn/prefer-array-flat-map": "error",
@@ -977,7 +1004,7 @@ const RULES = {
   "@sarj/no-numeric-search-param-coercion": "warn",
   "@sarj/no-offset-pagination": "error",
   "@sarj/no-open-record-fixed-key-read": "warn",
-  "@sarj/no-open-status-comparison": "warn",
+  "@sarj/no-open-status-comparison": "error",
   "@sarj/no-partial-type-predicate": "error",
   "@sarj/no-per-call-client": "warn",
   "@sarj/no-positional-tuple-return": "error",
@@ -1025,12 +1052,12 @@ const RULES = {
   "@sarj/no-zod-native-enum": "error",
   "@sarj/no-zod-parse-typed-object": "warn",
   "@sarj/prefer-await-in-async-return": ["error", {"scope": "all-promise-calls"}],
-  "@sarj/prefer-coded-error-result": "warn",
+  "@sarj/prefer-coded-error-result": "error",
   "@sarj/prefer-configured-cloud-scope": "warn",
   "@sarj/prefer-constant-time-secret-compare": "error",
   "@sarj/prefer-coordinated-react-state": "error",
   "@sarj/prefer-dependency-interface": "error",
-  "@sarj/prefer-discriminated-union": "warn",
+  "@sarj/prefer-discriminated-union": "error",
   "@sarj/prefer-ecmascript-private-members": "error",
   "@sarj/prefer-immutable-module-constant": "error",
   "@sarj/prefer-injected-collaborator": "error",
@@ -1067,11 +1094,11 @@ const RULES = {
   "@sarj/prefer-shared-zod-enum": "error",
   "@sarj/prefer-switch-for-repeated-equality": "error",
   "@sarj/prefer-test-fixture-reuse": "error",
-  "@sarj/prefer-total-union-record": "warn",
+  "@sarj/prefer-total-union-record": "error",
   "@sarj/prefer-typed-cli": "warn",
   "@sarj/prefer-typed-reflection": "error",
   "@sarj/prefer-whole-object-assertion": "warn",
-  "@sarj/prefer-zod-discriminated-union": "warn",
+  "@sarj/prefer-zod-discriminated-union": "error",
   "@sarj/prefer-zod-enum-validator": "warn",
   "@sarj/prefer-zod-field-bounds": "error",
   "@sarj/prefer-zod-infer": ["error", {}],
@@ -1109,6 +1136,14 @@ const RULES = {
   "@sarj/test-loops-over-literal-cases": "error",
   "@sarj/test-phase-label-comment": "error",
   "@sarj/timestamp-order-requires-tiebreaker": "warn",
+  "@sarj/no-boolean-state-soup": "warn",
+  "@sarj/no-manual-async-state-triplet": "warn",
+  "@sarj/no-mirroring-query-data-in-state": "warn",
+  "@sarj/no-raw-history-search-manipulation": "warn",
+  "@sarj/no-rsc-sequential-data-waterfalls": "warn",
+  "@sarj/no-use-client-in-page-or-layout": "warn",
+  "@sarj/prefer-url-search-params-for-view-state": "warn",
+  "@sarj/prefer-use-over-promise-effect": "warn",
   "no-restricted-imports": [
     "error",
     {
@@ -1146,6 +1181,12 @@ const RULES = {
   // Added with the switch to Oxlint (packages/typescript/scripts/oxlint/stage2-rule-additions.json).
   "@tanstack/query/exhaustive-deps": "error",
   "@tanstack/query/prefer-query-options": "warn",
+  "@tanstack/query/stable-query-client": "error",
+  "@tanstack/query/no-rest-destructuring": "error",
+  "@tanstack/query/no-unstable-deps": "error",
+  "@tanstack/query/no-void-query-fn": "error",
+  "@tanstack/query/infinite-query-property-order": "error",
+  "@tanstack/query/mutation-property-order": "error",
   "react/no-array-index-key": "error",
   "@eslint-react/dom-no-find-dom-node": "error",
   "@eslint-react/dom-no-hydrate": "error",
@@ -1410,8 +1451,21 @@ export function createConfig(options: ConfigOptions = {}): OxlintConfig {
     overrides.push({ files: [...playwrightTestFiles], rules: { ...vitestOff, ...PLAYWRIGHT_RULES } });
   }
   overrides.push(
+    {
+      files: TSX_FILES,
+      rules: {
+        "max-lines": ["warn", {"max": 400, "skipBlankLines": true, "skipComments": true}],
+        "max-lines-per-function": ["warn", {"max": 180, "skipBlankLines": true, "skipComments": true}],
+      },
+    },
     { files: SHADCN_EXEMPT_FILES, rules: { "@sarj/prefer-shadcn-primitives": "off" } },
-    { files: NEXT_APP_FILES, rules: { "nextjs/no-img-element": "warn", "oxc/no-barrel-file": "warn" } },
+    { files: NEXT_APP_FILES, rules: { "nextjs/no-img-element": "warn" } },
+    {
+      files: COMPONENT_SIZE_EXEMPT_FILES,
+      rules: { "max-lines": "off", "max-lines-per-function": "off" },
+    },
+    { files: APP_BARREL_FORBIDDEN_FILES, rules: { "oxc/no-barrel-file": "warn" } },
+    { files: BARREL_EXEMPT_FILES, rules: { "oxc/no-barrel-file": "off" } },
   );
   if (syntaxOnlyConfigFiles.length > 0) {
     // Last, so no file-specific override restores a type-aware rule.
