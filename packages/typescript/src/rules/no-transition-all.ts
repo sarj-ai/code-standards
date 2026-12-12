@@ -8,7 +8,6 @@ import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
 import {
   classTokens,
   collectClassFragments,
-  effectiveClassNameAttribute,
   isClassFnCall,
   isNestedInsideClassContext,
   tailwindBase,
@@ -16,10 +15,56 @@ import {
 } from "../utils/tailwind-fragments.js";
 
 const NAME = "no-transition-all";
+const TRANSITION_SUBSTRING = "transition";
+const TRANSITION_ARBITRARY_PREFIX = "transition-[";
+const ARBITRARY_TRANSITION_PREFIX = "[transition:";
+const ARBITRARY_TRANSITION_PROPERTY_PREFIX = "[transition-property:";
+const ARBITRARY_TRANSITION_ALL_RE = /(?:^|[,_\s])all(?=$|[,_\s])/iu;
+const BRACKET_ITEM_EDGE_RE = /^[\s_]+|[\s_]+$/gu;
+
+function mayContainTransition(text: string): boolean {
+  return (
+    text.includes(TRANSITION_SUBSTRING) ||
+    text.includes("\\u") ||
+    text.includes("\\x") ||
+    text.includes("&#")
+  );
+}
 
 function isTransitionAll(token: string): boolean {
-  const base = tailwindBase(token).replace(/!$/u, "");
-  return base === "transition-all";
+  if (!token.includes(TRANSITION_SUBSTRING)) return false;
+  const base = tailwindBase(token);
+  if (base === "transition-all") return true;
+  if (base.startsWith(TRANSITION_ARBITRARY_PREFIX) && base.endsWith("]")) {
+    return hasAllPropertyInList(base.slice(TRANSITION_ARBITRARY_PREFIX.length, -1));
+  }
+  if (base.startsWith(ARBITRARY_TRANSITION_PREFIX) && base.endsWith("]")) {
+    return ARBITRARY_TRANSITION_ALL_RE.test(base.slice(ARBITRARY_TRANSITION_PREFIX.length, -1));
+  }
+  if (base.startsWith(ARBITRARY_TRANSITION_PROPERTY_PREFIX) && base.endsWith("]")) {
+    return hasAllPropertyInList(base.slice(ARBITRARY_TRANSITION_PROPERTY_PREFIX.length, -1));
+  }
+  return false;
+}
+
+function hasAllPropertyInList(list: string): boolean {
+  return list
+    .split(",")
+    .some((part) => part.replace(BRACKET_ITEM_EDGE_RE, "").toLowerCase() === "all");
+}
+
+function lastClassNameAttribute(node: ESTree.JSXOpeningElement): ESTree.JSXAttribute | null {
+  for (let index = node.attributes.length - 1; index >= 0; index -= 1) {
+    const attribute = node.attributes[index];
+    if (
+      attribute?.type === "JSXAttribute" &&
+      attribute.name.type === "JSXIdentifier" &&
+      attribute.name.name === "className"
+    ) {
+      return attribute;
+    }
+  }
+  return null;
 }
 
 export default defineRule({
@@ -38,8 +83,13 @@ export default defineRule({
   },
   createOnce(context) {
     function inspectFragment(fragment: ClassFragment): void {
-      for (const token of new Set(classTokens(fragment.value))) {
+      if (!fragment.value.includes(TRANSITION_SUBSTRING)) return;
+      let reported: Set<string> | undefined;
+      for (const token of classTokens(fragment.value)) {
         if (!isTransitionAll(token)) continue;
+        if (reported === undefined) reported = new Set<string>();
+        else if (reported.has(token)) continue;
+        reported.add(token);
         context.report({
           node: fragment.node,
           messageId: "noTransitionAll",
@@ -51,12 +101,13 @@ export default defineRule({
     return {
       before() {
         const file = { filename: context.filename, cwd: context.cwd };
-        if (isGeneratedFile(file, context.sourceCode.text) || isTestFile(file) || isStoryFile(file))
-          return false;
+        if (isTestFile(file) || isStoryFile(file) || isGeneratedFile(file)) return false;
+        const text = context.sourceCode.text;
+        if (!mayContainTransition(text) || isGeneratedFile(file, text)) return false;
         return undefined;
       },
       JSXOpeningElement(node) {
-        const attribute = effectiveClassNameAttribute(node);
+        const attribute = lastClassNameAttribute(node);
         if (attribute === null) return;
         for (const fragment of collectClassFragments(attribute.value)) inspectFragment(fragment);
       },
