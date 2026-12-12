@@ -198,7 +198,7 @@ def _resolve_literal_sequence(
         return None
     if (binding := context.static_resource_provenance.binding(expr.id, at)) is None:
         return None
-    value = _assigned_value(context.parents.get(binding), binding)
+    value = assigned_value(context.parents.get(binding), binding)
     if not isinstance(value, ast.Tuple | ast.List | ast.Set):
         return None
     scope = context.static_resource_provenance.scope(binding)
@@ -380,7 +380,7 @@ def _is_constant_nonempty_binding(expr: ast.Name, at: ast.AST, context: PythonFi
             and expr.id not in context.static_resource_provenance.mutated
             and _is_nonempty_enum_class(binding, context)
         )
-    if (value := _assigned_value(context.parents.get(binding), binding)) is None:
+    if (value := assigned_value(context.parents.get(binding), binding)) is None:
         return False
     scope = context.static_resource_provenance.scope(binding)
     if scope is context.tree:
@@ -475,7 +475,7 @@ def _inside_loop_relative_to(at: ast.AST, binding: ast.AST, context: PythonFileC
     return False
 
 
-def _assigned_value(parent: ast.AST | None, binding: ast.AST) -> ast.expr | None:
+def assigned_value(parent: ast.AST | None, binding: ast.AST) -> ast.expr | None:
     match parent:
         case ast.Assign(targets=[target], value=value) if target is binding:
             return value
@@ -868,4 +868,4 @@ def _module_constant_value(name: str, at: ast.AST, context: PythonFileContext) -
         or name in context.static_resource_provenance.mutated
     ):
         return None
-    return _assigned_value(context.parents.get(binding), binding)
+    return assigned_value(context.parents.get(binding), binding)
