@@ -5220,6 +5220,54 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/sql/require-not-null-with-default",
+      "family": "sql",
+      "ruleId": "require-not-null-with-default",
+      "state": "pending",
+      "evidence": "Evaluated across 607 SQL files (528 authored PostgreSQL migrations, 34 non-PostgreSQL analytical migrations, 4 schema dumps, 41 scripts): 23 live hits, 0 false positives. Excludes PRIMARY KEY, SERIAL, TEXT ARRAY NOT NULL, DEFAULT NULL, generated/identity columns, same-migration ALTER COLUMN SET NOT NULL, down sections, dumps, and non-PostgreSQL files.",
+      "outcome": "Stage SARJ143 at WARNING without autofix."
+    },
+    {
+      "task": "rule-audit/sql/require-check-on-defaulted-status-text",
+      "family": "sql",
+      "ruleId": "require-check-on-defaulted-status-text",
+      "state": "pending",
+      "evidence": "Evaluated across 607 SQL files (528 authored PostgreSQL migrations): 7 live hits, 0 false positives; 21 already-constrained status/state columns cleanly accepted (inline, table-level, and same-migration ALTER TABLE CHECK).",
+      "outcome": "Stage SARJ144 at WARNING without autofix."
+    },
+    {
+      "task": "rule-audit/sql/require-explicit-nulls-in-unique",
+      "family": "sql",
+      "ruleId": "require-explicit-nulls-in-unique",
+      "state": "pending",
+      "evidence": "Evaluated across 607 SQL files (528 authored PostgreSQL migrations): 1 live hit, 0 false positives. Excludes NULLS NOT DISTINCT, single-column UNIQUE, all-NOT-NULL keys, and PRIMARY KEY superkeys used as composite FK targets.",
+      "outcome": "Stage SARJ145 at WARNING without autofix."
+    },
+    {
+      "task": "rule-audit/sql/require-ordered-range-check",
+      "family": "sql",
+      "ruleId": "require-ordered-range-check",
+      "state": "pending",
+      "evidence": "Evaluated across 607 SQL files (528 authored PostgreSQL migrations): 4 live hits, 0 false positives across curated temporal pairs and compatible min_*/max_* numeric/temporal pairs.",
+      "outcome": "Stage SARJ146 at WARNING without autofix."
+    },
+    {
+      "task": "rule-audit/sql/no-empty-string-default-sql",
+      "family": "sql",
+      "ruleId": "no-empty-string-default-sql",
+      "state": "pending",
+      "evidence": "Evaluated across 607 SQL files (528 authored PostgreSQL migrations): 6 live hits, 0 false positives on TEXT/VARCHAR/CHAR DEFAULT '' columns.",
+      "outcome": "Stage SARJ147 at WARNING without autofix."
+    },
+    {
+      "task": "rule-audit/sql/no-unscoped-unique-on-soft-delete-table",
+      "family": "sql",
+      "ruleId": "no-unscoped-unique-on-soft-delete-table",
+      "state": "pending",
+      "evidence": "Evaluated across 607 SQL files (528 authored PostgreSQL migrations): 1 live hit, 0 false positives on soft-delete tables with nullable deleted_at; excludes PRIMARY KEY superkeys and UNIQUE constraints including deleted_at.",
+      "outcome": "Stage SARJ148 at WARNING without autofix."
+    },
+    {
       "task": "rule-audit/typescript/no-inverted-type-predicate",
       "family": "typescript",
       "ruleId": "no-inverted-type-predicate",
