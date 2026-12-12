@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "39e6645c8b710018fb70969e4383df8da52a9a6b1ca528fe52778bbb2559b1ac",
-  "cliSha256": "b7d7bf4f35624a928251d6a6a3b640be3fcd7a2ecbfb9b9e86b75e66bcf2d23f",
+  "catalogSha256": "356a01591b4cecd52aea064c2e055c74798d1db1d98a43f4b1f6f19d572d16c1",
+  "cliSha256": "7b2a6ebe0044f01112d2f3ee3df2a9f928f829dfa4ef7f9351c1a3107a6674c0",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -12028,41 +12028,6 @@
       ],
       "optionsSchemaSource": null
     },
-    "oxlint:no-unvalidated-json-response-cast": {
-      "examples": [
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "src/client.ts",
-              "source": "export interface Schema<T> {\n  readonly parse: (value: unknown) => T;\n}\nexport async function fetchUser<T>(response: Response, schema: Schema<T>): Promise<T> {\n  const raw: unknown = await response.json();\n  return schema.parse(raw);\n}\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "src/client.ts",
-          "id": "accepts-zod-validated-response",
-          "outcome": "accept",
-          "scenarioId": "primary",
-          "title": "Validate response.json() with a Zod schema"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "src/client.ts",
-              "source": "export interface User {\n  readonly id: string;\n}\nexport async function fetchUser(response: Response): Promise<User> {\n  return (await response.json()) as User;\n}\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "src/client.ts",
-          "id": "rejects-unvalidated-response-json-cast",
-          "outcome": "reject",
-          "scenarioId": "primary",
-          "title": "Do not cast response.json() directly to a domain type"
-        }
-      ],
-      "optionsSchemaSource": null
-    },
     "oxlint:no-use-client-in-page-or-layout": {
       "examples": [
         {
@@ -14631,6 +14596,21 @@
           "files": [
             {
               "path": "src/client.ts",
+              "source": "interface Item {\n  id: string;\n}\nfunction decode(raw: string): Item {\n  return JSON.parse(raw) as Item;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/client.ts",
+          "id": "asserted-json-parse-cast",
+          "outcome": "reject",
+          "scenarioId": "json-parse-cast",
+          "title": "A type assertion on JSON.parse does not validate the payload"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/client.ts",
               "source": "interface Item {\n  id: string;\n}\nasync function load(response: Response) {\n  return response.json<Item>();\n}\n"
             }
           ],
@@ -14661,6 +14641,27 @@
           "outcome": "reject",
           "scenarioId": "promise-fulfillment",
           "title": "A cleanup parser does not validate the fulfilled payload"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/client.ts",
+              "source": "import { z } from \"zod\";\nconst ItemSchema = z.object({ id: z.string() });\nfunction decode(raw: string) {\n  return ItemSchema.parse(JSON.parse(raw));\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/client.ts",
+          "id": "decoded-json-parse",
+          "installedDependencies": [
+            {
+              "module": "zod",
+              "version": "4.6.7"
+            }
+          ],
+          "outcome": "accept",
+          "scenarioId": "json-parse-cast",
+          "title": "Decode JSON.parse output with a runtime schema"
         },
         {
           "expectedCount": 0,

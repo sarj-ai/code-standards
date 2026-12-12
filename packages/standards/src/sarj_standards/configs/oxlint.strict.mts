@@ -1076,7 +1076,6 @@ const RULES = {
   "@sarj/no-unlocalized-jsx-text": ["error", {"enabled": false}],
   "@sarj/no-unlocalized-toast": ["error", {"enabled": false}],
   "@sarj/no-unnecessary-use-client": "error",
-  "@sarj/no-unvalidated-json-response-cast": "warn",
   "@sarj/no-unsafe-mock-casting": "error",
   "@sarj/no-unsafe-test-double-cast": "error",
   "@sarj/no-unsignaled-poll": "error",

@@ -5875,12 +5875,6 @@
       "outcome": "Ship at WARNING without autofix. Eligible for promotion after a clean warning release."
     },
     {
-      "task": "rule-audit/typescript/no-unvalidated-json-response-cast",
-      "family": "typescript",
-      "ruleId": "no-unvalidated-json-response-cast",
-      "state": "pending"
-    },
-    {
       "task": "rule-audit/typescript/prefer-readonly-component-props",
       "family": "typescript",
       "ruleId": "prefer-readonly-component-props",
