@@ -1160,6 +1160,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("prefer-named-state-transition"),
+        module="sarj_python_lint.rules.prefer_named_state_transition",
+        class_name="PreferNamedStateTransition",
+        code="SARJ602",
+        description="Name each state transition instead of taking its source and target as parameters of one state enum.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("prefer-exception-propagation"),
         module="sarj_python_lint.rules.prefer_exception_propagation",
         class_name="PreferExceptionPropagation",
