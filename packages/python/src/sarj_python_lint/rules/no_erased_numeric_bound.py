@@ -1,0 +1,496 @@
+import ast
+from typing import TYPE_CHECKING, Final, final, override
+
+from sarj_python_lint.rule_base import (
+    AutofixPolicy,
+    Diagnostic,
+    ExampleOutcome,
+    ProjectRule,
+    RuleCategory,
+    RuleDocumentation,
+    RuleExample,
+    Severity,
+)
+from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
+from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, bit_or_members
+from sarj_python_lint.rules._ast_names import is_none
+from sarj_python_lint.rules._declared_contracts import DeclaredAnnotation, DeclaredClass, DeclaredContracts
+from sarj_python_lint.rules._imports import TYPING_SOURCES
+from sarj_python_lint.rules._paths import is_test_path
+from sarj_python_lint.rules._scalar_aliases import declares_bound, scalar_members
+from sarj_python_lint.rules._value_models import value_model
+
+
+if TYPE_CHECKING:
+    from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._imports import ImportIndex
+    from sarj_python_lint.rules._project_index import SourceUnit
+
+
+_NUMERIC: Final = frozenset({"int", "float"})
+_PYDANTIC_MODULES: Final = ("pydantic.", "pydantic.types.")
+_BOUNDED_TYPES: Final = frozenset(
+    {
+        "PositiveInt",
+        "NonNegativeInt",
+        "NegativeInt",
+        "NonPositiveInt",
+        "PositiveFloat",
+        "NonNegativeFloat",
+        "NegativeFloat",
+        "NonPositiveFloat",
+    }
+)
+_BOUNDED_FACTORIES: Final = frozenset({"conint", "confloat"})
+_FIELD_PROVIDERS: Final = frozenset({"pydantic.Field", "pydantic.fields.Field"})
+_ANNOTATED_BOUNDS: Final = frozenset(f"annotated_types.{name}" for name in ("Gt", "Ge", "Lt", "Le", "Interval"))
+_BOUND_KEYWORDS: Final = frozenset({"gt", "ge", "lt", "le"})
+_LOOKUPS: Final = frozenset({"get", "pop", "setdefault"})
+_VIEWS: Final = frozenset({"values"})
+_MAPPINGS: Final = frozenset({"dict", "Mapping", "MutableMapping", "OrderedDict", "defaultdict"})
+_SEQUENCES: Final = frozenset({"list", "Sequence", "MutableSequence", "set", "frozenset", "AbstractSet", "Iterable"})
+_MAX_DEPTH: Final = 8
+_BUILTIN_CONTAINERS: Final = frozenset({"dict", "list", "set", "frozenset", "tuple"})
+
+_BAD = """\
+from dataclasses import dataclass
+
+from pydantic import BaseModel, Field, NonNegativeFloat, NonNegativeInt
+
+
+class _Reading(BaseModel):
+    gauge: str
+    level: NonNegativeFloat = Field(le=1)
+    skipped_rows: NonNegativeInt
+
+
+class _Batch(BaseModel):
+    readings: dict[str, _Reading]
+
+
+@dataclass(frozen=True)
+class Level:
+    gauge: str
+    level: float
+    skipped_rows: int
+
+
+def levels(batch: _Batch) -> list[Level]:
+    found: list[Level] = []
+    for name in batch.readings:
+        reading = batch.readings.get(name)
+        if reading is not None:
+            found.append(Level(gauge=reading.gauge, level=reading.level, skipped_rows=reading.skipped_rows))
+    return found
+"""
+
+_GOOD = """\
+from dataclasses import dataclass
+from typing import Annotated
+
+from pydantic import BaseModel, Field, NonNegativeFloat, NonNegativeInt
+
+type Fraction = Annotated[NonNegativeFloat, Field(le=1)]
+
+
+class _Reading(BaseModel):
+    gauge: str
+    level: Fraction
+    skipped_rows: NonNegativeInt
+    offset: int
+
+
+@dataclass(frozen=True)
+class Level:
+    gauge: str
+    level: Fraction
+    skipped_rows: NonNegativeInt
+    offset: int
+
+
+def level(reading: _Reading) -> Level:
+    return Level(gauge=reading.gauge, level=reading.level, skipped_rows=reading.skipped_rows, offset=reading.offset)
+"""
+
+
+@final
+class NoErasedNumericBound(ProjectRule):
+    id = "no-erased-numeric-bound"
+    code = "SARJ604"
+    documentation = RuleDocumentation(
+        default_level=Severity.WARNING,
+        summary="Keep a numeric field's bounds when its value is copied from a bounded field of another model.",
+        rationale=(
+            "When a parsed model declares `NonNegativeInt`, `Field(ge=0, le=1)` or a bounded alias and its value is "
+            "copied into a record whose field is a bare `int` or `float`, the record forgets a domain the code already "
+            "proved. Readers of the record re-check the range or trust a comment, other producers can store values the "
+            "source would reject, and the JSON schema or annotation no longer documents the unit interval or count."
+        ),
+        remediation=(
+            "Declare the receiving field with the same bounded type, preferably one named alias shared by both "
+            "models, so the bound is written once and travels with the value."
+        ),
+        category=RuleCategory.CORRECTNESS,
+        autofix=AutofixPolicy.NONE,
+        limitations=(
+            "Checks keyword arguments of calls that construct an import-proven dataclass, Pydantic model, NamedTuple or TypedDict whose field is a bare `int` or `float` (optionally `| None`) without bound metadata, when the argument reads the same-typed field of a bounded source.",
+            "A source is bounded when its field uses a Pydantic `PositiveInt`/`NonNegativeInt`/`PositiveFloat`/`NonNegativeFloat` family type, `conint`/`confloat`, `Annotated` bound metadata (`Field(ge=...)`, `annotated_types.Ge`, ...), a local or imported alias of those, or a `Field(...)` default with bound keywords.",
+            "The source object's class is resolved from parameter annotations, `self`, local assignments, constructor and `model_validate` calls, annotated method results, and element reads (`.get()`, subscripts, `for` loops, `.values()`) of a resolved field typed as a mapping or sequence of models. Other receivers, positional arguments, string bounds and tests are out of scope.",
+        ),
+        examples={
+            "bounded-reading-copied": RuleExample(
+                title="A parsed reading's bounds are dropped by the record built from it",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/levels.py": _BAD},
+                focus_path="app/levels.py",
+                expected_count=2,
+                public=True,
+            ),
+            "bounded-reading-kept": RuleExample(
+                title="The record reuses the reading's bounded types; an unbounded source stays int",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/levels.py": _GOOD},
+                focus_path="app/levels.py",
+                expected_count=0,
+                public=True,
+            ),
+        },
+    )
+    description = documentation.summary
+
+    @override
+    def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        if context.tree is None or context.generated or is_test_path(context.path):
+            return []
+        receivers = _Receivers(context, DeclaredContracts(context))
+        checker = _Checker(context, receivers, AnnotationOrigins(context), self.code)
+        return [
+            finding
+            for call in context.nodes(ast.Call)
+            for finding in checker.call_findings(call)
+            if not context.suppressions.is_suppressed(finding.line, self.code)
+        ]
+
+
+@final
+class _Checker:
+    def __init__(self, context: PythonFileContext, receivers: _Receivers, facts: AnnotationOrigins, code: str) -> None:
+        self.context = context
+        self.receivers = receivers
+        self.contracts = receivers.contracts
+        self.facts = facts
+        self.code = code
+
+    def call_findings(self, call: ast.Call) -> list[Diagnostic]:
+        unit = self.contracts.unit
+        target = self.receivers.declared(call.func, unit, call) if unit is not None else None
+        if target is None or not value_model(
+            target, self.contracts, include_settings=True, include_typing_records=True
+        ):
+            return []
+        fields = self.contracts.model_fields(target, inherited=True)
+        return [
+            finding
+            for keyword in call.keywords
+            if keyword.arg is not None
+            and (field := fields.get(keyword.arg)) is not None
+            and isinstance(keyword.value, ast.Attribute)
+            and _bare_number(field, target, self.contracts, self.facts)
+            and (finding := self._erased(target, keyword.arg, keyword.value)) is not None
+        ]
+
+    def _erased(self, target: DeclaredClass, name: str, value: ast.Attribute) -> Diagnostic | None:
+        if (source := self.receivers.resolve(value.value, value)) is None:
+            return None
+        origin = self.contracts.model_fields(source, inherited=True).get(value.attr)
+        if origin is None or not _bounded_field(origin, source.unit, self.contracts):
+            return None
+        return Diagnostic(
+            self.context.path,
+            value.lineno,
+            value.col_offset + 1,
+            self.code,
+            f"`{target.declaration.name}.{name}` is a bare number but receives the bounded "
+            f"`{source.declaration.name}.{value.attr}`; declare it with the same bounded type "
+            "(ideally one shared alias) so the domain survives the copy.",
+            severity=Severity.WARNING,
+        )
+
+
+def _bare_number(
+    field: ast.AnnAssign, owner: DeclaredClass, contracts: DeclaredContracts, facts: AnnotationOrigins
+) -> bool:
+    if _bounded_default(field.value, contracts.imports_for(owner.unit)):
+        return False
+    members = scalar_members(field.annotation, owner.unit, contracts.project)
+    return bool(members) and all(
+        member is not None
+        and member.primitive in _NUMERIC
+        and member.alias is None
+        and not member.metadata
+        and (
+            not member.local or owner.unit is not contracts.unit or facts.builtin(member.node, member.primitive, field)
+        )
+        for member in members
+    )
+
+
+def _bounded_field(field: ast.AnnAssign, unit: SourceUnit, contracts: DeclaredContracts) -> bool:
+    return (
+        _bounded_default(field.value, contracts.imports_for(unit))
+        or any(
+            member is not None and declares_bound(member)
+            for member in scalar_members(field.annotation, unit, contracts.project)
+        )
+        or _bounded_annotation(field.annotation, unit, contracts, 0)
+    )
+
+
+def _bounded_annotation(
+    annotation: ast.expr | None, unit: SourceUnit, contracts: DeclaredContracts, depth: int
+) -> bool:
+    node = AnnotationSemantics.parse(annotation)
+    if node is None or depth > _MAX_DEPTH:
+        return False
+    imports = contracts.imports_for(unit)
+    match node:
+        case ast.BinOp(op=ast.BitOr()):
+            members = [member for member in bit_or_members(node) if not is_none(member)]
+            return bool(members) and all(_bounded_annotation(member, unit, contracts, depth + 1) for member in members)
+        case ast.Subscript():
+            return _bounded_subscript(node, unit, contracts, depth)
+        case ast.Call():
+            return _bounded_factory(node, imports)
+        case ast.Name() | ast.Attribute() if _bounded_type(node, imports):
+            return True
+        case ast.Name() | ast.Attribute():
+            alias = contracts.alias_value(node, unit)
+            return alias is not None and _bounded_annotation(alias.expression, alias.unit, contracts, depth + 1)
+        case _:
+            return False
+
+
+def _bounded_subscript(node: ast.Subscript, unit: SourceUnit, contracts: DeclaredContracts, depth: int) -> bool:
+    imports = contracts.imports_for(unit)
+    elements = _subscript_items(node)
+    match imports.resolved_symbol(node.value, sources=TYPING_SOURCES), elements:
+        case "Annotated", [base, *metadata]:
+            return any(_bound_metadata(item, imports) for item in metadata) or _bounded_annotation(
+                base, unit, contracts, depth + 1
+            )
+        case "Optional", [member]:
+            return _bounded_annotation(member, unit, contracts, depth + 1)
+        case _:
+            return False
+
+
+def _subscript_items(node: ast.Subscript) -> list[ast.expr]:
+    match node.slice:
+        case ast.Tuple(elts=items):
+            return list(items)
+        case item:
+            return [item]
+
+
+def _bounded_type(node: ast.expr, imports: ImportIndex) -> bool:
+    qualified = imports.resolved_qualified_name(node) or ""
+    return any(qualified == f"{module}{name}" for module in _PYDANTIC_MODULES for name in _BOUNDED_TYPES)
+
+
+def _bounded_factory(call: ast.Call, imports: ImportIndex) -> bool:
+    qualified = imports.resolved_qualified_name(call.func) or ""
+    return any(qualified == f"{module}{name}" for module in _PYDANTIC_MODULES for name in _BOUNDED_FACTORIES) and any(
+        keyword.arg in _BOUND_KEYWORDS for keyword in call.keywords
+    )
+
+
+def _bound_metadata(item: ast.expr, imports: ImportIndex) -> bool:
+    match item:
+        case ast.Call(func=provider_node, keywords=keywords):
+            provider = imports.resolved_qualified_name(provider_node)
+            return provider in _ANNOTATED_BOUNDS or (
+                provider in _FIELD_PROVIDERS and any(keyword.arg in _BOUND_KEYWORDS for keyword in keywords)
+            )
+        case _:
+            return False
+
+
+def _bounded_default(value: ast.expr | None, imports: ImportIndex) -> bool:
+    return value is not None and _bound_metadata(value, imports)
+
+
+@final
+class _Receivers:
+    def __init__(self, context: PythonFileContext, contracts: DeclaredContracts) -> None:
+        self.context = context
+        self.contracts = contracts
+
+    def resolve(self, node: ast.expr, at: ast.AST, depth: int = 0) -> DeclaredClass | None:
+        unit = self.contracts.unit
+        if depth > _MAX_DEPTH or unit is None:
+            return None
+        match node:
+            case ast.Await(value=value):
+                return self.resolve(value, at, depth + 1)
+            case ast.Name():
+                return self._name(node, unit, at, depth)
+            case ast.Attribute(value=owner, attr=attribute):
+                return self._field_model(owner, attribute, at, depth)
+            case ast.Subscript(value=container):
+                return self._element(container, at, depth)
+            case ast.Call(func=ast.Attribute(value=container, attr=method)) if method in _LOOKUPS:
+                return self._element(container, at, depth)
+            case ast.Call(func=ast.Attribute(value=model, attr=method)) if method.startswith("model_validate"):
+                return self.declared(model, unit, at)
+            case ast.Call(func=ast.Attribute(value=owner, attr=method)):
+                return self._method(owner, method, at, depth)
+            case ast.Call(func=function):
+                return self.declared(function, unit, at) or self.contracts.value(node)
+            case _:
+                return None
+
+    def declared(self, expression: ast.expr, unit: SourceUnit, at: ast.AST) -> DeclaredClass | None:
+        if unit is self.contracts.unit and not self._stable_root(expression, at):
+            return None
+        summary = self.contracts.project.class_for(unit, expression)
+        source = self.contracts.project.source_unit(summary.symbol.module) if summary is not None else None
+        if summary is None or source is None or source.tree is None:
+            return None
+        found = [
+            node for node in source.tree.body if isinstance(node, ast.ClassDef) and node.name == summary.symbol.name
+        ]
+        return DeclaredClass(source, found[0]) if len(found) == 1 else None
+
+    def annotation(self, annotation: ast.expr, unit: SourceUnit, at: ast.AST) -> DeclaredClass | None:
+        semantics = self.contracts.semantics_for(unit)
+        members = [member for member in semantics.transparent_members(annotation) if not is_none(member)]
+        return self.declared(members[0], unit, at) if len(members) == 1 else None
+
+    def _stable_root(self, expression: ast.expr, at: ast.AST) -> bool:
+        root = expression
+        while isinstance(root, ast.Attribute):
+            root = root.value
+        match root:
+            case ast.Name(id=name) if at in self.context.parents:
+                provenance = self.context.static_resource_provenance
+                return (
+                    isinstance(provenance.binding(name, at), ast.alias | ast.ClassDef)
+                    and name not in provenance.mutated
+                )
+            case ast.Name():
+                return True
+            case _:
+                return False
+
+    def _name(self, node: ast.Name, unit: SourceUnit, at: ast.AST, depth: int) -> DeclaredClass | None:
+        provenance = self.context.static_resource_provenance
+        binding = provenance.binding(node.id, at)
+        match binding:
+            case ast.arg(annotation=ast.expr() as annotation):
+                return self.annotation(annotation, unit, at)
+            case ast.arg():
+                return self._self_class(binding, unit)
+            case ast.Name() if node.id not in provenance.mutated:
+                return self._assigned(binding, unit, at, depth)
+            case _:
+                return None
+
+    def _assigned(self, binding: ast.Name, unit: SourceUnit, at: ast.AST, depth: int) -> DeclaredClass | None:
+        statement = self.context.parents.get(binding)
+        match statement:
+            case ast.AnnAssign(annotation=annotation):
+                return self.annotation(annotation, unit, at)
+            case ast.Assign(targets=[ast.Name()], value=value):
+                return self.resolve(value, statement, depth + 1)
+            case ast.For(target=ast.Name(), iter=iterable) | ast.comprehension(target=ast.Name(), iter=iterable):
+                return self._element(iterable, statement, depth)
+            case _:
+                return None
+
+    def _self_class(self, argument: ast.arg, unit: SourceUnit) -> DeclaredClass | None:
+        arguments = self.context.parents.get(argument)
+        function = self.context.parents.get(arguments) if arguments is not None else None
+        owner = (
+            self.context.parents.get(function)
+            if function is not None and _first_parameter(function, argument)
+            else None
+        )
+        return DeclaredClass(unit, owner) if isinstance(owner, ast.ClassDef) else None
+
+    def _method(self, owner: ast.expr, method: str, at: ast.AST, depth: int) -> DeclaredClass | None:
+        if (model := self.resolve(owner, at, depth + 1)) is None:
+            return None
+        found = [
+            node
+            for node in model.declaration.body
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name == method
+        ]
+        match found:
+            case [ast.FunctionDef(returns=ast.expr() as returns, decorator_list=[])] | [
+                ast.AsyncFunctionDef(returns=ast.expr() as returns, decorator_list=[])
+            ]:
+                return self.annotation(returns, model.unit, at)
+            case _:
+                return None
+
+    def _element(self, container: ast.expr, at: ast.AST, depth: int) -> DeclaredClass | None:
+        match container:
+            case ast.Call(func=ast.Attribute(value=inner, attr=view), args=[]) if view in _VIEWS:
+                return self._element(inner, at, depth + 1)
+            case ast.Attribute(value=owner, attr=attribute):
+                return self._element_model(owner, attribute, at, depth)
+            case _:
+                return None
+
+    def _field(self, owner: ast.expr, attribute: str, at: ast.AST, depth: int) -> DeclaredAnnotation | None:
+        model = self.resolve(owner, at, depth + 1)
+        field = self.contracts.model_fields(model, inherited=True).get(attribute) if model is not None else None
+        return DeclaredAnnotation(model.unit, field.annotation) if model is not None and field is not None else None
+
+    def _field_model(self, owner: ast.expr, attribute: str, at: ast.AST, depth: int) -> DeclaredClass | None:
+        if (field := self._field(owner, attribute, at, depth)) is None:
+            return None
+        return self.annotation(field.expression, field.unit, at)
+
+    def _element_model(self, owner: ast.expr, attribute: str, at: ast.AST, depth: int) -> DeclaredClass | None:
+        if (field := self._field(owner, attribute, at, depth)) is None:
+            return None
+        element = _element_annotation(field.expression, self.contracts.imports_for(field.unit))
+        return self.annotation(element, field.unit, at) if element is not None else None
+
+
+def _first_parameter(function: ast.AST | None, argument: ast.arg) -> bool:
+    match function:
+        case (
+            ast.FunctionDef(args=ast.arguments(args=[first, *_]), decorator_list=[])
+            | ast.AsyncFunctionDef(args=ast.arguments(args=[first, *_]), decorator_list=[])
+        ):
+            return first is argument
+        case _:
+            return False
+
+
+def _element_annotation(annotation: ast.expr, imports: ImportIndex) -> ast.expr | None:
+    match AnnotationSemantics.parse(annotation):
+        case ast.Subscript() as node:
+            container = _container_name(node.value, imports)
+            items = _subscript_items(node)
+        case _:
+            return None
+    match items:
+        case [_, value] if container in _MAPPINGS:
+            return value
+        case [item] if container in _SEQUENCES:
+            return item
+        case [item, ast.Constant(value=value)] if container == "tuple" and value is Ellipsis:
+            return item
+        case _:
+            return None
+
+
+def _container_name(node: ast.expr, imports: ImportIndex) -> str:
+    match node:
+        case ast.Name(id=builtin) if builtin in _BUILTIN_CONTAINERS and imports.builtin_is_unshadowed(builtin):
+            return builtin
+        case _:
+            return (imports.resolved_qualified_name(node) or "").rpartition(".")[2]

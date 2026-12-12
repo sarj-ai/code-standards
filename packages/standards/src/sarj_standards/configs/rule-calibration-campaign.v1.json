@@ -5923,6 +5923,12 @@
       "family": "typescript",
       "ruleId": "prefer-readonly-array-parameter",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-erased-numeric-bound",
+      "family": "python",
+      "ruleId": "no-erased-numeric-bound",
+      "state": "pending"
     }
   ]
 }

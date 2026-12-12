@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-erased-numeric-bound"),
+        module="sarj_python_lint.rules.no_erased_numeric_bound",
+        class_name="NoErasedNumericBound",
+        code="SARJ604",
+        description="Keep a numeric field's bounds when its value is copied from a bounded field of another model.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-placeholder-field-default"),
         module="sarj_python_lint.rules.no_placeholder_field_default",
         class_name="NoPlaceholderFieldDefault",

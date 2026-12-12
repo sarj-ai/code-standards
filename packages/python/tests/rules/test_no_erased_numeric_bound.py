@@ -1,0 +1,164 @@
+from pathlib import Path
+
+import pytest
+from sarj_rule_contracts.examples import verify_native_rule
+
+from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rule_base import Severity
+from sarj_python_lint.rules.no_erased_numeric_bound import NoErasedNumericBound
+
+
+_IMPORTS = (
+    "from dataclasses import dataclass\n"
+    "from typing import Annotated, NamedTuple\n"
+    "from pydantic import BaseModel, Field, NonNegativeInt, PositiveInt, conint\n"
+)
+
+
+def _analyze(tmp_path: Path, files: dict[str, str]) -> list[str]:
+    paths: list[Path] = []
+    for name, source in files.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source)
+        paths.append(path)
+    diagnostics = analyze([NoErasedNumericBound.id], paths)
+    assert all(diagnostic.severity is Severity.WARNING for diagnostic in diagnostics)
+    return [diagnostic.message for diagnostic in diagnostics]
+
+
+def test_documented_examples() -> None:
+    verify_native_rule(NoErasedNumericBound, analyze)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            _IMPORTS
+            + "class Plan(BaseModel):\n    seats: PositiveInt\n"
+            + "@dataclass\nclass Booking:\n    seats: int\n"
+            + "def book(plan: Plan) -> Booking:\n    return Booking(seats=plan.seats)\n",
+            id="parameter-receiver",
+        ),
+        pytest.param(
+            _IMPORTS
+            + "class Plan(BaseModel):\n    seats: Annotated[int, Field(ge=1, le=9)]\n"
+            + "class Booking(NamedTuple):\n    seats: int | None\n"
+            + "def book(raw: str) -> Booking:\n    plan = Plan.model_validate_json(raw)\n    return Booking(seats=plan.seats)\n",
+            id="model-validate-local-annotated-bound",
+        ),
+        pytest.param(
+            _IMPORTS
+            + "type Seats = Annotated[int, Field(ge=1)]\n"
+            + "class Plan(BaseModel):\n    seats: Seats\n"
+            + "class Booking(BaseModel):\n    seats: int\n"
+            + "class Desk:\n    plan: Plan\n    def booking(self) -> Booking:\n        return Booking(seats=self.plan.seats)\n",
+            id="self-field-alias",
+        ),
+        pytest.param(
+            _IMPORTS
+            + "class Plan(BaseModel):\n    seats: conint(ge=0) = 0\n"
+            + "class Plans(BaseModel):\n    items: list[Plan]\n"
+            + "@dataclass\nclass Booking:\n    seats: int\n"
+            + "def book(plans: Plans) -> list[Booking]:\n    return [Booking(seats=plan.seats) for plan in plans.items]\n",
+            id="comprehension-over-list-field",
+        ),
+        pytest.param(
+            _IMPORTS
+            + "class Plan(BaseModel):\n    seats: int = Field(default=1, ge=1)\n"
+            + "class Plans(BaseModel):\n    by_name: dict[str, Plan]\n"
+            + "@dataclass\nclass Booking:\n    seats: float\n"
+            + "def book(plans: Plans) -> list[Booking]:\n    found = []\n"
+            + "    for plan in plans.by_name.values():\n        found.append(Booking(seats=plan.seats))\n    return found\n",
+            id="field-default-bound-over-values",
+        ),
+        pytest.param(
+            _IMPORTS
+            + "type Port = Annotated[NonNegativeInt, Field(le=65_535)]\n"
+            + "class Listener(BaseModel):\n    port: Port\n"
+            + "class Booking(NamedTuple):\n    seats: int\n"
+            + "def book(listener: Listener | None) -> Booking | None:\n"
+            + "    return Booking(seats=listener.port) if listener else None\n",
+            id="alias-over-pydantic-type",
+        ),
+    ],
+)
+def test_reports_erased_bound(tmp_path: Path, source: str) -> None:
+    messages = _analyze(tmp_path, {"app/booking.py": source})
+    assert len(messages) == 1
+    assert "`Booking.seats` is a bare number" in messages[0]
+
+
+def test_resolves_models_across_modules(tmp_path: Path) -> None:
+    files = {
+        "app/__init__.py": "",
+        "app/plans.py": _IMPORTS + "class Plan(BaseModel):\n    seats: NonNegativeInt\n",
+        "app/records.py": "from dataclasses import dataclass\n@dataclass\nclass Booking:\n    seats: int = 0\n",
+        "app/service.py": (
+            "from app.plans import Plan\nfrom app.records import Booking\n"
+            "def book(plan: Plan) -> Booking:\n    return Booking(seats=plan.seats)\n"
+        ),
+    }
+    messages = _analyze(tmp_path, files)
+    assert len(messages) == 1
+    assert "`Plan.seats`" in messages[0]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            _IMPORTS
+            + "class Plan(BaseModel):\n    seats: int\n"
+            + "@dataclass\nclass Booking:\n    seats: int\n"
+            + "def book(plan: Plan) -> Booking:\n    return Booking(seats=plan.seats)\n",
+            id="unbounded-source",
+        ),
+        pytest.param(
+            _IMPORTS
+            + "class Plan(BaseModel):\n    seats: PositiveInt\n"
+            + "@dataclass\nclass Booking:\n    seats: PositiveInt\n"
+            + "def book(plan: Plan) -> Booking:\n    return Booking(seats=plan.seats)\n",
+            id="bounded-target",
+        ),
+        pytest.param(
+            _IMPORTS
+            + "class Plan(BaseModel):\n    seats: PositiveInt\n"
+            + "class Booking(BaseModel):\n    seats: int = Field(ge=1)\n"
+            + "def book(plan: Plan) -> Booking:\n    return Booking(seats=plan.seats)\n",
+            id="target-field-default-bound",
+        ),
+        pytest.param(
+            _IMPORTS
+            + "class Plan(BaseModel):\n    seats: PositiveInt\n"
+            + "class Booking:\n    def __init__(self, seats: int) -> None:\n        self.seats = seats\n"
+            + "def book(plan: Plan) -> Booking:\n    return Booking(seats=plan.seats)\n",
+            id="plain-class-target",
+        ),
+        pytest.param(
+            _IMPORTS
+            + "class Plan(BaseModel):\n    seats: PositiveInt\n"
+            + "@dataclass\nclass Booking:\n    seats: int\n"
+            + "def book(plan) -> Booking:\n    return Booking(seats=plan.seats)\n",
+            id="unannotated-receiver",
+        ),
+        pytest.param(
+            _IMPORTS
+            + "class Plan(BaseModel):\n    label: str = Field(min_length=1)\n"
+            + "@dataclass\nclass Booking:\n    label: str\n"
+            + "def book(plan: Plan) -> Booking:\n    return Booking(label=plan.label)\n",
+            id="string-bounds-out-of-scope",
+        ),
+        pytest.param(
+            _IMPORTS
+            + "class Plan(BaseModel):\n    seats: PositiveInt\n"
+            + "@dataclass\nclass Booking:\n    seats: int\n"
+            + "def book(plan: Plan) -> Booking:\n"
+            + "    return Booking(seats=plan.seats)  # sarj-noqa: SARJ604\n",
+            id="suppressed",
+        ),
+    ],
+)
+def test_ignores_kept_or_unproven_bounds(tmp_path: Path, source: str) -> None:
+    assert _analyze(tmp_path, {"app/booking.py": source}) == []
