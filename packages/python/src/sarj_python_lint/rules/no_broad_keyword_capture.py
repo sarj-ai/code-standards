@@ -70,7 +70,7 @@ class NoBroadKeywordCapture(Rule):
             "Generated/vendor source and stubs are excluded. Unresolved imports, wildcard imports, conflicting imports, actual global or definition-time writes and shadowed annotation provenance are conservative. Identical imports and read-only global declarations remain eligible.",
             "Cross-file aliases, external stubs, generated signatures and runtime reflection are not resolved; transparent annotation metadata and ambiguous decorated declaration families can cause conservative false negatives.",
             "Open or used captures still require an explicit intended contract. Dynamic payload/formatting APIs can intentionally need an exact-code exception.",
-            "Runtime special methods and canonical override declarations retain WARNING because framework and inherited signatures can require an open keyword contract; ordinary declared interfaces use ERROR.",
+            "Runtime special methods, canonical override declarations, and functions or methods that their defining scope installs as replacements (setattr, monkeypatch.setattr, patch.object, MethodType, attribute assignment or side_effect) retain WARNING because framework and replaced signatures can require an open keyword contract; ordinary declared interfaces use ERROR.",
         ),
         examples={
             "safe-private-nested-autofix": RuleExample(
@@ -165,9 +165,7 @@ class NoBroadKeywordCapture(Rule):
         findings: list[Diagnostic] = []
         for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
             argument = function.args.kwarg
-            if argument is None:
-                continue
-            if not _is_broad(argument.annotation, semantics):
+            if argument is None or not _is_broad(argument.annotation, semantics):
                 continue
             if _uncertain_annotation(argument.annotation, function, context, semantics, mutated_members):
                 continue
@@ -243,9 +241,85 @@ def _interface_severity(
         _known_decorator(decorator, function, context, semantics, mutated_members)
         in {"typing.override", "typing_extensions.override"}
         for decorator in function.decorator_list
-    ):
+    ) or _replacement_callable(function, context, semantics):
         return Severity.WARNING
     return Severity.ERROR
+
+
+def _replacement_callable(
+    function: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext, semantics: AnnotationSemantics
+) -> bool:
+    scope = _lexical_scope(function, context)
+    method = isinstance(scope, ast.ClassDef)
+    return scope is not None and any(
+        _references_function(node, function.name, method=method)
+        and _binding_scope(node, function.name, scope, context, method=method)
+        and _replacement_sink(node, context.parents.get(node), semantics)
+        for node in walk(scope)
+    )
+
+
+def _references_function(node: ast.AST, name: str, *, method: bool) -> bool:
+    match node:
+        case ast.Attribute(value=ast.Name(id="self" | "cls"), attr=attribute, ctx=ast.Load()) if method:
+            return attribute == name
+        case ast.Name(id=identifier, ctx=ast.Load()) if not method:
+            return identifier == name
+        case _:
+            return False
+
+
+def _binding_scope(node: ast.AST, name: str, scope: ast.AST, context: PythonFileContext, *, method: bool) -> bool:
+    names = {"self", "cls"} if method else {name}
+    child, parent = node, context.parents.get(node)
+    while parent is not scope:
+        match parent:
+            case ast.FunctionDef() | ast.AsyncFunctionDef() if method and _lexical_scope(parent, context) is scope:
+                return True
+            case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.Lambda() if _binds(parent, names):
+                return False
+            case ast.ClassDef(body=body) if method or (child in body and names & scope_bound_names(body)):
+                return False
+            case None:
+                return False
+            case _:
+                child, parent = parent, context.parents.get(parent)
+    return not method
+
+
+def _binds(function: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda, names: set[str]) -> bool:
+    arguments = function.args
+    parameters = [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs, arguments.vararg, arguments.kwarg]
+    bound = {parameter.arg for parameter in parameters if parameter is not None}
+    if not isinstance(function, ast.Lambda):
+        bound |= scope_bound_names(function.body)
+    return bool(bound & names)
+
+
+def _replacement_sink(node: ast.AST, parent: ast.AST | None, semantics: AnnotationSemantics) -> bool:
+    match parent:
+        case ast.Assign(targets=targets, value=value) if value is node:
+            return all(isinstance(target, ast.Attribute) for target in targets)
+        case ast.AnnAssign(target=ast.Attribute(), value=value):
+            return value is node
+        case ast.keyword(arg="side_effect"):
+            return True
+        case (
+            ast.Call(func=ast.Attribute(attr="setattr"), args=[_, *rest])
+            | ast.Call(
+                func=ast.Attribute(attr="object", value=ast.Name(id="patch") | ast.Attribute(attr="patch")),
+                args=[_, _, *rest],
+            )
+        ):
+            return any(argument is node for argument in rest)
+        case ast.Call(func=ast.Name(id="setattr"), args=[_, _, value]) if semantics.imports.builtin_is_unshadowed(
+            "setattr"
+        ):
+            return value is node
+        case ast.Call(func=func, args=[first, *_]):
+            return first is node and semantics.imports.resolved_qualified_name(func) == "types.MethodType"
+        case _:
+            return False
 
 
 def _stable_annotation_semantics(context: PythonFileContext) -> AnnotationSemantics:
@@ -460,10 +534,8 @@ def _overload_implementations(
             key = scope, node.name
             if _signature_declaration(node, context, semantics, mutated_members):
                 families.setdefault(key, []).append(node)
-            else:
-                family = families.pop(key, [])
-                if _precise_family(family, semantics):
-                    implementations.add(node)
+            elif _precise_family(families.pop(key, []), semantics):
+                implementations.add(node)
         else:
             for name in _rebound_names(node):
                 families.pop((scope, name), None)
