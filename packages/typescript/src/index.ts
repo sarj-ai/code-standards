@@ -181,7 +181,6 @@ import noUnsafeMockCasting from "./rules/no-unsafe-mock-casting.js";
 import noUnsafeOmit from "./rules/no-unsafe-omit.js";
 import noUnsafeTestDoubleCast from "./rules/no-unsafe-test-double-cast.js";
 import noUnsignaledPoll from "./rules/no-unsignaled-poll.js";
-import noUnvalidatedJsonResponseCast from "./rules/no-unvalidated-json-response-cast.js";
 import noUseClientInPageOrLayout from "./rules/no-use-client-in-page-or-layout.js";
 import noVagueSuppressionDescription from "./rules/no-vague-suppression-description.js";
 import noWideInterface from "./rules/no-wide-interface.js";
@@ -471,7 +470,6 @@ const RULES = {
   "no-unsafe-omit": noUnsafeOmit,
   "no-unsafe-test-double-cast": noUnsafeTestDoubleCast,
   "no-unsignaled-poll": noUnsignaledPoll,
-  "no-unvalidated-json-response-cast": noUnvalidatedJsonResponseCast,
   "no-use-client-in-page-or-layout": noUseClientInPageOrLayout,
   "no-vague-suppression-description": noVagueSuppressionDescription,
   "no-wide-interface": noWideInterface,

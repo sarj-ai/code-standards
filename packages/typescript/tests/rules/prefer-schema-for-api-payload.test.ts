@@ -265,6 +265,56 @@ ruleTester().run("prefer-schema-for-api-payload", rule, {
     { name: "documented example unvalidated-payload-dynamic-member", filename: "src/client.ts", code: "async function load(response: Response) { const body = await response[auditDynamicMember](); return body[auditDynamicMember]; }" },
     { name: "allows an untyped JSON return", code: "async function load(response: Response): Promise<unknown> { return response.json(); }" },
     { name: "allows a JSON result asserted unknown", code: "async function load(path: string) { const response = await fetch(path); return (await response.json()) as unknown; }" },
+    {
+      name: "allows casting a local file read JSON.parse result",
+      code: "function loadConfig(path: string) { return JSON.parse(readFileSync(path, 'utf8')) as Config; }",
+    },
+    {
+      name: "allows casting an aliased local file read JSON.parse result",
+      code: "async function loadConfig(path: string) { const text = await readFile(path, 'utf8'); return JSON.parse(text) as Config; }",
+    },
+    {
+      name: "allows casting a JSON.parse(JSON.stringify(...)) round trip",
+      code: "function cloneConfig(value: unknown) { return JSON.parse(JSON.stringify(value)) as Config; }",
+    },
+    {
+      name: "allows non-returned cast shape whose read field is validated via typeof",
+      code: "async function load(res: Response) { const body = (await res.json()) as { token?: unknown }; if (typeof body.token !== 'string') throw new Error('bad'); return body.token; }",
+    },
+    {
+      name: "allows returning an aliased payload after a dominating type guard",
+      code: "async function load(res: Response) { const body = await res.json(); if (isUser(body)) return body as User; return null; }",
+    },
+    {
+      name: "allows widening JSON.parse output to unknown",
+      code: "function decode(raw: string) { return JSON.parse(raw) as unknown; }",
+    },
+    {
+      name: "allows asserting JSON.parse output as const",
+      code: "function decode(raw: string) { return JSON.parse(raw) as const; }",
+    },
+    {
+      name: "allows non-Response json() casts on arbitrary models",
+      code: "function render(model: CustomModel) { return model.json() as View; }",
+    },
+    {
+      name: "allows ordinary generic identity and nullable returns",
+      code: "function identity<T>(x: T): T { return x; } function empty<T>(): T | null { return null; }",
+    },
+    {
+      name: "allows honest Promise<T | null> return on empty HTTP responses",
+      code: "async function load<T>(res: Response, schema: { parse: (v: unknown) => T }): Promise<T | null> { if (res.status === 204) return null; return schema.parse(await res.json()); }",
+    },
+    {
+      name: "skips cast JSON.parse returns in script files",
+      filename: "/repo/scripts/check-config.mts",
+      code: "function decode(raw: string) { return JSON.parse(raw) as Config; }",
+    },
+    {
+      name: "skips nullish generic casts in test files",
+      filename: "/repo/src/__tests__/client.test.ts",
+      code: "async function request<T>(res: Response): Promise<T> { if (res.status === 204) return null as T; return schema.parse(await res.json()); }",
+    },
   ],
   invalid: [
     {
@@ -537,5 +587,60 @@ ruleTester().run("prefer-schema-for-api-payload", rule, {
       errors: [{ messageId: "unparsedJsonAccess" }],
     },
     { name: "documented example unvalidated-payload-static-member", filename: "src/client.ts", code: "async function load(response: Response) { const body = await response[\"json\"](); return body[\"id\"]; }", errors: [{ messageId: "unparsedJsonAccess" }] },
+    {
+      name: "reports a local alias cast of response.json()",
+      code: "async function load(res: Response) { const body = await res.json(); return body as { id: string }; }",
+      errors: [{ messageId: "assertedResponseCast" }],
+    },
+    {
+      name: "reports a cast-at-init response.json() variable that is returned",
+      code: "async function load(res: Response) { const body = (await res.json()) as { id: string }; return body; }",
+      errors: [{ messageId: "assertedResponseCast" }],
+    },
+    {
+      name: "reports a generic Promise<T> helper returning a local alias of response.json()",
+      code: "async function request<T>(res: Response): Promise<T> { const body = await res.json(); return body; }",
+      errors: [{ messageId: "assertedResponseCast" }],
+    },
+    {
+      name: "reports a direct returned cast through a response.json() catch chain",
+      code: "async function load(res: Response) { return (await res.json().catch(() => null)) as { id: string }; }",
+      errors: [{ messageId: "assertedResponseCast" }],
+    },
+    {
+      name: "reports a direct JSON.parse cast return",
+      code: "function decode(raw: string) { return JSON.parse(raw) as { id: string }; }",
+      errors: [{ messageId: "assertedJsonParseCast" }],
+    },
+    {
+      name: "reports a local alias cast return of JSON.parse",
+      code: "function decode(raw: string) { const parsed = JSON.parse(raw); return parsed as { id: string }; }",
+      errors: [{ messageId: "assertedJsonParseCast" }],
+    },
+    {
+      name: "reports a cast-at-init JSON.parse variable that is returned",
+      code: "function decode(raw: string) { const parsed = JSON.parse(raw) as { id: string }; return parsed; }",
+      errors: [{ messageId: "assertedJsonParseCast" }],
+    },
+    {
+      name: "reports returning null as T from a generic Promise<T> helper",
+      code: "async function request<T>(res: Response, schema: { parse: (v: unknown) => T }): Promise<T> { if (res.status === 204) return null as T; return schema.parse(await res.json()); }",
+      errors: [{ messageId: "assertedNullishGenericReturn" }],
+    },
+    {
+      name: "reports returning undefined as T from a generic Promise<T> helper",
+      code: "async function request<T>(res: Response, schema: { parse: (v: unknown) => T }): Promise<T> { if (res.status === 204) return undefined as T; return schema.parse(await res.json()); }",
+      errors: [{ messageId: "assertedNullishGenericReturn" }],
+    },
+    {
+      name: "reports once for (await response.json()) as T in a generic Promise<T> helper",
+      code: "async function request<T>(res: Response): Promise<T> { return (await res.json()) as T; }",
+      errors: [{ messageId: "assertedResponseCast" }],
+    },
+    {
+      name: "reports once when a cast payload both reads an unvalidated field and is returned",
+      code: "async function readJob(res: Response): Promise<Job> { const payload = (await res.json()) as Job; if (!res.ok) throw new Error(payload.error); return payload; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
   ],
 });

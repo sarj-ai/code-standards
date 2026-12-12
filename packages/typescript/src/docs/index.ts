@@ -177,7 +177,6 @@ import { NO_UNSAFE_MOCK_CASTING_DOCUMENTATION } from "./no-unsafe-mock-casting.j
 import { NO_UNSAFE_OMIT_DOCUMENTATION } from "./no-unsafe-omit.js";
 import { NO_UNSAFE_TEST_DOUBLE_CAST_DOCUMENTATION } from "./no-unsafe-test-double-cast.js";
 import { NO_UNSIGNALED_POLL_DOCUMENTATION } from "./no-unsignaled-poll.js";
-import { NO_UNVALIDATED_JSON_RESPONSE_CAST_DOCUMENTATION } from "./no-unvalidated-json-response-cast.js";
 import { NO_USE_CLIENT_IN_PAGE_OR_LAYOUT_DOCUMENTATION } from "./no-use-client-in-page-or-layout.js";
 import { NO_VAGUE_SUPPRESSION_DESCRIPTION_DOCUMENTATION } from "./no-vague-suppression-description.js";
 import { NO_WIDE_INTERFACE_DOCUMENTATION } from "./no-wide-interface.js";
@@ -467,7 +466,6 @@ export const RULE_DOCUMENTATION = {
   "no-unsafe-omit": NO_UNSAFE_OMIT_DOCUMENTATION,
   "no-unsafe-test-double-cast": NO_UNSAFE_TEST_DOUBLE_CAST_DOCUMENTATION,
   "no-unsignaled-poll": NO_UNSIGNALED_POLL_DOCUMENTATION,
-  "no-unvalidated-json-response-cast": NO_UNVALIDATED_JSON_RESPONSE_CAST_DOCUMENTATION,
   "no-use-client-in-page-or-layout": NO_USE_CLIENT_IN_PAGE_OR_LAYOUT_DOCUMENTATION,
   "no-vague-suppression-description": NO_VAGUE_SUPPRESSION_DESCRIPTION_DOCUMENTATION,
   "no-wide-interface": NO_WIDE_INTERFACE_DOCUMENTATION,

@@ -654,7 +654,6 @@
       "no-unsafe-omit",
       "no-unsafe-test-double-cast",
       "no-unsignaled-poll",
-      "no-unvalidated-json-response-cast",
       "no-use-client-in-page-or-layout",
       "no-vague-suppression-description",
       "no-wide-interface",
@@ -1384,6 +1383,13 @@
       "status": "removed",
       "replacement": null,
       "note": "Delete the entry; keep `@typescript-eslint/consistent-type-assertions` enabled."
+    },
+    {
+      "id": "@sarj/no-unvalidated-json-response-cast",
+      "kind": "oxlint",
+      "status": "renamed",
+      "replacement": "@sarj/prefer-schema-for-api-payload",
+      "note": "Replace @sarj/no-unvalidated-json-response-cast with @sarj/prefer-schema-for-api-payload before upgrading."
     },
     {
       "id": "@sarj/prefer-schema-for-http-headers",

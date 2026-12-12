@@ -972,9 +972,6 @@
       "level": "error",
       "note": "Disallow redundant explicit primitive type annotations on literals."
     },
-    "@sarj/no-unvalidated-json-response-cast": {
-      "level": "warn"
-    },
     "@sarj/prefer-readonly-component-props": {
       "level": "warn"
     },
