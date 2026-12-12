@@ -21,7 +21,12 @@ if TYPE_CHECKING:
 type Reference = tuple[str, ...]
 
 NORMALIZERS = frozenset({"lower", "trimspace", "upper"})
+_ROOT_PREFIXES = frozenset({"var", "local", "data", "terraform"})
 _IDENTIFIER = re.compile(r"[a-zA-Z_][\w-]*")
+_SIMPLE_FORWARDED_RE = re.compile(r"(?:var|local|data|terraform)(?:\.[a-zA-Z_][\w-]*)+")
+_COMPLEX_FORWARDED_RE = re.compile(
+    r"(?:[(]|(?:lower|trimspace|upper)\s*\(|(?:var|local|data|terraform)(?:\.[a-zA-Z_][\w-]*)+\s*[\[.]|(?:var|local|data|terraform)\s*\[)"
+)
 _CLOUD_ACCOUNT_ID = re.compile(r"(?:[0-9]{12}|[0-9a-f]{32})")
 _GOOGLE_PROJECT_ID = re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]")
 _REGION = re.compile(r"[a-z]{2,}(?:-[a-z0-9]+)+(?:[0-9]|-[0-9]+)")
@@ -123,31 +128,42 @@ def policy_attribute(block: Block, attr: Attribute) -> bool:
 
 def deployment_facts(modules: Mapping[Path, tuple[Block, ...]]) -> dict[Path, DeploymentFacts]:
     locals_by_dir = {directory: local_collections(blocks) for directory, blocks in modules.items()}
-    graph = _IdentityGraph()
-    calls: defaultdict[Path, list[_Call]] = defaultdict(list)
-    regional: defaultdict[Path, set[Reference]] = defaultdict(set)
-
-    for directory, blocks in modules.items():
-        graph.add_aliases(directory, locals_by_dir[directory])
-        for block in blocks:
-            graph.add_provider_fields(directory, block)
-            if collection := _regional_collection(block):
-                regional[directory].add(collection)
-            if (target := _local_target(directory, block)) is not None and target in modules:
-                calls[target].append(_Call(directory, block))
-
-    for target, callers in calls.items():
-        graph.add_arguments(target, callers, modules[target])
-    bindings = graph.resolve()
+    bindings = _resolve_identities(modules, locals_by_dir)
     return {
         directory: DeploymentFacts(
             local_values,
             bindings.get(directory, {}),
             _policy_locals(modules[directory], local_values),
-            frozenset(regional[directory]),
+            frozenset(
+                collection for block in modules[directory] if (collection := _regional_collection(block)) is not None
+            ),
         )
         for directory, local_values in locals_by_dir.items()
     }
+
+
+def deployment_identities(modules: Mapping[Path, tuple[Block, ...]]) -> dict[Path, dict[Reference, Identity]]:
+    locals_by_dir = {directory: local_collections(blocks) for directory, blocks in modules.items()}
+    return _resolve_identities(modules, locals_by_dir)
+
+
+def _resolve_identities(
+    modules: Mapping[Path, tuple[Block, ...]],
+    locals_by_dir: Mapping[Path, dict[str, str]],
+) -> dict[Path, dict[Reference, Identity]]:
+    graph = _IdentityGraph()
+    calls: defaultdict[Path, list[_Call]] = defaultdict(list)
+
+    for directory, blocks in modules.items():
+        graph.add_aliases(directory, locals_by_dir[directory])
+        for block in blocks:
+            graph.add_provider_fields(directory, block)
+            if (target := _local_target(directory, block)) is not None and target in modules:
+                calls[target].append(_Call(directory, block))
+
+    for target, callers in calls.items():
+        graph.add_arguments(target, callers, modules[target])
+    return graph.resolve()
 
 
 class _IdentityGraph:
@@ -215,8 +231,17 @@ def _direct_identity(reference: Reference) -> Identity | None:
 
 
 def _forwarded_reference(value: str) -> Reference | None:
-    reference = reference_parts(tokens(value))
-    if reference is not None and len(reference) > 1 and reference[0] in {"var", "local", "data", "terraform"}:
+    stripped = value.strip()
+    if _SIMPLE_FORWARDED_RE.fullmatch(stripped) is not None:
+        return tuple(stripped.split("."))
+    if not stripped or _COMPLEX_FORWARDED_RE.match(stripped) is None:
+        return None
+    try:
+        parsed_tokens = tokens(value)
+    except ValueError:
+        return None
+    reference = reference_parts(parsed_tokens)
+    if reference is not None and len(reference) > 1 and reference[0] in _ROOT_PREFIXES:
         return reference
     return None
 

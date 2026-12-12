@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "a25f061218cb216d8d6dd813b8a32057d4b1965dd00676beedd8f91b886b6470",
-  "cliSha256": "9caeaed6cef4036678f6f0faf1b72116bd17d918170cf3c1a948438dea1aa7fb",
+  "catalogSha256": "0f6c08bf484e3b06e67964f8312683c49fcbc9c8c04cb639d4a47b103164a513",
+  "cliSha256": "4deef6b709805e4f3b36f5ba302441b5bc2ddf2d09fcab48f55c4a1a445f5b25",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -2816,6 +2816,21 @@
           "files": [
             {
               "path": "main.tf",
+              "source": "variable \"trace_runtime\" {\n  type    = string\n  default = \"disabled\"\n  validation {\n    condition     = contains([\"disabled\", \"kubernetes\", \"vm\"], var.trace_runtime)\n    error_message = \"trace_runtime must be disabled, kubernetes, or vm.\"\n  }\n}\nlocals {\n  endpoint = lookup({\n    kubernetes = \"http://10.0.0.1:4318\"\n    vm         = \"http://10.0.0.2:4318\"\n  }, var.trace_runtime, null)\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "closed-set-lookup-fallback",
+          "outcome": "accept",
+          "scenarioId": "lookup-fallback",
+          "title": "Validate the allowed string keys before using lookup() with a fallback"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
               "source": "variable \"routing_mode\" {\n  type    = string\n  default = \"direct\"\n  validation {\n    condition     = contains([\"direct\", \"proxy\"], var.routing_mode)\n    error_message = \"routing_mode must be direct or proxy.\"\n  }\n}\nlocals {\n  use_proxy = var.routing_mode == \"proxy\"\n}\n"
             }
           ],
@@ -2825,6 +2840,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Close the allowed string domain with a contains() validation block"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"trace_runtime\" {\n  type    = string\n  default = \"disabled\"\n}\nlocals {\n  endpoint = lookup({\n    kubernetes = \"http://10.0.0.1:4318\"\n    vm         = \"http://10.0.0.2:4318\"\n  }, var.trace_runtime, null)\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "unvalidated-lookup-fallback",
+          "outcome": "reject",
+          "scenarioId": "lookup-fallback",
+          "title": "A string mode variable indexed through 3-argument lookup() with a silent fallback"
         },
         {
           "expectedCount": 1,

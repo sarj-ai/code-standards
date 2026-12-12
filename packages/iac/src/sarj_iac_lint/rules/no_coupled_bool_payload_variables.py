@@ -15,8 +15,7 @@ from sarj_iac_lint.rule_base import (
     RuleExample,
 )
 from sarj_iac_lint.rules._expressions import variables
-from sarj_iac_lint.rules._literal_policy import balanced_blocks
-from sarj_iac_lint.rules._module_readers import authored_hcl
+from sarj_iac_lint.rules._module_readers import authored_hcl, file_top_blocks, safe_tokens
 from sarj_iac_lint.terraform import TerraformSession
 
 
@@ -237,7 +236,7 @@ class NoCoupledBoolPayloadVariables(Rule):
         if path.suffix != ".tf" or "variable" not in source or "bool" not in source:
             return []
         cached_top = self.session.file_blocks(path)
-        if (top := _file_top_blocks(path, source, cached_top)) is None:
+        if (top := file_top_blocks(path, source, cached_top)) is None:
             return []
         file_bools = [(name, block) for name, block in variables(top).items() if _is_bool_var(block)]
         if not file_bools or (cached_top is not None and not authored_hcl(path, source)):
@@ -257,17 +256,6 @@ class NoCoupledBoolPayloadVariables(Rule):
             self._last_dir = path.parent
             self._last_result = coupled_map
         return coupled_map
-
-
-def _file_top_blocks(path: Path, source: str, cached_top: tuple[Block, ...] | None) -> tuple[Block, ...] | None:
-    if cached_top is not None:
-        return cached_top
-    if not authored_hcl(path, source):
-        return None
-    try:
-        return balanced_blocks(source)
-    except ValueError:
-        return None
 
 
 def _build_diagnostic(
@@ -527,14 +515,7 @@ def _gate_vars_of(block: Block, attr_names: tuple[str, ...], ctx: _ModuleContext
 def _is_top_level_conditional(value: str) -> bool:
     if "?" not in value or ":" not in value:
         return False
-    return _top_level_ternary(strip_outer_parentheses(_safe_tokens(value))) is not None
-
-
-def _safe_tokens(value: str) -> tuple[str, ...]:
-    try:
-        return tokens(value)
-    except ValueError:
-        return ()
+    return _top_level_ternary(strip_outer_parentheses(safe_tokens(value))) is not None
 
 
 def _extract_relevant_refs(
@@ -556,7 +537,7 @@ def _extract_relevant_refs(
         return _EMPTY_REFS
     if '"' not in value and "<<" not in value and "#" not in value and "/*" not in value and "//" not in value:
         return _RefSet(cand_v, cand_l)
-    return _refs_in_tokens(_safe_tokens(value), interesting_vars, interesting_locals)
+    return _refs_in_tokens(safe_tokens(value), interesting_vars, interesting_locals)
 
 
 def _refs_in_tokens(
@@ -588,7 +569,7 @@ def _collect_template_refs(
     found_l: set[str],
 ) -> None:
     for expr in template_expressions(lexeme):
-        for inner in _safe_tokens(expr):
+        for inner in safe_tokens(expr):
             if inner.startswith("var."):
                 name = inner.split(".", 2)[1]
                 if name in interesting_vars:
@@ -606,7 +587,7 @@ def _scan_ternary_value(
 ) -> dict[str, set[str]]:
     if not _has_ternary_candidates(value, ctx):
         return {}
-    parts = _safe_tokens(value)
+    parts = safe_tokens(value)
     local_ternary_gates: dict[str, set[str]] = {}
     if "?" in parts:
         _record_ternaries(parts, ctx, ternary_coupled, local_ternary_gates)
@@ -639,7 +620,7 @@ def _scan_template_ternaries(
         for expr in template_expressions(lexeme):
             if "?" not in expr or "var." not in expr:
                 continue
-            expr_parts = _safe_tokens(expr)
+            expr_parts = safe_tokens(expr)
             if "?" in expr_parts:
                 _record_ternaries(expr_parts, ctx, ternary_coupled, local_ternary_gates)
 
