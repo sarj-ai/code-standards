@@ -5935,6 +5935,12 @@
       "family": "python",
       "ruleId": "no-mirror-model",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-renamed-zod-brand",
+      "family": "typescript",
+      "ruleId": "no-renamed-zod-brand",
+      "state": "pending"
     }
   ]
 }

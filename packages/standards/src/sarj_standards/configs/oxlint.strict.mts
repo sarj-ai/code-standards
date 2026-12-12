@@ -307,6 +307,7 @@ const RULES = {
   "@sarj/no-raw-sql-in-tests": "warn",
   "@sarj/no-redeclared-zod-brand": "error",
   "@sarj/no-redundant-cn-wrapper": "error",
+  "@sarj/no-renamed-zod-brand": "warn",
   "@sarj/no-silent-zod-recovery": "warn",
   "@sarj/no-space-between-utilities": "warn",
   "@sarj/no-static-inline-style": "warn",
