@@ -169,3 +169,89 @@ def test_respects_inline_suppression(tmp_path: Path) -> None:
     }
 
     assert _run_project(files, "app/service.py", tmp_path) == []
+
+
+def test_flags_keyword_argument_validator_call(tmp_path: Path) -> None:
+    files = {
+        "app/__init__.py": "",
+        "app/service.py": (
+            "def validate_otp(otp: str) -> None:\n"
+            "    if len(otp) != 6:\n"
+            "        raise ValueError(otp)\n\n"
+            "def submit(client: object, passcode: str) -> None:\n"
+            "    validate_otp(otp=passcode)\n"
+            "    client.confirm(otp=passcode)\n"
+        ),
+    }
+
+    findings = _run_project(files, "app/service.py", tmp_path)
+    assert len(findings) == 1
+    assert findings[0].line == 6
+
+
+def test_flags_raw_passthrough_and_predicate_validators(tmp_path: Path) -> None:
+    passthrough_files = {
+        "app/__init__.py": "",
+        "app/service.py": (
+            "def validate_token(raw: str) -> str:\n"
+            "    if not raw:\n"
+            "        raise ValueError(raw)\n"
+            "    return raw\n\n"
+            "def forward(client: object, raw: str) -> str:\n"
+            "    checked = validate_token(raw)\n"
+            "    return checked\n"
+        ),
+    }
+    assert len(_run_project(passthrough_files, "app/service.py", tmp_path)) == 1
+
+    predicate_files = {
+        "app/__init__.py": "",
+        "app/service.py": (
+            "def validate_payload(raw: bytes) -> bool:\n"
+            "    return len(raw) > 0\n\n"
+            "class Writer:\n"
+            "    def store(self, payload: bytes) -> None:\n"
+            "        if not validate_payload(payload):\n"
+            "            raise ValueError('bad')\n"
+            "        self.payload = payload\n"
+        ),
+    }
+    assert len(_run_project(predicate_files, "app/service.py", tmp_path)) == 1
+
+
+def test_flags_widened_uuid_and_decimal_optional_types(tmp_path: Path) -> None:
+    files = {
+        "app/__init__.py": "",
+        "app/billing.py": (
+            "from decimal import Decimal\n"
+            "from uuid import UUID\n\n"
+            "def validate_uuid(raw: UUID) -> None:\n"
+            "    if raw.int == 0:\n"
+            "        raise ValueError(str(raw))\n\n"
+            "def validate_fee(fee: Decimal | None) -> None:\n"
+            "    if fee is not None and fee < 0:\n"
+            "        raise ValueError(str(fee))\n\n"
+            "def submit(client: object, item_id: UUID, fee: Decimal | None) -> UUID:\n"
+            "    validate_uuid(item_id)\n"
+            "    validate_fee(fee=fee)\n"
+            "    client.record(fee)\n"
+            "    return item_id\n"
+        ),
+    }
+    findings = _run_project(files, "app/billing.py", tmp_path)
+    assert len(findings) == 2
+
+
+def test_allows_helper_using_first_str_param_only_as_error_label(tmp_path: Path) -> None:
+    files = {
+        "app/__init__.py": "",
+        "app/checks.py": (
+            "def _verify_item(label: str, item: object) -> None:\n"
+            "    if item is None:\n"
+            '        raise ValueError(f"{label}: missing")\n\n'
+            "def run(label: str, item: object) -> str:\n"
+            "    _verify_item(label, item)\n"
+            "    return label\n"
+        ),
+    }
+    assert _run_project(files, "app/checks.py", tmp_path) == []
