@@ -58,7 +58,7 @@ _MANAGED_TOOL_SPECS: Final = (
         mise_ref="aqua:stackrox/kube-linter",
     ),
     _ManagedToolSpec(
-        tool=NativeTool("shfmt", "3.14.1", ("--version",), r"^v(?P<version>\d+\.\d+\.\d+)"),
+        tool=NativeTool("shfmt", "3.15.0", ("--version",), r"^v(?P<version>\d+\.\d+\.\d+)"),
         mise_ref="aqua:mvdan/sh",
     ),
     _ManagedToolSpec(
@@ -70,7 +70,7 @@ _MANAGED_TOOL_SPECS: Final = (
         mise_ref="aqua:rhysd/actionlint",
     ),
     _ManagedToolSpec(
-        tool=NativeTool("hadolint", "2.15.1", ("--version",), r"v?(?P<version>\d+\.\d+\.\d+)"),
+        tool=NativeTool("hadolint", "2.16.1", ("--version",), r"v?(?P<version>\d+\.\d+\.\d+)"),
         mise_ref="aqua:hadolint/hadolint",
     ),
     _ManagedToolSpec(
@@ -82,7 +82,7 @@ _MANAGED_TOOL_SPECS: Final = (
         mise_ref="npm:knip",
     ),
     _ManagedToolSpec(
-        tool=NativeTool("terraform", "1.17.2", ("version",), r"Terraform v(?P<version>\d+\.\d+\.\d+)"),
+        tool=NativeTool("terraform", "1.17.3", ("version",), r"Terraform v(?P<version>\d+\.\d+\.\d+)"),
         mise_ref="aqua:hashicorp/terraform",
     ),
     _ManagedToolSpec(

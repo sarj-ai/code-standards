@@ -471,8 +471,8 @@ def test_iac_release_installs_pinned_terraform_before_mandatory_semantic_tests()
 
     assert install_index < test_index
     assert install["env"] == {
-        "TERRAFORM_SHA256": "e6f16b2f0b137ee5729caa8c4e79a3bae4ee261acd198a1fcfa8584a6296605b",
-        "TERRAFORM_VERSION": "1.17.2",
+        "TERRAFORM_SHA256": "c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510",
+        "TERRAFORM_VERSION": "1.17.3",
     }
     assert install["run"] == "bash ../../.github/scripts/ci-install-terraform.sh"
     assert "if" not in install

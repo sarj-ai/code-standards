@@ -29,7 +29,7 @@ def test_required_tools_match_dockerfile_variants_and_skip_ignore_files(tmp_path
     assert devops.required_tools(tmp_path, (ignored,), capabilities=("hadolint",)) == ()
     assert devops.required_tools(tmp_path, (variant,), capabilities=()) == ()
     commands = devops.install_commands(tmp_path, (variant,), capabilities=("hadolint",))
-    assert commands[0].argv[-1] == "aqua:hadolint/hadolint@2.15.1"
+    assert commands[0].argv[-1] == "aqua:hadolint/hadolint@2.16.1"
     assert devops.install_commands(tmp_path, (ignored,), capabilities=("hadolint",)) == ()
 
 
