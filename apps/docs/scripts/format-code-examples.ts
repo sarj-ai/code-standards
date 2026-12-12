@@ -87,8 +87,8 @@ assert.equal(
 );
 assert.match(
   execFileSync("terraform", ["version"], { encoding: "utf8" }),
-  /^Terraform v1\.17\.2\b/u,
-  "formatted code requires Terraform 1.17.2",
+  /^Terraform v1\.17\.3\b/u,
+  "formatted code requires Terraform 1.17.3",
 );
 
 function sha256(source: string) {
@@ -465,7 +465,7 @@ else {
       prettierPluginToml: await installedVersion("prettier-plugin-toml"),
       ruff: ruffVersion,
       sqlFormatter: await installedVersion("sql-formatter"),
-      terraform: "1.17.2",
+      terraform: "1.17.3",
     },
     rules,
     static: {

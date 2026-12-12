@@ -261,29 +261,27 @@ def test_format_check_remains_available_for_carriage_return_source(tmp_path: Pat
 @pytest.mark.parametrize(
     "case",
     [
-        EvaluationCase("vertical-tab-argument", Language.SHELL, "printf '%s' before\vafter\n", ExpectedOutcome.MATCH),
+        EvaluationCase(
+            "vertical-tab-argument", Language.SHELL, "printf '%s' before\vafter\n", ExpectedOutcome.NO_MATCH
+        ),
         EvaluationCase(
             "form-feed-comment",
             Language.SHELL,
             "# comment\fprintf '%s' accidental\nprintf '%s' retained\n",
-            ExpectedOutcome.MATCH,
+            ExpectedOutcome.NO_MATCH,
         ),
     ],
     ids=("vertical-tab-argument", "form-feed-comment"),
 )
-def test_fix_refuses_native_non_shell_whitespace_data_loss_atomically(tmp_path: Path, case: EvaluationCase) -> None:
+def test_fix_keeps_native_non_shell_whitespace(tmp_path: Path, case: EvaluationCase) -> None:
     assert case.language in BYTE_LOSS_PROBLEM.languages
-    safe = tmp_path / "a.sh"
-    safe.write_text("#!/bin/bash\nif true; then\necho ok\nfi\n")
     source = tmp_path / "z.sh"
     source.write_bytes(case.source.encode())
-    safe_before = safe.read_bytes()
-    assert shell_format.fix_sources(tmp_path, [str(safe), str(source)]) == 2
-    assert safe.read_bytes() == safe_before
+    assert shell_format.fix_sources(tmp_path, [str(source)]) == 0
     assert source.read_bytes() == case.source.encode()
     [report] = shell_format.analyze_sources(root=tmp_path, paths=[str(source)])
     assert report.completion is Completion.COMPLETE
-    assert len(report.diagnostics) == 1
+    assert not report.diagnostics
 
 
 @pytest.mark.parametrize("escape", [r"\v", r"\f"])

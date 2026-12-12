@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
   "catalogSha256": "d0246d150b3c4def11f7413517e268497462e4dc2a7d715b2989a78b7b5d478b",
-  "cliSha256": "e5dc1f0001c65450687bc08f94575b2685496c19ff591414597e317ad9cd126b",
+  "cliSha256": "2935e3055f09359094c69b3ee666755dd86dff049475613a66668c7274fcd982",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
     "prettierPluginToml": "4.1.0",
     "ruff": "0.17.7",
     "sqlFormatter": "15.10.0",
-    "terraform": "1.17.2"
+    "terraform": "1.17.3"
   },
   "rules": {
     "iac:canonical-terraform-declarations": {

@@ -28,7 +28,7 @@ from sarj_standards.libs.linting.process import (
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the tool fixtures rely on POSIX paths and symlinks")
 
-_INSTALLATION = "installs/aqua-mvdan-sh/3.14.1"
+_INSTALLATION = "installs/aqua-mvdan-sh/3.15.0"
 _SHELL_TREE = '{"Type":"File","Stmts":[]}'
 
 
@@ -162,7 +162,7 @@ def _await_first_probe(tools: _FakeTools) -> None:
 def test_mise_installed_shfmt_is_looked_up_and_attested_once_per_process(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_tools: _FakeTools
 ) -> None:
-    shfmt = _shfmt(tmp_path, monkeypatch, fake_tools, _replying("v3.14.1"))
+    shfmt = _shfmt(tmp_path, monkeypatch, fake_tools, _replying("v3.15.0"))
     monkeypatch.chdir(tmp_path)
 
     assert [shell_ast.parse_shell("make test")["Type"] for _ in range(25)] == ["File"] * 25
@@ -176,8 +176,8 @@ def test_wrong_version_fails_every_parse(
     shfmt = _shfmt(tmp_path, monkeypatch, fake_tools, _replying("v3.13.0"))
     monkeypatch.chdir(tmp_path)
 
-    _failed_parse_seconds(r"shfmt 3\.13\.0 is installed; exact version 3\.14\.1")
-    _failed_parse_seconds(r"shfmt 3\.13\.0 is installed; exact version 3\.14\.1")
+    _failed_parse_seconds(r"shfmt 3\.13\.0 is installed; exact version 3\.15\.0")
+    _failed_parse_seconds(r"shfmt 3\.13\.0 is installed; exact version 3\.15\.0")
     assert fake_tools.count(shfmt) == 2
 
 
@@ -196,7 +196,7 @@ def test_attestation_is_not_reused_from_another_working_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_tools: _FakeTools
 ) -> None:
     root = tmp_path / "with-mise"
-    shfmt = fake_tools.install(tmp_path / _INSTALLATION / "bin/shfmt", _replying("v3.14.1"))
+    shfmt = fake_tools.install(tmp_path / _INSTALLATION / "bin/shfmt", _replying("v3.15.0"))
     _mise(root / "bin/mise", fake_tools, tmp_path / _INSTALLATION, shfmt)
     (tmp_path / "without-tools").mkdir()
     monkeypatch.setenv("PATH", "bin")
@@ -204,7 +204,7 @@ def test_attestation_is_not_reused_from_another_working_directory(
     assert checked_tool("shfmt", root=root).executable == shfmt
 
     monkeypatch.chdir(tmp_path / "without-tools")
-    with pytest.raises(NativeToolMissingError, match=r"shfmt 3\.14\.1 is missing"):
+    with pytest.raises(NativeToolMissingError, match=r"shfmt 3\.15\.0 is missing"):
         checked_tool("shfmt", root=root)
     assert fake_tools.count(shfmt) == 1
 
@@ -212,7 +212,7 @@ def test_attestation_is_not_reused_from_another_working_directory(
 def test_mise_linked_install_is_attested_on_every_call(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_tools: _FakeTools
 ) -> None:
-    shfmt = fake_tools.install(tmp_path / "linked/bin/shfmt", _replying("v3.14.1"))
+    shfmt = fake_tools.install(tmp_path / "linked/bin/shfmt", _replying("v3.15.0"))
     installation = tmp_path / _INSTALLATION
     installation.parent.mkdir(parents=True)
     installation.symlink_to(shfmt.parent.parent, target_is_directory=True)
@@ -226,7 +226,7 @@ def test_mise_linked_install_is_attested_on_every_call(
 def test_mise_installed_shfmt_that_loses_execute_permission_is_attested_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_tools: _FakeTools
 ) -> None:
-    shfmt = _shfmt(tmp_path, monkeypatch, fake_tools, _replying("v3.14.1"))
+    shfmt = _shfmt(tmp_path, monkeypatch, fake_tools, _replying("v3.15.0"))
     assert checked_tool("shfmt", root=tmp_path).executable == shfmt
 
     shfmt.chmod(0o644)
@@ -239,7 +239,7 @@ def test_mise_installed_shfmt_that_loses_execute_permission_is_attested_again(
 def test_mise_installed_shfmt_is_cached_whatever_its_read_permission(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_tools: _FakeTools, mode: int
 ) -> None:
-    shfmt = _shfmt(tmp_path, monkeypatch, fake_tools, _replying("v3.14.1"), mode=mode)
+    shfmt = _shfmt(tmp_path, monkeypatch, fake_tools, _replying("v3.15.0"), mode=mode)
 
     assert checked_tool("shfmt", root=tmp_path).executable == checked_tool("shfmt", root=tmp_path).executable == shfmt
     assert fake_tools.count(shfmt) == 1
@@ -250,13 +250,13 @@ def test_attestation_is_not_reused_for_another_probe_root(
 ) -> None:
     current = tmp_path / "current"
     stale = tmp_path / "stale"
-    versions = {current: "v3.14.1", stale: "v3.13.0"}
+    versions = {current: "v3.15.0", stale: "v3.13.0"}
     shfmt = _shfmt(tmp_path, monkeypatch, fake_tools, lambda request: ProcessOutput(0, versions[request.cwd], ""))
     current.mkdir()
     stale.mkdir()
 
     assert checked_tool("shfmt", root=current).executable == shfmt
-    with pytest.raises(NativeToolError, match=r"shfmt 3\.13\.0 is installed; exact version 3\.14\.1"):
+    with pytest.raises(NativeToolError, match=r"shfmt 3\.13\.0 is installed; exact version 3\.15\.0"):
         checked_tool("shfmt", root=stale)
     assert fake_tools.count(shfmt) == 2
 
@@ -264,7 +264,7 @@ def test_attestation_is_not_reused_for_another_probe_root(
 def test_concurrent_first_callers_share_one_probe(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_tools: _FakeTools
 ) -> None:
-    shfmt = _shfmt(tmp_path, monkeypatch, fake_tools, _replying("v3.14.1", delay=0.5))
+    shfmt = _shfmt(tmp_path, monkeypatch, fake_tools, _replying("v3.15.0", delay=0.5))
     start = threading.Barrier(8, timeout=30)
 
     def attest(_caller: int) -> Path | None:
@@ -281,12 +281,12 @@ def test_concurrent_first_callers_share_one_probe(
 def test_replaced_executable_is_attested_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_tools: _FakeTools
 ) -> None:
-    shfmt = _shfmt(tmp_path, monkeypatch, fake_tools, _replying("v3.14.1"))
+    shfmt = _shfmt(tmp_path, monkeypatch, fake_tools, _replying("v3.15.0"))
     assert checked_tool("shfmt", root=tmp_path).executable == shfmt
     assert checked_tool("shfmt", root=tmp_path).executable == shfmt
 
     fake_tools.install(shfmt, _replying("v3.13.0"))
-    with pytest.raises(NativeToolError, match=r"shfmt 3\.13\.0 is installed; exact version 3\.14\.1"):
+    with pytest.raises(NativeToolError, match=r"shfmt 3\.13\.0 is installed; exact version 3\.15\.0"):
         checked_tool("shfmt", root=tmp_path)
     assert fake_tools.count(shfmt) == 2
 
@@ -360,7 +360,7 @@ def test_interrupted_owner_neither_strands_nor_interrupts_waiters(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_tools: _FakeTools
 ) -> None:
     interrupted = threading.Event()
-    reply = _replying("v3.14.1")
+    reply = _replying("v3.15.0")
 
     def interrupt_first_probe(request: ProcessRequest) -> ProcessOutput:
         if interrupted.is_set():
@@ -384,7 +384,7 @@ def test_interrupted_owner_neither_strands_nor_interrupts_waiters(
 def test_cancelled_caller_never_consumes_a_cached_attestation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_tools: _FakeTools
 ) -> None:
-    shfmt = _shfmt(tmp_path, monkeypatch, fake_tools, _replying("v3.14.1"))
+    shfmt = _shfmt(tmp_path, monkeypatch, fake_tools, _replying("v3.15.0"))
     assert checked_tool("shfmt", root=tmp_path).executable == shfmt
     cancellation = threading.Event()
     cancellation.set()
@@ -401,12 +401,12 @@ def test_executable_replaced_during_its_probe_fails_that_probe(
 
     def upgrade_while_answering(_request: ProcessRequest) -> ProcessOutput:
         fake_tools.install(path, _replying("v3.13.0"))
-        return ProcessOutput(0, "v3.14.1\n", "")
+        return ProcessOutput(0, "v3.15.0\n", "")
 
     shfmt = _shfmt(tmp_path, monkeypatch, fake_tools, upgrade_while_answering)
     with pytest.raises(NativeToolError, match="shfmt changed during its version query"):
         checked_tool("shfmt", root=tmp_path)
-    with pytest.raises(NativeToolError, match=r"shfmt 3\.13\.0 is installed; exact version 3\.14\.1"):
+    with pytest.raises(NativeToolError, match=r"shfmt 3\.13\.0 is installed; exact version 3\.15\.0"):
         checked_tool("shfmt", root=tmp_path)
     assert fake_tools.count(shfmt) == 2
 
@@ -414,7 +414,7 @@ def test_executable_replaced_during_its_probe_fails_that_probe(
 def test_executable_without_a_unique_inode_is_attested_on_every_call(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_tools: _FakeTools
 ) -> None:
-    shfmt = _shfmt(tmp_path, monkeypatch, fake_tools, _replying("v3.14.1"))
+    shfmt = _shfmt(tmp_path, monkeypatch, fake_tools, _replying("v3.15.0"))
     native_stat = Path.stat
 
     def stat_without_inode(path: Path, *, follow_symlinks: bool = True) -> os.stat_result:
@@ -429,7 +429,7 @@ def test_executable_without_a_unique_inode_is_attested_on_every_call(
     fake_tools.install(shfmt, _replying("v3.13.0"))
     os.utime(shfmt, ns=(modified_ns, modified_ns))
 
-    with pytest.raises(NativeToolError, match=r"shfmt 3\.13\.0 is installed; exact version 3\.14\.1"):
+    with pytest.raises(NativeToolError, match=r"shfmt 3\.13\.0 is installed; exact version 3\.15\.0"):
         checked_tool("shfmt", root=tmp_path)
     assert fake_tools.count(shfmt) == 2
 
@@ -448,7 +448,7 @@ def test_waiter_behind_a_lock_that_is_never_released_fails_by_its_own_deadline(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_tools: _FakeTools
 ) -> None:
     release = threading.Event()
-    shfmt = _shfmt(tmp_path, monkeypatch, fake_tools, _hold_until(release, _replying("v3.14.1")))
+    shfmt = _shfmt(tmp_path, monkeypatch, fake_tools, _hold_until(release, _replying("v3.15.0")))
     _bound(monkeypatch, 1)
 
     with ThreadPoolExecutor(max_workers=2) as callers:
@@ -519,7 +519,7 @@ def _pause_waiter_until(
 def test_waiter_rejects_a_binary_replaced_after_the_probe_it_waited_on(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_tools: _FakeTools
 ) -> None:
-    shfmt = _shfmt(tmp_path, monkeypatch, fake_tools, _replying("v3.14.1", delay=1))
+    shfmt = _shfmt(tmp_path, monkeypatch, fake_tools, _replying("v3.15.0", delay=1))
     owner_done = threading.Event()
     attest_as_waiter = _pause_waiter_until(
         owner_done, monkeypatch, on_resume=lambda: fake_tools.install(shfmt, _replying("v3.13.0")), skew=0
@@ -530,7 +530,7 @@ def test_waiter_rejects_a_binary_replaced_after_the_probe_it_waited_on(
         _await_first_probe(fake_tools)
         waiter = callers.submit(attest_as_waiter, tmp_path)
         assert owner.result(timeout=10).executable == shfmt
-        with pytest.raises(NativeToolError, match=r"shfmt 3\.13\.0 is installed; exact version 3\.14\.1"):
+        with pytest.raises(NativeToolError, match=r"shfmt 3\.13\.0 is installed; exact version 3\.15\.0"):
             waiter.result(timeout=10)
 
     assert fake_tools.count(shfmt) == 2
@@ -572,7 +572,7 @@ def _during_identity_stat(target: Path, monkeypatch: pytest.MonkeyPatch, action:
 def test_cache_hit_whose_identity_check_outlives_the_deadline_times_out(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_tools: _FakeTools
 ) -> None:
-    shfmt = _shfmt(tmp_path, monkeypatch, fake_tools, _replying("v3.14.1"))
+    shfmt = _shfmt(tmp_path, monkeypatch, fake_tools, _replying("v3.15.0"))
     _bound(monkeypatch, 1)
     assert checked_tool("shfmt", root=tmp_path).executable == shfmt
     _during_identity_stat(shfmt, monkeypatch, lambda: time.sleep(1.2))
@@ -585,7 +585,7 @@ def test_cache_hit_whose_identity_check_outlives_the_deadline_times_out(
 def test_cache_hit_cancelled_during_its_identity_check_is_cancelled(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_tools: _FakeTools
 ) -> None:
-    shfmt = _shfmt(tmp_path, monkeypatch, fake_tools, _replying("v3.14.1"))
+    shfmt = _shfmt(tmp_path, monkeypatch, fake_tools, _replying("v3.15.0"))
     assert checked_tool("shfmt", root=tmp_path).executable == shfmt
     cancellation = threading.Event()
     _during_identity_stat(shfmt, monkeypatch, cancellation.set)
@@ -598,7 +598,7 @@ def test_cache_hit_cancelled_during_its_identity_check_is_cancelled(
 @pytest.mark.parametrize(
     ("name", "version_output"),
     [
-        pytest.param("terraform", "Terraform v1.17.2", id="terraform"),
+        pytest.param("terraform", "Terraform v1.17.3", id="terraform"),
         pytest.param("knip", "6.55.0", id="knip"),
         pytest.param("docker", '{"version":"v5.8.1"}', id="docker-compose"),
     ],
@@ -617,7 +617,7 @@ def test_path_stub_is_attested_on_every_call_and_follows_its_project_pin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_tools: _FakeTools
 ) -> None:
     pin = tmp_path / "mise.toml"
-    pin.write_text("3.14.1", encoding="utf-8")
+    pin.write_text("3.15.0", encoding="utf-8")
     shfmt = fake_tools.install(
         tmp_path / "bin/shfmt", lambda _request: ProcessOutput(0, f"v{pin.read_text(encoding='utf-8')}\n", "")
     )
@@ -625,7 +625,7 @@ def test_path_stub_is_attested_on_every_call_and_follows_its_project_pin(
     assert checked_tool("shfmt", root=tmp_path).executable == shfmt
 
     pin.write_text("3.13.0", encoding="utf-8")
-    with pytest.raises(NativeToolError, match=r"shfmt 3\.13\.0 is installed; exact version 3\.14\.1"):
+    with pytest.raises(NativeToolError, match=r"shfmt 3\.13\.0 is installed; exact version 3\.15\.0"):
         checked_tool("shfmt", root=tmp_path)
     assert fake_tools.count(shfmt) == 2
 
@@ -633,8 +633,8 @@ def test_path_stub_is_attested_on_every_call_and_follows_its_project_pin(
 @pytest.mark.parametrize(
     ("name", "version_output"),
     [
-        pytest.param("terraform", "Terraform v1.17.2", id="not-memoized"),
-        pytest.param("shfmt", "v3.14.1", id="memoized-tool-found-on-path"),
+        pytest.param("terraform", "Terraform v1.17.3", id="not-memoized"),
+        pytest.param("shfmt", "v3.15.0", id="memoized-tool-found-on-path"),
     ],
 )
 def test_concurrent_callers_of_an_uncached_tool_all_succeed_within_one_bound(

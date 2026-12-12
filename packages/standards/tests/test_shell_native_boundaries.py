@@ -31,8 +31,8 @@ PROBLEM = RuleProblem(
     ("name", "source", "dialect", "fix_status"),
     [
         pytest.param("entry", "#!/opt/tools/bin/bash\nprintf '%s' $1\n", "bash", 0, id="custom-bash-location"),
-        pytest.param("entry.sh", "#!\v/bin/bash\nprintf '%s' $1\n", "bash", 2, id="legacy-shebang-whitespace"),
-        pytest.param("entry.sh", "#!/usr/bin/env\vbash\nprintf '%s' $1\n", "bash", 2, id="legacy-env-whitespace"),
+        pytest.param("entry.sh", "#!\v/bin/bash\nprintf '%s' $1\n", "bash", 0, id="legacy-shebang-whitespace"),
+        pytest.param("entry.sh", "#!/usr/bin/env\vbash\nprintf '%s' $1\n", "bash", 0, id="legacy-env-whitespace"),
         pytest.param("entry.sh", "#!/opt/tools/bin/dash\nprintf '%s' $1\n", "dash", 0, id="custom-posix-location"),
         pytest.param("entry", "#!/opt/tools/bin/env bash\nprintf '%s' $1\n", "bash", 0, id="custom-env-location"),
         pytest.param("suite.bats", "@test 'example' {\nprintf '%s' $1\n}\n", "bats", 0, id="bats-source"),
