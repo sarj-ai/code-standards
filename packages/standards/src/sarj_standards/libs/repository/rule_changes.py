@@ -61,6 +61,7 @@ _ERROR_FIRST_APPROVALS: Final = frozenset(
         "oxlint:prefer-typed-reflection",
         "oxlint:no-conditional-empty-object-spread",
         "oxlint:no-reduce-accumulator-copy",
+        "oxlint:no-redundant-cn-wrapper",
         "iac:no-managed-service-account-key",
         "iac:no-project-basic-privilege",
         "iac:no-hardcoded-deployment-location",

@@ -25,7 +25,7 @@ def test_documented_examples() -> None:
 def test_digest_scope_includes_records(header: str) -> None:
     source = f"{header}\n    source_sha: str | None\n"
     [finding] = PreferDigestFieldType().check(Path("app/evidence.py"), source)
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
     assert "Outside Pydantic" in finding.message
 
 

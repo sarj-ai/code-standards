@@ -72,6 +72,8 @@ class RuffReport(RootModel[list[RuffDiagnostic]]):
         ('description = "eval(payload); breakpoint(); pdb.set_trace()"\n', []),
         ("# eval(payload); breakpoint(); pdb.set_trace()\n", []),
         ("import json\nvalue = json.loads(payload)\n", []),
+        ("from dataclasses import asdict\nvalue = asdict(record)\n", ["TID251"]),
+        ("import dataclasses\nvalue = dataclasses.asdict(record)\n", ["TID251"]),
         (
             (
                 "from .domain import Payload\nfrom pathlib import Path\nfrom pydantic import BaseModel\n"

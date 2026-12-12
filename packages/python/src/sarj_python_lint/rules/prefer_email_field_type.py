@@ -31,7 +31,7 @@ class PreferEmailFieldType(ProjectRule):
     id = "prefer-email-field-type"
     code = "SARJ701"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Declare email-named model fields with a validated or named email type.",
         rationale="Pydantic can validate email text when it builds a record. A raw string leaves the contract unspecified.",
         remediation="Use EmailStr where Pydantic owns email validation. A copied wire payload can use a domain alias that preserves the provider's accepted text.",
@@ -79,7 +79,7 @@ class PreferEmailFieldType(ProjectRule):
         contracts = DeclaredContracts(context)
         origins = AnnotationOrigins(context)
         return [
-            Diagnostic(context.path, field.lineno, field.col_offset + 1, self.code, _MESSAGE, severity=Severity.WARNING)
+            Diagnostic(context.path, field.lineno, field.col_offset + 1, self.code, _MESSAGE, severity=Severity.ERROR)
             for model in declared_value_models(contracts)
             for name, field in contracts.model_fields(model).items()
             if name.lower().rsplit("_", 1)[-1] == "email"

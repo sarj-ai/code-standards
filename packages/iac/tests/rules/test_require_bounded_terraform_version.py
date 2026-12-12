@@ -26,3 +26,31 @@ def test_reports_floor_only_constraints_in_roots(tmp_path: Path, constraint: str
     (tmp_path / "backend.tf").write_text(backend)
 
     assert len(analyze([RequireBoundedTerraformVersion.id], [tmp_path / "versions.tf"])) == expected
+
+
+@pytest.mark.parametrize(
+    ("version", "expected"),
+    [
+        (">= 5.0", 1),
+        ("> 5.0", 1),
+        (">= 5.0, > 5.1", 1),
+        (">= 5.0, < 6.0", 0),
+        ("~> 5.0", 0),
+        ("= 5.24.0", 0),
+        ("5.24.0", 0),
+    ],
+)
+def test_reports_floor_only_required_providers(tmp_path: Path, version: str, expected: int) -> None:
+    target = tmp_path / "versions.tf"
+    target.write_text(
+        "terraform {\n"
+        "  required_providers {\n"
+        "    google = {\n"
+        '      source  = "hashicorp/google"\n'
+        f'      version = "{version}"\n'
+        "    }\n"
+        "  }\n"
+        "}\n"
+    )
+
+    assert len(analyze([RequireBoundedTerraformVersion.id], [target])) == expected

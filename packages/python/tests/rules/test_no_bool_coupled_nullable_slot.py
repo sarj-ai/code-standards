@@ -68,8 +68,94 @@ def _lines(root: Path, body: str, *, name: str = "app/state.py") -> list[int]:
             "        self._committed = True\n"
             "        self._deadline = None\n"
         ),
+        (
+            "class HedgedStream:\n"
+            "    def __init__(self) -> None:\n"
+            "        self._main: object | None = None\n"
+            "        self._answered = False\n"
+            "    def start(self, stream: object) -> None:\n"
+            "        self._main = stream\n"
+            "    def mark_answered(self) -> None:\n"
+            "        self._answered = True\n"
+            "    def needs_hedge(self) -> bool:\n"
+            "        return self._main is not None and not self._answered\n"
+        ),
+        (
+            "class ModelRunner:\n"
+            "    def __init__(self) -> None:\n"
+            "        self._loaded: object | None = None\n"
+            "        self._closed = False\n"
+            "    def load(self, model: object) -> None:\n"
+            "        self._loaded = model\n"
+            "    def close(self) -> None:\n"
+            "        self._closed = True\n"
+            "    def run(self) -> object | None:\n"
+            "        if self._closed or (loaded := self._loaded) is None:\n"
+            "            return None\n"
+            "        return loaded\n"
+        ),
+        (
+            "class CuePlayback:\n"
+            "    def __init__(self) -> None:\n"
+            "        self.handle: object | None = None\n"
+            "        self.started = False\n"
+            "    def start(self, handle: object) -> None:\n"
+            "        self.handle = handle\n"
+            "        self.started = True\n"
+            "    def is_idle(self) -> bool:\n"
+            "        return not self.started or self.handle is None\n"
+        ),
+        (
+            "class ActiveChannel:\n"
+            "    def __init__(self) -> None:\n"
+            "        self._active = True\n"
+            "        self._closed_at: float | None = None\n"
+            "    def close(self, when: float) -> None:\n"
+            "        self._active = False\n"
+            "        self._closed_at = when\n"
+            "    def reopen(self) -> None:\n"
+            "        self._active = True\n"
+            "        self._closed_at = None\n"
+        ),
+        (
+            "from dataclasses import dataclass\n\n"
+            "@dataclass\n"
+            "class MutableState:\n"
+            "    closed: bool = False\n"
+            "    session: object | None = None\n"
+            "    def open(self, s: object) -> None:\n"
+            "        self.session = s\n"
+            "    def close(self) -> None:\n"
+            "        self.closed = True\n"
+            "        self.session = None\n"
+        ),
+        (
+            "class ConnectionPool:\n"
+            "    def __init__(self) -> None:\n"
+            "        self._ready = False\n"
+            "        self._conn: object | None = None\n"
+            "    def connect(self, conn: object) -> None:\n"
+            "        self._conn = conn\n"
+            "        self._ready = True\n"
+            "    def send(self) -> object | None:\n"
+            "        if not self._ready:\n"
+            "            return None\n"
+            "        assert self._conn is not None\n"
+            "        return self._conn\n"
+        ),
     ],
-    ids=["true-clears-nullable", "paired-toggle", "coupled-guard", "commit-clears-deadline"],
+    ids=[
+        "true-clears-nullable",
+        "paired-toggle",
+        "coupled-guard",
+        "commit-clears-deadline",
+        "negated-flag-and-guard",
+        "de-morgan-or-guard-walrus",
+        "negated-flag-or-guard",
+        "true-initialized-flag-paired-toggle",
+        "mutable-dataclass-with-mutating-methods",
+        "sequential-early-return-guard-assert",
+    ],
 )
 def test_reports_bool_coupled_nullable_slot(tmp_path: Path, body: str) -> None:
     assert len(_lines(tmp_path, body)) == 1
@@ -109,18 +195,19 @@ def test_reports_bool_coupled_nullable_slot(tmp_path: Path, body: str) -> None:
         ),
         (
             "from dataclasses import dataclass\n\n"
-            "@dataclass\n"
-            "class Record:\n"
+            "@dataclass(frozen=True)\n"
+            "class FrozenRecord:\n"
             "    closed: bool = False\n"
             "    session: object | None = None\n"
-            "    def __init__(self) -> None:\n"
-            "        self.closed = False\n"
-            "        self.session = None\n"
-            "    def open(self, s: object) -> None:\n"
-            "        self.session = s\n"
-            "    def close(self) -> None:\n"
-            "        self.closed = True\n"
-            "        self.session = None\n"
+            "    def is_idle(self) -> bool:\n"
+            "        return self.closed or self.session is None\n"
+        ),
+        (
+            "from dataclasses import dataclass\n\n"
+            "@dataclass\n"
+            "class MethodlessRecord:\n"
+            "    closed: bool = False\n"
+            "    session: object | None = None\n"
         ),
         (
             "class OneWayPopulateOnly:\n"
@@ -131,13 +218,26 @@ def test_reports_bool_coupled_nullable_slot(tmp_path: Path, body: str) -> None:
             "        self._started = True\n"
             "        self._last_event = event\n"
         ),
+        (
+            "class UnrelatedOrNotNone:\n"
+            "    def __init__(self) -> None:\n"
+            "        self._fallback = False\n"
+            "        self._override: object | None = None\n"
+            "    def configure(self, override: object) -> None:\n"
+            "        self._fallback = True\n"
+            "        self._override = override\n"
+            "    def active(self) -> bool:\n"
+            "        return self._fallback or self._override is not None\n"
+        ),
     ],
     ids=[
         "independent-flag-and-cache",
         "immutable-flag",
         "never-populated-slot",
-        "dataclass-skipped",
+        "frozen-dataclass-skipped",
+        "methodless-dataclass-skipped",
         "one-way-populate-without-clear",
+        "unrelated-or-with-is-not-none",
     ],
 )
 def test_skips_non_coupled_or_excluded_classes(tmp_path: Path, body: str) -> None:

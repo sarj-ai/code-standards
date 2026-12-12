@@ -66,7 +66,7 @@ class CorpusSource:
         )
 
     def __post_init__(self) -> None:
-        if self.kind is CorpusKind.GIT and self.revision is None:
+        if self.kind is CorpusKind.GIT and self.revision is None:  # sarj-noqa: SARJ796 -- Public flat dataclass API.
             msg = f"git corpus {self.report_name} requires a full lowercase 40-character revision"
             raise ValueError(msg)
         if self.kind is CorpusKind.LOCAL and self.revision is not None:

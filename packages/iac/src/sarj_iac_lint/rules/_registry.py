@@ -12,6 +12,7 @@ from sarj_iac_lint.rules.no_cloud_armor_capture_group import NoCloudArmorCapture
 from sarj_iac_lint.rules.no_comment_cruft import NoCommentCruft
 from sarj_iac_lint.rules.no_constant_count import NoConstantCount
 from sarj_iac_lint.rules.no_container_run_as_non_root_override import NoContainerRunAsNonRootOverride
+from sarj_iac_lint.rules.no_coupled_bool_payload_variables import NoCoupledBoolPayloadVariables
 from sarj_iac_lint.rules.no_dead_environment_input import NoDeadEnvironmentInput
 from sarj_iac_lint.rules.no_duplicate_deployment_literal import NoDuplicateDeploymentLiteral
 from sarj_iac_lint.rules.no_environment_conditional import NoEnvironmentConditional
@@ -25,6 +26,7 @@ from sarj_iac_lint.rules.no_literal_secret_version import NoLiteralSecretVersion
 from sarj_iac_lint.rules.no_managed_service_account_key import NoManagedServiceAccountKey
 from sarj_iac_lint.rules.no_mocked_terraform_test_oracle import NoMockedTerraformTestOracle
 from sarj_iac_lint.rules.no_nested_conditional import NoNestedConditional
+from sarj_iac_lint.rules.no_nullable_boolean_variable import NoNullableBooleanVariable
 from sarj_iac_lint.rules.no_plaintext_secret_env import NoPlaintextSecretEnv
 from sarj_iac_lint.rules.no_project_basic_privilege import NoProjectBasicPrivilege
 from sarj_iac_lint.rules.no_project_privileged_role_for_service_account import NoProjectPrivilegedRoleForServiceAccount
@@ -43,6 +45,7 @@ from sarj_iac_lint.rules.prefer_terraform_data import PreferTerraformData
 from sarj_iac_lint.rules.prefer_write_only_secret import PreferWriteOnlySecret
 from sarj_iac_lint.rules.redundant_depends_on import RedundantDependsOn
 from sarj_iac_lint.rules.require_bounded_terraform_version import RequireBoundedTerraformVersion
+from sarj_iac_lint.rules.require_closed_string_enum_validation import RequireClosedStringEnumValidation
 from sarj_iac_lint.rules.require_cloud_sql_encrypted_connections import RequireCloudSqlEncryptedConnections
 from sarj_iac_lint.rules.require_computed_pod_template_annotations import RequireComputedPodTemplateAnnotations
 from sarj_iac_lint.rules.require_deletion_protection import RequireDeletionProtection
@@ -63,6 +66,9 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoNullableBooleanVariable.id: NoNullableBooleanVariable,
+        NoCoupledBoolPayloadVariables.id: NoCoupledBoolPayloadVariables,
+        RequireClosedStringEnumValidation.id: RequireClosedStringEnumValidation,
         NoConstantCount.id: NoConstantCount,
         PreferTerraformData.id: PreferTerraformData,
         RequireBoundedTerraformVersion.id: RequireBoundedTerraformVersion,

@@ -230,7 +230,12 @@ class ActionResults {
     }
     const left = getStaticValue(node.left, this.#sourceCode.getScope(node.left));
     if (left === null) return node.operator === "&&" ? [node.right] : [node.left, node.right];
-    const right = node.operator === "??" ? left.value == null : node.operator === "&&" ? Boolean(left.value) : !left.value;
+    let right: boolean;
+    switch (node.operator) {
+      case "??": right = left.value == null; break;
+      case "&&": right = Boolean(left.value); break;
+      case "||": right = !left.value; break;
+    }
     return right ? [node.right] : [];
   }
 

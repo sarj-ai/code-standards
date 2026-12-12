@@ -23,11 +23,11 @@ def test_documented_examples() -> None:
     verify_native_rule(PreferZoneinfoType, analyze)
 
 
-def test_warning_without_autofix_is_enabled_by_default() -> None:
+def test_error_without_autofix_is_enabled_by_default() -> None:
     rule = DEFAULT_REGISTRY[_RULE]
     assert rule is PreferZoneinfoType
     assert rule.documentation is not None
-    assert rule.documentation.default_level is Severity.WARNING
+    assert rule.documentation.default_level is Severity.ERROR
     assert rule.documentation.autofix is AutofixPolicy.NONE
 
 

@@ -66,7 +66,7 @@ class NoCallTimeCredentialCheck(Rule):
         category=RuleCategory.ARCHITECTURE,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Reports an `if` in a function of a non-test, non-generated module whose test is `not X`, `X is None` or `X == None` (a walrus counts) and whose body directly returns or raises. X is an attribute chain with a segment before the last containing `settings` (any case) and a last attribute ending in `api_key`, `token` or `secret`, or a local bound in the function to such a chain. Names alone decide; field types are not resolved.",
+            "Reports an `if` in a function of a non-test, non-generated module whose test is `not X`, `X is None` or `X == None` (a walrus counts), or an `or` of such tests, and whose body directly returns or raises. A zero-argument method call on X, such as `X.strip()` or `X.get_secret_value()`, is checked as X. X is an attribute chain with a segment before the last containing `settings` (any case) and a last attribute ending in `api_key`, `token` or `secret`, or a local bound in the function to such a chain. Names alone decide; field types are not resolved.",
             "Pydantic validators and methods of classes that derive from pydantic BaseModel or pydantic-settings BaseSettings, directly or through a first-party base, are skipped.",
             "Client factories are skipped: the secret, or a local derived from it, is passed to a call whose callee name starts with an uppercase letter or is `cls`, and that call's result is returned, assigned to a returned local, or stored on an attribute or subscript.",
         ),
@@ -144,23 +144,36 @@ class _Binding:
 
 def _checked_secret(bindings: list[_Binding], test: ast.expr) -> _Secret | None:
     match test:
+        case ast.BoolOp(op=ast.Or(), values=values):
+            return next(filter(None, (_checked_secret(bindings, value) for value in values)), None)
         case ast.UnaryOp(op=ast.Not(), operand=checked):
             pass
         case ast.Compare(left=checked, ops=[ast.Is() | ast.Eq()], comparators=[ast.Constant(value=None)]):
             pass
         case _:
             return None
-    match checked:
-        case ast.NamedExpr(target=ast.Name(id=name), value=ast.Attribute() as chain):
+    match _receiver(checked):
+        case ast.NamedExpr(target=ast.Name(id=name), value=value) if isinstance(
+            chain := _receiver(value), ast.Attribute
+        ):
             names = frozenset({name})
         case ast.Name(id=name):
             names = frozenset({name})
-            chain = next((item.value for item in bindings if item.name == name and _secret(item.value)), None)
+            values = (_receiver(item.value) for item in bindings if item.name == name)
+            chain = next(filter(_secret, values), None)
         case ast.Attribute() as chain:
             names = frozenset[str]()
         case _:
             return None
     return _Secret(chain, names) if chain is not None and _secret(chain) else None
+
+
+def _receiver(expression: ast.expr) -> ast.expr:
+    match expression:
+        case ast.Call(func=ast.Attribute(value=receiver), args=[], keywords=[]):
+            return _receiver(receiver)
+        case _:
+            return expression
 
 
 def _secret(expression: ast.expr) -> bool:

@@ -5,13 +5,13 @@ import type { RuleDocumentation } from "../documentation.js";
 export const REQUIRE_CONSTRAINED_SCHEMA_INTEGER_DOCUMENTATION = {
   defaultLevel: "error",
   summary: "Declare a numeric domain on Zod object fields.",
-  rationale: "A bare number schema accepts fractions or signed values for counts and pagination. Numeric coercion also accepts values outside many input domains. Schema constraints give downstream arithmetic a validated contract.",
-  remediation: "Declare the applicable numeric constraint or reuse a named domain schema. Give limit an integer lower bound of at least one and version an integer lower bound of at least zero.",
+  rationale: "A bare number schema accepts fractions, negative values, or out-of-range ports and percentages for bounded domain fields. Numeric coercion also accepts values outside many input domains. Schema constraints give downstream arithmetic a validated contract.",
+  remediation: "Declare the applicable numeric constraint or reuse a named domain schema: integer >= 1 for limit/page/pageSize, integer >= 0 for version/offset/count/retries/attempts, integer 0..65535 for ports, 0..100 for percentages, and >= 0 for timeout/duration/delay fields.",
   category: "correctness",
   limitations: [
-    "Checks direct properties of runtime-imported Zod object, strictObject and looseObject schemas. Requires an explicit numeric check for coerced numbers and bare number schemas on count, attempt, retry and pagination fields. Signed count changes and unrelated numeric names are excluded from the plain-number check.",
-    "Named schema aliases, imported domain schemas, unions, callbacks and transformations are excluded. Dynamic lower bounds count as an explicit reviewed constraint; generated/vendor files are excluded, and maintained tests are checked.",
-    "Version zero remains valid; limits require at least one. Numeric custom sentinels require a precise named domain schema or an explained local suppression. No automatic runtime contract change is offered.",
+    "Checks direct properties of runtime-imported Zod object, strictObject and looseObject schemas. Enforces integer lower bounds on pagination, count, attempt, retry, offset, and version fields; integer 0..65535 on port fields; 0..100 on non-signed percentage fields; non-negative bounds on millisecond/second duration and timeout fields; and explicit numeric checks on coerced numbers.",
+    "Signed role prefixes such as delta, diff, change, adjustment, trend, growth, variance, gain, loss, and margin remain excluded. Named schema aliases, imported domain schemas, unions, callbacks and transformations are excluded. Dynamic bounds count as an explicit reviewed constraint; generated/vendor files are excluded, and maintained tests are checked.",
+    "Version zero and ephemeral port zero remain valid; limits, page, and pageSize require at least one. Numeric custom sentinels require a precise named domain schema or an explained local suppression. No automatic runtime contract change is offered.",
   ],
   examples: [
     { id: "unconstrained-limit", title: "A number is broader than a limit", outcome: "match", files: [{ path: "src/options.ts", source: "import { z } from 'zod'; const OptionsSchema = z.object({ limit: z.number() });" }], focusPath: "src/options.ts", expectedCount: 1, public: true },

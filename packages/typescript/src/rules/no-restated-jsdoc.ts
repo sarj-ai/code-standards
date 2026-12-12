@@ -242,11 +242,12 @@ function repeatsDeclaration({ describedText, paramTags, returnTags }: JsDocClaim
   const nameTokens = tokensOf([declaration.name]);
   const known = new Set([...nameTokens, ...tokensOf(declaration.params)]);
   if (!covered(describedText, known)) return false;
+  const paramSet = new Set(declaration.params);
   for (const tag of paramTags) {
     const match = PARAM_TAG_RE.exec(tag.text.replace(TYPE_PREFIX_RE, ""));
     if (match === null) return false;
     const path = match[1] ?? "";
-    if (!declaration.params.includes(path.split(".")[0] ?? "")) return false;
+    if (!paramSet.has(path.split(".")[0] ?? "")) return false;
     const leaf = splitIdentifier(path.split(".").pop() ?? "");
     if (!covered(match[2] ?? "", new Set([...leaf, ...nameTokens]))) return false;
     for (const part of leaf) known.add(part);

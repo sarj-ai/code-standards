@@ -130,3 +130,66 @@ def test_nested_control_flow_and_async_loop_keep_the_owner(rule: Rule) -> None:
 def test_loop_else_runs_once_on_normal_completion(rule: Rule, header: str) -> None:
     source = f"async def group(rows):\n    groups = {{}}\n    {header}:\n        pass\n    else:\n        groups.setdefault('one', []).append(1)\n    return dict(groups)\n"
     assert rule.check(Path("app/group.py"), source) == []
+
+
+def test_counter_frequency_accumulation_warns(rule: Rule) -> None:
+    source = """\
+def tally(items: list[str]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for item in items:
+        counts[item] = counts.get(item, 0) + 1
+    return dict(counts)
+"""
+    findings = rule.check(Path("app/tally.py"), source)
+    assert [(f.line, f.severity) for f in findings] == [(4, Severity.WARNING)]
+    assert "Counter" in findings[0].message
+
+
+def test_float_sum_accumulation_warns(rule: Rule) -> None:
+    source = """\
+def sum_totals(rows: list[tuple[str, float]]) -> dict[str, float]:
+    totals: dict[str, float] = {}
+    for category, amount in rows:
+        totals[category] = totals.get(category, 0.0) + amount
+    return dict(totals)
+"""
+    findings = rule.check(Path("app/totals.py"), source)
+    assert [(f.line, f.severity) for f in findings] == [(4, Severity.WARNING)]
+    assert "defaultdict(float)" in findings[0].message
+
+
+def test_setdefault_set_and_dict_grouping_warn(rule: Rule) -> None:
+    set_source = """\
+def collect_tags(rows: list[tuple[str, str]]) -> dict[str, set[str]]:
+    grouped: dict[str, set[str]] = {}
+    for key, tag in rows:
+        grouped.setdefault(key, set()).add(tag)
+    return dict(grouped)
+"""
+    set_findings = rule.check(Path("app/tags.py"), set_source)
+    assert [(f.line, f.severity) for f in set_findings] == [(4, Severity.WARNING)]
+    assert "defaultdict(set)" in set_findings[0].message
+
+    dict_source = """\
+def collect_nested(rows: list[tuple[str, str, int]]) -> dict[str, dict[str, int]]:
+    nested: dict[str, dict[str, int]] = {}
+    for outer, inner, value in rows:
+        nested.setdefault(outer, {})[inner] = value
+    return dict(nested)
+"""
+    dict_findings = rule.check(Path("app/nested.py"), dict_source)
+    assert [(f.line, f.severity) for f in dict_findings] == [(4, Severity.WARNING)]
+    assert "defaultdict(dict)" in dict_findings[0].message
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def tally(items):\n    counts = {}\n    for item in items:\n        counts[item] = counts.get(item, 0) + 1\n    return counts\n",
+        "def tally(items):\n    counts = {}\n    for item in items:\n        counts[item] = counts.get(other, 0) + 1\n    return dict(counts)\n",
+        "def tally(items, counts):\n    for item in items:\n        counts[item] = counts.get(item, 0) + 1\n    return dict(counts)\n",
+        "def group(rows, schema):\n    for key, val in rows:\n        schema.setdefault(key, {})['x'] = val\n",
+    ],
+)
+def test_widened_shapes_respect_ownership_boundaries(rule: Rule, source: str) -> None:
+    assert rule.check(Path("app/tally.py"), source) == []

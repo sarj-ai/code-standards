@@ -263,9 +263,55 @@ CASES = (
         _LOCAL.replace("asyncio.create_task(work())", "asyncio.ensure_future(future)"),
     ),
     EvaluationCase(
-        "discarded-result-owned-by-ruff",
+        "discarded-create-task",
         Language.PYTHON,
         "import asyncio\n\n\nasync def run() -> None:\n    asyncio.create_task(work())\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "discarded-ensure-future",
+        Language.PYTHON,
+        "import asyncio\n\n\nasync def run() -> None:\n    asyncio.ensure_future(work())\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "discarded-loop-create-task",
+        Language.PYTHON,
+        "import asyncio\n\n\nasync def run() -> None:\n    loop = asyncio.get_running_loop()\n    loop.create_task(work())\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "discarded-direct-loop-run-in-executor",
+        Language.PYTHON,
+        "import asyncio\n\n\nasync def run() -> None:\n    asyncio.get_running_loop().run_in_executor(None, sync_work)\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "discarded-loop-run-in-executor",
+        Language.PYTHON,
+        "import asyncio\n\n\nasync def run() -> None:\n    loop = asyncio.get_running_loop()\n    loop.run_in_executor(None, sync_work)\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "discarded-self-observing-task-still-gc-vulnerable",
+        Language.PYTHON,
+        "import asyncio\n\n\nasync def guarded() -> None:\n    try:\n        await send()\n    except Exception:\n        log()\n\n\nasync def run() -> None:\n    asyncio.create_task(guarded())\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "discarded-task-group-create-task-is-owned",
+        Language.PYTHON,
+        "import asyncio\n\n\nasync def run() -> None:\n    async with asyncio.TaskGroup() as group:\n        group.create_task(work())\n",
+    ),
+    EvaluationCase(
+        "awaited-run-in-executor",
+        Language.PYTHON,
+        "import asyncio\n\n\nasync def run() -> None:\n    await asyncio.get_running_loop().run_in_executor(None, sync_work)\n",
+    ),
+    EvaluationCase(
+        "unknown-loop-run-in-executor",
+        Language.PYTHON,
+        "async def run(loop) -> None:\n    loop.run_in_executor(None, sync_work)\n",
     ),
     EvaluationCase(
         "unread-local-owned-by-ruff",

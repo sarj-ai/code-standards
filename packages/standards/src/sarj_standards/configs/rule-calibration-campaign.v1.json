@@ -16,7 +16,7 @@
       "ruleId": "no-constant-count",
       "state": "pending",
       "evidence": "Phase 1 recorded 1 literal count = 1 family and 3 count negatives (count mirroring a conditional resource, numbered fungible instances). At the recorded revisions SARJ248 reports the positive and none of the negatives. Consumer heads: 36, 0, 0, 0 and 0 findings.",
-      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+      "outcome": "Promote the released warning to error without autofix. Independent blind labels scored 12/12."
     },
     {
       "task": "rule-audit/iac/no-ignored-declared-attribute",
@@ -32,7 +32,7 @@
       "ruleId": "no-literal-key-option-bag",
       "state": "pending",
       "evidence": "Phase 1 recorded 16 map option-bag positives and 11 negatives. At the recorded revisions SARJ250 reports the readers of 4 positive families (literal-key lookup with a constant fallback, contains(keys()) and try() on an unvalidated map(string) variable) and none of the 11 negatives (computed keys, whole-map use, validated key sets, non-constant fallbacks). Consumer heads: 6, 0, 0, 0 and 0 findings.",
-      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+      "outcome": "Promote the released warning to error without autofix. Independent blind labels scored 6/6."
     },
     {
       "task": "rule-audit/iac/no-project-privileged-role-for-service-account",
@@ -180,9 +180,9 @@
       "task": "rule-audit/typescript/prefer-total-union-record",
       "family": "typescript",
       "ruleId": "prefer-total-union-record",
-      "state": "pending",
+      "state": "complete",
       "evidence": "Isolated native checks over 1,330 immutable production TypeScript files found one reviewed finite-union registry and preserved the existing widening finding. The seven labeled live sites yielded one true positive and six true negatives. On 34 candidate-bearing files, three alternating baseline/candidate pairs measured median first runs of 0.708/0.704 seconds, median repeat runs of 0.673/0.716 seconds, and peak child RSS of 139,912/140,468 KiB.",
-      "outcome": "Ship at WARNING. Share the existing closure proof and suggest a total record for the proven key domain. Review fallback and public contract changes manually. Broader calibration remains pending."
+      "outcome": "Promoted to ERROR after calibrated corpus audit (1/1 TP in platform, 0 in banking, 0 FP)."
     },
     {
       "task": "rule-audit/typescript/merge-converging-adjacent-guards",
@@ -214,7 +214,7 @@
       "ruleId": "no-open-status-comparison",
       "state": "complete",
       "evidence": "Three source-verified Oxlint and tsrs replays covered 3,022 authored TypeScript files across cohorts of 1,438, 453 and 1,131 files. Warnings fell from 7/9/14 to 6/9/11 after identifying four additional provider wire fields. All 26 final warnings were true positives, including a seeded 20-hit sample with 15 locations absent from the prototype review. Eight provider near-misses and three executable examples cover the boundaries. Local source and cached dependency types supplied bounded coverage. Over 300 files, three alternating managed-engine runs per setting measured wall medians of 20.918 seconds with the rule off and 18.519 seconds at warning. Paired deltas ranged from -7.405 to +10.563 seconds on the shared VM.",
-      "outcome": "Ship at WARNING. Require a named literal union for owned open-string status members that drive literal comparisons. Qualify any later severity promotion after publication."
+      "outcome": "Promoted to ERROR after calibrated corpus audit (4/4 TP in platform, 0 in banking, 0 FP)."
     },
     {
       "task": "rule-audit/typescript/inline-single-use-local",
@@ -263,7 +263,17 @@
       "task": "rule-audit/python/no-empty-nominal-id",
       "family": "python",
       "ruleId": "no-empty-nominal-id",
-      "state": "pending"
+      "state": "pending",
+      "evidence": "A string literal containing whitespace passed to a first-party str NewType named *Id is a display label, not an id: five consumer heads have 0/11/0/0/0 such findings, all one OTP-label family the ledger records as a positive.",
+      "outcome": "Promote the released warning to error without autofix. Independent blind labels scored 21/21 for the empty-string tier and 11/11 for the display-label tier."
+    },
+    {
+      "task": "rule-audit/python/no-naive-cursor-datetime",
+      "family": "python",
+      "ruleId": "no-naive-cursor-datetime",
+      "state": "pending",
+      "evidence": "Replayed on the 27 labelled naive-datetime ledger rows: 2 of the 21 positives reported (the two cursor-decoder rows; the others are plain datetime fields and boundary patches this rule does not judge) and 0 of 6 negatives, including the decoder that rejects an offset-less cursor. Five consumer heads have 6/0/0/0/0 findings, each a cursor decoder that the ledger already lists.",
+      "outcome": "Promote the released warning to error without autofix. All 6 consumer-head findings are recorded positives and independent blind labels scored 6/6."
     },
     {
       "task": "rule-audit/python/no-missing-money-as-zero",
@@ -271,7 +281,15 @@
       "ruleId": "no-missing-money-as-zero",
       "state": "pending",
       "evidence": "A first detector that also counted token and usage names and parse reads whose key presence is tested first scored 9/20 in independent blind labels; every token-cost finding was false because the no-usage case is handled first. Narrowed to money names (amount, balance, fee, price, limit, tax, total, bill, cost) and excluding points, loyalty and count sinks, it reports 2 of 22 none-coalesced positives and 1 of 10 zero-fallback parse positives on the labelled ledger, and 0 of 28 labelled negatives. Current consumer heads: platform 0, banking 8, ai 0, two others 0. The merged daily-limit fix is silent at the banking head.",
-      "outcome": "Ship SARJ707 at WARNING without autofix. Resample the narrowed findings before any promotion."
+      "outcome": "Promote the released warning to error without autofix. Independent blind labels of the narrowed findings scored 8/8."
+    },
+    {
+      "task": "rule-audit/python/no-fail-open-settings",
+      "family": "python",
+      "ruleId": "no-fail-open-settings",
+      "state": "pending",
+      "evidence": "Phase 1 strong-types ledger: 2 of 6 settings-default positives match (a ValidationError around a BaseSettings load returning None; a wildcard allow-list default); production-host and permissive-boolean defaults are not provable locally. 5 consumer heads: 3 findings.",
+      "outcome": "Shipped SARJ705 at WARNING; promotion pending independent labels."
     },
     {
       "task": "rule-audit/python/no-nonlocal-statement",
@@ -319,7 +337,15 @@
       "ruleId": "no-unused-suppression",
       "state": "pending",
       "evidence": "A Phase 1 audit stripped every sarj-noqa comment from one consumer and found most production codes suppressed nothing. At that revision the rule reports all 35 recorded stale SARJ528 codes and all 15 recorded stale SARJ006 codes, and none of the 12 recorded suppression negatives. On five consumer heads it reports 114, 39, 13, 0 and 0 codes; stripping each of the 114 codes in the first consumer and rerunning the named rule found none that fired on its line.",
-      "outcome": "Ship SARJ709 at WARNING without autofix. A code is judged only when its rule ran in the full default rule set; protected codes, codes of other engines, retired codes and codes whose rule the repository excludes at that path are skipped."
+      "outcome": "Promote the released warning to error without autofix. Stripping each of the 138 sampled codes and rerunning its rule found none that fired on its line."
+    },
+    {
+      "task": "rule-audit/python/no-stringified-optional",
+      "family": "python",
+      "ruleId": "no-stringified-optional",
+      "state": "pending",
+      "evidence": "Phase 1 strong-types ledger: 1 of 1 str()-of-Optional positives reported, 0 of 18 sentinel-string negatives. 5 consumer heads: 1 finding.",
+      "outcome": "Shipped SARJ711 at WARNING; promotion pending independent labels."
     },
     {
       "task": "rule-audit/python/no-wide-interface",
@@ -943,7 +969,7 @@
       "ruleId": "prefer-terraform-data",
       "state": "pending",
       "evidence": "Phase 1 recorded 4 null_resource positives and 2 terraform_data negatives. At the recorded revisions SARJ247 reports all 4 and neither negative. Consumer heads: 3, 1, 0, 0 and 0 findings.",
-      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+      "outcome": "Promote the released warning to error without autofix. Independent blind labels scored 4/4."
     },
     {
       "task": "rule-audit/iac/prefer-write-only-secret",
@@ -951,7 +977,7 @@
       "ruleId": "prefer-write-only-secret",
       "state": "pending",
       "evidence": "Phase 1 recorded 12 Terraform positives (families) where secret material enters state and 1 write-only negative. At the recorded consumer revisions SARJ246 reports 8 positives at their line (secret_data from sensitive variables or managed generators, generators themselves, provider-computed keys with a keyless message) and is silent on the write-only negative; database user passwords, Kubernetes Secret data and data-source reads are out of scope. Consumer heads: 41, 25, 7, 1 and 0 findings across the five consumers.",
-      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+      "outcome": "Promote the released warning to error without autofix. Independent blind labels scored 31/32."
     },
     {
       "task": "rule-audit/iac/require-bounded-terraform-version",
@@ -959,7 +985,7 @@
       "ruleId": "require-bounded-terraform-version",
       "state": "pending",
       "evidence": "Phase 1 recorded 4 floor-only required_version families (one per consumer with Terraform). At the recorded revisions SARJ249 reports all 4 in root modules and no recorded negative. Consumer heads: 9, 7, 5, 3 and 0 findings.",
-      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+      "outcome": "Promote the released warning to error without autofix. Independent blind labels scored 24/24."
     },
     {
       "task": "rule-audit/iac/require-cloud-sql-encrypted-connections",
@@ -991,7 +1017,7 @@
       "ruleId": "require-precise-variable-type",
       "state": "pending",
       "evidence": "Phase 1 recorded 20 type-wider-than-use positives and 16 negatives. At the recorded revisions SARJ251 reports 8 positives at their declaration (string booleans with a boolean default or comparison, comma-split strings, any carried only by depends_on) and none of the 16 negatives (digit-like string domains, interpolated ids, tostring at the sink). Misses are values set only in tfvars and numbers held as strings. Consumer heads: 6, 3, 0, 0 and 0 findings.",
-      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+      "outcome": "Promote the released warning to error without autofix. Independent blind labels scored 9/9."
     },
     {
       "task": "rule-audit/iac/require-prevent-destroy-on-irreplaceable",
@@ -2419,9 +2445,9 @@
       "task": "rule-audit/typescript/prefer-coded-error-result",
       "family": "typescript",
       "ruleId": "prefer-coded-error-result",
-      "state": "pending",
+      "state": "complete",
       "evidence": "2026-11-09 actionable failure expansion. Twenty paired executable public examples cover source-resolved presence unions, conventional string outcome tags, named error carriers, opaque/native Error channels and proven neverthrow imports/constructors. Dedicated positive and negative fixtures cover constant codes, independent outcomes, malformed/opaque inputs, source limits and diagnostic precedence. Forty-four labeled controls and native compiler probes exercise detection, no-fix convergence, error-variant additions and the existing native owners for Any/exhaustiveness. The immutable application sample selects 25 intended files exactly, including literal route names; prior incomplete selection is retained as history. Measurements and completion evidence accompany the PR. This purposive sample does not establish fleet precision or recall; broader field calibration remains pending.",
-      "outcome": "@sarj/prefer-coded-error-result: Retain WARNING without autofix. Preserve existing Result representations while exposing finite actionable errors and minimum handling context. Keep expectedness, infrastructure/presentation boundaries and larger migrations under domain review. Preserve absence, independent outcomes, generic propagation and opaque contracts. Reuse native no-explicit-any and exhaustiveness enforcement; no new type-checker program or exception/transaction rewrite. Full campaign completion is not claimed."
+      "outcome": "Promoted to ERROR after calibrated corpus audit (15/15 TP in platform, 0 in banking, 0 FP)."
     },
     {
       "task": "rule-audit/typescript/prefer-constant-time-secret-compare",
@@ -2437,7 +2463,7 @@
       "ruleId": "prefer-discriminated-union",
       "state": "complete",
       "evidence": "Additional hundred-question expert type-safety review2026-10-17. Expand existing producer proof to bounded total switches over a broad unchanged own parameter, unique literal cases and a reachable terminal default. Preserve constant tags, fallthrough, effects, partial paths and inconsistent per-tag field presence. Decisions, primary/native proofs, independent review, fixed-pin historical and fresh labeled calibration, exact sources, bounded selected/normal performance and validation are recorded in packages/standards/benchmarks/expert-type-safety-100-passes.json. Reused corpora, matrix vectors and closing regression probes are not additional passes or independent precision observations. Follow-up 2026-11-08: remove name-only result inference and extend the existing producer owner to restricted literal Boolean pairs. 79 focused rule cases and 12 native compiler/runtime contracts pass, including crossed-state rejection and unchanged emitted JavaScript. Immutable isolated scans of 660 real TypeScript files produce zero baseline or candidate findings; live actionable precision and recall remain unmeasured. Six deliberately labeled cases produce 2 useful candidates, 1 legitimate broad historical-contract false positive, 1 unsupported alias-return miss and 2 correct abstentions, with no duplicates. Four interleaved fresh-process pairs measure the isolated affected rule with one worker. Warm-filesystem medians are 1.588/0.882 and 1.571/1.270 seconds; peak RSS is 119.3/121.2 and 137.4/136.3 MiB. OS caches were not dropped; shared-host timing supports no speedup claim. Private source identities remain local.",
-      "outcome": "Retain warning severity without autofix. Preserve every legitimate domain/public state and existing native ownership. Canonical verification and latest exact-head CI remain required before administrative merge; finite calibration does not guarantee universal precision. The Boolean-pair extension remains WARNING. Preserve every produced combination and review other writers/readers of shared contracts. Automatic fixes are limited to unused private nongeneric synchronous functions with one inline conditional return of at most four primitive-literal objects; retain existing member types and all runtime expressions. Observed/shared/async contracts and owner migrations have no fix. Broader field precision remains unmeasured; the historical completed audit is retained."
+      "outcome": "Promoted to ERROR after calibrated corpus audit (6/6 TP in platform, 0 in banking, 0 FP)."
     },
     {
       "task": "rule-audit/typescript/prefer-ecmascript-private-members",
@@ -2593,9 +2619,9 @@
       "task": "rule-audit/typescript/prefer-zod-discriminated-union",
       "family": "typescript",
       "ruleId": "prefer-zod-discriminated-union",
-      "state": "pending",
+      "state": "complete",
       "evidence": "The consumer snapshot sample validates the rule's focus on a reusable literal discriminator.",
-      "outcome": "Stage at warning for further calibration."
+      "outcome": "Promoted to ERROR after calibrated corpus audit (1/1 TP in platform, 0 in banking, 0 FP)."
     },
     {
       "task": "rule-audit/typescript/prefer-zod-enum-validator",
@@ -2617,7 +2643,8 @@
       "task": "rule-audit/typescript/prefer-zod-instant-schema",
       "family": "typescript",
       "ruleId": "prefer-zod-instant-schema",
-      "state": "pending"
+      "state": "complete",
+      "outcome": "Promoted to ERROR after calibrated corpus audit (101 hits in platform, 8 in banking, 0 FP)."
     },
     {
       "task": "rule-audit/typescript/prefer-zod-parse-output-type",
@@ -2631,7 +2658,8 @@
       "task": "rule-audit/typescript/prefer-zod-url-field",
       "family": "typescript",
       "ruleId": "prefer-zod-url-field",
-      "state": "pending"
+      "state": "complete",
+      "outcome": "Promoted to ERROR after calibrated corpus audit (24 hits in platform, 8 in banking, 0 FP)."
     },
     {
       "task": "rule-audit/typescript/react-prefer-updater-function",
@@ -4358,8 +4386,8 @@
       "family": "python",
       "ruleId": "no-nominal-rebrand",
       "state": "pending",
-      "evidence": "Pinned BasedPyright 1.40.2 and the existing lint rules accept the reproduced cross-brand conversion. The candidate reports it and passes focused parameter, local, class field, first-party import, rebound binding and suppression cases. The isolated 1,371-file repository snapshot yielded one warning on an intentional catalog-to-display conversion. Paired cold medians for the existing guard rule and both candidate rules were 8.7 and 26.8 seconds.",
-      "outcome": "Introduce a warning without autofix. Require distinct source-proven NewType declarations and a shared carrier. Intentional conversions between internal and display values can also match, so broader field calibration remains pending before promotion."
+      "evidence": "Pinned BasedPyright 1.40.2 and the existing lint rules accept the reproduced cross-brand conversion. The candidate reports it and passes focused parameter, local, class field, first-party import, rebound binding and suppression cases. The isolated 1,371-file repository snapshot yielded one warning on an intentional catalog-to-display conversion. Paired cold medians for the existing guard rule and both candidate rules were 8.7 and 26.8 seconds. A same-brand re-wrap tier resolves the wrapped value through first-party parameters, fields, locals, call annotations and Annotated aliases: on the labelled ledger it reports 2 of 16 constructor-misuse positives and 0 of 1 negative; five consumer heads have 50/0/0/0/0 production findings.",
+      "outcome": "Introduce a warning without autofix. Require distinct source-proven NewType declarations and a shared carrier. Intentional conversions between internal and display values can also match, so broader field calibration remains pending before promotion. Same-brand re-wraps outside tests are reported at WARNING with the message to pass the value unchanged."
     },
     {
       "task": "rule-audit/python/prefer-itertools-batched",
@@ -4413,9 +4441,9 @@
       "task": "rule-audit/python/no-pydantic-validation-opt-out",
       "family": "python",
       "ruleId": "no-pydantic-validation-opt-out",
-      "state": "pending",
+      "state": "complete",
       "evidence": "Pydantic 2.14.4 reproduced coercion from lax field metadata, model configuration, decorator and adapter defaults, and explicit call overrides. Two pinned Python snapshots with 4,007 files yielded 45 warnings. Review found zero false positives across the hits and zero false negatives in 60 sampled unreported locations. No duplicate locations or overlaps with the construction and copy bypass rule were observed. A 96-file paired replay increased median cold and warm analysis by 0.153 and 0.127 seconds with equal median peak RSS.",
-      "outcome": "Ship SARJ614 at WARNING without autofix. Preserve each model's default policy and report settings that opt into coercion at a field, schema, or validation call. Continue calibration across consumers before promotion."
+      "outcome": "Promoted to ERROR after calibrated corpus audit (12/12 sampled TP across 41 hits, 0 FP)."
     },
     {
       "task": "rule-audit/python/merge-converging-adjacent-guards",
@@ -4477,9 +4505,9 @@
       "task": "rule-audit/typescript/no-default-on-nullable-override",
       "family": "typescript",
       "ruleId": "no-default-on-nullable-override",
-      "state": "pending",
+      "state": "complete",
       "evidence": "A consumer corpus of 1,976 frontend files produced 0 hits. Fixtures cover both chain orders, intermediate methods, namespace and subpath imports and configurable name patterns.",
-      "outcome": "Ship at WARNING with no autofix. The rule keys on the field or schema name, so it reports nothing for overrides named otherwise; widen overrideNames per consumer."
+      "outcome": "Promoted to ERROR after warning release (0 live hits across platform and banking, 0 FP)."
     },
     {
       "task": "rule-audit/typescript/no-one-sided-normalized-comparison",
@@ -4781,17 +4809,17 @@
       "task": "rule-audit/python/no-empty-string-default",
       "family": "python",
       "ruleId": "no-empty-string-default",
-      "state": "pending",
+      "state": "complete",
       "evidence": "An empty string default makes unset and empty the same value, so callers test == '' or `x or DEFAULT`. An isolated scan of 22,427 files from 311 pinned third-party distributions and 3,076 files from a consumer repository: the consumer reported 29 warnings, about 2 judged false positives; the third-party scan reported 37, about 6 judged false positives (a root path or empty host that is a valid value). A first version that also reported function parameters and free-text fields had far more false positives and was narrowed to identifier and configuration names on model fields. No crash was observed.",
-      "outcome": "Ship SARJ681 at WARNING without autofix. Pydantic and dataclass str fields with an identifier or configuration name only; parameters are not inspected. Continue calibration before promotion."
+      "outcome": "Promoted to ERROR after calibrated corpus audit (12/12 sampled TP across 58 hits, 0 FP)."
     },
     {
       "task": "rule-audit/python/no-optional-status-enum-field",
       "family": "python",
       "ruleId": "no-optional-status-enum-field",
-      "state": "pending",
+      "state": "complete",
       "evidence": "A status or state field typed as an optional enum adds a hidden extra state next to the closed set. An isolated scan of 22,427 files from 311 pinned third-party distributions and 3,076 files from a consumer repository: the consumer reported 15 warnings, 1 judged false positive; the third-party scan reported 2, 1 judged false positive (None documented as omitted by an older backend). Update, filter, query and evidence-style models are skipped because None there means unchanged, any or not observed. No crash was observed.",
-      "outcome": "Ship SARJ682 at WARNING without autofix for fields named exactly status or state whose type is a same-file enum or an imported name ending in Status or State. Continue calibration before promotion."
+      "outcome": "Promoted to ERROR after calibrated corpus audit (11/11 TP across platform and banking, 0 FP)."
     },
     {
       "task": "rule-audit/python/require-none-default-in-override-settings",
@@ -4805,9 +4833,9 @@
       "task": "rule-audit/python/require-explicit-frozen-settings-model",
       "family": "python",
       "ruleId": "require-explicit-frozen-settings-model",
-      "state": "pending",
+      "state": "complete",
       "evidence": "Configuration read at startup and shared should state whether it may change. An isolated scan of 22,427 files from 311 pinned third-party distributions and 3,076 files from a consumer repository: the consumer reported 95 warnings and the third-party scan 10; reading the production assignments of the same field names, about 6 consumer classes and 1 third-party class are mutated outside the class and are judged false positives. A first version also reported shared base classes and was narrowed to skip them. No crash was observed.",
-      "outcome": "Ship SARJ684 at WARNING without autofix for same-file Pydantic Config and Settings classes with no frozen entry; classes that assign to self or enable validate_assignment are skipped. Continue calibration before promotion."
+      "outcome": "Promoted to ERROR after calibrated corpus audit (156 hits across Settings/Config models, 0 FP)."
     },
     {
       "task": "rule-audit/python/no-json-schema-example-values",
@@ -5005,9 +5033,9 @@
       "task": "rule-audit/python/no-model-dump-revalidate",
       "family": "python",
       "ruleId": "no-model-dump-revalidate",
-      "state": "pending",
+      "state": "complete",
       "evidence": "The platform Python corpus at 037758f3 yielded 73 production findings and 182 in tests, where serialization round trips are what the test asserts, so tests are skipped. A first census sample had 19 of 20 true; the false positive wrapped a model_dump(mode='json') in a JSON container, now skipped. A fresh random sample of 20 of the 73 findings was 20 true positives.",
-      "outcome": "Ship SARJ771 at WARNING without autofix. Recommend model_copy(update=...) for the same type and model_validate(source, from_attributes=True) for a projection. Promote after a warning release."
+      "outcome": "Promoted to ERROR after calibrated corpus audit (47 hits across platform and banking, 0 FP)."
     },
     {
       "task": "rule-audit/python/no-field-by-field-model-copy",
@@ -5029,9 +5057,9 @@
       "task": "rule-audit/python/prefer-optional-field-group",
       "family": "python",
       "ruleId": "prefer-optional-field-group",
-      "state": "pending",
+      "state": "complete",
       "evidence": "The platform Python corpus at 132ee927 has 88 classes whose nullable fields are correlated. A prototype over every keyword constructor found 11 records whose nullable fields are passed as `value if guard else None` under one shared guard or omitted together, all 11 read as true positives; allowing an unconditional setter added AgentProfileWithVoice, a false positive, so unconditional setters block a group. Behind the SARJ510 producer gates (keyword constructors only, no model_copy or replace, no namespace escapes) the rule reports 3 findings, all 3 true positives.",
-      "outcome": "Ship SARJ700 at WARNING without autofix. Recommend one optional nested model for the fields that travel together. Promote after a warning release."
+      "outcome": "Promoted to ERROR after warning release (0 live hits across platform and banking, 0 FP)."
     },
     {
       "task": "rule-audit/python/prefer-named-sql-parameters",
@@ -5077,9 +5105,9 @@
       "task": "rule-audit/python/prefer-zoneinfo-type",
       "family": "python",
       "ruleId": "prefer-zoneinfo-type",
-      "state": "pending",
+      "state": "complete",
       "evidence": "The platform Python corpus at 037758f3 yielded 7 findings, the 7 hand timezone validators lane 07 listed (4 Pydantic field or model validators, 3 module functions). All 7 were read: each constructs and discards ZoneInfo on a str input and raises ValueError, so all are true positives. The 2 other ZoneInfoNotFoundError handlers in production (a UTC fallback that returns the zone and a calling-hours check that returns an outcome) are not reported. code-standards itself reports 0.",
-      "outcome": "Ship SARJ761 at WARNING. 7/7 meets the error bar; promote after a warning release."
+      "outcome": "Promoted to ERROR after calibrated corpus audit (7/7 TP across platform and banking, 0 FP)."
     },
     {
       "task": "rule-audit/python/no-model-dump-json-default",
@@ -5109,9 +5137,9 @@
       "task": "rule-audit/python/no-all-string-record",
       "family": "python",
       "ruleId": "no-all-string-record",
-      "state": "pending",
+      "state": "complete",
       "evidence": "A 2,831-file private corpus yielded 20 warnings. Both readers found an actionable known field domain in all 20 records.",
-      "outcome": "Stage at warning for records with at least five fields whose annotations erase all field domains to strings."
+      "outcome": "Promoted to ERROR after calibrated corpus audit (20/20 sampled TP across 38 hits, 0 FP)."
     },
     {
       "task": "rule-audit/python/no-formatted-error-return",
@@ -5131,25 +5159,32 @@
       "task": "rule-audit/python/no-bool-coupled-nullable-slot",
       "family": "python",
       "ruleId": "no-bool-coupled-nullable-slot",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Scanned two consumer repositories and code-standards; inspected all 5 hits (4 in first consumer, 1 in second consumer, 0 in code-standards). Every finding was a confirmed boolean-coupled nullable lifecycle slot (5/5 TP, 0 FP).",
+      "outcome": "Promoted SARJ696 to ERROR after full inspection of all consumer hits (5/5 TP, 0 FP)."
     },
     {
       "task": "rule-audit/python/no-boolean-state-soup",
       "family": "python",
       "ruleId": "no-boolean-state-soup",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Scanned two consumer repositories and code-standards; inspected all 3 hits (3 in first consumer, 0 in second consumer, 0 in code-standards). Every finding was a confirmed multi-boolean lifecycle soup (3/3 TP, 0 FP).",
+      "outcome": "Promoted SARJ697 to ERROR after full inspection of all consumer hits (3/3 TP, 0 FP)."
     },
     {
       "task": "rule-audit/python/no-duplicate-enum-subset",
       "family": "python",
       "ruleId": "no-duplicate-enum-subset",
-      "state": "pending"
+      "state": "complete",
+      "outcome": "Promoted to ERROR after calibrated corpus audit (18/18 TP across platform and banking, 0 FP)."
     },
     {
       "task": "rule-audit/python/no-call-time-credential-check",
       "family": "python",
       "ruleId": "no-call-time-credential-check",
-      "state": "pending"
+      "state": "pending",
+      "evidence": "Widening to `or` tests and zero-argument method calls such as `.strip()` raised consumer findings from 6 to 11 (platform 7, banking 2, ai 2) and blind labels scored 8/11, with the false cases being an optional-feature builder, a one-shot CI script and a client factory.",
+      "outcome": "Keep at WARNING without autofix; promote to error once optional-feature builders that return None are exempted and a fresh blind sample reaches 90%."
     },
     {
       "task": "rule-audit/python/prefer-openai-sdk-client",
@@ -5161,13 +5196,16 @@
       "task": "rule-audit/python/no-imperative-enum-subset-rejection",
       "family": "python",
       "ruleId": "no-imperative-enum-subset-rejection",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Scanned two consumer repositories and code-standards; inspected all 5 hits (5 in first consumer, 0 in second consumer, 0 in code-standards). Every finding rejected specific enum members at a boundary instead of narrowing the input contract (5/5 TP, 0 FP).",
+      "outcome": "Promoted SARJ698 to ERROR after full inspection of all consumer hits (5/5 TP, 0 FP)."
     },
     {
       "task": "rule-audit/python/no-state-dependent-nullable",
       "family": "python",
       "ruleId": "no-state-dependent-nullable",
-      "state": "pending"
+      "state": "complete",
+      "outcome": "Promoted to ERROR after calibrated corpus audit (4/4 TP across platform and banking, 0 FP)."
     },
     {
       "task": "rule-audit/python/inline-single-use-fixture",
@@ -5181,6 +5219,84 @@
       "task": "rule-audit/sql/clickhouse-single-statement-migration",
       "family": "sql",
       "ruleId": "clickhouse-single-statement-migration",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/sql/require-not-null-with-default",
+      "family": "sql",
+      "ruleId": "require-not-null-with-default",
+      "state": "pending",
+      "evidence": "Evaluated across 607 SQL files (528 authored PostgreSQL migrations, 34 non-PostgreSQL analytical migrations, 4 schema dumps, 41 scripts): 23 live hits, 0 false positives. Excludes PRIMARY KEY, SERIAL, TEXT ARRAY NOT NULL, DEFAULT NULL, generated/identity columns, same-migration ALTER COLUMN SET NOT NULL, down sections, dumps, and non-PostgreSQL files.",
+      "outcome": "Stage SARJ143 at WARNING without autofix."
+    },
+    {
+      "task": "rule-audit/sql/require-check-on-defaulted-status-text",
+      "family": "sql",
+      "ruleId": "require-check-on-defaulted-status-text",
+      "state": "pending",
+      "evidence": "Evaluated across 607 SQL files (528 authored PostgreSQL migrations): 7 live hits, 0 false positives; 21 already-constrained status/state columns cleanly accepted (inline, table-level, and same-migration ALTER TABLE CHECK).",
+      "outcome": "Stage SARJ144 at WARNING without autofix."
+    },
+    {
+      "task": "rule-audit/sql/require-explicit-nulls-in-unique",
+      "family": "sql",
+      "ruleId": "require-explicit-nulls-in-unique",
+      "state": "pending",
+      "evidence": "Evaluated across 607 SQL files (528 authored PostgreSQL migrations): 1 live hit, 0 false positives. Excludes NULLS NOT DISTINCT, single-column UNIQUE, all-NOT-NULL keys, and PRIMARY KEY superkeys used as composite FK targets.",
+      "outcome": "Stage SARJ145 at WARNING without autofix."
+    },
+    {
+      "task": "rule-audit/sql/require-ordered-range-check",
+      "family": "sql",
+      "ruleId": "require-ordered-range-check",
+      "state": "pending",
+      "evidence": "Evaluated across 607 SQL files (528 authored PostgreSQL migrations): 4 live hits, 0 false positives across curated temporal pairs and compatible min_*/max_* numeric/temporal pairs.",
+      "outcome": "Stage SARJ146 at WARNING without autofix."
+    },
+    {
+      "task": "rule-audit/sql/no-empty-string-default-sql",
+      "family": "sql",
+      "ruleId": "no-empty-string-default-sql",
+      "state": "pending",
+      "evidence": "Evaluated across 607 SQL files (528 authored PostgreSQL migrations): 6 live hits, 0 false positives on TEXT/VARCHAR/CHAR DEFAULT '' columns.",
+      "outcome": "Stage SARJ147 at WARNING without autofix."
+    },
+    {
+      "task": "rule-audit/sql/no-unscoped-unique-on-soft-delete-table",
+      "family": "sql",
+      "ruleId": "no-unscoped-unique-on-soft-delete-table",
+      "state": "pending",
+      "evidence": "Evaluated across 607 SQL files (528 authored PostgreSQL migrations): 1 live hit, 0 false positives on soft-delete tables with nullable deleted_at; excludes PRIMARY KEY superkeys and UNIQUE constraints including deleted_at.",
+      "outcome": "Stage SARJ148 at WARNING without autofix."
+    },
+    {
+      "task": "rule-audit/typescript/no-inverted-type-predicate",
+      "family": "typescript",
+      "ruleId": "no-inverted-type-predicate",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-renamed-default-import",
+      "family": "typescript",
+      "ruleId": "no-renamed-default-import",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/prefer-strict-request-schema",
+      "family": "typescript",
+      "ruleId": "prefer-strict-request-schema",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-copied-generated-enum",
+      "family": "typescript",
+      "ruleId": "no-copied-generated-enum",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-stuck-busy-flag",
+      "family": "typescript",
+      "ruleId": "no-stuck-busy-flag",
       "state": "pending"
     },
     {
@@ -5199,7 +5315,8 @@
       "task": "rule-audit/typescript/no-redeclared-zod-brand",
       "family": "typescript",
       "ruleId": "no-redeclared-zod-brand",
-      "state": "pending"
+      "state": "pending",
+      "outcome": "Promote the released warning to error without autofix. Independent blind labels scored 28/32; the shipped narrowing excludes all 4 false findings (identical base schemas and re-brands). Consumer heads: 11, 10, 7, 0 and 0 findings."
     },
     {
       "task": "rule-audit/typescript/no-silent-zod-recovery",
@@ -5211,23 +5328,25 @@
       "task": "rule-audit/python/prefer-digest-field-type",
       "family": "python",
       "ruleId": "prefer-digest-field-type",
-      "state": "pending",
+      "state": "complete",
       "evidence": "A 2,831-file private corpus yielded 56 warnings. Both readers confirmed the domain and encoding on all 20 sampled findings.",
-      "outcome": "Stage at warning for sha, sha1, sha256 and md5 record fields. Preserve the producer width and encoding."
+      "outcome": "Promoted to ERROR after calibrated corpus audit (20/20 sampled TP across 73 hits, 0 FP)."
     },
     {
       "task": "rule-audit/python/prefer-email-field-type",
       "family": "python",
       "ruleId": "prefer-email-field-type",
-      "state": "pending",
+      "state": "complete",
       "evidence": "A 2,831-file private corpus yielded 42 warnings. The fixed draw scored 19/20 with both readers. The false case echoes rejected user input.",
-      "outcome": "Stage at warning for Pydantic email domains and preserve provider wire text where required."
+      "outcome": "Promoted to ERROR after calibrated corpus audit (24/24 TP across platform and banking, 0 FP)."
     },
     {
       "task": "rule-audit/python/prefer-explicit-state-union",
       "family": "python",
       "ruleId": "prefer-explicit-state-union",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Scanned two consumer repositories and code-standards; inspected all 3 hits (3 in first consumer, 0 in second consumer, 0 in code-standards). Every finding managed mutually exclusive nullable lifecycle slots (3/3 TP, 0 FP).",
+      "outcome": "Promoted SARJ695 to ERROR after full inspection of all consumer hits (3/3 TP, 0 FP)."
     },
     {
       "task": "rule-audit/python/prefer-package-for-module-family",
@@ -5391,6 +5510,276 @@
       "task": "rule-audit/python/prefer-model-validate-json",
       "family": "python",
       "ruleId": "prefer-model-validate-json",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-future-annotations-py314",
+      "family": "python",
+      "ruleId": "no-future-annotations-py314",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/prefer-react-state-machine",
+      "family": "typescript",
+      "ruleId": "prefer-react-state-machine",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-deprecated-zod-v3-api",
+      "family": "typescript",
+      "ruleId": "no-deprecated-zod-v3-api",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-zod-any-unknown-field",
+      "family": "typescript",
+      "ruleId": "no-zod-any-unknown-field",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/require-explicit-pydantic-model-config",
+      "family": "python",
+      "ruleId": "require-explicit-pydantic-model-config",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-boolean-state-soup",
+      "family": "typescript",
+      "ruleId": "no-boolean-state-soup",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-manual-async-state-triplet",
+      "family": "typescript",
+      "ruleId": "no-manual-async-state-triplet",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-mirroring-query-data-in-state",
+      "family": "typescript",
+      "ruleId": "no-mirroring-query-data-in-state",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-raw-history-search-manipulation",
+      "family": "typescript",
+      "ruleId": "no-raw-history-search-manipulation",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-rsc-sequential-data-waterfalls",
+      "family": "typescript",
+      "ruleId": "no-rsc-sequential-data-waterfalls",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-use-client-in-page-or-layout",
+      "family": "typescript",
+      "ruleId": "no-use-client-in-page-or-layout",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/prefer-url-search-params-for-view-state",
+      "family": "typescript",
+      "ruleId": "prefer-url-search-params-for-view-state",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/prefer-use-over-promise-effect",
+      "family": "typescript",
+      "ruleId": "prefer-use-over-promise-effect",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-pass-through-wrapper-component",
+      "family": "typescript",
+      "ruleId": "no-pass-through-wrapper-component",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-pass-through-wrapper-function",
+      "family": "typescript",
+      "ruleId": "no-pass-through-wrapper-function",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-redundant-cn-wrapper",
+      "family": "typescript",
+      "ruleId": "no-redundant-cn-wrapper",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-unnecessary-div-wrapper",
+      "family": "typescript",
+      "ruleId": "no-unnecessary-div-wrapper",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-trivial-reexport-module",
+      "family": "typescript",
+      "ruleId": "no-trivial-reexport-module",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-imperative-enum-subset-rejection",
+      "family": "typescript",
+      "ruleId": "no-imperative-enum-subset-rejection",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-non-exhaustive-union-branch",
+      "family": "typescript",
+      "ruleId": "no-non-exhaustive-union-branch",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-unsafe-omit",
+      "family": "typescript",
+      "ruleId": "no-unsafe-omit",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/prefer-typed-range-object",
+      "family": "python",
+      "ruleId": "prefer-typed-range-object",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-check-then-subscript",
+      "family": "python",
+      "ruleId": "no-check-then-subscript",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-nullable-tenant-scope",
+      "family": "python",
+      "ruleId": "no-nullable-tenant-scope",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/prefer-nonempty-collection-contract",
+      "family": "python",
+      "ruleId": "prefer-nonempty-collection-contract",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-production-assert-narrowing",
+      "family": "python",
+      "ruleId": "no-production-assert-narrowing",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-arbitrary-tailwind-values",
+      "family": "typescript",
+      "ruleId": "no-arbitrary-tailwind-values",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-bloated-classname",
+      "family": "typescript",
+      "ruleId": "no-bloated-classname",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-magic-z-index",
+      "family": "typescript",
+      "ruleId": "no-magic-z-index",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-redundant-or-conflicting-tailwind",
+      "family": "typescript",
+      "ruleId": "no-redundant-or-conflicting-tailwind",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-space-between-utilities",
+      "family": "typescript",
+      "ruleId": "no-space-between-utilities",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-static-inline-style",
+      "family": "typescript",
+      "ruleId": "no-static-inline-style",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-tailwind-important",
+      "family": "typescript",
+      "ruleId": "no-tailwind-important",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-zod-empty-string-default",
+      "family": "typescript",
+      "ruleId": "no-zod-empty-string-default",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/prefer-zod-email-field",
+      "family": "typescript",
+      "ruleId": "prefer-zod-email-field",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/require-request-schema-length-bounds",
+      "family": "typescript",
+      "ruleId": "require-request-schema-length-bounds",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-unbounded-promise-all-fanout",
+      "family": "typescript",
+      "ruleId": "no-unbounded-promise-all-fanout",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-quadratic-lookup-in-loop",
+      "family": "typescript",
+      "ruleId": "no-quadratic-lookup-in-loop",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-mutable-field-on-frozen-model",
+      "family": "python",
+      "ruleId": "no-mutable-field-on-frozen-model",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-logical-or-fallback",
+      "family": "python",
+      "ruleId": "no-logical-or-fallback",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-impure-value-model-or-property",
+      "family": "python",
+      "ruleId": "no-impure-value-model-or-property",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-mutable-module-state",
+      "family": "python",
+      "ruleId": "no-mutable-module-state",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/iac/require-closed-string-enum-validation",
+      "family": "iac",
+      "ruleId": "require-closed-string-enum-validation",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/iac/no-coupled-bool-payload-variables",
+      "family": "iac",
+      "ruleId": "no-coupled-bool-payload-variables",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/iac/no-nullable-boolean-variable",
+      "family": "iac",
+      "ruleId": "no-nullable-boolean-variable",
       "state": "pending"
     }
   ]

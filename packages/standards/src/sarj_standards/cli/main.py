@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass, field
+from dataclasses import (
+    asdict,  # ruff: ignore[banned-api] -- serialize internal CLI diagnostic report dataclass to JSON output.
+    dataclass,
+    field,
+)
 from datetime import timedelta
 from enum import StrEnum
 from functools import lru_cache, partial
@@ -116,7 +120,7 @@ class _Args:
     swift_dest: str | None = None
     kotlin_dest: str | None = None
     configs: list[str] = field(default_factory=list)
-    name: str = ""
+    name: str = ""  # sarj-noqa: SARJ681 -- Flat CLI namespace shares optional string defaults across subcommands.
     files: list[str] = field(default_factory=list)
     repo_cmd: str = ""
     repo_only: list[str] = field(default_factory=list)
