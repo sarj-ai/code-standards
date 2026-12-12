@@ -28,6 +28,8 @@ from sarj_python_lint.rules.no_nominal_rebrand import (
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from sarj_python_lint.rules.no_nominal_rebrand import _Brand  # pyright: ignore[reportPrivateUsage] -- the field resolver returns the shared brand.
+
 
 _MAX_DEPTH = 12
 _PATH = "app/transfer.py"
@@ -229,6 +231,20 @@ class _AnnotatedSources:
             nominal.lineno,
             nominal.col_offset,
         )
+
+    def field_brand(self, annotation: ast.expr, path: tuple[str, ...]) -> _Brand | None:
+        model = self._model(_Reference(self.context, annotation), _MAX_DEPTH)
+        reference: _Reference | None = None
+        for index, name in enumerate(path):
+            if model is None or (reference := self._field(model, name, _MAX_DEPTH)) is None:
+                return None
+            if index < len(path) - 1:
+                model = self._model(reference, _MAX_DEPTH)
+        contract = self._contract(reference, _MAX_DEPTH) if reference is not None else None
+        if contract is None or contract.optional or (bindings := self._bindings(contract.reference.owner)) is None:
+            return None
+        _, member, at = contract.reference
+        return bindings.brand(member, at or member)
 
     def _bindings(self, owner: PythonFileContext) -> _NominalBindings | None:
         if owner.path not in self._nominals:

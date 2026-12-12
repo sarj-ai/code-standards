@@ -168,6 +168,7 @@ from sarj_python_lint.rules.prefer_namedtuple_over_tuple_return import (
 )
 from sarj_python_lint.rules.prefer_native_string_check import PreferNativeStringCheck
 from sarj_python_lint.rules.prefer_nominal_id_types import PreferNominalIdTypes
+from sarj_python_lint.rules.prefer_nominal_index_key import PreferNominalIndexKey
 from sarj_python_lint.rules.prefer_non_nullable_collection import (
     PreferNonNullableCollection,
 )
@@ -434,6 +435,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        PreferNominalIndexKey.id: PreferNominalIndexKey,
         PreferLiteralOverChoicePattern.id: PreferLiteralOverChoicePattern,
         NoUnguardedMinMax.id: NoUnguardedMinMax,
         NoUnguardedSplitIndex.id: NoUnguardedSplitIndex,
