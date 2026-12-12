@@ -5564,7 +5564,9 @@
       "task": "rule-audit/typescript/no-raw-history-search-manipulation",
       "family": "typescript",
       "ruleId": "no-raw-history-search-manipulation",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "On the 2026-12-11 consumer snapshots all 22 findings were blind-labelled false (14 in Next.js App Router modules, which sync native history writes, and 8 in an Astro app without a client router); requiring a TanStack Router, React Router or Next.js pages router owner removes all 22 and adds none.",
+      "outcome": "Keep at WARNING without autofix; report only where TanStack Router, React Router or the Next.js pages router owns the URL, and promote once a live population labels at least 90% true."
     },
     {
       "task": "rule-audit/typescript/no-rsc-sequential-data-waterfalls",
