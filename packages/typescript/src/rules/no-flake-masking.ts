@@ -51,8 +51,7 @@ const PLAYWRIGHT_CONFIGURE_OPTIONS: OptionKeys = {
 
 type Report = (node: Node, messageId: "retry" | "timeout") => void;
 
-function objectArgument(node: Node | undefined): ESTree.ObjectExpression | null {
-  if (node === undefined) return null;
+function objectArgument(node: Node): ESTree.ObjectExpression | null {
   const unwrapped = unwrapExpression(node);
   return unwrapped.type === "ObjectExpression" ? unwrapped : null;
 }
@@ -190,6 +189,7 @@ function isUnitTestCallee(callee: Node, source: Readonly<SourceCode>): boolean {
 function inspectTestCall(node: ESTree.CallExpression, source: Readonly<SourceCode>, report: Report): void {
   const [, second, third] = node.arguments.map((argument) => unwrapExpression(argument));
   for (const argument of [second, third]) {
+    if (argument === undefined) continue;
     const options = objectArgument(argument);
     if (options !== null) inspectOptions(options, source, report, UNIT_TEST_OPTIONS);
   }

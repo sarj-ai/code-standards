@@ -165,7 +165,9 @@ function hasUnresolvedOrDynamicFlags(type: Type, native: NativeTypes): boolean {
 }
 
 function isNumericKey(value: string): boolean {
-  return value.length > 0 && String(Number(value)) === value;
+  if (value.length === 0) return false;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && String(parsed) === value;
 }
 
 function checkExclude(domain: Type, excluded: Type, native: NativeTypes): readonly string[] | null {

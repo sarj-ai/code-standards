@@ -72,13 +72,11 @@ function isSilentHandler(handler: Handler): boolean {
   }
   const statements = nonEmptyStatements(body);
   // `.catch(() => {})` / `.catch(function () {})`
-  if (statements.length === 0) return true;
-  if (statements.length === 1) {
-    const only = statements[0];
-    if (only !== undefined && only.type === "ReturnStatement") {
-      // `.catch(() => { return null; })`
-      return only.argument === null || isSilentExpression(only.argument);
-    }
+  const [only, extra] = statements;
+  if (only === undefined) return true;
+  if (extra === undefined && only.type === "ReturnStatement") {
+    // `.catch(() => { return null; })`
+    return only.argument === null || isSilentExpression(only.argument);
   }
   return false;
 }

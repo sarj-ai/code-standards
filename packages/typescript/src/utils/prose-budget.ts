@@ -84,9 +84,10 @@ export function proseGroups(
   const groups: ProseGroup[] = [];
   let run: Comment[] = [];
   const flush = (): void => {
-    if (run.length === 0) return;
+    const [first] = run;
+    if (first === undefined) return;
     const text = run.map(body).join("\n");
-    if (eligible(text, { includeValueTags })) groups.push({ comment: run[0]!, text, hasTypedTags: TYPED_TAG_RE.test(text) });
+    if (eligible(text, { includeValueTags })) groups.push({ comment: first, text, hasTypedTags: TYPED_TAG_RE.test(text) });
     run = [];
   };
   for (const comment of sourceCode.getAllComments()) {

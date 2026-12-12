@@ -918,6 +918,27 @@
     },
     "@sarj/no-quadratic-lookup-in-loop": {
       "level": "warn"
+    },
+    "@sarj/no-bool-or-state-coupled-nullable": {
+      "level": "warn"
+    },
+    "@sarj/no-error-message-dispatch": {
+      "level": "warn"
+    },
+    "@sarj/no-length-guard-index-zero": {
+      "level": "warn"
+    },
+    "@sarj/no-map-has-then-get": {
+      "level": "warn"
+    },
+    "@sarj/no-missing-money-as-zero": {
+      "level": "warn"
+    },
+    "@sarj/no-none-passthrough-parameter": {
+      "level": "warn"
+    },
+    "@sarj/no-unchecked-numeric-parse": {
+      "level": "warn"
     }
   },
   "later": {}

@@ -99,8 +99,7 @@ export default defineRule({
   createOnce(context) {
     const byFunction = new Map<Node, Map<TsVariable, KeyRead[]>>();
 
-    function addKey(receiverNode: Node, key: string | null, site: Node): void {
-      if (key === null) return;
+    function addKey(receiverNode: Node, key: string, site: Node): void {
       const receiver = unwrapExpression(receiverNode);
       if (receiver.type !== "Identifier") return;
       const source = context.sourceCode;
@@ -123,10 +122,13 @@ export default defineRule({
         if (writtenMember(node)) return;
         const key = node.computed ? staticString(node.property) :
           node.property.type === "Identifier" ? node.property.name : null;
-        addKey(node.object, key, node);
+        if (key !== null) addKey(node.object, key, node);
       },
       BinaryExpression(node) {
-        if (node.operator === "in") addKey(node.right, staticString(node.left), node);
+        if (node.operator === "in") {
+          const key = staticString(node.left);
+          if (key !== null) addKey(node.right, key, node);
+        }
       },
       "Program:exit"() {
         const source = context.sourceCode;
