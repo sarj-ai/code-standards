@@ -38,7 +38,7 @@ class NoStringifiedOptional(ProjectRule):
     id = "no-stringified-optional"
     code = "SARJ711"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="An optional value must not be stringified into a model field or stored value.",
         rationale="`str(None)` is the text 'None'. Stringifying an optional value that feeds a request model or a stored mapping sends or stores that text as if it were a real value.",
         remediation="Pass the optional value through to a `T | None` field, or branch on None before converting it.",
@@ -47,7 +47,7 @@ class NoStringifiedOptional(ProjectRule):
         limitations=(
             "Reports `str(x)` and `f'{x}'` where x is a parameter or annotated local declared `T | None`, or an attribute of such a value whose source-resolved model or dataclass field is declared `T | None`.",
             "The text must reach a keyword argument of a source-resolved class constructor or a dict literal value, directly or through one local name.",
-            "Abstains when the enclosing function compares x with None, tests its truthiness, or rebinds it.",
+            "Abstains when the enclosing function compares x with None, tests its truthiness, matches on it, or rebinds it.",
             "Tests and generated files are excluded.",
         ),
         examples={
@@ -94,7 +94,7 @@ class NoStringifiedOptional(ProjectRule):
                     node.col_offset + 1,
                     self.code,
                     f"`{ast.unparse(node)}` turns a missing `{ast.unparse(value)}` into the text 'None'; pass the optional value through or branch on None first.",
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return findings
@@ -155,6 +155,8 @@ def _tested_texts(node: ast.AST) -> set[str]:
             return {ast.unparse(left), ast.unparse(right)}
         case ast.If(test=test) | ast.IfExp(test=test) | ast.While(test=test) | ast.Assert(test=test):
             return {ast.unparse(item) for item in ast.walk(test) if isinstance(item, ast.Name | ast.Attribute)}
+        case ast.Match(subject=subject):
+            return {ast.unparse(item) for item in ast.walk(subject) if isinstance(item, ast.Name | ast.Attribute)}
         case ast.BoolOp(values=items) | ast.Assign(targets=items):
             return {ast.unparse(item) for item in items}
         case _:
