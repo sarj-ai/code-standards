@@ -51,8 +51,9 @@ export function scopedStaticString(node: Node, sourceCode: SourceCode): string |
   while (value.type === "Identifier") {
     const binding = findVariable(sourceCode.getScope(value), value.name);
     if (binding === null || seen.has(binding)) break;
-    if (values.has(binding)) {
-      result = values.get(binding) ?? null;
+    const cached = values.get(binding);
+    if (cached !== undefined) {
+      result = cached;
       break;
     }
     seen.add(binding);

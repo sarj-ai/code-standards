@@ -68,6 +68,156 @@ ruleTester().run(
           }
         `,
       },
+      {
+        filename: "src/weakmap-undefined-value.ts",
+        code: `
+          export function read(cache: WeakMap<object, string | undefined>, key: object): string | undefined {
+            if (cache.has(key)) return cache.get(key);
+            return undefined;
+          }
+        `,
+      },
+      {
+        filename: "src/generic-unconstrained.ts",
+        code: `
+          export function read<V>(map: Map<string, V>, key: string): V | undefined {
+            if (map.has(key)) return map.get(key);
+            return undefined;
+          }
+        `,
+      },
+      {
+        filename: "src/generic-nullable-constraint.ts",
+        code: `
+          export function read<V extends number | undefined>(map: Map<string, V>, key: string): V | undefined {
+            if (map.has(key)) return map.get(key);
+            return undefined;
+          }
+        `,
+      },
+      {
+        filename: "src/compound-or-init.ts",
+        code: `
+          export function ensure(map: Map<string, number>, key: string, force: boolean): number {
+            if (!map.has(key) || force) {
+              map.set(key, 1);
+            }
+            return map.get(key)!;
+          }
+        `,
+      },
+      {
+        filename: "src/optional-chain-init.ts",
+        code: `
+          export function ensure(map: Map<string, number> | undefined, key: string): number | undefined {
+            if (!map?.has(key)) map?.set(key, 1);
+            return map?.get(key);
+          }
+        `,
+      },
+      {
+        filename: "src/shadowed-loop.ts",
+        code: `
+          export function visit(map: Map<string, number>, key: string, keys: string[], consume: (v: number | undefined) => void): void {
+            if (!map.has(key)) return;
+            for (const key of keys) {
+              consume(map.get(key));
+            }
+          }
+        `,
+      },
+      {
+        filename: "src/shadowed-block.ts",
+        code: `
+          export function read(map: Map<string, number>, key: string, other: string): number | undefined {
+            if (map.has(key)) {
+              const key = other;
+              return map.get(key);
+            }
+            return undefined;
+          }
+        `,
+      },
+      {
+        filename: "src/shadowed-catch.ts",
+        code: `
+          export function read(
+            map: Map<unknown, number>,
+            key: unknown,
+            work: () => void,
+            consume: (v: number | undefined) => void,
+          ): void {
+            if (map.has(key)) {
+              try {
+                work();
+              } catch (key) {
+                consume(map.get(key));
+              }
+            }
+          }
+        `,
+      },
+      {
+        filename: "src/reassigned-in-init.ts",
+        code: `
+          export function read(map: Map<string, number>, key: string, other: string): number | undefined {
+            if (!map.has(key)) {
+              map.set(key, 1);
+              key = other;
+            }
+            return map.get(key);
+          }
+        `,
+      },
+      {
+        filename: "src/computed-index-mutated.ts",
+        code: `
+          export function read(map: Map<string, number>, items: string[], i: number): number | undefined {
+            if (map.has(items[i]!)) {
+              i++;
+              return map.get(items[i]!);
+            }
+            return undefined;
+          }
+        `,
+      },
+      {
+        filename: "src/template-key-mutated.ts",
+        code: `
+          export function read(map: Map<string, number>, prefix: string, id: string, next: string): number | undefined {
+            if (map.has(\`\${prefix}:\${id}\`)) {
+              id = next;
+              return map.get(\`\${prefix}:\${id}\`);
+            }
+            return undefined;
+          }
+        `,
+      },
+      {
+        filename: "src/destructuring-key-mutated.ts",
+        code: `
+          export function read(map: Map<string, number>, key: string, next: { key: string }): number | undefined {
+            if (map.has(key)) {
+              ({ key } = next);
+              return map.get(key);
+            }
+            return undefined;
+          }
+        `,
+      },
+      {
+        filename: "src/sibling-init-mutates-outer-key.ts",
+        code: `
+          export function link(graph: Map<string, Set<string>>, a: string, b: string): void {
+            if (!graph.has(a)) graph.set(a, new Set());
+            if (!graph.has(b)) {
+              graph.set(b, new Set());
+              graph.set(a, new Set());
+            }
+            graph.get(a)!.add(b);
+          }
+        `,
+      },
     ],
     invalid: [
       {
@@ -126,6 +276,121 @@ ruleTester().run(
           export function readHeader(headers: Headers, key: string): string | null {
             if (headers.has(key)) return headers.get(key);
             return null;
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/weakmap.ts",
+        code: `
+          export function read(cache: WeakMap<object, string | null>, obj: object): string | null {
+            if (cache.has(obj)) return cache.get(obj) ?? null;
+            return null;
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/form-data.ts",
+        code: `
+          export function readEmail(form: FormData): FormDataEntryValue | null {
+            if (form.has("email")) return form.get("email");
+            return null;
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/sibling-key-init.ts",
+        code: `
+          export function link(graph: Map<string, Set<string>>, a: string, b: string): void {
+            if (!graph.has(a)) graph.set(a, new Set());
+            if (!graph.has(b)) graph.set(b, new Set());
+            graph.get(a)!.add(b);
+            graph.get(b)!.add(a);
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }, { messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/negated-or-early-exit.ts",
+        code: `
+          export function read(map: Map<string, string>, key: string, disabled: boolean): string {
+            if (!map.has(key) || disabled) return "";
+            return map.get(key)!;
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/negated-or-else.ts",
+        code: `
+          export function read(map: Map<string, string>, key: string, disabled: boolean): string {
+            if (disabled || !map.has(key)) {
+              return "";
+            } else {
+              return map.get(key)!;
+            }
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/negated-or-ternary.ts",
+        code: `
+          export function read(map: Map<string, string>, key: string, disabled: boolean): string {
+            return (!map.has(key) || disabled) ? "" : map.get(key)!;
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/negated-or-logical.ts",
+        code: `
+          export function matches(map: Map<string, string>, key: string, disabled: boolean, target: string): boolean {
+            return (!map.has(key) || disabled) || map.get(key) === target;
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/optional-chain-positive.ts",
+        code: `
+          export function read(map: Map<string, number> | undefined, key: string): number | undefined {
+            if (map?.has(key)) return map.get(key);
+            return undefined;
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/optional-chain-negated-exit.ts",
+        code: `
+          export function read(map: Map<string, number> | undefined, key: string): number | null {
+            if (!map?.has(key)) return null;
+            return map.get(key) ?? null;
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/generic-constrained-object.ts",
+        code: `
+          export function read<V extends object>(map: Map<string, V>, key: string): V | undefined {
+            if (map.has(key)) return map.get(key);
+            return undefined;
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/for-of-iterable-not-shadowed.ts",
+        code: `
+          export function visit(map: Map<string, string[]>, k: string, consume: (item: string) => void): void {
+            if (!map.has(k)) return;
+            for (const k of map.get(k)!) {
+              consume(k);
+            }
           }
         `,
         errors: [{ messageId: "noMapHasThenGet" }],
