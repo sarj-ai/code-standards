@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "95289bc3289f6ee606c329e6fd0a2651f647e37a9b61944b07e3f55b4034a4be",
-  "cliSha256": "d0dcc96ca04000893a69aaaed6ae27333918e2d8651644b437bc66f009d0e117",
+  "catalogSha256": "ac4be631ff0d1754bec169017c937cd042c36c2997afc3f32508d763a5b2bf57",
+  "cliSha256": "e5dc1f0001c65450687bc08f94575b2685496c19ff591414597e317ad9cd126b",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -24708,6 +24708,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A request body drops unknown keys"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-placeholder-field-default": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/voices.py",
+              "source": "from dataclasses import dataclass\n\nfrom livekit.agents import tts\n\n\nclass VoiceChain(tts.FallbackAdapter):\n    def __init__(self, primary: tts.TTS, backup: tts.TTS) -> None:\n        super().__init__([primary, backup])\n        self.voices = (primary, backup)\n        self.primary_name = primary.label\n\n\n@dataclass(frozen=True, slots=True)\nclass _Stopping:\n    deadline: float\n    task: object\n\n\nclass Shutdown:\n    def __init__(self) -> None:\n        self._stopping: _Stopping | None = None\n\n    def start(self, now: float, task: object) -> None:\n        if self._stopping is None:\n            self._stopping = _Stopping(deadline=now + 10, task=task)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/voices.py",
+          "id": "fields-set-when-built",
+          "outcome": "accept",
+          "scenarioId": "placeholder-field-default",
+          "title": "The constructor takes the values and the deadline lives in the slot's value"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/voices.py",
+              "source": "from livekit.agents import tts\n\n\nclass VoiceChain(tts.FallbackAdapter):\n    voices: tuple[tts.TTS, ...] = ()\n    primary_name: str = \"\"\n\n    @classmethod\n    def create(cls, primary: tts.TTS, backup: tts.TTS) -> \"VoiceChain\":\n        chain = cls([primary, backup])\n        chain.voices = (primary, backup)\n        chain.primary_name = primary.label\n        return chain\n\n\nclass Shutdown:\n    def __init__(self) -> None:\n        self._deadline = 0.0\n        self._task: object | None = None\n\n    def start(self, now: float, task: object) -> None:\n        if self._task is None:\n            self._deadline = now + 10\n            self._task = task\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/voices.py",
+          "id": "placeholder-fields",
+          "outcome": "reject",
+          "scenarioId": "placeholder-field-default",
+          "title": "A factory fills placeholder fields after construction, and a deadline waits for its task"
         }
       ],
       "optionsSchemaSource": null
