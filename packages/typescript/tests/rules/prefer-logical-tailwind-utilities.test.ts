@@ -7,12 +7,14 @@ const RULE_TESTER = ruleTester({ lang: "tsx" });
 RULE_TESTER.run("prefer-logical-tailwind-utilities", rule, {
   valid: [
     '<div className="constructor toString __proto__ hasOwnProperty" />',
-    '<div className="ms-2 pe-4 text-start border-e rounded-ss-lg" />',
+    '<div className="ms-2 pe-4 text-start border-e rounded-ss-lg scroll-ms-2 scroll-pe-4" />',
     '<div className="left-(--coordinate) right-0" />',
     '<div title="ml-2" />',
     "<div className={classes} />",
     '<div className="rtl:ml-2 ltr:mr-4" />',
     '<div className="bg-[url(https://example.com/ml-2)]" />',
+    'const btn = cva("ms-2 pe-4", { variants: { align: { start: "text-start" } }, defaultVariants: { align: "start" } });',
+    'const cls = cn("ps-3", active && "me-2", { "border-s": bordered });',
     { code: '<div className="ml-2" />', options: [{ enabled: false }] },
     {
       code: '<div className="ml-2" />',
@@ -83,23 +85,161 @@ RULE_TESTER.run("prefer-logical-tailwind-utilities", rule, {
       ],
     },
     {
+      code: '<div className="scroll-ml-4 scroll-pr-2" />',
+      errors: [
+        {
+          messageId: "physicalUtility",
+          data: {
+            utility: "scroll-ml-4 scroll-pr-2",
+            replacement: "scroll-ms-4 scroll-pe-2",
+          },
+          suggestions: [
+            {
+              messageId: "replaceWithLogical",
+              output: '<div className="scroll-ms-4 scroll-pe-2" />',
+            },
+          ],
+        },
+      ],
+    },
+    {
+      code: '<div className={cn("pl-4", active && "text-right")} />',
+      errors: [
+        {
+          messageId: "physicalUtility",
+          data: { utility: "pl-4", replacement: "ps-4" },
+          suggestions: [
+            {
+              messageId: "replaceWithLogical",
+              output: '<div className={cn("ps-4", active && "text-right")} />',
+            },
+          ],
+        },
+        {
+          messageId: "physicalUtility",
+          data: { utility: "text-right", replacement: "text-end" },
+          suggestions: [
+            {
+              messageId: "replaceWithLogical",
+              output: '<div className={cn("pl-4", active && "text-end")} />',
+            },
+          ],
+        },
+      ],
+    },
+    {
+      code: 'const cls = clsx({ "mr-2": active });',
+      errors: [
+        {
+          messageId: "physicalUtility",
+          data: { utility: "mr-2", replacement: "me-2" },
+          suggestions: [
+            {
+              messageId: "replaceWithLogical",
+              output: 'const cls = clsx({ "me-2": active });',
+            },
+          ],
+        },
+      ],
+    },
+    {
+      code: 'const card = cva("pl-3", { variants: { tone: { muted: "border-r-2" } } });',
+      errors: [
+        {
+          messageId: "physicalUtility",
+          data: { utility: "pl-3", replacement: "ps-3" },
+          suggestions: [
+            {
+              messageId: "replaceWithLogical",
+              output: 'const card = cva("ps-3", { variants: { tone: { muted: "border-r-2" } } });',
+            },
+          ],
+        },
+        {
+          messageId: "physicalUtility",
+          data: { utility: "border-r-2", replacement: "border-e-2" },
+          suggestions: [
+            {
+              messageId: "replaceWithLogical",
+              output: 'const card = cva("pl-3", { variants: { tone: { muted: "border-e-2" } } });',
+            },
+          ],
+        },
+      ],
+    },
+    {
+      code: 'const panel = tv({ base: "right-2", slots: { body: "rounded-br-md" } });',
+      options: [{ checkInsets: true }],
+      errors: [
+        {
+          messageId: "physicalUtility",
+          data: { utility: "right-2", replacement: "end-2" },
+          suggestions: [
+            {
+              messageId: "replaceWithLogical",
+              output: 'const panel = tv({ base: "end-2", slots: { body: "rounded-br-md" } });',
+            },
+          ],
+        },
+        {
+          messageId: "physicalUtility",
+          data: { utility: "rounded-br-md", replacement: "rounded-ee-md" },
+          suggestions: [
+            {
+              messageId: "replaceWithLogical",
+              output: 'const panel = tv({ base: "right-2", slots: { body: "rounded-ee-md" } });',
+            },
+          ],
+        },
+      ],
+    },
+    {
       code: '<div className="left-0" />',
       options: [{ checkInsets: true }],
-      errors: [{ messageId: "physicalUtility", suggestions: [{ messageId: "replaceWithLogical", output: '<div className="start-0" />' }] }],
+      errors: [
+        {
+          messageId: "physicalUtility",
+          suggestions: [{ messageId: "replaceWithLogical", output: '<div className="start-0" />' }],
+        },
+      ],
     },
     {
       code: '<div {...props} className={"pl-2"} />',
-      errors: [{ messageId: "physicalUtility", suggestions: [{ messageId: "replaceWithLogical", output: '<div {...props} className={"ps-2"} />' }] }],
+      errors: [
+        {
+          messageId: "physicalUtility",
+          suggestions: [
+            { messageId: "replaceWithLogical", output: '<div {...props} className={"ps-2"} />' },
+          ],
+        },
+      ],
     },
     {
       code: "<div className={`mr-2`} />",
-      errors: [{ messageId: "physicalUtility", suggestions: [{ messageId: "replaceWithLogical", output: "<div className={`me-2`} />" }] }],
+      errors: [
+        {
+          messageId: "physicalUtility",
+          suggestions: [
+            { messageId: "replaceWithLogical", output: "<div className={`me-2`} />" },
+          ],
+        },
+      ],
     },
     {
       name: "preserves whitespace, duplicate utilities, and explicit allow entries",
       code: '<div className=" ml-2  ml-2 text-right\tpr-4 " />',
       options: [{ allowUtilities: ["text-right"] }],
-      errors: [{ messageId: "physicalUtility", suggestions: [{ messageId: "replaceWithLogical", output: '<div className=" ms-2  ms-2 text-right\tpe-4 " />' }] }],
+      errors: [
+        {
+          messageId: "physicalUtility",
+          suggestions: [
+            {
+              messageId: "replaceWithLogical",
+              output: '<div className=" ms-2  ms-2 text-right\tpe-4 " />',
+            },
+          ],
+        },
+      ],
     },
     {
       name: "preserves JSX entity spellings without guessing raw offsets",
