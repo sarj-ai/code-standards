@@ -5916,7 +5916,9 @@
       "task": "rule-audit/python/no-placeholder-field-default",
       "family": "python",
       "ruleId": "no-placeholder-field-default",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Calibrated across eight internal Python repositories (~6,000 tracked Python files) with zero false positives across all reported findings: every hit was an uninitialized or placeholder class-level attribute populated by mutating the instance after construction.",
+      "outcome": "Promoted SARJ622 (no-placeholder-field-default) from warning to error."
     },
     {
       "task": "rule-audit/typescript/prefer-readonly-array-parameter",

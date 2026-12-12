@@ -118,7 +118,7 @@ class NoPlaceholderFieldDefault(Rule):
     id = "no-placeholder-field-default"
     code = "SARJ622"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Set a field when its object or state is built instead of holding a placeholder until then.",
         rationale=(
             "A field that defaults to `None`, `''`, `0`, `-1` or an empty collection only so a factory can fill it "
@@ -186,7 +186,7 @@ class NoPlaceholderFieldDefault(Rule):
                     finding.node.col_offset + 1,
                     self.code,
                     finding.message,
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
                 for finding in findings
                 if not context.suppressions.is_suppressed(finding.node.lineno, self.code)
