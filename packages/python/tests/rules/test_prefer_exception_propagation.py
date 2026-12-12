@@ -236,3 +236,34 @@ def test_relabel_into_a_subclass_of_a_mapped_base_reports_when_callers_name_it(
             "    except EmbedderError:\n        return []\n"
         )
     assert len(_project(tmp_path, files)) == expected
+
+
+_MODEL = (
+    "from datetime import timedelta\nfrom typing import Annotated\nfrom zoneinfo import ZoneInfo, ZoneInfoNotFoundError\n"
+    "from pydantic import AfterValidator, BaseModel, field_validator, model_validator\n"
+    "class Window(BaseModel):\n    timezone: str\n    @model_validator(mode='after')\n    def check(self):\n"
+    "        try:\n            ZoneInfo(self.timezone)\n        except ZoneInfoNotFoundError:\n"
+    "            raise ValueError('invalid timezone') from None\n        return self\n"
+    "def _finite(value: float) -> float:\n    try:\n        timedelta(seconds=value)\n"
+    "    except OverflowError as error:\n        raise ValueError('not representable') from error\n    return value\n"
+    "Seconds = Annotated[float, AfterValidator(_finite)]\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (_MODEL, []),
+        (
+            _MODEL.replace("    @model_validator(mode='after')\n", "").replace("AfterValidator(_finite)", "_finite"),
+            [10, 16],
+        ),
+        (_MODEL.replace("ZoneInfoNotFoundError:", "ValueError:"), [11]),
+        (_MODEL.replace("raise ValueError('not", "raise RuntimeError('not"), [17]),
+    ],
+    ids=["validators", "plain-functions", "value-error-relabel", "non-validation-error"],
+)
+def test_validator_conversion_into_value_error_abstains(tmp_path: Path, source: str, expected: list[int]) -> None:
+    path = tmp_path / "window.py"
+    path.write_text(source)
+    assert sorted(finding.line for finding in analyze(["prefer-exception-propagation"], [path])) == expected
