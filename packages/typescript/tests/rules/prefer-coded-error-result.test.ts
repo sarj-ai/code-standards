@@ -36,6 +36,10 @@ ruleTester({ lang: "js" }).run(
 
 TESTER.run("prefer-coded-error-result", rule, {
   valid: [
+    "type Reason = 'denied' | 'expired'; export type R = { ok: true; v: number } | { ok: false; reason: Reason; message: string };",
+    "export type R = { ok: true; v: number } | { ok: false; errorCode: 'denied'; message: string };",
+    "'use server'; export type SaveResult = { ok: true } | { ok: false; error: string }; export async function save(n: string) { return { ok: false, error: `Denied ${n}` }; }",
+    "export type Props = { update: (id: string) => Promise<{ ok: true } | { ok: false; error: string }> };",
     "export function format(name: string): string { return `Denied ${name}`; }",
     "export type Lookup<T> = T | null;",
     "export type Read<T> = { state: 'ready'; data: T } | { state: 'error' };",
@@ -153,6 +157,16 @@ TESTER.run("prefer-coded-error-result", rule, {
     `import { err } from 'neverthrow'; export const reject = (name: string) => err(${"'x' + (".repeat(18)}name${")".repeat(18)});`,
   ],
   invalid: [
+    invalid(
+      "export type R = { ok: true; v: number } | { ok: false; reason: string; message: string };",
+    ),
+    invalid(
+      "export type Saved = { ok: true; id: string } | { ok: false; error: string }; export function save(n: string) { return { ok: false, error: `Denied ${n}` } as const; }",
+      2,
+    ),
+    invalid(
+      "export type Props = { onSaved: (result: { ok: true } | { ok: false; error: string }) => void };",
+    ),
     ...[
       "export type Outcome<T> = { data: T } | { error: string };",
       "export type Outcome<T> = { flag: T } | { error: string; field?: 'name' };",
