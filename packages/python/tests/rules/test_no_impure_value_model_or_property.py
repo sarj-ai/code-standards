@@ -107,7 +107,7 @@ def now_utc_deprecated() -> datetime:
 def test_flags_impure_hooks_and_naive_datetime(source: str, expected_count: int) -> None:
     findings = _check(source)
     assert len(findings) == expected_count
-    assert all(f.code == "SARJ732" and f.severity is Severity.WARNING for f in findings)
+    assert all(f.code == "SARJ732" and f.severity is Severity.ERROR for f in findings)
 
 
 @pytest.mark.parametrize(
