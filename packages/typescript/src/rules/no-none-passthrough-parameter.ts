@@ -3,7 +3,7 @@
  */
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
-import { forEachOwnAstChild, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { forEachAstChild, outerExpression, parentOf, unwrapExpression, type VisitorKeys } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable } from "../utils/static-string.js";
@@ -12,14 +12,38 @@ const NAME = "no-none-passthrough-parameter";
 const MAX_SOURCE_LENGTH = 200_000;
 const HOOK_NAME_RE = /^use[A-Z]/u;
 const PASCAL_CASE_RE = /^[A-Z]/u;
+const TSX_FILE_RE = /\.[cm]?[jt]sx$/iu;
+const PURE_TS_FILE_RE = /\.[cm]?ts$/iu;
 
 type FnNode = ESTree.Function | ESTree.ArrowFunctionExpression;
+type EarlyReturnKind = "void" | "null" | "undefined";
+type ValueReturnKind = "null" | "undefined";
+type StrictEqualityOp = "===" | "!==";
+type LooseEqualityOp = "==" | "!=";
+
+interface GuardMatch {
+  readonly name: string;
+  readonly guardsNull: boolean;
+  readonly guardsUndefined: boolean;
+  readonly isTruthyCheck: boolean;
+}
+
+interface PassthroughCandidate {
+  readonly guard: GuardMatch;
+  readonly useStart: number;
+  readonly useEnd: number;
+}
 
 interface NullableParamInfo {
   readonly param: Identifier;
+  readonly acceptsNull: boolean;
+  readonly acceptsUndefined: boolean;
   readonly acceptsBooleanOrNumber: boolean;
-  readonly acceptsString: boolean;
 }
+
+type SelfCallTarget =
+  | { readonly kind: "function"; readonly name: string }
+  | { readonly kind: "method"; readonly name: string; readonly isPrivate: boolean };
 
 export default defineRule({
   meta: {
@@ -31,50 +55,33 @@ export default defineRule({
     schema: [],
     messages: {
       noNonePassthroughParameter:
-        "Parameter `{{param}}` is declared nullable/optional only to return early on absence. Require a non-nullish `{{param}}` and let callers branch when no value is present.",
+        "Parameter `{{param}}` is declared nullable/optional only to return null, undefined, or void on absence. Require a non-nullish `{{param}}` and let callers branch when no value is present.",
     },
   },
   createOnce(context) {
     let isTsxFile = false;
+    let isPureTsFile = false;
 
     function inspectFunction(node: FnNode): void {
-      if (
-        node.body?.type !== "BlockStatement" ||
-        isCallbackArgument(node) ||
-        isOverrideMethod(node) ||
-        isPassedAsCallbackReference(node, context.sourceCode) ||
-        isSelfRecursiveFunction(node)
-      ) {
+      if (node.params.length === 0 || node.body === null) return;
+
+      const candidate = extractPassthroughCandidate(node.body);
+      if (candidate === null) return;
+
+      const paramInfo = findNullableParameter(node.params, candidate.guard.name);
+      if (paramInfo === null || !guardCoversParameter(paramInfo, candidate.guard) || isExemptFunction(node, isTsxFile)) {
         return;
       }
 
-      const fnName = functionDisplayName(node);
-      if (fnName !== null && (HOOK_NAME_RE.test(fnName) || (isTsxFile && PASCAL_CASE_RE.test(fnName)))) return;
-
-      const statements = node.body.body;
-      if (statements.length < 2) return;
-      const first = statements[0];
-      if (first === undefined || first.type !== "IfStatement" || first.alternate !== null) return;
-
-      const returnKind = trivialEarlyReturnKind(first.consequent);
-      if (returnKind === null) return;
-
-      const guard = guardedParameterName(first.test);
-      if (guard === null) return;
-
-      const paramInfo = findNullableParameter(node.params, guard.name);
-      if (paramInfo === null) return;
-
-      // `!p` also catches `false` and `0`, so only treat `!p` as a nullish passthrough when non-nullish type is not boolean/number.
-      if (guard.isTruthyCheck && paramInfo.acceptsBooleanOrNumber) return;
-      // Returning `""` is only a passthrough for string inputs.
-      if (returnKind === "empty-string" && !paramInfo.acceptsString) return;
-
-      // Skip React components that render JSX anywhere in their body.
-      if (containsJsx(node.body)) return;
-
-      const rest = statements.slice(1);
-      if (!restUsesParamStrictly(paramInfo.param, rest, context.sourceCode)) return;
+      const source = context.sourceCode;
+      if (
+        isPassedAsCallbackReference(node, source) ||
+        isSelfRecursiveFunction(node, source.visitorKeys) ||
+        (!isPureTsFile && containsJsx(node.body, source.visitorKeys)) ||
+        !usesParamStrictlyInRange(paramInfo.param, candidate.useStart, candidate.useEnd, source)
+      ) {
+        return;
+      }
 
       context.report({
         node: paramInfo.param,
@@ -86,13 +93,14 @@ export default defineRule({
     return {
       before() {
         const source = context.sourceCode;
+        if (source.text.length > MAX_SOURCE_LENGTH || (!source.text.includes("if") && !source.text.includes("?"))) {
+          return false;
+        }
         const file = { filename: context.filename, cwd: context.cwd };
-        isTsxFile = /\.[cm]?[jt]sx$/iu.test(context.filename);
-        return (
-          source.text.length <= MAX_SOURCE_LENGTH &&
-          !isTestFile(file) &&
-          !isGeneratedFile(file, source.text)
-        );
+        if (isTestFile(file) || isGeneratedFile(file, source.text)) return false;
+        isTsxFile = TSX_FILE_RE.test(context.filename);
+        isPureTsFile = PURE_TS_FILE_RE.test(context.filename);
+        return true;
       },
       FunctionDeclaration: inspectFunction,
       FunctionExpression: inspectFunction,
@@ -101,94 +109,51 @@ export default defineRule({
   },
 });
 
-function isCallbackArgument(node: FnNode): boolean {
-  if (node.type === "FunctionDeclaration") return false;
-  const outer = outerExpression(node);
-  const parent = parentOf(outer);
-  if (parent === null) return true;
+function extractPassthroughCandidate(body: ESTree.FunctionBody | ESTree.Expression): PassthroughCandidate | null {
+  if (body.type !== "BlockStatement") return extractConditionalCandidate(body);
+
+  const [first, second] = body.body;
+  if (first === undefined) return null;
+  if (second === undefined) {
+    return first.type === "ReturnStatement" && first.argument !== null
+      ? extractConditionalCandidate(first.argument)
+      : null;
+  }
+
+  const last = body.body[body.body.length - 1];
   if (
-    (parent.type === "VariableDeclarator" && parent.init === outer && parent.id.type === "Identifier") ||
-    (parent.type === "MethodDefinition" && parent.value === outer && parent.kind === "method") ||
-    (parent.type === "ExportDefaultDeclaration" && parent.declaration === outer)
+    last === undefined ||
+    first.type !== "IfStatement" ||
+    first.alternate !== null ||
+    trivialEarlyReturnKind(first.consequent) === null
   ) {
-    return false;
+    return null;
   }
-  return true;
+
+  const guard = guardedParameterName(first.test);
+  return guard === null ? null : { guard, useStart: second.range[0], useEnd: last.range[1] };
 }
 
-function isOverrideMethod(node: FnNode): boolean {
-  const parent = parentOf(outerExpression(node));
-  if (parent?.type !== "MethodDefinition") return false;
-  return (parent as { readonly override?: boolean }).override === true;
-}
+function extractConditionalCandidate(expr: Node): PassthroughCandidate | null {
+  const unwrapped = unwrapExpression(expr);
+  if (unwrapped.type !== "ConditionalExpression") return null;
 
-function isPassedAsCallbackReference(node: FnNode, source: SourceCode): boolean {
-  const bindingId = localBindingIdentifier(node);
-  if (bindingId === null) return false;
-  const variable = findVariable(source.getScope(bindingId), bindingId.name);
-  if (variable === null) return false;
-  let sawCallbackRef = false;
-  for (const ref of variable.references) {
-    if (ref.identifier === bindingId || ref.isWrite()) continue;
-    const outer = outerExpression(ref.identifier);
-    const parent = parentOf(outer);
-    if (parent === null) continue;
-    const isDirectCall = parent.type === "CallExpression" && parent.callee === outer;
-    if (!isDirectCall) {
-      sawCallbackRef = true;
-      break;
+  if (trivialValueReturnKind(unwrapped.consequent) !== null) {
+    const guard = guardedParameterName(unwrapped.test);
+    if (guard !== null) {
+      return { guard, useStart: unwrapped.alternate.range[0], useEnd: unwrapped.alternate.range[1] };
     }
   }
-  return sawCallbackRef;
-}
 
-function isSelfRecursiveFunction(node: FnNode): boolean {
-  const name = functionDisplayName(node);
-  if (name === null) return false;
-  const body = node.body;
-  if (body === null) return false;
-  let callsSelf = false;
-  function visit(current: Node): boolean {
-    if (callsSelf) return true;
-    if (current.type === "CallExpression") {
-      const callee = unwrapExpression(current.callee);
-      if (callee.type === "Identifier" && callee.name === name) {
-        callsSelf = true;
-        return true;
-      }
+  if (trivialValueReturnKind(unwrapped.alternate) !== null) {
+    const guard = presentParameterName(unwrapped.test);
+    if (guard !== null) {
+      return { guard, useStart: unwrapped.consequent.range[0], useEnd: unwrapped.consequent.range[1] };
     }
-    return forEachOwnAstChild(current, visit, (key) => key !== "tokens" && key !== "comments");
   }
-  visit(body);
-  return callsSelf;
-}
 
-function localBindingIdentifier(node: FnNode): Identifier | null {
-  if (node.type === "FunctionDeclaration" && node.id !== null) {
-    const parent = parentOf(node);
-    if (parent?.type === "ExportNamedDeclaration" || parent?.type === "ExportDefaultDeclaration") return null;
-    return node.id;
-  }
-  const outer = outerExpression(node);
-  const parent = parentOf(outer);
-  if (parent?.type === "VariableDeclarator" && parent.init === outer && parent.id.type === "Identifier") {
-    const decl = parentOf(parent);
-    const declParent = decl === null ? null : parentOf(decl);
-    if (declParent?.type === "ExportNamedDeclaration") return null;
-    return parent.id;
-  }
   return null;
 }
-
-function functionDisplayName(node: FnNode): string | null {
-  if (node.type === "FunctionDeclaration" && node.id !== null) return node.id.name;
-  const parent = parentOf(outerExpression(node));
-  if (parent?.type === "VariableDeclarator" && parent.id.type === "Identifier") return parent.id.name;
-  if (parent?.type === "MethodDefinition" && parent.key.type === "Identifier") return parent.key.name;
-  return null;
-}
-
-type EarlyReturnKind = "void" | "null" | "undefined" | "empty-string";
 
 function trivialEarlyReturnKind(consequent: ESTree.Statement): EarlyReturnKind | null {
   const stmt =
@@ -199,150 +164,324 @@ function trivialEarlyReturnKind(consequent: ESTree.Statement): EarlyReturnKind |
       : consequent;
   if (stmt?.type !== "ReturnStatement") return null;
   if (stmt.argument === null) return "void";
-  const arg = unwrapExpression(stmt.argument);
-  if (arg.type === "Literal" && arg.value === null) return "null";
-  if (arg.type === "Identifier" && arg.name === "undefined") return "undefined";
-  if (arg.type === "Literal" && arg.value === "") return "empty-string";
-  return null;
-}
-
-interface GuardMatch {
-  readonly name: string;
-  readonly isTruthyCheck: boolean;
+  return trivialValueReturnKind(stmt.argument);
 }
 
 function guardedParameterName(test: Node): GuardMatch | null {
   const expr = unwrapExpression(test);
   if (expr.type === "UnaryExpression" && expr.operator === "!") {
     const arg = unwrapExpression(expr.argument);
-    return arg.type === "Identifier" ? { name: arg.name, isTruthyCheck: true } : null;
+    return arg.type === "Identifier"
+      ? { name: arg.name, guardsNull: true, guardsUndefined: true, isTruthyCheck: true }
+      : null;
   }
-  if (expr.type === "BinaryExpression") {
-    const direct = nullishComparisonTarget(expr);
-    if (direct !== null) return { name: direct, isTruthyCheck: false };
-    const typeofTarget = typeofUndefinedTarget(expr);
-    if (typeofTarget !== null) return { name: typeofTarget, isTruthyCheck: false };
-    return null;
-  }
+  if (expr.type === "BinaryExpression") return binaryAbsenceTest(expr);
   if (expr.type === "LogicalExpression" && expr.operator === "||") {
-    const left = expr.left.type === "BinaryExpression" ? nullishComparisonTarget(expr.left) : null;
-    const right = expr.right.type === "BinaryExpression" ? nullishComparisonTarget(expr.right) : null;
-    if (left !== null && left === right) return { name: left, isTruthyCheck: false };
+    const leftExpr = unwrapExpression(expr.left);
+    const rightExpr = unwrapExpression(expr.right);
+    const left = leftExpr.type === "BinaryExpression" ? binaryAbsenceTest(leftExpr) : null;
+    const right = rightExpr.type === "BinaryExpression" ? binaryAbsenceTest(rightExpr) : null;
+    if (left !== null && right !== null && left.name === right.name) {
+      return {
+        name: left.name,
+        guardsNull: left.guardsNull || right.guardsNull,
+        guardsUndefined: left.guardsUndefined || right.guardsUndefined,
+        isTruthyCheck: false,
+      };
+    }
   }
   return null;
 }
 
-function nullishComparisonTarget(expr: Extract<Node, { type: "BinaryExpression" }>): string | null {
-  if (expr.operator !== "===" && expr.operator !== "==") return null;
+function binaryAbsenceTest(expr: Extract<Node, { type: "BinaryExpression" }>): GuardMatch | null {
+  return nullishComparison(expr, "===", "==") ?? typeofUndefinedTarget(expr, "===", "==");
+}
+
+function presentParameterName(test: Node): GuardMatch | null {
+  const expr = unwrapExpression(test);
+  if (expr.type === "Identifier") {
+    return { name: expr.name, guardsNull: true, guardsUndefined: true, isTruthyCheck: true };
+  }
+  if (expr.type === "BinaryExpression") return binaryPresenceTest(expr);
+  if (expr.type === "LogicalExpression" && expr.operator === "&&") {
+    const leftExpr = unwrapExpression(expr.left);
+    const rightExpr = unwrapExpression(expr.right);
+    const left = leftExpr.type === "BinaryExpression" ? binaryPresenceTest(leftExpr) : null;
+    const right = rightExpr.type === "BinaryExpression" ? binaryPresenceTest(rightExpr) : null;
+    if (left !== null && right !== null && left.name === right.name) {
+      return {
+        name: left.name,
+        guardsNull: left.guardsNull || right.guardsNull,
+        guardsUndefined: left.guardsUndefined || right.guardsUndefined,
+        isTruthyCheck: false,
+      };
+    }
+  }
+  return null;
+}
+
+function binaryPresenceTest(expr: Extract<Node, { type: "BinaryExpression" }>): GuardMatch | null {
+  return nullishComparison(expr, "!==", "!=") ?? typeofUndefinedTarget(expr, "!==", "!=");
+}
+
+function nullishComparison(
+  expr: Extract<Node, { type: "BinaryExpression" }>,
+  strictOp: StrictEqualityOp,
+  looseOp: LooseEqualityOp,
+): GuardMatch | null {
+  if (expr.operator !== strictOp && expr.operator !== looseOp) return null;
   const left = unwrapExpression(expr.left);
   const right = unwrapExpression(expr.right);
-  if (left.type === "Identifier" && isNullOrUndefinedLiteral(right)) return left.name;
-  if (right.type === "Identifier" && isNullOrUndefinedLiteral(left)) return right.name;
-  return null;
+  const pair = matchNullishPair(left, right) ?? matchNullishPair(right, left);
+  if (pair === null) return null;
+  const isLoose = expr.operator === looseOp;
+  return {
+    name: pair.name,
+    guardsNull: isLoose || pair.kind === "null",
+    guardsUndefined: isLoose || pair.kind === "undefined",
+    isTruthyCheck: false,
+  };
 }
 
-function typeofUndefinedTarget(expr: Extract<Node, { type: "BinaryExpression" }>): string | null {
-  if (expr.operator !== "===" && expr.operator !== "==") return null;
+function matchNullishPair(
+  candidate: Node,
+  literal: Node,
+): { readonly name: string; readonly kind: ValueReturnKind } | null {
+  if (candidate.type !== "Identifier") return null;
+  const kind = trivialValueReturnKind(literal);
+  return kind === null ? null : { name: candidate.name, kind };
+}
+
+function typeofUndefinedTarget(
+  expr: Extract<Node, { type: "BinaryExpression" }>,
+  strictOp: StrictEqualityOp,
+  looseOp: LooseEqualityOp,
+): GuardMatch | null {
+  if (expr.operator !== strictOp && expr.operator !== looseOp) return null;
   const left = unwrapExpression(expr.left);
   const right = unwrapExpression(expr.right);
+  const name = matchTypeofUndefined(left, right) ?? matchTypeofUndefined(right, left);
+  return name === null ? null : { name, guardsNull: false, guardsUndefined: true, isTruthyCheck: false };
+}
+
+function matchTypeofUndefined(typeofSide: Node, literalSide: Node): string | null {
   if (
-    left.type === "UnaryExpression" &&
-    left.operator === "typeof" &&
-    left.argument.type === "Identifier" &&
-    right.type === "Literal" &&
-    right.value === "undefined"
+    typeofSide.type === "UnaryExpression" &&
+    typeofSide.operator === "typeof" &&
+    typeofSide.argument.type === "Identifier" &&
+    literalSide.type === "Literal" &&
+    literalSide.value === "undefined"
   ) {
-    return left.argument.name;
-  }
-  if (
-    right.type === "UnaryExpression" &&
-    right.operator === "typeof" &&
-    right.argument.type === "Identifier" &&
-    left.type === "Literal" &&
-    left.value === "undefined"
-  ) {
-    return right.argument.name;
+    return typeofSide.argument.name;
   }
   return null;
 }
 
-function isNullOrUndefinedLiteral(node: Node): boolean {
-  return (node.type === "Literal" && node.value === null) || (node.type === "Identifier" && node.name === "undefined");
+function trivialValueReturnKind(node: Node): ValueReturnKind | null {
+  const arg = unwrapExpression(node);
+  if (arg.type === "Literal" && arg.value === null) return "null";
+  if (arg.type === "Identifier" && arg.name === "undefined") return "undefined";
+  return null;
 }
 
 function findNullableParameter(params: readonly ESTree.ParamPattern[], name: string): NullableParamInfo | null {
   for (const param of params) {
     if (param.type !== "Identifier" || param.name !== name) continue;
-    const annotation = param.typeAnnotation?.typeAnnotation;
-    const isOptional = (param as { readonly optional?: boolean }).optional === true;
-    const hasNullishType = annotation !== undefined && annotationIncludesNullish(annotation);
-    if (!isOptional && !hasNullishType) return null;
-    const acceptsBooleanOrNumber = annotation !== undefined && annotationIncludesBooleanOrNumber(annotation);
-    const acceptsString = annotation !== undefined && annotationIncludesString(annotation);
-    return { param, acceptsBooleanOrNumber, acceptsString };
+    const rawAnnotation = param.typeAnnotation?.typeAnnotation;
+    const isOptional = Boolean(param.optional);
+    const members = rawAnnotation === undefined ? [] : collectUnionMembers(rawAnnotation);
+    const acceptsNull = members.some((member) => member.type === "TSNullKeyword");
+    const acceptsUndefined = isOptional || members.some((member) => member.type === "TSUndefinedKeyword");
+    if (!acceptsNull && !acceptsUndefined) return null;
+    const acceptsBooleanOrNumber = members.some(isBooleanOrNumberType);
+    return { param, acceptsNull, acceptsUndefined, acceptsBooleanOrNumber };
   }
   return null;
 }
 
-function annotationIncludesNullish(node: Node): boolean {
-  if (node.type === "TSNullKeyword" || node.type === "TSUndefinedKeyword") return true;
-  if (node.type === "TSUnionType") {
-    return node.types.some((member) => member.type === "TSNullKeyword" || member.type === "TSUndefinedKeyword");
+function collectUnionMembers(node: Node): readonly Node[] {
+  const unwrapped = unwrapType(node);
+  if (unwrapped.type !== "TSUnionType") return [unwrapped];
+  const members: Node[] = [];
+  for (const member of unwrapped.types) {
+    const inner = unwrapType(member);
+    if (inner.type === "TSUnionType") {
+      members.push(...collectUnionMembers(inner));
+    } else {
+      members.push(inner);
+    }
+  }
+  return members;
+}
+
+function unwrapType(node: Node): Node {
+  let current = node;
+  while (current.type === "TSParenthesizedType") current = current.typeAnnotation;
+  return current;
+}
+
+function isBooleanOrNumberType(member: Node): boolean {
+  return (
+    member.type === "TSBooleanKeyword" ||
+    member.type === "TSNumberKeyword" ||
+    member.type === "TSBigIntKeyword" ||
+    member.type === "TSUnknownKeyword" ||
+    member.type === "TSAnyKeyword" ||
+    (member.type === "TSLiteralType" &&
+      member.literal.type === "Literal" &&
+      (typeof member.literal.value === "boolean" || typeof member.literal.value === "number"))
+  );
+}
+
+function guardCoversParameter(paramInfo: NullableParamInfo, guard: GuardMatch): boolean {
+  return (
+    (!paramInfo.acceptsNull || guard.guardsNull) &&
+    (!paramInfo.acceptsUndefined || guard.guardsUndefined) &&
+    !(guard.isTruthyCheck && paramInfo.acceptsBooleanOrNumber)
+  );
+}
+
+function isExemptFunction(node: FnNode, isTsxFile: boolean): boolean {
+  if (isCallbackArgument(node) || isContractConstrainedMethod(node)) return true;
+  const fnName = functionDisplayName(node);
+  return fnName !== null && (HOOK_NAME_RE.test(fnName) || (isTsxFile && PASCAL_CASE_RE.test(fnName)));
+}
+
+function isCallbackArgument(node: FnNode): boolean {
+  if (node.type === "FunctionDeclaration") return false;
+  const outer = outerExpression(node);
+  const parent = parentOf(outer);
+  if (parent === null) return true;
+  return !(
+    (parent.type === "VariableDeclarator" && parent.init === outer && parent.id.type === "Identifier") ||
+    (parent.type === "MethodDefinition" && parent.value === outer && parent.kind === "method") ||
+    (parent.type === "ExportDefaultDeclaration" && parent.declaration === outer)
+  );
+}
+
+function isContractConstrainedMethod(node: FnNode): boolean {
+  const parent = parentOf(outerExpression(node));
+  if (parent?.type !== "MethodDefinition") return false;
+  if (parent.override === true) return true;
+  if (parent.static || parent.key.type === "PrivateIdentifier" || parent.accessibility === "private") return false;
+  const classBody = parentOf(parent);
+  const owner = classBody === null ? null : parentOf(classBody);
+  if (owner?.type !== "ClassDeclaration" && owner?.type !== "ClassExpression") return false;
+  return owner.superClass !== null || (owner.implements?.length ?? 0) > 0;
+}
+
+function functionDisplayName(node: FnNode): string | null {
+  if (node.type === "FunctionDeclaration" && node.id !== null) return node.id.name;
+  const parent = parentOf(outerExpression(node));
+  if (parent?.type === "VariableDeclarator" && parent.id.type === "Identifier") return parent.id.name;
+  if (parent?.type === "MethodDefinition" && parent.key.type === "Identifier") return parent.key.name;
+  return null;
+}
+
+function isPassedAsCallbackReference(node: FnNode, source: SourceCode): boolean {
+  const bindingId = bindingIdentifier(node);
+  if (bindingId === null) return false;
+  const variable = findVariable(source.getScope(bindingId), bindingId.name);
+  if (variable === null) return false;
+  for (const ref of variable.references) {
+    if (ref.identifier === bindingId || ref.isWrite()) continue;
+    const outer = outerExpression(ref.identifier);
+    const parent = parentOf(outer);
+    if (
+      parent === null ||
+      parent.type === "ExportSpecifier" ||
+      parent.type === "ExportDefaultDeclaration" ||
+      parent.type === "TSTypeQuery"
+    ) {
+      continue;
+    }
+    const isDirectCall =
+      (parent.type === "CallExpression" || parent.type === "NewExpression") && parent.callee === outer;
+    if (!isDirectCall) return true;
   }
   return false;
 }
 
-function annotationIncludesBooleanOrNumber(node: Node): boolean {
-  const members = node.type === "TSUnionType" ? node.types : [node];
-  return members.some(
-    (member) =>
-      member.type === "TSBooleanKeyword" ||
-      member.type === "TSNumberKeyword" ||
-      member.type === "TSBigIntKeyword" ||
-      member.type === "TSUnknownKeyword" ||
-      member.type === "TSAnyKeyword" ||
-      (member.type === "TSLiteralType" &&
-        member.literal.type === "Literal" &&
-        (typeof member.literal.value === "boolean" || typeof member.literal.value === "number")),
-  );
-}
-
-function annotationIncludesString(node: Node): boolean {
-  const members = node.type === "TSUnionType" ? node.types : [node];
-  return members.some(
-    (member) =>
-      member.type === "TSStringKeyword" ||
-      (member.type === "TSLiteralType" && member.literal.type === "Literal" && typeof member.literal.value === "string"),
-  );
-}
-
-function containsJsx(root: Node): boolean {
-  let found = false;
-  function visit(node: Node): boolean {
-    if (found) return true;
-    if (node.type === "JSXElement" || node.type === "JSXFragment") {
-      found = true;
-      return true;
-    }
-    return forEachOwnAstChild(node, visit, (key) => key !== "tokens" && key !== "comments");
+function bindingIdentifier(node: FnNode): Identifier | null {
+  if (node.type === "FunctionDeclaration" && node.id !== null) return node.id;
+  const outer = outerExpression(node);
+  const parent = parentOf(outer);
+  if (parent?.type === "VariableDeclarator" && parent.init === outer && parent.id.type === "Identifier") {
+    return parent.id;
   }
-  visit(root);
-  return found;
+  return null;
 }
 
-function restUsesParamStrictly(
+function isSelfRecursiveFunction(node: FnNode, visitorKeys: VisitorKeys): boolean {
+  const target = selfCallTarget(node);
+  if (target === null || node.body === null) return false;
+  const selfTarget: SelfCallTarget = target;
+  function visit(current: Node): boolean {
+    if (current.type === "CallExpression" && isSelfCall(unwrapExpression(current.callee), selfTarget)) return true;
+    return forEachAstChild(current, visitorKeys, visit);
+  }
+  return visit(node.body);
+}
+
+function selfCallTarget(node: FnNode): SelfCallTarget | null {
+  if (node.type === "FunctionDeclaration" && node.id !== null) {
+    return { kind: "function", name: node.id.name };
+  }
+  const parent = parentOf(outerExpression(node));
+  if (parent?.type === "VariableDeclarator" && parent.id.type === "Identifier") {
+    return { kind: "function", name: parent.id.name };
+  }
+  if (parent?.type === "MethodDefinition") {
+    if (parent.key.type === "Identifier" && !parent.computed) {
+      return { kind: "method", name: parent.key.name, isPrivate: false };
+    }
+    if (parent.key.type === "PrivateIdentifier") {
+      return { kind: "method", name: parent.key.name, isPrivate: true };
+    }
+  }
+  if (node.type === "FunctionExpression" && node.id !== null) {
+    return { kind: "function", name: node.id.name };
+  }
+  return null;
+}
+
+function isSelfCall(callee: Node, target: SelfCallTarget): boolean {
+  if (target.kind === "function") {
+    return callee.type === "Identifier" && callee.name === target.name;
+  }
+  if (
+    callee.type !== "MemberExpression" ||
+    callee.computed ||
+    unwrapExpression(callee.object).type !== "ThisExpression"
+  ) {
+    return false;
+  }
+  return target.isPrivate
+    ? callee.property.type === "PrivateIdentifier" && callee.property.name === target.name
+    : callee.property.type === "Identifier" && callee.property.name === target.name;
+}
+
+function containsJsx(root: Node, visitorKeys: VisitorKeys): boolean {
+  function visit(node: Node): boolean {
+    if (node.type === "JSXElement" || node.type === "JSXFragment") return true;
+    return forEachAstChild(node, visitorKeys, visit);
+  }
+  return visit(root);
+}
+
+function usesParamStrictlyInRange(
   param: Identifier,
-  rest: readonly ESTree.Statement[],
+  rangeStart: number,
+  rangeEnd: number,
   source: SourceCode,
 ): boolean {
   const variable = findVariable(source.getScope(param), param.name);
   if (variable === null) return false;
-  const firstRest = rest[0];
-  if (firstRest === undefined) return false;
-  const restStart = firstRest.range[0];
   let readCount = 0;
   for (const reference of variable.references) {
-    if (reference.identifier === param || reference.identifier.range[0] < restStart) continue;
+    if (reference.identifier === param) continue;
+    const start = reference.identifier.range[0];
+    if (start < rangeStart || start >= rangeEnd) continue;
     if (reference.isWrite() || isNullishTestOnReference(reference.identifier)) return false;
     readCount += 1;
   }
@@ -360,9 +499,12 @@ function isNullishTestOnReference(identifier: Node): boolean {
   ) {
     return true;
   }
-  if (parent.type === "BinaryExpression" && (parent.operator === "===" || parent.operator === "!==" || parent.operator === "==" || parent.operator === "!=")) {
+  if (
+    parent.type === "BinaryExpression" &&
+    (parent.operator === "===" || parent.operator === "!==" || parent.operator === "==" || parent.operator === "!=")
+  ) {
     const sibling = parent.left === outer ? unwrapExpression(parent.right) : unwrapExpression(parent.left);
-    return isNullOrUndefinedLiteral(sibling);
+    return trivialValueReturnKind(sibling) !== null;
   }
   return false;
 }
