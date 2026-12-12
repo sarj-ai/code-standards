@@ -51,7 +51,7 @@ from .result_cache import (
     file_identity,
     notice_outcomes,
 )
-from .runner import SKILL_TEXT_RULES, GroupedPaths, group_paths
+from .runner import SKILL_TEXT_RULES, GroupedPaths, NativePackage, group_paths
 
 
 _MILLISECONDS_PER_SECOND = 1_000
@@ -389,7 +389,7 @@ def _diagnostic_key(diagnostic: Diagnostic) -> _DiagnosticKey:
 
 def _native_report(
     name: str,
-    package: str,
+    package: NativePackage,
     files: Sequence[str],
     root: Path,
     *,

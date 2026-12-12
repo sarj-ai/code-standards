@@ -382,8 +382,11 @@ def _checkov_reports(payload: str) -> tuple[_CheckovReport, ...]:
     return reports
 
 
+type _SecurityTool = Literal["checkov", "zizmor"]
+
+
 def _diagnostic(
-    tool: str,
+    tool: _SecurityTool,
     rule: str,
     message: str,
     *,

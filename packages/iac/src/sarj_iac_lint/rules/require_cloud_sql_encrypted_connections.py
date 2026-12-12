@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, NamedTuple, final, override
+from typing import TYPE_CHECKING, Literal, NamedTuple, final, override
 
 from sarj_iac_lint._hcl import literal_string, literal_token
 from sarj_iac_lint.rule_base import (
@@ -133,7 +133,10 @@ def _findings(instance: Block) -> Iterator[_Finding]:
             )
 
 
-def _bodies(block: Block, block_type: str) -> Iterator[Block]:
+type _NestedBlock = Literal["ip_configuration", "settings"]
+
+
+def _bodies(block: Block, block_type: _NestedBlock) -> Iterator[Block]:
     for child in block.blocks:
         if child.type == block_type:
             yield child

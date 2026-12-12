@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 import stat
 from types import MappingProxyType
-from typing import TYPE_CHECKING, NamedTuple, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Literal, NamedTuple, Protocol, runtime_checkable
 
 from sarj_standards.libs.filesystem import is_link_like
 
@@ -229,8 +229,11 @@ def create_python_baseline(files: Sequence[str], output: str, *, policy: Policy 
     )
 
 
+type NativePackage = Literal["sarj_iac_lint", "sarj_python_lint", "sarj_sql_lint"]
+
+
 def _run_tool(
-    package: str,
+    package: NativePackage,
     files: Sequence[str],
     *,
     selected: frozenset[str] | None,
@@ -255,7 +258,7 @@ def _select_rules(registry: Mapping[str, type[_Rule]], selected: frozenset[str])
 
 
 def _load_tool(
-    package: str,
+    package: NativePackage,
 ) -> _LoadedTool:
     checker_module = import_module(f"{package}.__main__")
     registry_module = import_module(f"{package}.rules")

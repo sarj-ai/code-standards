@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "e091d96732b0393e0d82da7013f3ee9a0d6b078930baad239331839c4183704d",
-  "cliSha256": "be9b2760c6022bf41fcfaa71a9398e6def72194d0b3483c660e4b4aea89c5ca5",
+  "catalogSha256": "a25f061218cb216d8d6dd813b8a32057d4b1965dd00676beedd8f91b886b6470",
+  "cliSha256": "9caeaed6cef4036678f6f0faf1b72116bd17d918170cf3c1a948438dea1aa7fb",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -30110,6 +30110,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Test uses the maintained AWS fake"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-literal-argument-domain": {
+      "examples": [
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/handoff.py",
+              "source": "from collections import Counter\nfrom typing import Literal\n\ntype _SkipReason = Literal[\"overloaded\", \"late\"]\n\n\nclass Handoff:\n    def route(self, route_id: str, *, keyed: bool) -> None:\n        if keyed:\n            self._send(route_id, source=\"keypad\")\n        else:\n            self._send(route_id, source=\"model\")\n\n    def _send(self, route_id: str, source: str) -> None:\n        emit(route_id=route_id, source=source)\n\n\nclass Shadow:\n    def __init__(self) -> None:\n        self._skips: Counter[_SkipReason] = Counter()\n\n    def flush(self) -> None:\n        for reason, count in self._skips.items():\n            self._skip(reason, count)\n\n    def fail(self) -> None:\n        self._skip(\"error\")\n\n    def _skip(self, reason: str, count: int = 1) -> None:\n        skipped.labels(reason).inc(count)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/handoff.py",
+          "id": "fixed-argument-values",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Every call passes a fixed source or a skip reason"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/handoff.py",
+              "source": "from collections import Counter\nfrom typing import Literal\n\ntype _SkipReason = Literal[\"overloaded\", \"late\"]\ntype _RouteSource = Literal[\"keypad\", \"model\"]\ntype _ShadowSkip = _SkipReason | Literal[\"error\"]\n\n\nclass Handoff:\n    def route(self, route_id: str, *, keyed: bool) -> None:\n        if keyed:\n            self._send(route_id, source=\"keypad\")\n        else:\n            self._send(route_id, source=\"model\")\n\n    def _send(self, route_id: str, source: _RouteSource) -> None:\n        emit(route_id=route_id, source=source)\n\n\nclass Shadow:\n    def __init__(self) -> None:\n        self._skips: Counter[_SkipReason] = Counter()\n\n    def flush(self) -> None:\n        for reason, count in self._skips.items():\n            self._skip(reason, count)\n\n    def fail(self) -> None:\n        self._skip(\"error\")\n\n    def _skip(self, reason: _ShadowSkip, count: int = 1) -> None:\n        skipped.labels(reason).inc(count)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/handoff.py",
+          "id": "named-argument-domain",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The parameters name their closed sets"
         }
       ],
       "optionsSchemaSource": null

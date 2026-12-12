@@ -4,7 +4,7 @@ import ast
 from dataclasses import dataclass
 import re
 from types import MappingProxyType
-from typing import TYPE_CHECKING, ClassVar, override
+from typing import TYPE_CHECKING, ClassVar, Literal, override
 
 from sarj_python_lint.rule_base import (
     Diagnostic,
@@ -339,7 +339,10 @@ def _has_loop_ancestor(node: ast.AST, parents: dict[int, ast.AST]) -> bool:
     return False
 
 
-def _display_candidate(kind: str, node: ast.expr, size: int) -> _Candidate | None:
+type _DisplayKind = Literal["dict", "list", "set"]
+
+
+def _display_candidate(kind: _DisplayKind, node: ast.expr, size: int) -> _Candidate | None:
     match node:
         case ast.List(elts=elts) | ast.Set(elts=elts):
             entries: list[ast.expr | None] = [*elts]

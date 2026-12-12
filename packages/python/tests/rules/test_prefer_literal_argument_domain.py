@@ -1,0 +1,114 @@
+from pathlib import Path
+
+import pytest
+from sarj_rule_contracts.examples import verify_native_rule
+
+from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rules.prefer_literal_argument_domain import PreferLiteralArgumentDomain
+
+
+_RULE = "prefer-literal-argument-domain"
+_SEND = "def _send(route_id: str, source: str) -> None:\n    emit(route_id, source)\n\n\n"
+
+
+def _check(tmp_path: Path, source: str, name: str = "app/handoff.py") -> list[str]:
+    path = tmp_path / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(source, encoding="utf-8")
+    return [finding.message for finding in analyze([_RULE], [path])]
+
+
+def test_documented_examples() -> None:
+    verify_native_rule(PreferLiteralArgumentDomain, analyze)
+
+
+@pytest.mark.parametrize(
+    "calls",
+    [
+        "    _send(r, 'keypad')\n    _send(r, source='model')\n",
+        "    _send(r, 'keypad' if keyed else 'model')\n",
+        "    _send(r, 'keypad')\n    _send(r, 'model')\n    _send(r, None)\n",
+    ],
+)
+def test_reports_parameter_fed_only_fixed_values(tmp_path: Path, calls: str) -> None:
+    [message] = _check(tmp_path, f"{_SEND}def route(r: str, keyed: bool) -> None:\n{calls}")
+    assert '`source` to `_send` as one of 2 fixed values ("keypad", "model")' in message
+
+
+@pytest.mark.parametrize(
+    "calls",
+    [
+        "    _send(r, source)\n",
+        "    _send(r, 'keypad')\n    _send(r, source)\n",
+        "    _send(r, 'keypad')\n    _send(r, 'keypad')\n",
+        "    _send(r, 'Caller left muted')\n    _send(r, 'Caller hung up')\n",
+        "    _send(r, 'keypad')\n    _send(r, *rest)\n",
+        "    _send(r, 'keypad')\n    _send(r, 'model')\n    handlers.append(_send)\n",
+    ],
+)
+def test_ignores_open_or_unproven_arguments(tmp_path: Path, calls: str) -> None:
+    source = f"{_SEND}def route(r: str, source: str, rest: list[str], handlers: list[object]) -> None:\n{calls}"
+    assert _check(tmp_path, source) == []
+
+
+def test_follows_forwarded_private_parameters_and_literal_callers(tmp_path: Path) -> None:
+    source = (
+        "from typing import Literal\n\n"
+        "type Source = Literal['keypad', 'model']\n\n\n"
+        f"{_SEND}"
+        "def _wrap(route_id: str, source: str) -> None:\n    _send(route_id, source)\n\n\n"
+        "def route(r: str, typed: Source) -> None:\n    _wrap(r, 'keypad')\n    _send(r, typed)\n"
+    )
+    [message] = _check(tmp_path, source)
+    assert '`source` to `_send` as one of 2 fixed values ("keypad", "model")' in message
+
+
+def test_reads_keys_of_literal_keyed_self_collections(tmp_path: Path) -> None:
+    source = (
+        "from collections import Counter\nfrom typing import Literal\n\n"
+        "type Reason = Literal['overloaded', 'late']\n\n\n"
+        "class Shadow:\n"
+        "    def __init__(self) -> None:\n        self._skips: Counter[Reason] = Counter()\n\n"
+        "    def flush(self) -> None:\n"
+        "        for reason in self._skips:\n            self._skip(reason)\n\n"
+        "    def _skip(self, reason: str) -> None:\n        print(reason)\n"
+    )
+    [message] = _check(tmp_path, source)
+    assert '("late", "overloaded")' in message
+
+
+def test_uses_string_default_for_omitted_arguments(tmp_path: Path) -> None:
+    source = (
+        "def _send(source: str = 'model') -> None:\n    emit(source)\n\n\n"
+        "def route() -> None:\n    _send()\n    _send('keypad')\n"
+    )
+    assert len(_check(tmp_path, source)) == 1
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def send(source: str) -> None:\n    emit(source)\n\n\ndef a() -> None:\n    send('x')\n    send('y')\n",
+        "def _send(message: str) -> None:\n    emit(message)\n\n\ndef a() -> None:\n    _send('x')\n    _send('y')\n",
+        (
+            "from typing import Literal\n\n\ndef _send(source: Literal['x', 'y']) -> None:\n    emit(source)\n\n\n"
+            "def a() -> None:\n    _send('x')\n    _send('y')\n"
+        ),
+        "def _send(source: str) -> None:\n    emit(source)\n\n\ndef a() -> None:\n    _send(_send.__name__)\n",
+    ],
+)
+def test_ignores_public_open_named_and_typed_parameters(tmp_path: Path, source: str) -> None:
+    assert _check(tmp_path, source) == []
+
+
+def test_ignores_tests(tmp_path: Path) -> None:
+    source = f"{_SEND}def test_route() -> None:\n    _send('r', 'keypad')\n    _send('r', 'model')\n"
+    assert _check(tmp_path, source, "tests/test_handoff.py") == []
+
+
+def test_respects_suppression(tmp_path: Path) -> None:
+    source = (
+        "def _send(source: str) -> None:  # sarj-noqa: SARJ627 -- vendor label set\n    emit(source)\n\n\n"
+        "def route() -> None:\n    _send('keypad')\n    _send('model')\n"
+    )
+    assert _check(tmp_path, source) == []
