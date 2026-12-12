@@ -13,8 +13,9 @@ export const NO_OPEN_RECORD_IN_DOMAIN_MODEL_DOCUMENTATION = {
     "Declare a typed interface or Zod schema for known fields, or reference an explicit named helper alias such as `JsonObject` for intentionally arbitrary metadata bags.",
   category: "correctness",
   limitations: [
-    "Checks exported interfaces, exported type aliases, and exported function parameter and return annotations. Named metadata helper aliases (`JsonObject`, `JsonRecord`, `JsonMap`, `MetadataBag`, `*Metadata`) are exempt so genuine arbitrary JSON bags remain expressible.",
-    "Declaration files (`.d.ts`), test files, and generated files are excluded.",
+    "Checks exported interfaces (including `extends` clauses and open index signatures), exported type aliases, exported functions, exported overload signatures, and directly exported arrow or function expressions.",
+    "Named metadata/schema helper aliases (`JsonObject`, `JsonRecord`, `JsonMap`, `JsonSchema`, `JSONSchema`, `MetadataBag`, `*Metadata`, `*MetadataBag`) and single-parameter `unknown`-narrowing type guards (`(value: unknown): value is Record<string, unknown>`) are exempt.",
+    "Declaration files (`.d.ts`), test files, script files (`scripts/`, `*.mjs`), and generated files are excluded.",
   ],
   examples: [
     {

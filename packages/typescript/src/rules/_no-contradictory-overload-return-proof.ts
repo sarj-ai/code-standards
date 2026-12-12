@@ -15,6 +15,7 @@ import { nullTolerantAst, type TsrsFile, type TsrsNode, type TsrsNodeHandle, typ
 /** A tsrs remote node: TypeScript's node shape, every child optional. */
 export interface RemoteNode extends TsrsNode {
   readonly parent?: RemoteNode | undefined;
+  // eslint-disable-next-line @sarj/no-open-record-in-domain-model -- Remote tsrs AST nodes expose dynamic TypeScript SyntaxKind-dependent child fields.
   readonly [field: string]: unknown;
 }
 type Field = RemoteNode | undefined;
