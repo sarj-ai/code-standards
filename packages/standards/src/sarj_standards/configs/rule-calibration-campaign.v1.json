@@ -2454,8 +2454,8 @@
       "family": "typescript",
       "ruleId": "prefer-constant-time-secret-compare",
       "state": "complete",
-      "evidence": "Three independent reviews accepted the bounded security-token qualifier; 55 focused cases pass. Inspecting all 22 original corpus findings identified parser-token identity comparisons, all removed by the qualifier. The pinned corpus has zero remaining findings for this rule; retain warning-first policy rather than infer fleet readiness.",
-      "outcome": "Retain the accurate selector. Ambiguous bare, expected, first, and last token names no longer establish a credential; explicit authentication and secret names remain covered. Advice requires a runtime-supported timing-safe primitive and compatible operand lengths, not a nonexistent universal Web Crypto method."
+      "evidence": "On the 2026-12-11 consumer snapshots all 4 findings (banking) were enum-like value-map members such as `MessageType.TOKEN_REFRESH_REQUEST` compared with a selected value; excluding enum and literal value-map members removes those 4 and adds none, and every credential and header case still reports.",
+      "outcome": "Keep at ERROR without autofix; enum and literal value-map members are public constants."
     },
     {
       "task": "rule-audit/typescript/prefer-discriminated-union",

@@ -3,9 +3,9 @@
   "ktlint": "1.8.0",
   "mint": "0.18.0",
   "mobsfscan": "1.2.0",
-  "semgrep": "1.187.0",
-  "swiftformat": "0.64.7",
-  "swiftformat_commit": "d5ca3e440886ea8b3d5b405928b1dae5e80d7ce2",
+  "semgrep": "1.189.0",
+  "swiftformat": "0.64.8",
+  "swiftformat_commit": "907437ed88aae927eb2c29b9aeeeb203b5ae40ef",
   "swiftlint": "0.65.1",
   "swiftlint_commit": "6aba03e3d8302b33f106e0f922210f35ca4b52cf"
 }
