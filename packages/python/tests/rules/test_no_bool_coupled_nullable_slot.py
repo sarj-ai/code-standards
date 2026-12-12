@@ -257,3 +257,17 @@ def test_skips_tests(tmp_path: Path) -> None:
         "        self._session = None\n"
     )
     assert _lines(tmp_path, body, name="tests/test_state.py") == []
+
+
+def test_flags_tuple_unpacking_bool_and_slot_reset(tmp_path: Path) -> None:
+    body = (
+        "class Stream:\n"
+        "    def __init__(self) -> None:\n"
+        "        self._session: object | None = None\n"
+        "        self._closed = False\n"
+        "    def open(self, s: object) -> None:\n"
+        "        self._session = s\n"
+        "    def close(self) -> None:\n"
+        "        self._closed, self._session = True, None\n"
+    )
+    assert _lines(tmp_path, body) == [8]
