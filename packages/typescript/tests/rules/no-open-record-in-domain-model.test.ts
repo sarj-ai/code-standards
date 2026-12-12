@@ -37,6 +37,41 @@ ruleTester().run("no-open-record-in-domain-model", rule, {
       filename: "src/order.test.ts",
       code: "export interface Fixture { readonly data: Record<string, unknown>; }",
     },
+    {
+      name: "exempts JsonSchema and JSONSchema meta-type aliases",
+      code: "export type JSONSchema = boolean | (Record<string, unknown> & { readonly $defs?: Record<string, JSONSchema> });",
+    },
+    {
+      name: "exempts unknown-narrowing type guard",
+      code: "export function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === \"object\" && value !== null; }",
+    },
+    {
+      name: "exempts readonly unknown-narrowing type guard arrow function",
+      code: "export const isReadonlyRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === \"object\" && value !== null;",
+    },
+    {
+      name: "skips script files under scripts/",
+      filename: "scripts/sync-catalog.ts",
+      code: "export function runSync(env: Readonly<Record<string, unknown>>): void {}",
+    },
+    {
+      name: "skips script files under .github/scripts/",
+      filename: ".github/scripts/preflight.mts",
+      code: "export function runPreflight(env: Readonly<Record<string, unknown>>): void {}",
+    },
+    {
+      name: "skips ambient export declare function",
+      code: "export declare function legacy(payload: Record<string, unknown>): void;",
+    },
+    {
+      name: "ignores callbacks passed to exported factory calls",
+      code: "export const Route = defineRoute({ validateSearch: (search: Record<string, unknown>) => search });",
+    },
+    {
+      name: "skips files with @generated header",
+      filename: "src/schema.ts",
+      code: "// @generated\nexport interface Gen { readonly data: Record<string, unknown>; }",
+    },
   ],
   invalid: [
     {
@@ -62,6 +97,46 @@ ruleTester().run("no-open-record-in-domain-model", rule, {
     {
       name: "reports Record<string, unknown> in exported function contract",
       code: "export function submitOrder(payload: Record<string, unknown>): Promise<Record<string, unknown>> { return Promise.resolve(payload); }",
+      errors: [{ messageId: "openRecordInDomainModel" }, { messageId: "openRecordInDomainModel" }],
+    },
+    {
+      name: "reports open index signature in mixed exported interface",
+      code: "export interface Order { readonly id: string; readonly [key: string]: unknown; }",
+      errors: [{ messageId: "openRecordInDomainModel" }],
+    },
+    {
+      name: "reports open index signature in mixed exported type literal",
+      code: "export type Order = { readonly id: string; readonly [key: string]: unknown };",
+      errors: [{ messageId: "openRecordInDomainModel" }],
+    },
+    {
+      name: "reports exported interface extending Record<string, unknown>",
+      code: "export interface OpenOrder extends Record<string, unknown> { readonly id: string; }",
+      errors: [{ messageId: "openRecordInDomainModel" }],
+    },
+    {
+      name: "reports directly exported arrow function contract",
+      code: "export const submitOrder = (payload: Record<string, unknown>): Promise<Record<string, unknown>> => Promise.resolve(payload);",
+      errors: [{ messageId: "openRecordInDomainModel" }, { messageId: "openRecordInDomainModel" }],
+    },
+    {
+      name: "reports directly exported typed arrow variable",
+      code: "export const handleOrder: (payload: Record<string, unknown>) => void = () => {};",
+      errors: [{ messageId: "openRecordInDomainModel" }],
+    },
+    {
+      name: "reports exported default arrow function",
+      code: "export default (payload: Record<string, unknown>): Record<string, unknown> => payload;",
+      errors: [{ messageId: "openRecordInDomainModel" }, { messageId: "openRecordInDomainModel" }],
+    },
+    {
+      name: "reports exported function overload signature",
+      code: "export function parseOrder(payload: Record<string, unknown>): void;\nexport function parseOrder(payload: unknown): void {}",
+      errors: [{ messageId: "openRecordInDomainModel" }],
+    },
+    {
+      name: "reports non-unknown intersection type guard parameter and predicate",
+      code: "export function isStructured(result: null | Record<string, unknown>): result is Record<string, unknown> & { readonly ok: boolean } { return result !== null; }",
       errors: [{ messageId: "openRecordInDomainModel" }, { messageId: "openRecordInDomainModel" }],
     },
   ],
