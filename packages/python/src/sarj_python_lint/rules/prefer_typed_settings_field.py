@@ -569,7 +569,12 @@ def _primitive(annotation: ast.expr, facts: AnnotationOrigins, contracts: Declar
 
 
 def _preferred(
-    field: ast.AnnAssign, scalar: ScalarMember, facts: AnnotationOrigins, contracts: DeclaredContracts, *, settings: bool
+    field: ast.AnnAssign,
+    scalar: ScalarMember,
+    facts: AnnotationOrigins,
+    contracts: DeclaredContracts,
+    *,
+    settings: bool,
 ) -> _Advice | None:
     default_contract = _field_options(field, facts, contracts.context)
     if default_contract is None:

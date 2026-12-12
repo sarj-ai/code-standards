@@ -220,7 +220,7 @@ def test_match_preserves_nested_guard_fallthrough(value: object, enabled: bool) 
             "    assert check(value, enabled) == 'fallback'\n"
         )
     )
-    exec(  # ruff: ignore[exec-builtin] -- execute reviewed equivalence fixtures without external inputs.
+    exec(  # ruff: ignore[exec] -- execute reviewed equivalence fixtures without external inputs.
         compile(  # sarj-noqa: SARJ557 -- Compile reviewed fixtures to validate compiler behavior and transformation equivalence.
             source, "<reviewed-example>", "exec"
         ),
@@ -990,7 +990,7 @@ else:
 """
     )
 
-    exec(  # ruff: ignore[exec-builtin] -- execute the authored runtime-contract proof without external inputs.
+    exec(  # ruff: ignore[exec] -- execute the authored runtime-contract proof without external inputs.
         compile(  # sarj-noqa: SARJ557 -- Compile reviewed fixtures to validate compiler behavior and transformation equivalence.
             source, "<reviewed-metaclass-example>", "exec"
         ),
@@ -1754,7 +1754,7 @@ except TypeError:
 else:
     raise AssertionError('An inherited factory metaclass can replace its class with a runtime tuple')
 """
-    exec(  # ruff: ignore[exec-builtin] -- execute the authored runtime-contract proof without external inputs.
+    exec(  # ruff: ignore[exec] -- execute the authored runtime-contract proof without external inputs.
         compile(  # sarj-noqa: SARJ557 -- Compile reviewed fixtures to validate compiler behavior and transformation equivalence.
             source, "<reviewed-enum-metaclass-example>", "exec"
         ),
@@ -2218,7 +2218,7 @@ class _GuardLog:
 
 def _compiled(fixture: str, name: str) -> _Dispatch:
     namespace: dict[str, _Dispatch] = {}
-    exec(  # ruff: ignore[exec-builtin] -- execute reviewed equivalence fixtures without external inputs.
+    exec(  # ruff: ignore[exec] -- execute reviewed equivalence fixtures without external inputs.
         compile(  # sarj-noqa: SARJ557 -- Compile reviewed fixtures to validate transformation equivalence.
             fixture, "<reviewed-example>", "exec"
         ),

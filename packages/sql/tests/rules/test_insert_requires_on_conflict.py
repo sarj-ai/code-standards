@@ -86,7 +86,7 @@ INSERT INTO plan (name) VALUES ('pro');
 def test_large_cte_statement_keeps_each_writes_conflict_policy() -> None:
     protected = " ON CONFLICT DO NOTHING"
     writes = [
-        f"seed_{index} AS (INSERT INTO plan (name) VALUES ({index}){protected if index % 2 else ''} RETURNING name)"  # ruff: ignore[hardcoded-sql-expression] -- Fixed local lint input; never executed as SQL.
+        f"seed_{index} AS (INSERT INTO plan (name) VALUES ({index}){protected if index % 2 else ''} RETURNING name)"  # ruff: ignore[suspicious-sql-string-construction] -- Fixed local lint input; never executed as SQL.
         for index in range(200)
     ]
     source = "WITH\n" + ",\n".join(writes) + "\nSELECT * FROM seed_0;"
@@ -291,7 +291,7 @@ def test_positive_migration_and_postgres_evidence_preserves_detection(path: Path
 
 @pytest.mark.parametrize("table", ['"plan"', '"billing" . "plan"', '"ON CONFLICT"', '"plan with spaces"'])
 def test_quoted_insert_target_requires_its_own_replay_policy(table: str) -> None:
-    findings = _check(f"INSERT INTO {table} (name) VALUES ('free');")  # ruff: ignore[hardcoded-sql-expression] -- literal table-name parser fixtures
+    findings = _check(f"INSERT INTO {table} (name) VALUES ('free');")  # ruff: ignore[suspicious-sql-string-construction] -- literal table-name parser fixtures
     assert len(findings) == 1
     assert (findings[0].line, findings[0].col) == (1, 1)
 
@@ -318,7 +318,7 @@ def test_semicolon_in_quoted_identifier_does_not_create_an_insert() -> None:
 )
 def test_qualified_replay_targets_retain_the_existing_basename_guard(target: str, guard: str) -> None:
     source = (
-        f"INSERT INTO {target} SELECT name FROM pending WHERE NOT EXISTS (SELECT 1 FROM {guard} WHERE id = pending.id);"  # ruff: ignore[hardcoded-sql-expression] -- static replay-guard parser fixtures
+        f"INSERT INTO {target} SELECT name FROM pending WHERE NOT EXISTS (SELECT 1 FROM {guard} WHERE id = pending.id);"  # ruff: ignore[suspicious-sql-string-construction] -- static replay-guard parser fixtures
     )
     assert _check(source) == []
 

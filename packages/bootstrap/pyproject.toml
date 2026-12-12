@@ -1,6 +1,6 @@
 [project]
 name = "sarj-standards-bootstrap"
-version = "2.1.24"
+version = "2.1.25"
 description = "Manifest-driven launcher for an exact Sarj Standards bundle."
 readme = "README.md"
 requires-python = ">=3.14"
@@ -34,7 +34,7 @@ Issues = "https://github.com/sarj-ai/code-standards/issues"
 dev = [
   "basedpyright>=1.40.2",
   "pytest>=9.2.0",
-  "ruff>=0.17.6",
+  "ruff>=0.17.7",
 ]
 
 [build-system]

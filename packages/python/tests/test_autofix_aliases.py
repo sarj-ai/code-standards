@@ -54,7 +54,7 @@ def _runtime(
     if transform is not None:
         namespace["transform"] = transform
     program = source + "\nresult = render(item)\n"
-    exec(  # ruff: ignore[exec-builtin] -- trusted declarations exercise real call and value semantics.
+    exec(  # ruff: ignore[exec] -- trusted declarations exercise real call and value semantics.
         compile(  # sarj-noqa: SARJ557 -- Compile reviewed fixtures to validate compiler behavior and transformation equivalence.
             program, str(_PATH), "exec", dont_inherit=True
         ),
@@ -95,7 +95,7 @@ def test_canonical_dict_preserves_value_identity_without_inspecting_it() -> None
     )
     for source in (_SOURCE, _FIXED):
         namespace: dict[str, object] = {"item": item}
-        exec(  # ruff: ignore[exec-builtin] -- the closed fixture proves real constructor and identity behavior.
+        exec(  # ruff: ignore[exec] -- the closed fixture proves real constructor and identity behavior.
             compile(  # sarj-noqa: SARJ557 -- Compile reviewed fixtures to validate compiler behavior and transformation equivalence.
                 source + suffix, str(_PATH), "exec", dont_inherit=True
             ),

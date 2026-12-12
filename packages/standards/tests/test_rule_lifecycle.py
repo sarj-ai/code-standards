@@ -90,7 +90,7 @@ def _mock_builders(monkeypatch: pytest.MonkeyPatch, *, fail_catalog_sync: bool =
     def sync_warning_levels(
         _root: Path,
         *,
-        check: bool,  # ruff: ignore[unused-function-argument] -- Warning synchronization fixes this keyword.
+        check: bool,  # ruff: ignore[unused-function-parameter] -- Warning synchronization fixes this keyword.
         writer: Callable[[Path, str], None] | None = None,
     ) -> bool:
         if writer is not None:
@@ -108,8 +108,8 @@ def _mock_builders(monkeypatch: pytest.MonkeyPatch, *, fail_catalog_sync: bool =
             root: Path,
             *,
             check: bool,
-            levels: Mapping[str, DefaultLevel] | None = None,  # ruff: ignore[unused-function-argument] -- Catalog synchronization fixes this keyword.
-            typescript: tuple[RuleSpec, ...] | None = None,  # ruff: ignore[unused-function-argument] -- Catalog synchronization fixes this keyword.
+            levels: Mapping[str, DefaultLevel] | None = None,  # ruff: ignore[unused-function-parameter] -- Catalog synchronization fixes this keyword.
+            typescript: tuple[RuleSpec, ...] | None = None,  # ruff: ignore[unused-function-parameter] -- Catalog synchronization fixes this keyword.
             writer: Callable[[Path, str], None] | None = None,
         ) -> _SyncResult:
             if check:
@@ -336,10 +336,10 @@ def test_lifecycle_rollback_preserves_unwritten_and_unrelated_edits(
     def fail_catalog(
         _root: Path,
         *,
-        check: bool,  # ruff: ignore[unused-function-argument] -- Catalog synchronization fixes this keyword.
-        levels: Mapping[str, DefaultLevel] | None = None,  # ruff: ignore[unused-function-argument] -- Catalog synchronization fixes this keyword.
-        typescript: tuple[RuleSpec, ...] | None = None,  # ruff: ignore[unused-function-argument] -- Catalog synchronization fixes this keyword.
-        writer: Callable[[Path, str], None] | None = None,  # ruff: ignore[unused-function-argument] -- Catalog synchronization fixes this keyword.
+        check: bool,  # ruff: ignore[unused-function-parameter] -- Catalog synchronization fixes this keyword.
+        levels: Mapping[str, DefaultLevel] | None = None,  # ruff: ignore[unused-function-parameter] -- Catalog synchronization fixes this keyword.
+        typescript: tuple[RuleSpec, ...] | None = None,  # ruff: ignore[unused-function-parameter] -- Catalog synchronization fixes this keyword.
+        writer: Callable[[Path, str], None] | None = None,  # ruff: ignore[unused-function-parameter] -- Catalog synchronization fixes this keyword.
     ) -> None:
         catalog_path.write_text("concurrent catalog\n", encoding="utf-8")
         unrelated.write_text("concurrent package\n", encoding="utf-8")

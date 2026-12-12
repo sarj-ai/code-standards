@@ -2484,7 +2484,7 @@ def test_upgrade_surfaces_incomplete_rollback(monkeypatch: pytest.MonkeyPatch, t
         _plan: upgrade.UpgradePlan,
         _file_transaction: transaction.FileTransaction,
         *,
-        install: bool,  # ruff: ignore[unused-function-argument] -- The upgrade transaction fixes this keyword.
+        install: bool,  # ruff: ignore[unused-function-parameter] -- The upgrade transaction fixes this keyword.
     ) -> int:
         return 1
 

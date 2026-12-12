@@ -442,7 +442,7 @@ def _native_report(
             ),
             compute=lambda: CachedResult((run(),)),
         )
-    except Exception as exc:  # ruff: ignore[blind-except] -- one analyzer failure must not erase other tool results.
+    except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] -- one analyzer failure must not erase other tool results.
         issue = ExecutionIssue(name, "analyzer-failure", f"{type(exc).__name__}: {exc}")
         return ToolReport(name, Completion.FAILED, issues=(issue,))
     [report] = cached.reports
@@ -794,7 +794,7 @@ def _text_report(
             _run_text(files, root, sources=sources, rule_ids=rules, use_cache=use_cache) for files, rules in batches
         ]
         return replace(reports[0], diagnostics=tuple(item for report in reports for item in report.diagnostics))
-    except Exception as exc:  # ruff: ignore[blind-except] -- retain results from independent analyzers.
+    except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] -- retain results from independent analyzers.
         issue = ExecutionIssue("sarj-text-lint", "analyzer-failure", f"{type(exc).__name__}: {exc}")
         return ToolReport("sarj-text-lint", Completion.FAILED, issues=(issue,))
 
@@ -989,7 +989,7 @@ def _iac_outputs_report(root: Path, *, staged: bool, rule_ids: frozenset[str] | 
             rule_ids=_IAC_PROJECT_RULES if rule_ids is None else _IAC_PROJECT_RULES & rule_ids,
             required=rule_ids is not None,
         )
-    except Exception as exc:  # ruff: ignore[blind-except] -- incomplete consumer evidence must fail this analysis without erasing other engines.
+    except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] -- incomplete consumer evidence must fail this analysis without erasing other engines.
         issue = ExecutionIssue(_IAC_OUTPUTS_TOOL, "module-output-consumer-failure", f"{type(exc).__name__}: {exc}")
         return ToolReport(_IAC_OUTPUTS_TOOL, Completion.FAILED, issues=(issue,))
 

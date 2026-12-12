@@ -240,7 +240,7 @@ cursor.execute("SELECT * FROM (SELECT event.org_id, COUNT(*) FROM event JOIN own
 @pytest.mark.parametrize("sink", ["execute", "executemany", "fetch", "fetchrow", "fetchval", "prepare"])
 def test_recognizes_database_query_sinks(sink: str) -> None:
     source = (
-        "import asyncpg\n"  # ruff:ignore[hardcoded-sql-expression] -- synthetic lint-rule fixture
+        "import asyncpg\n"  # ruff:ignore[suspicious-sql-string-construction] -- synthetic lint-rule fixture
         f'connection.{sink}("SELECT * FROM (SELECT event.org_id, COUNT(*) FROM event JOIN owner ON owner.id = event.org_id GROUP BY event.org_id) totals")\n'
     )
     assert len(_check(source)) == 1
@@ -359,7 +359,7 @@ def test_non_assignment_rebinding_abstains(rebind: str) -> None:
 candidate = "SELECT * FROM (SELECT event.org_id, COUNT(*) FROM event JOIN owner ON owner.id = event.org_id GROUP BY event.org_id) totals"
 {rebind}
 cursor.execute(candidate)
-"""  # ruff:ignore[hardcoded-sql-expression] -- synthetic lint-rule fixture
+"""  # ruff:ignore[suspicious-sql-string-construction] -- synthetic lint-rule fixture
     assert _check(source) == []
 
 
@@ -373,7 +373,7 @@ renderer.execute("SELECT * FROM (SELECT event.org_id, COUNT(*) FROM event JOIN o
 @pytest.mark.parametrize("receiver", ["con", "acur", "session", "get_connection()"])
 def test_conventional_database_receiver_variants_are_supported(receiver: str) -> None:
     source = (
-        "import asyncpg\n"  # ruff:ignore[hardcoded-sql-expression] -- synthetic lint-rule fixture
+        "import asyncpg\n"  # ruff:ignore[suspicious-sql-string-construction] -- synthetic lint-rule fixture
         f'{receiver}.execute("SELECT * FROM (SELECT event.org_id, COUNT(*) FROM event JOIN owner ON owner.id = event.org_id GROUP BY event.org_id) totals")\n'
     )
     assert len(_check(source)) == 1
@@ -387,7 +387,7 @@ def test_conventional_database_receiver_variants_are_supported(receiver: str) ->
     ],
 )
 def test_unproven_or_rebound_sql_constructor_abstains(prefix: str) -> None:
-    source = f'{prefix}\ncursor.execute(SQL("SELECT * FROM (SELECT event.org_id, COUNT(*) FROM event JOIN owner ON owner.id = event.org_id GROUP BY event.org_id) totals"))\n'  # ruff:ignore[hardcoded-sql-expression] -- synthetic lint-rule fixture
+    source = f'{prefix}\ncursor.execute(SQL("SELECT * FROM (SELECT event.org_id, COUNT(*) FROM event JOIN owner ON owner.id = event.org_id GROUP BY event.org_id) totals"))\n'  # ruff:ignore[suspicious-sql-string-construction] -- synthetic lint-rule fixture
     assert _check(source) == []
 
 
@@ -414,7 +414,7 @@ cursor.execute(SQL("SELECT * FROM (SELECT event.org_id, COUNT(*) FROM event JOIN
 
 @pytest.mark.parametrize("statement", ["from . import psycopg", "from .psycopg import helper"])
 def test_relative_import_does_not_prove_postgres_ownership(statement: str) -> None:
-    source = f'{statement}\ncursor.execute("SELECT * FROM (SELECT event.org_id, COUNT(*) FROM event JOIN owner ON owner.id = event.org_id GROUP BY event.org_id) totals")\n'  # ruff:ignore[hardcoded-sql-expression] -- synthetic lint-rule fixture
+    source = f'{statement}\ncursor.execute("SELECT * FROM (SELECT event.org_id, COUNT(*) FROM event JOIN owner ON owner.id = event.org_id GROUP BY event.org_id) totals")\n'  # ruff:ignore[suspicious-sql-string-construction] -- synthetic lint-rule fixture
     assert _check(source) == []
 
 
@@ -486,10 +486,10 @@ SELECT id FROM e WHERE EXISTS (SELECT 1 FROM tag WHERE tag.event_id = e.id)
 def test_flags_wide_joined_projection_but_not_wide_hydration() -> None:
     columns = ", ".join(f"event.column_{position}" for position in range(25))
     joined = (
-        "import psycopg\n"  # ruff: ignore[hardcoded-sql-expression] -- synthetic lint-rule fixture
+        "import psycopg\n"  # ruff: ignore[suspicious-sql-string-construction] -- synthetic lint-rule fixture
         f'cursor.execute("SELECT {columns} FROM event JOIN account ON TRUE JOIN organization ON TRUE")\n'
     )
-    hydration = f'import psycopg\ncursor.execute("SELECT {columns} FROM event")\n'  # ruff: ignore[hardcoded-sql-expression] -- synthetic lint-rule fixture
+    hydration = f'import psycopg\ncursor.execute("SELECT {columns} FROM event")\n'  # ruff: ignore[suspicious-sql-string-construction] -- synthetic lint-rule fixture
     assert "25 projected expressions" in _check(joined)[0].message
     assert _check(hydration) == []
 
@@ -750,7 +750,7 @@ def test_parentheses_cannot_hide_a_complex_derived_relation(wrapper: str) -> Non
     relation = wrapper.format(
         query="SELECT event.id, COUNT(*) FROM event JOIN tag ON tag.event_id = event.id GROUP BY event.id"
     )
-    source = f'import psycopg\ncursor.execute("SELECT * FROM owner JOIN {relation} totals ON TRUE")\n'  # ruff: ignore[hardcoded-sql-expression] -- synthetic lint-rule fixture
+    source = f'import psycopg\ncursor.execute("SELECT * FROM owner JOIN {relation} totals ON TRUE")\n'  # ruff: ignore[suspicious-sql-string-construction] -- synthetic lint-rule fixture
     assert len(_check(source, "evidence.py")) == 1
 
 
@@ -812,7 +812,7 @@ def test_density_and_named_aggregate_stages_alone_are_allowed(query: str) -> Non
     ],
 )
 def test_parentheses_preserve_combined_set_operation_complexity(branch: str) -> None:
-    query = "SELECT * FROM (" + branch + " UNION ALL SELECT org_id FROM b) totals"  # ruff: ignore[hardcoded-sql-expression] -- synthetic lint-rule fixture
+    query = "SELECT * FROM (" + branch + " UNION ALL SELECT org_id FROM b) totals"  # ruff: ignore[suspicious-sql-string-construction] -- synthetic lint-rule fixture
     assert len(_check(f"import psycopg\ncursor.execute({query!r})\n", "metrics.py")) == 1
 
 
@@ -822,7 +822,7 @@ def test_native_cursor_follows_executed_module_constant_and_reports_original_sql
 QUERY = "SELECT {columns} FROM item version LEFT JOIN item base ON base.id=version.base_id WHERE version.id=%s"
 async def read(cursor: AsyncCursor):
     await cursor.execute(QUERY, (1,))
-"""  # ruff: ignore[hardcoded-sql-expression] -- parser fixture, never executed.
+"""  # ruff: ignore[suspicious-sql-string-construction] -- parser fixture, never executed.
     [finding] = _check(source)
     assert finding.line == 2
     assert "Self-joined" in finding.message
@@ -858,7 +858,7 @@ async def read(cursor: AsyncCursor):
 
 def test_wide_self_join_threshold_preserves_ordinary_single_table_hydration() -> None:
     columns = ", ".join(f"a.field_{position}" for position in range(16))
-    query = f"SELECT {columns} FROM item a JOIN item b ON b.id=a.parent_id"  # ruff: ignore[hardcoded-sql-expression] -- parser fixture, never executed.
+    query = f"SELECT {columns} FROM item a JOIN item b ON b.id=a.parent_id"  # ruff: ignore[suspicious-sql-string-construction] -- parser fixture, never executed.
     assert len(_check(f"import psycopg\ncursor.execute({query!r})")) == 1
     assert _check(f"import psycopg\ncursor.execute({query.replace(' JOIN item b ON b.id=a.parent_id', '')!r})") == []
 
@@ -928,7 +928,7 @@ __CLASS_MUTATION__
 @pytest.mark.parametrize("composable", [False, True])
 def test_unknown_relation_holes_do_not_prove_a_wide_self_join(native: bool, composable: bool) -> None:
     columns = ", ".join(f"a.field_{position}" for position in range(16))
-    query = f"SELECT {columns} FROM {{left}} a JOIN {{right}} b ON TRUE"  # ruff: ignore[hardcoded-sql-expression] -- synthetic lint-rule fixture
+    query = f"SELECT {columns} FROM {{left}} a JOIN {{right}} b ON TRUE"  # ruff: ignore[suspicious-sql-string-construction] -- synthetic lint-rule fixture
     expression = f"SQL({query!r}).format(left=left, right=right)" if composable else f"f{query!r}"
     prefix = "from psycopg.sql import SQL\n" if composable else "import psycopg\n"
     if native:
@@ -951,7 +951,7 @@ def test_unknown_relation_holes_do_not_prove_a_wide_self_join(native: bool, comp
 )
 def test_wide_self_join_checks_every_explicit_relation_identity(relations: str, expected: int) -> None:
     columns = ", ".join(f"a.field_{position}" for position in range(16))
-    query = f"SELECT {columns} FROM {relations}"  # ruff: ignore[hardcoded-sql-expression] -- synthetic lint-rule fixture
+    query = f"SELECT {columns} FROM {relations}"  # ruff: ignore[suspicious-sql-string-construction] -- synthetic lint-rule fixture
     findings = _check(f"import psycopg\ncursor.execute({query!r})\n")
     assert len(findings) == expected
     assert all("Self-joined" in finding.message for finding in findings)
@@ -988,7 +988,7 @@ class Store:
 
 @pytest.mark.parametrize("lock", ["FOR UPDATE", "FOR NO KEY UPDATE", "FOR SHARE", "FOR KEY SHARE"])
 def test_all_postgres_row_locks_preserve_atomic_statement_guidance(lock: str) -> None:
-    query = f"SELECT id FROM item JOIN a ON TRUE JOIN b ON TRUE JOIN c ON TRUE JOIN d ON TRUE {lock}"  # ruff: ignore[hardcoded-sql-expression] -- synthetic lint-rule fixture
+    query = f"SELECT id FROM item JOIN a ON TRUE JOIN b ON TRUE JOIN c ON TRUE JOIN d ON TRUE {lock}"  # ruff: ignore[suspicious-sql-string-construction] -- synthetic lint-rule fixture
     [finding] = _check(f"import psycopg\ncursor.execute({query!r})\n")
     assert "preserve the atomic statement" in finding.message
     assert "review bounds, ordering, and locks" in finding.message
@@ -999,7 +999,7 @@ def test_all_postgres_row_locks_preserve_atomic_statement_guidance(lock: str) ->
     ["'FOR UPDATE'", "$$FOR UPDATE$$", "1 /* FOR UPDATE */", "1 -- FOR UPDATE\n"],
 )
 def test_lock_text_in_sql_noise_does_not_change_review_guidance(noise: str) -> None:
-    query = f"SELECT {noise} FROM item JOIN a ON TRUE JOIN b ON TRUE JOIN c ON TRUE JOIN d ON TRUE"  # ruff: ignore[hardcoded-sql-expression] -- synthetic lint-rule fixture
+    query = f"SELECT {noise} FROM item JOIN a ON TRUE JOIN b ON TRUE JOIN c ON TRUE JOIN d ON TRUE"  # ruff: ignore[suspicious-sql-string-construction] -- synthetic lint-rule fixture
     [finding] = _check(f"import psycopg\ncursor.execute({query!r})\n")
     assert "preserve the atomic statement" not in finding.message
     assert "review cardinality" in finding.message
@@ -1055,7 +1055,7 @@ def test_mixed_typed_backends_keep_psycopg_and_sqlite_execution_distinct() -> No
 
 @pytest.mark.parametrize("projection", ["a._peerdb_version", "a.argMax", "uniqExact(a.id)", "COUNTIF(a.active)"])
 def test_native_postgres_ownership_precedes_overlapping_dialect_identifiers(projection: str) -> None:
-    query = f"SELECT {projection} FROM a JOIN b ON TRUE JOIN c ON TRUE JOIN d ON TRUE JOIN e ON TRUE"  # ruff: ignore[hardcoded-sql-expression] -- synthetic parser fixture, never executed.
+    query = f"SELECT {projection} FROM a JOIN b ON TRUE JOIN c ON TRUE JOIN d ON TRUE JOIN e ON TRUE"  # ruff: ignore[suspicious-sql-string-construction] -- synthetic parser fixture, never executed.
     assert len(_check(_executed_query_source(query, native=True))) == 1
     assert _check(_executed_query_source(query, native=False)) == []
 
@@ -1077,7 +1077,7 @@ def test_native_postgres_ownership_precedes_overlapping_dialect_identifiers(proj
     ],
 )
 def test_parenthesized_joins_retain_their_select_owner(native: bool, relations: str, expected: int) -> None:
-    query = f"SELECT a.id FROM {relations}"  # ruff: ignore[hardcoded-sql-expression] -- synthetic parser fixture, never executed.
+    query = f"SELECT a.id FROM {relations}"  # ruff: ignore[suspicious-sql-string-construction] -- synthetic parser fixture, never executed.
     assert len(_check(_executed_query_source(query, native=native))) == expected
 
 
@@ -1097,7 +1097,7 @@ def test_grouped_relations_preserve_projection_thresholds(
     native: bool, width: int, relations: str, expected: int
 ) -> None:
     columns = ", ".join(f"a.field_{position}" for position in range(width))
-    query = f"SELECT {columns} FROM {relations}"  # ruff: ignore[hardcoded-sql-expression] -- synthetic parser fixture, never executed.
+    query = f"SELECT {columns} FROM {relations}"  # ruff: ignore[suspicious-sql-string-construction] -- synthetic parser fixture, never executed.
     assert len(_check(_executed_query_source(query, native=native))) == expected
 
 
@@ -1138,8 +1138,8 @@ def test_grouped_derived_relations_keep_transform_ownership(native: bool, query:
 @pytest.mark.parametrize("parenthesized", [False, True])
 @pytest.mark.parametrize("stages", [5, 6])
 def test_statement_parentheses_do_not_add_a_read_stage(native: bool, parenthesized: bool, stages: int) -> None:
-    stage_sql = [f"s{position} AS (SELECT id FROM item)" for position in range(stages)]  # ruff: ignore[hardcoded-sql-expression] -- fixed stage-count parser fixtures, never executed.
-    query = "WITH " + ", ".join(stage_sql) + " SELECT id FROM s0"  # ruff: ignore[hardcoded-sql-expression] -- fixed stage-count parser fixtures, never executed.
+    stage_sql = [f"s{position} AS (SELECT id FROM item)" for position in range(stages)]  # ruff: ignore[suspicious-sql-string-construction] -- fixed stage-count parser fixtures, never executed.
+    query = "WITH " + ", ".join(stage_sql) + " SELECT id FROM s0"  # ruff: ignore[suspicious-sql-string-construction] -- fixed stage-count parser fixtures, never executed.
     if parenthesized:
         query = f"({query})"
     assert len(_check(_executed_query_source(query, native=native))) == (1 if stages >= 6 else 0)

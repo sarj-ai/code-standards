@@ -425,8 +425,8 @@ def test_pending_safe_fixes_preserve_both_indexes_and_unselected_source(
         _root: Path,
         _paths: Iterable[str],
         *,
-        trusted: bool = True,  # ruff: ignore[unused-function-argument] -- preserve the formatter planner boundary while testing the real native fix.
-        typescript: bool = True,  # ruff: ignore[unused-function-argument] -- preserve the formatter planner boundary while testing the real native fix.
+        trusted: bool = True,  # ruff: ignore[unused-function-parameter] -- preserve the formatter planner boundary while testing the real native fix.
+        typescript: bool = True,  # ruff: ignore[unused-function-parameter] -- preserve the formatter planner boundary while testing the real native fix.
         format_only_paths: frozenset[str] = frozenset(),
     ) -> list[lifecycle.Command]:
         assert not format_only_paths
@@ -655,15 +655,15 @@ def test_staged_routes_refuse_unverifiable_index_flags_before_fix_planning(
     original = source.read_bytes()
     index_before = _index_snapshot(adopted_git_repo)
 
-    def unexpected_health(_root: Path, _paths: Iterable[str], *, args: _Args) -> int:  # ruff: ignore[unused-function-argument] -- match the public staged health callback keyword.
+    def unexpected_health(_root: Path, _paths: Iterable[str], *, args: _Args) -> int:  # ruff: ignore[unused-function-parameter] -- match the public staged health callback keyword.
         pytest.fail("unverifiable staged sources must be refused before adoption health or fixes")
 
     def unexpected_commands(
         _root: Path,
         _paths: Iterable[str],
         *,
-        trusted: bool = True,  # ruff: ignore[unused-function-argument] -- refusal callbacks retain the existing planner's keyword signature.
-        typescript: bool = True,  # ruff: ignore[unused-function-argument] -- refusal callbacks retain the existing planner's keyword signature.
+        trusted: bool = True,  # ruff: ignore[unused-function-parameter] -- refusal callbacks retain the existing planner's keyword signature.
+        typescript: bool = True,  # ruff: ignore[unused-function-parameter] -- refusal callbacks retain the existing planner's keyword signature.
     ) -> list[lifecycle.Command]:
         pytest.fail("unverifiable staged sources must not reach external fix planning")
 
@@ -708,8 +708,8 @@ def test_staged_index_flag_reads_keep_special_filenames_literal(
         _root: Path,
         _paths: Iterable[str],
         *,
-        trusted: bool = True,  # ruff: ignore[unused-function-argument] -- refusal callbacks retain the existing planner's keyword signature.
-        typescript: bool = True,  # ruff: ignore[unused-function-argument] -- refusal callbacks retain the existing planner's keyword signature.
+        trusted: bool = True,  # ruff: ignore[unused-function-parameter] -- refusal callbacks retain the existing planner's keyword signature.
+        typescript: bool = True,  # ruff: ignore[unused-function-parameter] -- refusal callbacks retain the existing planner's keyword signature.
     ) -> list[lifecycle.Command]:
         pytest.fail("literal flagged paths must be refused before external fix planning")
 
@@ -1029,7 +1029,7 @@ def test_staged_check_discovers_mixed_supported_paths_without_a_hook_filter(
     subprocess.run(("git", "add", "--", *names), cwd=adopted_git_repo, check=True)
     routed: list[tuple[str, ...]] = []
 
-    def healthy_adoption(_root: Path, _paths: Iterable[str], *, args: _Args) -> int:  # ruff: ignore[unused-function-argument] -- callback keyword must match the CLI boundary.
+    def healthy_adoption(_root: Path, _paths: Iterable[str], *, args: _Args) -> int:  # ruff: ignore[unused-function-parameter] -- callback keyword must match the CLI boundary.
         return 0
 
     def record_check(_root: Path, paths: Sequence[str] | None, **_options: bool | int) -> int:

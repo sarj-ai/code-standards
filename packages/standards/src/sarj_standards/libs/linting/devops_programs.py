@@ -698,11 +698,11 @@ def _mise_environment(
     if isinstance(value, str):
         _mise_template(value, execution=False)
     elif is_object_mapping(value):
-        for field in value.values():
-            _mise_environment(field)
+        for item in value.values():
+            _mise_environment(item)
     elif is_object_list(value):
-        for field in value:
-            _mise_environment(field)
+        for item in value:
+            _mise_environment(item)
 
 
 def _mise_shell(value: object) -> str:

@@ -258,7 +258,7 @@ def write_command(paths: Sequence[str], *, project: Path, root: Path) -> lifecyc
 def seed_config(
     root: Path,
     *,
-    runner: ProcessExecutor | None = None,  # ruff: ignore[unused-function-argument] -- Retained for callers of the former formatter migration API.
+    runner: ProcessExecutor = external.DEFAULT_EXECUTOR,  # ruff: ignore[unused-function-parameter] -- Retained for callers of the former formatter migration API.
 ) -> OxfmtSeed:
     root = root.resolve()
     inherited = _existing_coverage(root)

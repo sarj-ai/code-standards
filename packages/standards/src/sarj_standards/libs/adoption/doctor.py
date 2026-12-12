@@ -203,14 +203,14 @@ _JS_RULES_KEY: Final = re.compile(r"""(?:\brules|"rules"|'rules')\s*:\s*\{\Z""")
 _JS_FILES_KEY: Final = re.compile(r"""(?:\bfiles|"files"|'files')\s*:\s*""")
 _RUFF_TYPING_RULES: Final = MappingProxyType(
     {
-        "ANN001": "missing-type-function-argument",
-        "ANN002": "missing-type-args",
-        "ANN003": "missing-type-kwargs",
-        "ANN201": "missing-return-type-undocumented-public-function",
-        "ANN202": "missing-return-type-private-function",
-        "ANN204": "missing-return-type-special-method",
-        "ANN205": "missing-return-type-static-method",
-        "ANN206": "missing-return-type-class-method",
+        "ANN001": "unannotated-parameter",
+        "ANN002": "unannotated-args",
+        "ANN003": "unannotated-kwargs",
+        "ANN201": "missing-return-annotation-for-public-function",
+        "ANN202": "missing-return-annotation-for-private-function",
+        "ANN204": "missing-return-annotation-for-special-method",
+        "ANN205": "missing-return-annotation-for-static-method",
+        "ANN206": "missing-return-annotation-for-class-method",
         "ANN401": "any-type",
         "TID251": "banned-api",
     }

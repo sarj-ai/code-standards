@@ -23,7 +23,7 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
     ["%s", "%(offset)s", "?", "?2", ":offset", "@offset", "$2"],
 )
 def test_flags_dynamic_offset_markers_in_full_select(marker: str) -> None:
-    source = f'q = "SELECT id FROM call ORDER BY id LIMIT 50 OFFSET {marker}"\n'  # ruff:ignore[hardcoded-sql-expression] -- synthetic lint-rule fixture
+    source = f'q = "SELECT id FROM call ORDER BY id LIMIT 50 OFFSET {marker}"\n'  # ruff:ignore[suspicious-sql-string-construction] -- synthetic lint-rule fixture
     diagnostics = _check(source)
     assert len(diagnostics) == 1
     assert diagnostics[0].severity is Severity.ERROR
@@ -138,7 +138,7 @@ def test_boundary_inputs_return_no_diagnostics(source: str) -> None:
     ],
 )
 def test_numeric_wrappers_preserve_dynamic_pagination(expression: str) -> None:
-    source = f'q = "SELECT id FROM account ORDER BY id OFFSET {expression}"\n'  # ruff: ignore[hardcoded-sql-expression] -- numeric pagination parser fixtures
+    source = f'q = "SELECT id FROM account ORDER BY id OFFSET {expression}"\n'  # ruff: ignore[suspicious-sql-string-construction] -- numeric pagination parser fixtures
     assert len(_check(source)) == 1
 
 
@@ -146,7 +146,7 @@ def test_numeric_wrappers_preserve_dynamic_pagination(expression: str) -> None:
     "expression", ["GREATEST(1, 0)", "((1 + 1) * 20)", "(SELECT 0 FROM setting WHERE id = $1)", "page_size($1)"]
 )
 def test_numeric_offset_scanning_preserves_fixed_and_opaque_values(expression: str) -> None:
-    source = f'q = "SELECT id FROM account ORDER BY id OFFSET {expression}"\n'  # ruff: ignore[hardcoded-sql-expression] -- fixed/opaque pagination parser fixtures
+    source = f'q = "SELECT id FROM account ORDER BY id OFFSET {expression}"\n'  # ruff: ignore[suspicious-sql-string-construction] -- fixed/opaque pagination parser fixtures
     assert _check(source) == []
 
 

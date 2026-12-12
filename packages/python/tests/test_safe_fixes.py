@@ -468,13 +468,13 @@ def test_visible_coroutine_code_metadata_retains_a_manual_finding(reader: str) -
     assert fix_source(_PATH, source, rule_ids=[_RULE]) == source
     before: dict[str, object] = {}
     after: dict[str, object] = {}
-    exec(  # ruff: ignore[exec-builtin] -- trusted fixture observes the visible coroutine code metadata.
+    exec(  # ruff: ignore[exec] -- trusted fixture observes the visible coroutine code metadata.
         compile(  # sarj-noqa: SARJ557 -- Compile reviewed fixtures to validate compiler behavior and transformation equivalence.
             source, str(_PATH), "exec", dont_inherit=True
         ),
         before,
     )
-    exec(  # ruff: ignore[exec-builtin] -- compare the same visible observer after a naive alias deletion.
+    exec(  # ruff: ignore[exec] -- compare the same visible observer after a naive alias deletion.
         compile(  # sarj-noqa: SARJ557 -- Compile reviewed fixtures to validate compiler behavior and transformation equivalence.
             direct, str(_PATH), "exec", dont_inherit=True
         ),

@@ -75,7 +75,7 @@ def observe_binary_reads(
     original_open = Path.open
     streams: list[list[int | None]] = []
 
-    def observed_open(  # ruff: ignore[too-many-positional-arguments] -- Preserve pathlib.Path.open's six-argument positional and keyword protocol while observing bounded reads.
+    def observed_open(  # ruff: ignore[too-many-positional-parameters] -- Preserve pathlib.Path.open's six-argument positional and keyword protocol while observing bounded reads.
         path: Path,
         mode: str = "r",
         buffering: int = -1,

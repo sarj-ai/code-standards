@@ -260,7 +260,7 @@ def _renamed_table(source: str, original: str, replacement: str) -> str:
 
 def _same_result(case: _Case) -> str:
     return (
-        "SELECT (SELECT to_jsonb(observed) FROM pg_temp.probe_old AS observed) = "  # ruff: ignore[hardcoded-sql-expression] -- Identifiers and types come only from the authored _cases fixtures.
+        "SELECT (SELECT to_jsonb(observed) FROM pg_temp.probe_old AS observed) = "  # ruff: ignore[suspicious-sql-string-construction] -- Identifiers and types come only from the authored _cases fixtures.
         "(SELECT to_jsonb(observed) FROM pg_temp.probe_new AS observed) AND "
         f"(SELECT pg_typeof({case.column}) FROM pg_temp.probe_old) = 'pg_catalog.{case.datatype}'::regtype AND "
         f"(SELECT pg_typeof({case.column}) FROM pg_temp.probe_new) = 'pg_catalog.{case.datatype}'::regtype AND "
@@ -270,7 +270,7 @@ def _same_result(case: _Case) -> str:
 
 def _metadata(table: str) -> str:
     return (
-        "(SELECT array_agg(ROW(attname, atttypid, atttypmod, attcollation)::text ORDER BY attnum) "  # ruff: ignore[hardcoded-sql-expression] -- Callers supply only the two authored temporary relation names.
+        "(SELECT array_agg(ROW(attname, atttypid, atttypmod, attcollation)::text ORDER BY attnum) "  # ruff: ignore[suspicious-sql-string-construction] -- Callers supply only the two authored temporary relation names.
         f"FROM pg_catalog.pg_attribute WHERE attrelid = 'pg_temp.{table}'::regclass "
         "AND attnum > 0 AND NOT attisdropped)"
     )
@@ -307,8 +307,8 @@ def _prepared_comparisons(comparisons: list[_Comparison]) -> str:
 def _prepared_query(case: _Case, source: str, table: str) -> str:
     projection = f"to_jsonb(observed) AS payload, pg_typeof(observed.{case.column})::text AS value_type"
     if case.table is None:
-        return f"SELECT {projection} FROM ({source.removesuffix(';')}) AS observed"  # ruff: ignore[hardcoded-sql-expression] -- Both programs and projection identifiers are authored _cases or their actual selected fixes.
-    return f"INSERT INTO pg_temp.{table} AS observed DEFAULT VALUES RETURNING {projection}"  # ruff: ignore[hardcoded-sql-expression] -- The table and projection are fixed probe relation names and authored case identifiers.
+        return f"SELECT {projection} FROM ({source.removesuffix(';')}) AS observed"  # ruff: ignore[suspicious-sql-string-construction] -- Both programs and projection identifiers are authored _cases or their actual selected fixes.
+    return f"INSERT INTO pg_temp.{table} AS observed DEFAULT VALUES RETURNING {projection}"  # ruff: ignore[suspicious-sql-string-construction] -- The table and projection are fixed probe relation names and authored case identifiers.
 
 
 def _rejected_prepared_timezone() -> str:
@@ -317,8 +317,8 @@ def _rejected_prepared_timezone() -> str:
     statements = [
         "BEGIN;",
         "SET LOCAL TimeZone = 'UTC';",
-        f"PREPARE probe_old_query AS SELECT EXTRACT(EPOCH FROM {source}) AS epoch;",  # ruff: ignore[hardcoded-sql-expression] -- source is the immediately authored rejection counterexample above.
-        f"PREPARE probe_new_query AS SELECT EXTRACT(EPOCH FROM {manual}) AS epoch;",  # ruff: ignore[hardcoded-sql-expression] -- manual is the immediately authored alternative used to prove inequivalence.
+        f"PREPARE probe_old_query AS SELECT EXTRACT(EPOCH FROM {source}) AS epoch;",  # ruff: ignore[suspicious-sql-string-construction] -- source is the immediately authored rejection counterexample above.
+        f"PREPARE probe_new_query AS SELECT EXTRACT(EPOCH FROM {manual}) AS epoch;",  # ruff: ignore[suspicious-sql-string-construction] -- manual is the immediately authored alternative used to prove inequivalence.
     ]
     for zone in _ZONES[1:]:
         statements.extend(

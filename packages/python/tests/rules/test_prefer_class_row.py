@@ -71,7 +71,7 @@ def test_outer_select_fetched_directly_into_model_fires(conversion: str) -> None
             async with conn.cursor(row_factory=dict_row) as cursor:
                 await cursor.execute("WITH ready AS (SELECT id, state FROM task) SELECT * FROM ready")
                 return {conversion}
-    """  # ruff:ignore[hardcoded-sql-expression] -- synthetic lint-rule fixture
+    """  # ruff:ignore[suspicious-sql-string-construction] -- synthetic lint-rule fixture
     [diagnostic] = _check(source)
     assert "class_row(Task)" in diagnostic.message
 

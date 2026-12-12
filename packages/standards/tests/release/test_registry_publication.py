@@ -159,16 +159,16 @@ def test_ambiguous_publish_failure_is_accepted_only_after_exact_verification(
     def publish(
         _argv: tuple[str, ...],
         *,
-        check: bool,  # ruff: ignore[unused-function-argument] -- subprocess.run fixes this keyword.
-        timeout: int,  # ruff: ignore[unused-function-argument] -- subprocess.run fixes this keyword.
+        check: bool,  # ruff: ignore[unused-function-parameter] -- subprocess.run fixes this keyword.
+        timeout: int,  # ruff: ignore[unused-function-parameter] -- subprocess.run fixes this keyword.
     ) -> None:
         raise subprocess.CalledProcessError(1, "npm publish")
 
     def verify(
         _tarball: Path,
         *,
-        commit: str,  # ruff: ignore[unused-function-argument] -- The provenance verifier fixes this keyword.
-        environment: str,  # ruff: ignore[unused-function-argument] -- The provenance verifier fixes this keyword.
+        commit: str,  # ruff: ignore[unused-function-parameter] -- The provenance verifier fixes this keyword.
+        environment: str,  # ruff: ignore[unused-function-parameter] -- The provenance verifier fixes this keyword.
     ) -> None:
         callback_state.calls += 1
 
@@ -193,16 +193,16 @@ def test_ambiguous_publish_and_verification_failure_reports_failure(
     def publish(
         _argv: tuple[str, ...],
         *,
-        check: bool,  # ruff: ignore[unused-function-argument] -- subprocess.run fixes this keyword.
-        timeout: int,  # ruff: ignore[unused-function-argument] -- subprocess.run fixes this keyword.
+        check: bool,  # ruff: ignore[unused-function-parameter] -- subprocess.run fixes this keyword.
+        timeout: int,  # ruff: ignore[unused-function-parameter] -- subprocess.run fixes this keyword.
     ) -> None:
         raise subprocess.CalledProcessError(1, "npm publish")
 
     def reject(
         _tarball: Path,
         *,
-        commit: str,  # ruff: ignore[unused-function-argument] -- The provenance verifier fixes this keyword.
-        environment: str,  # ruff: ignore[unused-function-argument] -- The provenance verifier fixes this keyword.
+        commit: str,  # ruff: ignore[unused-function-parameter] -- The provenance verifier fixes this keyword.
+        environment: str,  # ruff: ignore[unused-function-parameter] -- The provenance verifier fixes this keyword.
     ) -> None:
         msg = "registry never converged"
         raise OSError(msg)
@@ -301,8 +301,8 @@ def test_npm_verification_has_independent_stage_budgets(
         operation: Callable[[], T],
         *,
         timeout: timedelta,
-        clock: Callable[[], float],  # ruff: ignore[unused-function-argument] -- The retry stage fixes this keyword.
-        sleeper: Callable[[float], None],  # ruff: ignore[unused-function-argument] -- The retry stage fixes this keyword.
+        clock: Callable[[], float],  # ruff: ignore[unused-function-parameter] -- The retry stage fixes this keyword.
+        sleeper: Callable[[float], None],  # ruff: ignore[unused-function-parameter] -- The retry stage fixes this keyword.
     ) -> T:
         stages.append((stage, timeout))
         return operation()
@@ -384,8 +384,8 @@ def test_npm_verification_converges_independently_after_each_stage_is_delayed(
     def delayed_provenance(
         _artifact: object,  # sarj-noqa: SARJ528 -- Only stage timing is exercised.
         *,
-        commit: str,  # ruff: ignore[unused-function-argument] -- The provenance verifier fixes this keyword.
-        environment: str,  # ruff: ignore[unused-function-argument] -- The provenance verifier fixes this keyword.
+        commit: str,  # ruff: ignore[unused-function-parameter] -- The provenance verifier fixes this keyword.
+        environment: str,  # ruff: ignore[unused-function-parameter] -- The provenance verifier fixes this keyword.
     ) -> None:
         return delayed("provenance", None)
 
