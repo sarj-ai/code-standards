@@ -2446,8 +2446,8 @@
       "family": "typescript",
       "ruleId": "prefer-coded-error-result",
       "state": "complete",
-      "evidence": "2026-11-09 actionable failure expansion. Twenty paired executable public examples cover source-resolved presence unions, conventional string outcome tags, named error carriers, opaque/native Error channels and proven neverthrow imports/constructors. Dedicated positive and negative fixtures cover constant codes, independent outcomes, malformed/opaque inputs, source limits and diagnostic precedence. Forty-four labeled controls and native compiler probes exercise detection, no-fix convergence, error-variant additions and the existing native owners for Any/exhaustiveness. The immutable application sample selects 25 intended files exactly, including literal route names; prior incomplete selection is retained as history. Measurements and completion evidence accompany the PR. This purposive sample does not establish fleet precision or recall; broader field calibration remains pending.",
-      "outcome": "Promoted to ERROR after calibrated corpus audit (15/15 TP in platform, 0 in banking, 0 FP)."
+      "evidence": "On five consumer snapshots the rule reported 31 findings that blind-labelled 0/25 true; the 18 it no longer reports (Server Action results, callback signatures restating a producer, and a finite reason field) blind-labelled 18/18 false, and the 13 it keeps blind-labelled 1/13 true.",
+      "outcome": "Count a required finite reason or errorCode as a failure identity, abstain in \"use server\" modules and on callback return types; ERROR is kept pending an owner decision, since the remaining findings must reach 90% blind precision or the rule moves to WARNING."
     },
     {
       "task": "rule-audit/typescript/prefer-constant-time-secret-compare",
