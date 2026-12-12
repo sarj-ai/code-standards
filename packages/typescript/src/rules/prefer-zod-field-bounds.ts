@@ -39,22 +39,15 @@ function boundedField(node: Node): string | null {
     return null;
   const [parameter] = node.params;
   const body = unwrapExpression(node.body);
-  if (
-    parameter?.type !== "Identifier" ||
-    body.type !== "BinaryExpression" ||
-    !REVERSED.has(body.operator)
-  )
-    return null;
+  if (parameter?.type !== "Identifier" || body.type !== "BinaryExpression") return null;
+  const reversedOperator = REVERSED.get(body.operator);
+  if (reversedOperator === undefined) return null;
   const left = fieldRead(body.left, parameter.name);
   const right = integerLiteral(body.right);
   if (left !== null && right !== null) return meaningfulBound(body.operator, right) ? left : null;
   const field = fieldRead(body.right, parameter.name);
   const bound = integerLiteral(body.left);
-  const operator = REVERSED.get(body.operator);
-  return field !== null &&
-    bound !== null &&
-    operator !== undefined &&
-    meaningfulBound(operator, bound)
+  return field !== null && bound !== null && meaningfulBound(reversedOperator, bound)
     ? field
     : null;
 }

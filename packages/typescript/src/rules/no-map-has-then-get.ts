@@ -5,7 +5,7 @@
 import type { Type } from "tsrs/sync";
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
-import { forEachOwnAstChild, parentOf, unwrapExpression } from "../utils/ast.js";
+import { forEachAstChild, parentOf, unwrapExpression } from "../utils/ast.js";
 import { nativeTypes, type NativeTypes, unionMembers } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { hasSideEffect } from "../utils/has-side-effect.js";
@@ -18,11 +18,13 @@ const MAX_SOURCE_LENGTH = 200_000;
 const COLLECTION_NAMES: ReadonlySet<string> = new Set([
   "Map",
   "ReadonlyMap",
+  "WeakMap",
   "URLSearchParams",
   "ReadonlyURLSearchParams",
   "Headers",
+  "FormData",
 ]);
-const MAP_NAMES: ReadonlySet<string> = new Set(["Map", "ReadonlyMap"]);
+const MAP_NAMES: ReadonlySet<string> = new Set(["Map", "ReadonlyMap", "WeakMap"]);
 const MUTATING_METHODS: ReadonlySet<string> = new Set(["set", "delete", "clear", "append"]);
 
 type ScanVerdict = "found" | "mutated" | "none";
@@ -31,6 +33,7 @@ interface HasCall {
   readonly call: ESTree.CallExpression;
   readonly receiver: Node;
   readonly key: Node;
+  readonly optional: boolean;
 }
 
 interface Candidate {
@@ -62,21 +65,42 @@ export default defineRule({
       candidates.push({ hasCall, receiverText: context.sourceCode.getText(hasCall.receiver) });
     }
 
+    function recordPositiveMatches(expr: Node, target: Node, source: SourceCode): void {
+      for (const hasCall of positiveHasTerms(expr, source)) {
+        if (!reported.has(hasCall.call) && containsMatchingGet(target, hasCall, source)) record(hasCall);
+      }
+    }
+
+    function recordNegatedMatches(
+      expr: Node,
+      matches: (hasCall: HasCall) => boolean,
+      source: SourceCode,
+    ): void {
+      for (const negated of negatedHasTerms(expr, source)) {
+        if (!reported.has(negated.call) && matches(negated)) record(negated);
+      }
+    }
+
     function checkIfStatement(node: ESTree.IfStatement): void {
       const source = context.sourceCode;
-      for (const hasCall of positiveHasTerms(node.test, source)) {
-        if (containsMatchingGet(node.consequent, hasCall, source)) record(hasCall);
-      }
-      const negated = negatedHasCall(node.test, source);
-      if (negated === null) return;
-      if (node.alternate !== null) {
-        if (containsMatchingGet(node.alternate, negated, source)) record(negated);
+      recordPositiveMatches(node.test, node.consequent, source);
+      const alternate = node.alternate;
+      if (alternate !== null) {
+        recordNegatedMatches(node.test, (negated) => containsMatchingGet(alternate, negated, source), source);
         return;
       }
       const following = followingStatements(node);
+      if (following.length === 0) return;
+      if (alwaysExits(node.consequent)) {
+        recordNegatedMatches(node.test, (negated) => statementsContainMatchingGet(following, negated, source), source);
+        return;
+      }
+      const negated = negatedHasCall(node.test, source);
       if (
-        following.length > 0 &&
-        (alwaysExits(node.consequent) || isOnlySetOnSameKey(node.consequent, negated, source)) &&
+        negated !== null &&
+        !negated.optional &&
+        !reported.has(negated.call) &&
+        isOnlySetOnSameKey(node.consequent, negated, source) &&
         statementsContainMatchingGet(following, negated, source)
       ) {
         record(negated);
@@ -86,22 +110,16 @@ export default defineRule({
     function checkLogicalExpression(node: ESTree.LogicalExpression): void {
       const source = context.sourceCode;
       if (node.operator === "&&") {
-        for (const hasCall of positiveHasTerms(node.left, source)) {
-          if (containsMatchingGet(node.right, hasCall, source)) record(hasCall);
-        }
+        recordPositiveMatches(node.left, node.right, source);
       } else if (node.operator === "||") {
-        const negated = negatedHasCall(node.left, source);
-        if (negated !== null && containsMatchingGet(node.right, negated, source)) record(negated);
+        recordNegatedMatches(node.left, (negated) => containsMatchingGet(node.right, negated, source), source);
       }
     }
 
     function checkConditionalExpression(node: ESTree.ConditionalExpression): void {
       const source = context.sourceCode;
-      for (const hasCall of positiveHasTerms(node.test, source)) {
-        if (containsMatchingGet(node.consequent, hasCall, source)) record(hasCall);
-      }
-      const negated = negatedHasCall(node.test, source);
-      if (negated !== null && containsMatchingGet(node.alternate, negated, source)) record(negated);
+      recordPositiveMatches(node.test, node.consequent, source);
+      recordNegatedMatches(node.test, (negated) => containsMatchingGet(node.alternate, negated, source), source);
     }
 
     return {
@@ -113,10 +131,10 @@ export default defineRule({
         const file = { filename: context.filename, cwd: context.cwd };
         if (
           source.text.length > MAX_SOURCE_LENGTH ||
-          isTestFile(file) ||
-          isGeneratedFile(file, source.text) ||
           !source.text.includes(".has(") ||
-          !source.text.includes(".get(")
+          !source.text.includes(".get(") ||
+          isTestFile(file) ||
+          isGeneratedFile(file, source.text)
         ) {
           return false;
         }
@@ -127,20 +145,33 @@ export default defineRule({
       LogicalExpression: checkLogicalExpression,
       ConditionalExpression: checkConditionalExpression,
       "Program:exit"() {
-        if (tsrs === null || candidates.length === 0) return;
-        const matched = tsrs.run((file) => {
-          const native = nativeTypes(file);
-          const types = native.file.typesOf(candidates.map((item) => item.hasCall.receiver)) as (Type | undefined)[];
-          return types.map((type) => isTargetCollectionWithoutUndefinedValue(native, type));
-        });
-        if (matched === null) return;
-        for (const [index, candidate] of candidates.entries()) {
-          if (matched[index] !== true) continue;
-          context.report({
-            node: candidate.hasCall.call,
-            messageId: "noMapHasThenGet",
-            data: { receiver: candidate.receiverText },
+        try {
+          if (tsrs === null || candidates.length === 0) return;
+          const matched = tsrs.run((file) => {
+            const native = nativeTypes(file);
+            const types = native.file.typesOf(candidates.map((item) => item.hasCall.receiver)) as (Type | undefined)[];
+            const typeVerdicts = new Map<Type, boolean>();
+            return types.map((type) => {
+              if (type === undefined) return false;
+              const cached = typeVerdicts.get(type);
+              if (cached !== undefined) return cached;
+              const verdict = isTargetCollectionWithoutUndefinedValue(native, type);
+              typeVerdicts.set(type, verdict);
+              return verdict;
+            });
           });
+          if (matched === null) return;
+          for (const [index, candidate] of candidates.entries()) {
+            if (matched[index] !== true) continue;
+            context.report({
+              node: candidate.hasCall.call,
+              messageId: "noMapHasThenGet",
+              data: { receiver: candidate.receiverText },
+            });
+          }
+        } finally {
+          candidates = [];
+          reported = new Set<Node>();
         }
       },
     };
@@ -170,9 +201,26 @@ function isTargetCollectionWithoutUndefinedValue(native: NativeTypes, type: Type
   return valueType !== undefined && !typeAllowsUndefined(native, valueType);
 }
 
-function typeAllowsUndefined(native: NativeTypes, type: Type): boolean {
-  const flags = native.sync.TypeFlags;
-  return unionMembers(type).some((member) => (member.flags & (flags.Undefined | flags.Void | flags.Any | flags.Unknown)) !== 0);
+function typeAllowsUndefined(native: NativeTypes, type: Type, visiting: Set<Type> = new Set()): boolean {
+  if (visiting.has(type)) return true;
+  visiting.add(type);
+  try {
+    const flags = native.sync.TypeFlags;
+    for (const member of unionMembers(type)) {
+      if ((member.flags & (flags.Undefined | flags.Void | flags.Any | flags.Unknown)) !== 0) {
+        return true;
+      }
+      if ((member.flags & (flags.TypeParameter | flags.Conditional | flags.IndexedAccess | flags.Substitution)) !== 0) {
+        const constraint = native.checker.getBaseConstraintOfType(member);
+        if (constraint === undefined || typeAllowsUndefined(native, constraint, visiting)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  } finally {
+    visiting.delete(type);
+  }
 }
 
 function extractMethodCall(node: Node, method: string, source: SourceCode): HasCall | null {
@@ -182,11 +230,11 @@ function extractMethodCall(node: Node, method: string, source: SourceCode): HasC
   const [arg, extra] = expr.arguments;
   if (arg === undefined || extra !== undefined || arg.type === "SpreadElement") return null;
   const callee = unwrapExpression(expr.callee);
-  if (callee.type !== "MemberExpression" || callee.optional || getPropertyName(callee) !== method) return null;
+  if (callee.type !== "MemberExpression" || getPropertyName(callee) !== method) return null;
   const receiver = unwrapExpression(callee.object);
   const key = unwrapExpression(arg);
   if (hasSideEffect(receiver, source) || hasSideEffect(key, source)) return null;
-  return { call: expr, receiver, key };
+  return { call: expr, receiver, key, optional: callee.optional };
 }
 
 function positiveHasTerms(node: Node, source: SourceCode): HasCall[] {
@@ -204,6 +252,15 @@ function negatedHasCall(node: Node, source: SourceCode): HasCall | null {
   return extractMethodCall(unwrapped.argument, "has", source);
 }
 
+function negatedHasTerms(node: Node, source: SourceCode): HasCall[] {
+  const unwrapped = unwrapExpression(node);
+  if (unwrapped.type === "LogicalExpression" && unwrapped.operator === "||") {
+    return [...negatedHasTerms(unwrapped.left, source), ...negatedHasTerms(unwrapped.right, source)];
+  }
+  const hasCall = negatedHasCall(unwrapped, source);
+  return hasCall === null ? [] : [hasCall];
+}
+
 function isFunctionBoundary(node: Node): boolean {
   return (
     node.type === "FunctionDeclaration" ||
@@ -212,9 +269,69 @@ function isFunctionBoundary(node: Node): boolean {
   );
 }
 
+function collectReferencedIdentifiers(node: Node, source: SourceCode, names: Set<string>): void {
+  const unwrapped = unwrapExpression(node);
+  if (unwrapped.type === "Identifier") {
+    names.add(unwrapped.name);
+    return;
+  }
+  if (unwrapped.type === "MemberExpression") {
+    collectReferencedIdentifiers(unwrapped.object, source, names);
+    if (unwrapped.computed) collectReferencedIdentifiers(unwrapped.property, source, names);
+    return;
+  }
+  forEachAstChild(unwrapped, source.visitorKeys, (child) => {
+    collectReferencedIdentifiers(child, source, names);
+  });
+}
+
+function trackedIdentifierNames(hasCall: HasCall, source: SourceCode): Set<string> {
+  const names = new Set<string>();
+  collectReferencedIdentifiers(hasCall.receiver, source, names);
+  collectReferencedIdentifiers(hasCall.key, source, names);
+  return names;
+}
+
+function patternBindsAny(pattern: Node | null | undefined, names: ReadonlySet<string>): boolean {
+  if (pattern === null || pattern === undefined) return false;
+  switch (pattern.type) {
+    case "Identifier":
+      return names.has(pattern.name);
+    case "ObjectPattern":
+      return pattern.properties.some((prop) =>
+        prop.type === "RestElement" ? patternBindsAny(prop.argument, names) : patternBindsAny(prop.value, names),
+      );
+    case "ArrayPattern":
+      return pattern.elements.some((element) => patternBindsAny(element, names));
+    case "AssignmentPattern":
+      return patternBindsAny(pattern.left, names);
+    case "RestElement":
+      return patternBindsAny(pattern.argument, names);
+    default:
+      return false;
+  }
+}
+
+function declarationBindsAny(statement: ESTree.Statement, names: ReadonlySet<string>): boolean {
+  if (statement.type === "VariableDeclaration") {
+    return statement.declarations.some((declarator) => patternBindsAny(declarator.id, names));
+  }
+  if (statement.type === "FunctionDeclaration" || statement.type === "ClassDeclaration") {
+    return statement.id !== null && names.has(statement.id.name);
+  }
+  return false;
+}
+
+function blockDeclaresAny(statements: readonly ESTree.Statement[], names: ReadonlySet<string>): boolean {
+  return statements.some((statement) => declarationBindsAny(statement, names));
+}
+
 function statementsContainMatchingGet(statements: readonly ESTree.Statement[], hasCall: HasCall, source: SourceCode): boolean {
+  const trackedNames = trackedIdentifierNames(hasCall, source);
   for (const statement of statements) {
-    const verdict = scanForMatchingGet(statement, hasCall, source);
+    if (declarationBindsAny(statement, trackedNames)) return false;
+    if (isGuardedSiblingKeyInit(statement, hasCall, source)) continue;
+    const verdict = scanForMatchingGet(statement, hasCall, source, trackedNames);
     if (verdict === "found") return true;
     if (verdict === "mutated") return false;
   }
@@ -222,37 +339,70 @@ function statementsContainMatchingGet(statements: readonly ESTree.Statement[], h
 }
 
 function containsMatchingGet(root: Node, hasCall: HasCall, source: SourceCode): boolean {
-  return scanForMatchingGet(root, hasCall, source) === "found";
+  return scanForMatchingGet(root, hasCall, source, trackedIdentifierNames(hasCall, source)) === "found";
 }
 
-function scanForMatchingGet(root: Node, hasCall: HasCall, source: SourceCode): ScanVerdict {
+function isShadowedScope(node: Node, trackedNames: ReadonlySet<string>): boolean {
+  if (node.type === "BlockStatement") return blockDeclaresAny(node.body, trackedNames);
+  if (node.type === "ForStatement") {
+    return node.init?.type === "VariableDeclaration" && declarationBindsAny(node.init, trackedNames);
+  }
+  if (node.type === "CatchClause") return patternBindsAny(node.param, trackedNames);
+  return false;
+}
+
+function inspectCallForVerdict(node: ESTree.CallExpression, hasCall: HasCall, source: SourceCode): ScanVerdict {
+  const getCall = extractMethodCall(node, "get", source);
+  if (getCall !== null && sameExpression(getCall.receiver, hasCall.receiver) && sameExpression(getCall.key, hasCall.key)) {
+    return "found";
+  }
+  return isCollectionMutation(node, hasCall.receiver) ? "mutated" : "none";
+}
+
+function scanForMatchingGet(
+  root: Node,
+  hasCall: HasCall,
+  source: SourceCode,
+  trackedNames: ReadonlySet<string>,
+): ScanVerdict {
   let result: ScanVerdict = "none";
+
+  function visitForInOrOf(node: ESTree.ForInStatement | ESTree.ForOfStatement): boolean {
+    if (node.left.type === "VariableDeclaration") {
+      return declarationBindsAny(node.left, trackedNames)
+        ? visit(node.right)
+        : forEachAstChild(node, source.visitorKeys, visit);
+    }
+    if (writesExpression(node.left, hasCall.receiver) || writesExpression(node.left, hasCall.key)) {
+      if (visit(node.right)) return true;
+      result = "mutated";
+      return true;
+    }
+    return forEachAstChild(node, source.visitorKeys, visit);
+  }
 
   function visit(node: Node): boolean {
     if (result !== "none") return true;
-    if (isFunctionBoundary(node)) return false;
+    if (isFunctionBoundary(node) || isShadowedScope(node, trackedNames)) return false;
+
+    if (node.type === "ForInStatement" || node.type === "ForOfStatement") {
+      return visitForInOrOf(node);
+    }
 
     if (node.type === "CallExpression") {
-      const getCall = extractMethodCall(node, "get", source);
-      if (getCall !== null && sameExpression(getCall.receiver, hasCall.receiver) && sameExpression(getCall.key, hasCall.key)) {
-        result = "found";
-        return true;
-      }
-      if (isCollectionMutation(node, hasCall.receiver)) {
-        result = "mutated";
+      const callVerdict = inspectCallForVerdict(node, hasCall, source);
+      if (callVerdict !== "none") {
+        result = callVerdict;
         return true;
       }
     }
 
-    if (
-      (node.type === "AssignmentExpression" && (writesExpression(node.left, hasCall.receiver) || writesExpression(node.left, hasCall.key))) ||
-      (node.type === "UpdateExpression" && (writesExpression(node.argument, hasCall.receiver) || writesExpression(node.argument, hasCall.key)))
-    ) {
+    if (isWriteToHasCall(node, hasCall)) {
       result = "mutated";
       return true;
     }
 
-    return forEachOwnAstChild(node, visit, (key) => key !== "tokens" && key !== "comments");
+    return forEachAstChild(node, source.visitorKeys, visit);
   }
 
   visit(root);
@@ -268,24 +418,78 @@ function isCollectionMutation(call: ESTree.CallExpression, receiver: Node): bool
 
 function writesExpression(target: Node, expr: Node): boolean {
   const unwrappedTarget = unwrapExpression(target);
-  if (sameExpression(unwrappedTarget, expr)) return true;
-  if (expr.type === "MemberExpression") return writesExpression(unwrappedTarget, unwrapExpression(expr.object));
-  return false;
+  switch (unwrappedTarget.type) {
+    case "ObjectPattern":
+      return unwrappedTarget.properties.some((prop) =>
+        prop.type === "RestElement"
+          ? writesExpression(prop.argument, expr)
+          : writesExpression(prop.value, expr),
+      );
+    case "ArrayPattern":
+      return unwrappedTarget.elements.some((element) => element !== null && writesExpression(element, expr));
+    case "AssignmentPattern":
+      return writesExpression(unwrappedTarget.left, expr);
+    case "RestElement":
+      return writesExpression(unwrappedTarget.argument, expr);
+    default:
+      break;
+  }
+  const unwrappedExpr = unwrapExpression(expr);
+  if (sameExpression(unwrappedTarget, unwrappedExpr)) return true;
+  switch (unwrappedExpr.type) {
+    case "ChainExpression":
+      return writesExpression(unwrappedTarget, unwrappedExpr.expression);
+    case "MemberExpression":
+      return (
+        writesExpression(unwrappedTarget, unwrappedExpr.object) ||
+        (unwrappedExpr.computed && writesExpression(unwrappedTarget, unwrappedExpr.property))
+      );
+    case "TemplateLiteral":
+      return unwrappedExpr.expressions.some((item) => writesExpression(unwrappedTarget, item));
+    case "BinaryExpression":
+      return writesExpression(unwrappedTarget, unwrappedExpr.left) || writesExpression(unwrappedTarget, unwrappedExpr.right);
+    case "UnaryExpression":
+      return writesExpression(unwrappedTarget, unwrappedExpr.argument);
+    default:
+      return false;
+  }
+}
+
+function isGuardedSiblingKeyInit(
+  statement: ESTree.Statement,
+  hasCall: HasCall,
+  source: SourceCode,
+): boolean {
+  if (statement.type !== "IfStatement" || statement.alternate !== null) return false;
+  const sibling = negatedHasCall(statement.test, source);
+  if (sibling === null || sibling.optional || !sameExpression(sibling.receiver, hasCall.receiver)) {
+    return false;
+  }
+  return (
+    isOnlySetOnSameKey(statement.consequent, sibling, source) &&
+    !containsDisallowedMutation(statement.consequent, hasCall, sibling, source)
+  );
 }
 
 function isOnlySetOnSameKey(consequent: ESTree.Statement, hasCall: HasCall, source: SourceCode): boolean {
   const statements = consequent.type === "BlockStatement" ? consequent.body : [consequent];
-  if (statements.length === 0) return false;
+  if (
+    statements.length === 0 ||
+    (consequent.type === "BlockStatement" && blockDeclaresAny(statements, trackedIdentifierNames(hasCall, source)))
+  ) {
+    return false;
+  }
   let sawMatchingSet = false;
   for (const statement of statements) {
     if (statement.type === "ExpressionStatement") {
       const expr = unwrapExpression(statement.expression);
       if (expr.type === "CallExpression" && isMatchingSetCall(expr, hasCall, source)) {
         sawMatchingSet = true;
+        if (containsReceiverOrKeyWrite(expr, hasCall, source)) return false;
         continue;
       }
     }
-    if (containsCollectionDeleteOrClear(statement, hasCall.receiver)) return false;
+    if (containsInitInvalidation(statement, hasCall, source)) return false;
   }
   return sawMatchingSet;
 }
@@ -301,22 +505,71 @@ function isMatchingSetCall(call: ESTree.CallExpression, hasCall: HasCall, source
   return !hasSideEffect(receiver, source) && sameExpression(receiver, hasCall.receiver) && sameExpression(key, hasCall.key);
 }
 
-function containsCollectionDeleteOrClear(root: Node, receiver: Node): boolean {
+function isWriteToHasCall(node: Node, hasCall: HasCall): boolean {
+  return (
+    (node.type === "AssignmentExpression" && (writesExpression(node.left, hasCall.receiver) || writesExpression(node.left, hasCall.key))) ||
+    (node.type === "UpdateExpression" && (writesExpression(node.argument, hasCall.receiver) || writesExpression(node.argument, hasCall.key)))
+  );
+}
+
+function containsReceiverOrKeyWrite(root: Node, hasCall: HasCall, source: SourceCode): boolean {
+  let written = false;
+  function visit(node: Node): boolean {
+    if (written) return true;
+    if (isFunctionBoundary(node)) return false;
+    if (isWriteToHasCall(node, hasCall)) {
+      written = true;
+      return true;
+    }
+    return forEachAstChild(node, source.visitorKeys, visit);
+  }
+  visit(root);
+  return written;
+}
+
+function containsInitInvalidation(root: Node, hasCall: HasCall, source: SourceCode): boolean {
   let mutated = false;
   function visit(node: Node): boolean {
     if (mutated) return true;
     if (isFunctionBoundary(node)) return false;
+    if (isWriteToHasCall(node, hasCall)) {
+      mutated = true;
+      return true;
+    }
     if (node.type === "CallExpression") {
       const callee = unwrapExpression(node.callee);
       if (callee.type === "MemberExpression") {
         const name = getPropertyName(callee);
-        if ((name === "delete" || name === "clear") && sameExpression(unwrapExpression(callee.object), receiver)) {
+        if ((name === "delete" || name === "clear") && sameExpression(unwrapExpression(callee.object), hasCall.receiver)) {
           mutated = true;
           return true;
         }
       }
     }
-    return forEachOwnAstChild(node, visit, (key) => key !== "tokens" && key !== "comments");
+    return forEachAstChild(node, source.visitorKeys, visit);
+  }
+  visit(root);
+  return mutated;
+}
+
+function containsDisallowedMutation(
+  root: Node,
+  hasCall: HasCall,
+  allowedSet: HasCall,
+  source: SourceCode,
+): boolean {
+  let mutated = false;
+  function visit(node: Node): boolean {
+    if (mutated) return true;
+    if (isFunctionBoundary(node)) return false;
+    if (
+      isWriteToHasCall(node, hasCall) ||
+      (node.type === "CallExpression" && isCollectionMutation(node, hasCall.receiver) && !isMatchingSetCall(node, allowedSet, source))
+    ) {
+      mutated = true;
+      return true;
+    }
+    return forEachAstChild(node, source.visitorKeys, visit);
   }
   visit(root);
   return mutated;

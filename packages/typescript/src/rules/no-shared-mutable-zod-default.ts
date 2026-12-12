@@ -120,7 +120,8 @@ function captureUse(binding: TsVariable, source: SourceCode, depth = 0): Capture
     uses = new WeakMap();
     CAPTURE_USES.set(source.ast, uses);
   }
-  if (uses.has(binding)) return uses.get(binding) ?? null;
+  const cached = uses.get(binding);
+  if (cached !== undefined) return cached;
   uses.set(binding, null);
   let frozen = false;
   let returnedFrom: Factory | undefined;

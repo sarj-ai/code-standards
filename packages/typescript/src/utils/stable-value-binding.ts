@@ -63,7 +63,8 @@ export function stableFunctionDeclaration(source: Readonly<SourceCode>, identifi
     declarations = new WeakMap();
     FUNCTION_DECLARATIONS.set(source.ast, declarations);
   }
-  if (declarations.has(variable)) return declarations.get(variable) ?? null;
+  const cached = declarations.get(variable);
+  if (cached !== undefined) return cached;
   const definition = variable.defs[0]?.node;
   const result = variable.defs.length === 1 && definition?.type === "FunctionDeclaration" && stableValueBinding(variable) ? definition : null;
   declarations.set(variable, result);
@@ -82,9 +83,9 @@ export function stableConstInitializer(
     initializers = new WeakMap();
     CONST_INITIALIZERS.set(source.ast, initializers);
   }
-  if (initializers.has(variable)) {
-    const cached = initializers.get(variable);
-    return cached !== undefined && cached !== null && cached.declaration.range[1] < identifier.range[0] ? cached : null;
+  const cached = initializers.get(variable);
+  if (cached !== undefined) {
+    return cached !== null && cached.declaration.range[1] < identifier.range[0] ? cached : null;
   }
   const declaration = variable?.defs[0]?.node;
   if (variable.defs.length !== 1 ||
