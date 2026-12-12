@@ -26,6 +26,7 @@ const SENTINEL_WORDS = /(^|_)(SENTINEL|EMPTY|NONE|NULL|UNSET|MISSING|PLACEHOLDER
 const SENTINEL_PREFIX_RE =
   /^(skip|sentinel|empty|none|missing|unset|placeholder|dummy|fake|example|noop)[A-Z]/;
 const AST_NODE_TYPE_RE = /^(?:TS|JSX)?[A-Z][A-Za-z]*(?:Signature|Keyword|Expression|Declaration|Element|Literal|Identifier)$/;
+const PASCAL_CASE_RE = /^[A-Z].*[a-z]/;
 
 /**
  * True when this operand makes the comparison a non-timing-attack surface:
@@ -131,10 +132,23 @@ export default defineRule({
       return binding.defs[0] ?? null;
     }
 
+    /** A literal, a public constant, or a member of an enum or literal value map such as `Kind.ACCESS_TOKEN_ISSUED`. */
+    function isPublicOperand(node: Node): boolean {
+      if (isExcludedOperand(node)) return true;
+      if (node.type !== "MemberExpression" || node.computed || node.object.type !== "Identifier" ||
+        node.property.type !== "Identifier" || node.property.name !== node.property.name.toUpperCase()) return false;
+      const definition = soleDefinition(node.object);
+      if (definition === null || definition.type === "ImportBinding") return PASCAL_CASE_RE.test(node.object.name);
+      if (definition.node.type === "TSEnumDeclaration") return true;
+      const init = constInitializer(definition);
+      const map = init === null ? null : unwrapExpression(init);
+      return map?.type === "ObjectExpression" && map.properties.every((entry) => entry.type === "Property" && entry.value.type === "Literal");
+    }
+
     function credentialSource(node: Node, seen = new Set<Node>()): boolean {
       if (seen.has(node) || seen.size >= 8) return false;
       seen.add(node);
-      if (isSecretOperand(node) && !isExcludedOperand(node)) return true;
+      if (isSecretOperand(node) && !isPublicOperand(node)) return true;
       const expression = unwrapExpression(node);
       if (expression !== node) return credentialSource(expression, seen);
       if (node.type === "LogicalExpression" && node.operator === "??") return credentialSource(node.left, new Set(seen)) || credentialSource(node.right, new Set(seen));
@@ -191,7 +205,7 @@ export default defineRule({
         const { left, right } = node;
         const derivedLeft = credentialSource(left);
         const derivedRight = credentialSource(right);
-        if ((isExcludedOperand(left) && !derivedLeft) || (isExcludedOperand(right) && !derivedRight)) return;
+        if ((isPublicOperand(left) && !derivedLeft) || (isPublicOperand(right) && !derivedRight)) return;
         const secret = derivedLeft ? left : derivedRight ? right : undefined;
         if (secret === undefined) {
           return;

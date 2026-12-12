@@ -75,6 +75,9 @@ RULE_TESTER.run("prefer-constant-time-secret-compare", rule, {
     { code: "if (publicKey === other.publicKey) { skip(); }" },
 
     { code: "if (member.type !== AST_NODE_TYPES.TSPropertySignature) { return null; }" },
+    { name: "allows an as-const value-map member", code: 'const MessageType = { TOKEN_REFRESH_REQUEST: "token_refresh_request" } as const; if (selected === MessageType.TOKEN_REFRESH_REQUEST) { render(); }' },
+    { name: "allows an enum member", code: 'enum Kind { ACCESS_TOKEN_ISSUED = "issued" } if (event.kind === Kind.ACCESS_TOKEN_ISSUED) { render(); }' },
+    { name: "allows an imported PascalCase enum member", code: 'import { Topic } from "./types"; if (topic === Topic.SESSION_TOKEN_EXPIRED) { render(); }' },
 
     { code: "if (token > other.token) { sort(); }" },
 
@@ -136,6 +139,11 @@ RULE_TESTER.run("prefer-constant-time-secret-compare", rule, {
     },
     {
       code: "const { INTERNAL_ADMIN_TOKEN } = env; if (token === INTERNAL_ADMIN_TOKEN) { allow(); }",
+      errors: [{ messageId: "preferConstantTimeSecretCompare" }],
+    },
+    {
+      name: "a local map of runtime secrets is not a value map",
+      code: "const Config = { ADMIN_TOKEN: process.env.ADMIN_TOKEN }; if (token === Config.ADMIN_TOKEN) { allow(); }",
       errors: [{ messageId: "preferConstantTimeSecretCompare" }],
     },
     {
