@@ -14,6 +14,7 @@ from sarj_sql_lint.rule_base import (
     RuleCategory,
     RuleDocumentation,
     RuleExample,
+    declared_dialect,
     is_dump_file,
     physical_lines,
 )
@@ -59,8 +60,9 @@ class ClickhouseSingleStatementMigration(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
-                "Opt-in via [sql.clickhouse-single-statement-migration] migration_roots in .sarj-standards.toml; "
-                "abstains when no ClickHouse migration root is declared or when a file lies outside declared roots."
+                "Treats a file as a ClickHouse migration when a parent directory is named clickhouse, the file "
+                "declares -- dialect: clickhouse, or it lies under a [sql.clickhouse-single-statement-migration] "
+                "migration_roots entry in .sarj-standards.toml."
             ),
             (
                 "Requires explicit dbmate -- migrate:up or -- migrate:down section markers; abstains on init scripts "
@@ -97,11 +99,7 @@ class ClickhouseSingleStatementMigration(Rule):
 
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
-        if (
-            is_dump_file(source, path)
-            or (binding := self._facts.binding(path)) is None
-            or not binding.options.owns(binding.root, path)
-        ):
+        if is_dump_file(source, path) or not self._is_clickhouse_migration(path, source):
             return []
         sections = _dbmate_sections(source)
         if not sections:
@@ -122,6 +120,14 @@ class ClickhouseSingleStatementMigration(Rule):
                     )
                 )
         return findings
+
+    def _is_clickhouse_migration(self, path: Path, source: str) -> bool:
+        binding = self._facts.binding(path)
+        return (
+            (binding is not None and binding.options.owns(binding.root, path))
+            or any(part.casefold() == "clickhouse" for part in path.parent.parts)
+            or declared_dialect(source) == "clickhouse"
+        )
 
 
 @dataclass(frozen=True, slots=True)

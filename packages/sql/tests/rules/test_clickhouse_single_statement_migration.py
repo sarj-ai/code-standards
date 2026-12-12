@@ -82,32 +82,35 @@ def test_semicolons_inside_literals_and_comments_do_not_split_statement(tmp_path
     assert analyze([ClickhouseSingleStatementMigration.id], [migration]) == []
 
 
-def test_abstains_without_markers_outside_root_or_without_manifest_option(tmp_path: Path) -> None:
+def test_abstains_without_dbmate_markers(tmp_path: Path) -> None:
     migrations = _setup_root(tmp_path)
     init_script = migrations / "init_script.sql"
     init_script.write_text(
         "CREATE DATABASE IF NOT EXISTS analytics;\nCREATE TABLE t (id UInt64) ENGINE = Memory;\n", encoding="utf-8"
     )
 
-    outside = tmp_path / "datastores" / "clickhouse" / "init" / "001.sql"
-    outside.parent.mkdir(parents=True)
-    outside.write_text(
-        "-- migrate:up transaction:false\nCREATE TABLE a (id UInt64) ENGINE = Memory;\nCREATE TABLE b (id UInt64) ENGINE = Memory;\n",
-        encoding="utf-8",
-    )
+    assert analyze([ClickhouseSingleStatementMigration.id], [init_script]) == []
 
-    assert analyze([ClickhouseSingleStatementMigration.id], [init_script, outside]) == []
 
-    unconfigured = tmp_path / "other"
-    unconfigured.mkdir()
-    (unconfigured / ".git").mkdir()
-    unconfigured_sql = unconfigured / "clickhouse" / "migrations" / "001.sql"
-    unconfigured_sql.parent.mkdir(parents=True)
-    unconfigured_sql.write_text(
-        "-- migrate:up transaction:false\nCREATE TABLE a (id UInt64) ENGINE = Memory;\nCREATE TABLE b (id UInt64) ENGINE = Memory;\n",
-        encoding="utf-8",
+def test_detects_clickhouse_migrations_without_manifest(tmp_path: Path) -> None:
+    root = tmp_path / "other"
+    (root / ".git").mkdir(parents=True)
+    two_statements = (
+        "-- migrate:up transaction:false\nCREATE TABLE a (id UInt64) ENGINE = Memory;\n"
+        "CREATE TABLE b (id UInt64) ENGINE = Memory;\n"
     )
-    assert analyze([ClickhouseSingleStatementMigration.id], [unconfigured_sql]) == []
+    by_directory = root / "datastores" / "ClickHouse" / "migrations" / "001.sql"
+    by_directory.parent.mkdir(parents=True)
+    by_directory.write_text(two_statements, encoding="utf-8")
+    by_dialect = root / "db" / "migrations" / "002.sql"
+    by_dialect.parent.mkdir(parents=True)
+    by_dialect.write_text(f"-- dialect: clickhouse\n{two_statements}", encoding="utf-8")
+    postgres = root / "db" / "migrations" / "003_clickhouse_reads.sql"
+    postgres.write_text(two_statements, encoding="utf-8")
+
+    findings = analyze([ClickhouseSingleStatementMigration.id], [by_directory, by_dialect, postgres])
+
+    assert [item.path.name for item in findings] == ["001.sql", "002.sql"]
 
 
 @pytest.mark.parametrize(
