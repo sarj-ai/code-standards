@@ -171,11 +171,11 @@ export default defineRule({
       }
       const terminal = getPropertyName(callee);
       if (terminal === null || NON_SCHEMA_TERMINALS.has(terminal)) return false;
-      const names = chainMemberNames(callee);
-      if (names.length === 0) return false;
+      const [first, second] = chainMemberNames(callee);
+      if (first === undefined) return false;
       if (isZodChain(callee)) {
-        return ZOD_SCHEMA_FACTORIES.has(names[0] ?? "") ||
-          (ZOD_FACTORY_NAMESPACES.has(names[0] ?? "") && ZOD_SCHEMA_FACTORIES.has(names[1] ?? ""));
+        return ZOD_SCHEMA_FACTORIES.has(first) ||
+          (ZOD_FACTORY_NAMESPACES.has(first) && second !== undefined && ZOD_SCHEMA_FACTORIES.has(second));
       }
       const root = calleeChainRoot(callee);
       return root !== null && isSchemaBinding(root) && SCHEMA_RETURNING_METHODS.has(terminal);

@@ -252,8 +252,7 @@ export default defineRule({
       return variable === null || variable.defs.length === 0;
     }
 
-    function resolveNode(node: Node | null | undefined): Node | null {
-      if (node == null) return null;
+    function resolveNode(node: Node): Node {
       if (node.type !== "Identifier") return node;
       const variable = findVariable(context.sourceCode.getScope(node), node.name);
       if (variable?.defs.length !== 1) return node;
@@ -297,7 +296,7 @@ export default defineRule({
     }
 
     function isMutationMethod(node: Node | null): boolean {
-      const resolved = resolveNode(node);
+      const resolved = node === null ? null : resolveNode(node);
       if (resolved?.type === "Literal") {
         return (
           typeof resolved.value === "string" &&
@@ -320,7 +319,7 @@ export default defineRule({
     }
 
     function isInternalApiUrl(node: Node | null): boolean {
-      const resolved = resolveNode(node);
+      const resolved = node === null ? null : resolveNode(node);
       if (resolved?.type === "Literal") {
         const value = resolved.value;
         return (

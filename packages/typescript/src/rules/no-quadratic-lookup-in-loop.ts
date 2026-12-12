@@ -45,16 +45,17 @@ function staticNodeArrayLength(node: Node, sourceCode: Readonly<SourceCode>, dep
     const local = stableConstInitializer(sourceCode, value);
     return local !== null ? staticNodeArrayLength(local.value, sourceCode, depth + 1) : null;
   }
-  if (value.type === "CallExpression" && !value.optional && value.arguments.length === 1) {
+  if (value.type === "CallExpression" && !value.optional) {
+    const [first, extra] = value.arguments;
     const callee = unwrapExpression(value.callee);
-    const first = value.arguments[0];
     if (
+      first !== undefined &&
+      extra === undefined &&
       callee.type === "MemberExpression" &&
       !callee.optional &&
       getPropertyName(callee) === "freeze" &&
       unwrapExpression(callee.object).type === "Identifier" &&
       (unwrapExpression(callee.object) as Identifier).name === "Object" &&
-      first !== undefined &&
       first.type !== "SpreadElement"
     ) {
       return staticNodeArrayLength(first, sourceCode, depth + 1);

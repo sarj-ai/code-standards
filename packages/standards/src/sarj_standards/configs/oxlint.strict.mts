@@ -338,6 +338,13 @@ const RULES = {
   "@sarj/no-imperative-enum-subset-rejection": "warn",
   "@sarj/no-non-exhaustive-union-branch": "warn",
   "@sarj/no-unsafe-omit": "warn",
+  "@sarj/no-bool-or-state-coupled-nullable": "warn",
+  "@sarj/no-error-message-dispatch": "warn",
+  "@sarj/no-length-guard-index-zero": "warn",
+  "@sarj/no-map-has-then-get": "warn",
+  "@sarj/no-missing-money-as-zero": "warn",
+  "@sarj/no-none-passthrough-parameter": "warn",
+  "@sarj/no-unchecked-numeric-parse": "warn",
   // ESLint core (native).
   "array-callback-return": ["error", {"allowImplicit": false, "checkForEach": false, "allowVoid": false}],
   "arrow-body-style": ["error", "as-needed"],

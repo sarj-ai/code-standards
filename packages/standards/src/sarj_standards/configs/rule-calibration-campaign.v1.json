@@ -5781,6 +5781,72 @@
       "family": "iac",
       "ruleId": "no-nullable-boolean-variable",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-bool-or-state-coupled-nullable",
+      "family": "typescript",
+      "ruleId": "no-bool-or-state-coupled-nullable",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-error-message-dispatch",
+      "family": "typescript",
+      "ruleId": "no-error-message-dispatch",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-length-guard-index-zero",
+      "family": "typescript",
+      "ruleId": "no-length-guard-index-zero",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-map-has-then-get",
+      "family": "typescript",
+      "ruleId": "no-map-has-then-get",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-missing-money-as-zero",
+      "family": "typescript",
+      "ruleId": "no-missing-money-as-zero",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-none-passthrough-parameter",
+      "family": "typescript",
+      "ruleId": "no-none-passthrough-parameter",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-unchecked-numeric-parse",
+      "family": "typescript",
+      "ruleId": "no-unchecked-numeric-parse",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/require-bounded-while-loop",
+      "family": "python",
+      "ruleId": "require-bounded-while-loop",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-unguarded-next",
+      "family": "python",
+      "ruleId": "no-unguarded-next",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-unguarded-split-index",
+      "family": "python",
+      "ruleId": "no-unguarded-split-index",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-unguarded-min-max",
+      "family": "python",
+      "ruleId": "no-unguarded-min-max",
+      "state": "pending"
     }
   ]
 }

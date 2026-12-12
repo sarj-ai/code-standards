@@ -8,6 +8,42 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-unguarded-min-max"),
+        module="sarj_python_lint.rules.no_unguarded_min_max",
+        class_name="NoUnguardedMinMax",
+        code="SARJ719",
+        description="Provide a default or prove non-emptiness before calling single-iterable min() or max().",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("no-unguarded-split-index"),
+        module="sarj_python_lint.rules.no_unguarded_split_index",
+        class_name="NoUnguardedSplitIndex",
+        code="SARJ718",
+        description="Guard split(), rsplit(), and splitlines() indexing or use partition() and rpartition().",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("no-unguarded-next"),
+        module="sarj_python_lint.rules.no_unguarded_next",
+        class_name="NoUnguardedNext",
+        code="SARJ717",
+        description="Provide a default or explicit StopIteration guard for single-argument next() calls that can exhaust.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("require-bounded-while-loop"),
+        module="sarj_python_lint.rules.require_bounded_while_loop",
+        class_name="RequireBoundedWhileLoop",
+        code="SARJ716",
+        description="Bound production while loops that perform I/O with an explicit termination limit, deadline, or stop signal.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-mutable-module-state"),
         module="sarj_python_lint.rules.no_mutable_module_state",
         class_name="NoMutableModuleState",

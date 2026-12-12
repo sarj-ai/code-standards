@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "31272e11ad7fbcd2577bde570bcf6bd6e69db4161a343a07db34d32e05cee2e3",
-  "cliSha256": "6fb70e073a9dc6e987e83a2361a53c419c5ed4165e7bd677b0a297848c615b5a",
+  "catalogSha256": "1199955a1b0b5ba6e851fb7b9d92172bf92ac9bfb8a5e139d553435343df00a6",
+  "cliSha256": "5b21f76ce5e22a42bdebd5a958f8406881e17e9ab4ffe6b77c34aaafcab2959f",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -4096,6 +4096,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-bool-or-state-coupled-nullable": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/result.ts",
+              "source": "export type ActionResult =\n  | { readonly ok: true; readonly data: string }\n  | { readonly ok: false; readonly error: string };\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/result.ts",
+          "id": "discriminated-outcome-union",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Discriminated union makes contradictory outcomes unrepresentable"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/result.ts",
+              "source": "export interface ActionResult {\n  readonly ok: boolean;\n  readonly data?: string;\n  readonly error?: string;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/result.ts",
+          "id": "flat-boolean-outcome-shape",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Flat outcome interface permits contradictory ok and error combinations"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-boolean-selector-parameter": {
       "examples": [
         {
@@ -5325,6 +5360,41 @@
         }
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"ignoreFiles\": {\n      \"description\": \"Additional generated-file globs to ignore; shared generated paths and header markers are always ignored.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
+    "oxlint:no-error-message-dispatch": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/errors.ts",
+              "source": "export function isNotFound(err: unknown): boolean {\n  if (err instanceof Error && err.message.includes(\"404\")) {\n    return true;\n  }\n  return false;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/errors.ts",
+          "id": "error-message-substring-branch",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Branching on substrings in error.message couples control flow to prose"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/errors.ts",
+              "source": "export class NotFoundError extends Error {\n  readonly code = \"NOT_FOUND\" as const;\n}\nexport function isNotFound(err: unknown): boolean {\n  return err instanceof NotFoundError;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/errors.ts",
+          "id": "structured-error-class-branch",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Branch on a typed error subclass instead of message prose"
+        }
+      ],
+      "optionsSchemaSource": null
     },
     "oxlint:no-exception-text-in-5xx-response": {
       "examples": [
@@ -7301,6 +7371,41 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"minimumClasses\": {\n      \"description\": \"Number of unique static classes needed in a matching element.\",\n      \"minimum\": 1,\n      \"type\": \"integer\"\n    },\n    \"minimumCopies\": {\n      \"description\": \"Number of matching loading elements before reporting.\",\n      \"minimum\": 1,\n      \"type\": \"integer\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:no-length-guard-index-zero": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/leader.ts",
+              "source": "export function firstLabel(items: readonly string[]): string | null {\n  const [first] = items;\n  return first === undefined ? null : first;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/leader.ts",
+          "id": "destructured-first-witness",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Destructure the first element and narrow it directly"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/leader.ts",
+              "source": "export function firstLabel(items: readonly string[]): string | null {\n  if (items.length === 0) return null;\n  return items[0]!;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/leader.ts",
+          "id": "length-guard-with-non-null-assertion",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Guarding length before reading index zero forces a redundant non-null assertion or check"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-log-only-catch": {
       "examples": [
         {
@@ -7541,6 +7646,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-map-has-then-get": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/cache.ts",
+              "source": "export function lookup(cache: ReadonlyMap<string, number>, key: string): number | null {\n  if (cache.has(key)) {\n    return cache.get(key) ?? null;\n  }\n  return null;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/cache.ts",
+          "id": "has-then-get-double-lookup",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Calling has() before get() repeats the lookup and discards the value witness"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/cache.ts",
+              "source": "export function lookup(cache: ReadonlyMap<string, number>, key: string): number | null {\n  const value = cache.get(key);\n  return value === undefined ? null : value;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/cache.ts",
+          "id": "single-get-witness",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Read once with get() and narrow the returned value"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-message-origin-string-matching": {
       "examples": [
         {
@@ -7607,6 +7747,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Read server state directly from useQuery"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-missing-money-as-zero": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/billing.ts",
+              "source": "export function sumCost(lines: readonly { readonly costUsd: number | null }[]): number {\n  return lines.reduce((sum, line) => sum + (line.costUsd ?? 0), 0);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/billing.ts",
+          "id": "coalesced-cost-as-zero",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Coalescing missing costUsd to zero treats unreported cost as free"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/billing.ts",
+              "source": "export function sumCost(\n  lines: readonly { readonly costUsd: number | null }[],\n): number | null {\n  let total = 0;\n  for (const line of lines) {\n    if (line.costUsd === null) return null;\n    total += line.costUsd;\n  }\n  return total;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/billing.ts",
+          "id": "explicit-missing-cost-branch",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Handle missing cost explicitly instead of substituting zero"
         }
       ],
       "optionsSchemaSource": null
@@ -7747,6 +7922,41 @@
           "outcome": "accept",
           "scenarioId": "non-exhaustive-union-branch",
           "title": "A total record maps every union member explicitly"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-none-passthrough-parameter": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/format.ts",
+              "source": "export function normalizeLabel(value: string | undefined): string | null {\n  if (!value) return null;\n  return value.trim().toLowerCase();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/format.ts",
+          "id": "passthrough-nullable-parameter",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Helper accepts undefined only to return null immediately"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/format.ts",
+              "source": "export function normalizeLabel(value: string): string {\n  return value.trim().toLowerCase();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/format.ts",
+          "id": "required-parameter",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Helper requires a non-nullish value and callers branch on absence"
         }
       ],
       "optionsSchemaSource": null
@@ -11233,6 +11443,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-unchecked-numeric-parse": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/limit.ts",
+              "source": "export function parseLimit(raw: string | undefined): number {\n  if (raw === undefined) return 20;\n  const parsed = Number.parseInt(raw, 10);\n  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 20;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/limit.ts",
+          "id": "checked-parse-int",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Validate parsed integers with Number.isSafeInteger before returning"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/limit.ts",
+              "source": "export function parseLimit(raw: string | undefined): number {\n  const limit = raw ? Number.parseInt(raw, 10) : 20;\n  return limit;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/limit.ts",
+          "id": "unchecked-parse-int",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Unchecked parseInt lets NaN propagate when input is malformed"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-union-in-comment": {
       "examples": [
         {
@@ -14007,6 +14252,21 @@
           "title": "Separate boolean and nullable hooks encode an implicit connection state machine"
         },
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/item-dialog.tsx",
+              "source": "import { useState } from \"react\";\nexport function ItemDialog() {\n  const [isOpen, setIsOpen] = useState(false);\n  const [selectedItem, setSelectedItem] = useState<string | null>(null);\n  const openFor = (item: string) => {\n    setIsOpen(true);\n    setSelectedItem(item);\n  };\n  const close = () => {\n    setIsOpen(false);\n    setSelectedItem(null);\n  };\n  return (\n    <button onClick={isOpen ? close : () => openFor(\"a\")}>\n      {selectedItem ?? \"none\"}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/item-dialog.tsx",
+          "id": "coupled-two-slot-dialog-hooks",
+          "outcome": "reject",
+          "scenarioId": "two-slot-dialog",
+          "title": "Coupled isOpen boolean and nullable selectedItem hook allow illegal dialog states"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -14020,6 +14280,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "One discriminated union makes impossible connection states unrepresentable"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/item-dialog.tsx",
+              "source": "import { useState } from \"react\";\ntype DialogState = { kind: \"closed\" } | { kind: \"open\"; selectedItem: string };\nexport function ItemDialog() {\n  const [dialog, setDialog] = useState<DialogState>({ kind: \"closed\" });\n  const openFor = (selectedItem: string) => setDialog({ kind: \"open\", selectedItem });\n  const close = () => setDialog({ kind: \"closed\" });\n  return (\n    <button onClick={dialog.kind === \"open\" ? close : () => openFor(\"a\")}>\n      {dialog.kind === \"open\" ? dialog.selectedItem : \"none\"}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/item-dialog.tsx",
+          "id": "discriminated-two-slot-dialog-state",
+          "outcome": "accept",
+          "scenarioId": "two-slot-dialog",
+          "title": "Single dialog state union carries selectedItem only when open"
         }
       ],
       "optionsSchemaSource": null
@@ -26530,6 +26805,111 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-unguarded-min-max": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/scheduler.py",
+              "source": "def earliest_active_deadline(tasks: list[dict[str, int]]) -> int | None:\n    return min((task[\"deadline\"] for task in tasks if task[\"active\"]), default=None)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/scheduler.py",
+          "id": "total-min-with-default",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Pass default=None to handle empty iterables totally"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/scheduler.py",
+              "source": "def earliest_active_deadline(tasks: list[dict[str, int]]) -> int:\n    return min(task[\"deadline\"] for task in tasks if task[\"active\"])\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/scheduler.py",
+          "id": "unguarded-filtered-min",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Calling min() on a filtered generator expression without default= raises ValueError when empty"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-unguarded-next": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/routing.py",
+              "source": "def find_primary_route(routes: list[dict[str, object]]) -> dict[str, object]:\n    return next(route for route in routes if route.get(\"primary\"))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routing.py",
+          "id": "filtered-next-without-default",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Single-argument next() over a filtered generator expression can raise StopIteration"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/routing.py",
+              "source": "def find_primary_route(routes: list[dict[str, object]]) -> dict[str, object]:\n    route = next((route for route in routes if route.get(\"primary\")), None)\n    if route is None:\n        raise ValueError(\"No primary route configured\")\n    return route\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routing.py",
+          "id": "next-with-explicit-default",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Pass an explicit default to next() and handle absence"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-unguarded-split-index": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/auth.py",
+              "source": "def extract_bearer_token(authorization: str) -> str | None:\n    scheme, sep, token = authorization.partition(\" \")\n    if not sep or scheme.casefold() != \"bearer\":\n        return None\n    return token\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/auth.py",
+          "id": "total-partition",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use partition() to destructure into a total 3-tuple"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/auth.py",
+              "source": "def extract_bearer_token(authorization: str) -> str:\n    return authorization.split(\" \", 1)[1]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/auth.py",
+          "id": "unguarded-split-index",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Indexing split()[1] without checking the delimiter raises IndexError on malformed input"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-unimplemented-test-double": {
       "examples": [
         {
@@ -33712,6 +34092,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Replay-named store callable omits duplicate behavior"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:require-bounded-while-loop": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/pagination.py",
+              "source": "MAX_PAGES = 100\n\n\nasync def fetch_all_pages(client) -> list[dict[str, object]]:\n    items: list[dict[str, object]] = []\n    cursor: str | None = \"\"\n    pages = 0\n    while cursor is not None and pages < MAX_PAGES:\n        pages += 1\n        page = await client.list_items(cursor=cursor)\n        items.extend(page.items)\n        cursor = page.next_cursor\n    return items\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/pagination.py",
+          "id": "bounded-pagination-loop",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A pagination while loop enforces an explicit page limit"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/pagination.py",
+              "source": "async def fetch_all_pages(client) -> list[dict[str, object]]:\n    items: list[dict[str, object]] = []\n    cursor: str | None = \"\"\n    while cursor is not None:\n        page = await client.list_items(cursor=cursor)\n        items.extend(page.items)\n        cursor = page.next_cursor\n    return items\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/pagination.py",
+          "id": "unbounded-pagination-loop",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A pagination while loop has no max-pages cap or deadline"
         }
       ],
       "optionsSchemaSource": null

@@ -1,19 +1,26 @@
-/** @fileoverview prefer-react-state-machine — report coupled boolean/nullable useState lifecycle clusters. */
+/** @fileoverview prefer-react-state-machine — report coupled boolean, status-union, and nullable useState lifecycle clusters. */
+
+import type { Type } from "tsrs/sync";
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode, type TsVariable } from "../types.js";
 import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { nativeTypes, type NativeTypes, unionMembers } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { importsReactValue, reactHook } from "../utils/react-prop-bindings.js";
 import { enclosingFunction, stableValueBinding, typeOnlyReference } from "../utils/stable-value-binding.js";
+import { staticString } from "../utils/static-string.js";
+import { type TsrsServices, tsrsServices } from "../utils/tsrs-services.js";
 
 const NAME = "prefer-react-state-machine";
 const MAX_SOURCE_LENGTH = 200_000;
-const MIN_CLUSTER_SIZE = 3;
+const MIN_CLUSTER_SIZE = 2;
+const LARGE_CLUSTER_SIZE = 3;
 const MIN_TRANSITION_SITES = 2;
+const MIN_STATUS_UNION_MEMBERS = 2;
 
 type Owner = ESTree.ArrowFunctionExpression | ESTree.Function;
-type SlotKind = "boolean" | "nullable";
+type SlotKind = "boolean" | "nullable" | "status";
 type WritePolarity = "active" | "inactive" | "other";
 
 interface LifecycleSlot {
@@ -21,12 +28,15 @@ interface LifecycleSlot {
   readonly value: Identifier;
   readonly setter: TsVariable;
   readonly kind: SlotKind;
+  readonly initialStatusLiteral: string | null;
+  readonly unresolvedStatusTypeNode: Node | null;
 }
 
 interface SlotWrite {
   readonly slot: LifecycleSlot;
   readonly scope: Owner;
   readonly polarity: WritePolarity;
+  readonly statusLiteral: string | null;
 }
 
 interface CoupledCluster {
@@ -38,7 +48,7 @@ export default defineRule({
   meta: {
     type: "suggestion",
     docs: {
-      description: "Model coupled boolean and nullable useState lifecycle hooks as one discriminated state union.",
+      description: "Model coupled boolean, status-union, and nullable useState lifecycle hooks as one discriminated state union.",
       url: docsUrl(NAME),
     },
     schema: [],
@@ -48,27 +58,38 @@ export default defineRule({
     },
   },
   createOnce(context) {
+    let tsrs: TsrsServices | null = null;
     const slots: LifecycleSlot[] = [];
+    const localStringUnions = new Map<string, boolean>();
     return {
       before() {
+        tsrs = null;
         slots.length = 0;
+        localStringUnions.clear();
         const source = context.sourceCode;
         const file = { filename: context.filename, cwd: context.cwd };
-        return (
-          source.text.length <= MAX_SOURCE_LENGTH &&
-          !isTestFile(file) &&
-          !isGeneratedFile(file, source.text) &&
-          importsReactValue(source)
-        );
+        if (
+          source.text.length > MAX_SOURCE_LENGTH ||
+          isTestFile(file) ||
+          isGeneratedFile(file, source.text) ||
+          !importsReactValue(source)
+        ) {
+          return false;
+        }
+        collectLocalStringLiteralUnions(source.ast, localStringUnions);
+        tsrs = tsrsServices(context);
+        return true;
       },
       CallExpression(node: Node) {
         if (node.type !== "CallExpression") return;
-        const slot = lifecycleSlot(context.sourceCode, node);
+        const slot = lifecycleSlot(context.sourceCode, node, localStringUnions);
         if (slot !== null) slots.push(slot);
       },
       "Program:exit"() {
         if (slots.length < MIN_CLUSTER_SIZE) return;
-        for (const ownerSlots of groupByOwner(slots)) {
+        const resolvedSlots = resolveUnresolvedStatusSlots(slots, tsrs);
+        if (resolvedSlots.length < MIN_CLUSTER_SIZE) return;
+        for (const ownerSlots of groupByOwner(resolvedSlots)) {
           if (ownerSlots.length < MIN_CLUSTER_SIZE) continue;
           for (const cluster of findCoupledClusters(ownerSlots)) {
             context.report({
@@ -86,6 +107,34 @@ export default defineRule({
   },
 });
 
+function collectLocalStringLiteralUnions(program: ESTree.Program, map: Map<string, boolean>): void {
+  for (const stmt of program.body) {
+    const decl = stmt.type === "ExportNamedDeclaration" ? stmt.declaration : stmt;
+    if (decl?.type === "TSTypeAliasDeclaration" && isFiniteStringLiteralUnionNode(decl.typeAnnotation, map)) {
+      map.set(decl.id.name, true);
+    }
+  }
+}
+
+function isFiniteStringLiteralUnionNode(
+  node: Node,
+  localStringUnions: ReadonlyMap<string, boolean>,
+): boolean {
+  if (node.type === "TSUnionType") {
+    if (node.types.length < MIN_STATUS_UNION_MEMBERS) return false;
+    return node.types.every(
+      (member) =>
+        member.type === "TSLiteralType" &&
+        member.literal.type === "Literal" &&
+        typeof member.literal.value === "string",
+    );
+  }
+  if (node.type === "TSTypeReference" && node.typeName.type === "Identifier") {
+    return localStringUnions.get(node.typeName.name) === true;
+  }
+  return false;
+}
+
 function groupByOwner(slots: readonly LifecycleSlot[]): readonly (readonly LifecycleSlot[])[] {
   const byOwner = new Map<Owner, LifecycleSlot[]>();
   for (const slot of slots) {
@@ -96,10 +145,14 @@ function groupByOwner(slots: readonly LifecycleSlot[]): readonly (readonly Lifec
   return [...byOwner.values()];
 }
 
-function lifecycleSlot(source: SourceCode, call: ESTree.CallExpression): LifecycleSlot | null {
+function lifecycleSlot(
+  source: SourceCode,
+  call: ESTree.CallExpression,
+  localStringUnions: ReadonlyMap<string, boolean>,
+): LifecycleSlot | null {
   if (call.optional || call.arguments.length > 1 || !reactHook(source, call.callee, "useState")) return null;
-  const kind = classifyInit(call);
-  if (kind === null) return null;
+  const init = classifyInit(call, localStringUnions);
+  if (init === null) return null;
   const declaration = parentOf(outerExpression(call));
   const statement = declaration === null ? null : parentOf(declaration);
   if (
@@ -127,20 +180,91 @@ function lifecycleSlot(source: SourceCode, call: ESTree.CallExpression): Lifecyc
   ) {
     return null;
   }
-  return { owner, value, setter: update, kind };
+  return {
+    owner,
+    value,
+    setter: update,
+    kind: init.kind,
+    initialStatusLiteral: init.initialStatusLiteral,
+    unresolvedStatusTypeNode: init.unresolvedStatusTypeNode,
+  };
 }
 
-function classifyInit(call: ESTree.CallExpression): SlotKind | null {
-  if (call.arguments.length === 0) return "nullable";
-  const arg = call.arguments[0];
-  if (arg === undefined || arg.type === "SpreadElement") return null;
-  const unwrapped = unwrapExpression(arg);
-  if (unwrapped.type === "Literal") {
-    if (typeof unwrapped.value === "boolean") return "boolean";
-    if (unwrapped.value === null) return "nullable";
+interface InitClassification {
+  readonly kind: SlotKind;
+  readonly initialStatusLiteral: string | null;
+  readonly unresolvedStatusTypeNode: Node | null;
+}
+
+function classifyInit(
+  call: ESTree.CallExpression,
+  localStringUnions: ReadonlyMap<string, boolean>,
+): InitClassification | null {
+  const [arg] = call.arguments;
+  if (arg === undefined) {
+    return { kind: "nullable", initialStatusLiteral: null, unresolvedStatusTypeNode: null };
   }
-  if (unwrapped.type === "Identifier" && unwrapped.name === "undefined") return "nullable";
+  if (arg.type === "SpreadElement") return null;
+  const unwrapped = unwrapExpression(arg);
+  if (unwrapped.type === "Identifier" && unwrapped.name === "undefined") {
+    return { kind: "nullable", initialStatusLiteral: null, unresolvedStatusTypeNode: null };
+  }
+  if (unwrapped.type !== "Literal") return null;
+  if (typeof unwrapped.value === "boolean") {
+    return { kind: "boolean", initialStatusLiteral: null, unresolvedStatusTypeNode: null };
+  }
+  if (unwrapped.value === null) {
+    return { kind: "nullable", initialStatusLiteral: null, unresolvedStatusTypeNode: null };
+  }
+  return typeof unwrapped.value === "string"
+    ? classifyStatusInit(call, unwrapped.value, localStringUnions)
+    : null;
+}
+
+function classifyStatusInit(
+  call: ESTree.CallExpression,
+  initialValue: string,
+  localStringUnions: ReadonlyMap<string, boolean>,
+): InitClassification | null {
+  const typeArg = call.typeArguments?.params[0];
+  if (typeArg === undefined) return null;
+  if (isFiniteStringLiteralUnionNode(typeArg, localStringUnions)) {
+    return { kind: "status", initialStatusLiteral: initialValue, unresolvedStatusTypeNode: null };
+  }
+  if (typeArg.type === "TSTypeReference") {
+    return { kind: "status", initialStatusLiteral: initialValue, unresolvedStatusTypeNode: typeArg };
+  }
   return null;
+}
+
+function resolveUnresolvedStatusSlots(
+  slots: readonly LifecycleSlot[],
+  tsrs: TsrsServices | null,
+): readonly LifecycleSlot[] {
+  const unresolved = slots.filter((slot) => slot.unresolvedStatusTypeNode !== null);
+  if (unresolved.length === 0) return slots;
+  if (tsrs === null) return slots.filter((slot) => slot.unresolvedStatusTypeNode === null);
+  const verdict = tsrs.run((file) => {
+    const native = nativeTypes(file);
+    return unresolved.map((slot) => isFiniteStringUnionTsrsNode(native, slot.value));
+  });
+  if (verdict === null) return slots.filter((slot) => slot.unresolvedStatusTypeNode === null);
+  const confirmed = new Set<LifecycleSlot>();
+  for (const [index, slot] of unresolved.entries()) {
+    if (verdict[index] === true) confirmed.add(slot);
+  }
+  return slots.filter((slot) => slot.unresolvedStatusTypeNode === null || confirmed.has(slot));
+}
+
+function isFiniteStringUnionTsrsNode(native: NativeTypes, node: Node): boolean {
+  const tsNode = native.outerNode(node);
+  if (tsNode === undefined) return false;
+  const type: Type = native.checker.getTypeAtLocation(tsNode);
+  const flags = native.sync.TypeFlags;
+  if ((type.flags & (flags.Any | flags.Unknown | flags.Never)) !== 0) return false;
+  const members = unionMembers(type);
+  if (members.length < MIN_STATUS_UNION_MEMBERS) return false;
+  return members.every((member) => member.isStringLiteralType() || (member.flags & flags.EnumLiteral) !== 0);
 }
 
 function findCoupledClusters(ownerSlots: readonly LifecycleSlot[]): readonly CoupledCluster[] {
@@ -185,7 +309,13 @@ function collectSlotWrites(slot: LifecycleSlot): readonly SlotWrite[] {
     if (argument === undefined || argument.type === "SpreadElement") continue;
     const scope = enclosingFunction(call);
     if (scope === null) continue;
-    writes.push({ slot, scope, polarity: classifyWritePolarity(slot.kind, argument) });
+    const statusLiteral = slot.kind === "status" ? staticString(argument) : null;
+    writes.push({
+      slot,
+      scope,
+      polarity: classifyWritePolarity(slot.kind, argument),
+      statusLiteral,
+    });
   }
   return writes;
 }
@@ -198,6 +328,9 @@ function classifyWritePolarity(kind: SlotKind, arg: ESTree.Expression): WritePol
         ? "active"
         : "inactive"
       : "other";
+  }
+  if (kind === "status") {
+    return staticString(unwrapped) !== null ? "active" : "other";
   }
   if (
     (unwrapped.type === "Literal" && unwrapped.value === null) ||
@@ -266,18 +399,34 @@ function isLifecycleCluster(
   transitions: number,
   writesBySlot: ReadonlyMap<LifecycleSlot, readonly SlotWrite[]>,
 ): boolean {
-  if (
-    component.length < MIN_CLUSTER_SIZE ||
-    transitions < MIN_TRANSITION_SITES ||
-    !component.some((slot) => slot.kind === "boolean")
-  ) {
-    return false;
+  if (component.length < MIN_CLUSTER_SIZE || transitions < MIN_TRANSITION_SITES) return false;
+  const hasDiscriminator = component.some((slot) => slot.kind === "boolean" || slot.kind === "status");
+  if (!hasDiscriminator) return false;
+
+  if (component.length >= LARGE_CLUSTER_SIZE) {
+    const togglingCount = component.filter((slot) =>
+      hasContrastingWrites(slot, writesBySlot.get(slot) ?? []),
+    ).length;
+    return togglingCount >= 2;
   }
-  const togglingCount = component.filter((slot) => hasContrastingWrites(writesBySlot.get(slot) ?? [])).length;
-  return togglingCount >= 2;
+
+  // 2-slot cluster: require one boolean or finite-union status hook paired with one nullable payload hook,
+  // with both hooks toggling across shared transitions.
+  const hasNullable = component.some((slot) => slot.kind === "nullable");
+  if (!hasNullable) return false;
+  return component.every((slot) => hasContrastingWrites(slot, writesBySlot.get(slot) ?? []));
 }
 
-function hasContrastingWrites(writes: readonly SlotWrite[]): boolean {
+function hasContrastingWrites(slot: LifecycleSlot, writes: readonly SlotWrite[]): boolean {
+  if (slot.kind === "status") {
+    const values = new Set<string>();
+    if (slot.initialStatusLiteral !== null) values.add(slot.initialStatusLiteral);
+    for (const write of writes) {
+      if (write.statusLiteral !== null) values.add(write.statusLiteral);
+      if (values.size >= MIN_STATUS_UNION_MEMBERS) return true;
+    }
+    return false;
+  }
   let sawActive = false;
   let sawInactive = false;
   for (const write of writes) {
