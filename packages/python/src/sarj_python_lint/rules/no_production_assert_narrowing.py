@@ -42,7 +42,7 @@ class NoProductionAssertNarrowing(Rule):
     id = "no-production-assert-narrowing"
     code = "SARJ727"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Narrow types via contracts or explicit `match` instead of `assert x is not None` or `assert isinstance(...)` in production code.",
         rationale=(
             "Using `assert x is not None` or `assert isinstance(x, T)` in production code erases the proof at "
@@ -105,7 +105,7 @@ class NoProductionAssertNarrowing(Rule):
                 "narrow the parameter or state type, pass the proven witness directly, or use exhaustive `match`."
             )
             diagnostics.append(
-                Diagnostic(context.path, stmt.lineno, stmt.col_offset + 1, self.code, message, Severity.WARNING)
+                Diagnostic(context.path, stmt.lineno, stmt.col_offset + 1, self.code, message, Severity.ERROR)
             )
         return sorted(diagnostics, key=lambda item: (item.line, item.col))
 
