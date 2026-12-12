@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import (
+    asdict,  # ruff: ignore[banned-api] -- serialize canonical guard contract dataclass entries to JSON.
+    dataclass,
+)
 from functools import cache, cached_property, partial
 from itertools import batched, groupby
 import json

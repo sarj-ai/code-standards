@@ -233,7 +233,7 @@ def guard_blocks(path: Path, source: str) -> tuple[Block, ...]:
 
 
 def banned_guards(owner: Block) -> Iterator[Block]:
-    return (guard for guard in owned_guards(owner) if not _closes_input(owner, guard))
+    return (guard for guard in owned_guards(owner) if not closes_variable_input(owner, guard))
 
 
 def owned_guards(owner: Block) -> Iterator[Block]:
@@ -277,7 +277,7 @@ def _retained_validations(path: Path, source: str, contracts: GuardContracts, co
     ]
 
 
-def _closes_input(owner: Block, guard: Block) -> bool:
+def closes_variable_input(owner: Block, guard: Block) -> bool:
     condition = guard.attribute("condition")
     if guard.type != "validation" or condition is None:
         return False

@@ -1,8 +1,13 @@
 import stylelint, { type Rule } from "stylelint";
-import type { Declaration } from "postcss";
+import type { AtRule, Declaration, Node as PostcssNode, Rule as PostcssRule } from "postcss";
 import { ident, parse, walk, type Value } from "@eslint/css-tree";
 
-const NAME = "@sarj/no-modern-shorthand-reset";
+const SHORTHAND_RESET_NAME = "@sarj/no-modern-shorthand-reset";
+const UNSAFE_OUTLINE_NAME = "@sarj/no-unsafe-outline-none";
+const REDUCED_MOTION_NAME = "@sarj/require-reduced-motion-guard";
+const DOCS_URL =
+  "https://github.com/sarj-ai/code-standards/tree/main/plugins/sarj-skills/skills/lint-rule-generator/references/modern-web-guidance.md";
+
 const INITIAL: ReadonlySet<string> = new Set([
   "auto",
   "normal",
@@ -18,6 +23,14 @@ const SHORTHANDS: ReadonlyMap<string, string> = new Map([
   ["animation-range-start", "animation"],
   ["animation-range-end", "animation"],
 ]);
+
+const ZERO_OR_NONE: ReadonlySet<string> = new Set(["none", "0", "0px"]);
+const REDUCED_MOTION_RE = /prefers-reduced-motion\s*:\s*reduce/i;
+const ANY_REDUCED_MOTION_RE = /prefers-reduced-motion/i;
+const INFINITE_ANIMATION_RE = /\binfinite\b/i;
+const SAFE_NOT_FOCUS_VISIBLE_RE = /:not\(\s*:focus-visible\s*\)/i;
+const FOCUS_VISIBLE_PSEUDO_RE = /:focus-visible\b/i;
+const STRIP_FOCUS_PSEUDO_RE = /:(?:focus-visible|focus-within|focus|active)\b/gi;
 
 function keyword(name: string): string {
   return (name.includes("\\") ? ident.decode(name) : name).toLowerCase();
@@ -124,11 +137,11 @@ function knownValue(value: string): Value | undefined {
   }
 }
 
-const rule: Rule = (enabled) => (root, result) => {
-  if (!stylelint.utils.validateOptions(result, NAME, { actual: enabled })) return;
+const shorthandResetRule: Rule = (enabled) => (root, result) => {
+  if (!stylelint.utils.validateOptions(result, SHORTHAND_RESET_NAME, { actual: enabled })) return;
   root.walkRules((block) => {
     const declarations = block.nodes.filter((node) => node.type === "decl");
-    const effective = new Map<string, (typeof declarations)[number]>();
+    const effective = new Map<string, Declaration>();
     for (const declaration of declarations) {
       const property = keyword(declaration.prop);
       const previous = effective.get(property);
@@ -146,7 +159,7 @@ const rule: Rule = (enabled) => (root, result) => {
         continue;
       reported.add(reset);
       stylelint.utils.report({
-        ruleName: NAME,
+        ruleName: SHORTHAND_RESET_NAME,
         result,
         node: reset,
         word: reset.prop,
@@ -155,10 +168,153 @@ const rule: Rule = (enabled) => (root, result) => {
     }
   });
 };
-rule.ruleName = NAME;
-rule.messages = { reset: "A later shorthand resets a modern longhand." };
-rule.meta = {
-  url: "https://github.com/sarj-ai/code-standards/tree/main/plugins/sarj-skills/skills/lint-rule-generator/references/modern-web-guidance.md",
-};
+shorthandResetRule.ruleName = SHORTHAND_RESET_NAME;
+shorthandResetRule.messages = { reset: "A later shorthand resets a modern longhand." };
+shorthandResetRule.meta = { url: DOCS_URL };
 
-export default stylelint.createPlugin(NAME, rule);
+function isOutlineSuppression(declaration: Declaration): boolean {
+  const value = declaration.value.trim().toLowerCase();
+  switch (keyword(declaration.prop)) {
+    case "outline":
+      return ZERO_OR_NONE.has(value);
+    case "outline-style":
+      return value === "none";
+    case "outline-width":
+      return value === "0" || value === "0px";
+    default:
+      return false;
+  }
+}
+
+function hasVisibleFocusReplacement(declarations: readonly Declaration[]): boolean {
+  return declarations.some(isVisibleFocusDeclaration);
+}
+
+function isVisibleFocusDeclaration(declaration: Declaration): boolean {
+  const property = keyword(declaration.prop);
+  const value = declaration.value.trim().toLowerCase();
+  if (property.startsWith("--tw-ring")) return true;
+  switch (property) {
+    case "box-shadow":
+      return value !== "none" && value !== "0";
+    case "border":
+    case "border-color":
+    case "border-width":
+    case "border-style":
+      return !ZERO_OR_NONE.has(value);
+    case "background":
+    case "background-color":
+      return value !== "none" && value !== "transparent";
+    case "text-decoration":
+    case "text-decoration-line":
+      return value !== "none";
+    default:
+      return false;
+  }
+}
+
+function selectorBases(selector: string): readonly string[] {
+  return selector
+    .split(",")
+    .map((part) => part.replace(STRIP_FOCUS_PSEUDO_RE, "").trim())
+    .filter((part) => part.length > 0);
+}
+
+function hasFocusVisibleOutline(block: PostcssRule): boolean {
+  const declarations = block.nodes.filter((node) => node.type === "decl");
+  if (declarations.length === 0) return false;
+  return !declarations.some(isOutlineSuppression) || hasVisibleFocusReplacement(declarations);
+}
+
+const unsafeOutlineRule: Rule = (enabled) => (root, result) => {
+  if (!stylelint.utils.validateOptions(result, UNSAFE_OUTLINE_NAME, { actual: enabled })) return;
+  const focusVisibleBases = new Set<string>();
+  root.walkRules((block) => {
+    if (FOCUS_VISIBLE_PSEUDO_RE.test(block.selector) && hasFocusVisibleOutline(block)) {
+      for (const base of selectorBases(block.selector)) focusVisibleBases.add(base);
+    }
+  });
+  root.walkRules((block) => {
+    if (SAFE_NOT_FOCUS_VISIBLE_RE.test(block.selector)) return;
+    const declarations = block.nodes.filter((node) => node.type === "decl");
+    const suppressions = declarations.filter(isOutlineSuppression);
+    if (suppressions.length === 0 || hasVisibleFocusReplacement(declarations)) return;
+    const bases = selectorBases(block.selector);
+    if (bases.length > 0 && bases.every((base) => focusVisibleBases.has(base))) return;
+    for (const declaration of suppressions) {
+      stylelint.utils.report({
+        ruleName: UNSAFE_OUTLINE_NAME,
+        result,
+        node: declaration,
+        word: declaration.prop,
+        message: `Avoid removing focus outlines with '${declaration.prop}: ${declaration.value}' without a visible focus-visible replacement (box-shadow, border, or :focus-visible rule).`,
+      });
+    }
+  });
+};
+unsafeOutlineRule.ruleName = UNSAFE_OUTLINE_NAME;
+unsafeOutlineRule.messages = {
+  unsafe: "Avoid removing focus outlines without a visible focus-visible replacement.",
+};
+unsafeOutlineRule.meta = { url: DOCS_URL };
+
+function hasReducedMotionAncestor(node: PostcssNode): boolean {
+  let current = node.parent;
+  while (current !== undefined) {
+    if (
+      current.type === "atrule" &&
+      keyword((current as AtRule).name) === "media" &&
+      ANY_REDUCED_MOTION_RE.test((current as AtRule).params)
+    )
+      return true;
+    current = current.parent;
+  }
+  return false;
+}
+
+const reducedMotionRule: Rule = (enabled) => (root, result) => {
+  if (!stylelint.utils.validateOptions(result, REDUCED_MOTION_NAME, { actual: enabled })) return;
+  let hasGlobalGuard = false;
+  root.walkAtRules(/^media$/i, (atRule) => {
+    if (REDUCED_MOTION_RE.test(atRule.params)) hasGlobalGuard = true;
+  });
+  if (hasGlobalGuard) return;
+
+  root.walkAtRules(/^keyframes$/i, (atRule) => {
+    if (hasReducedMotionAncestor(atRule)) return;
+    stylelint.utils.report({
+      ruleName: REDUCED_MOTION_NAME,
+      result,
+      node: atRule,
+      word: atRule.params,
+      message: `Custom @keyframes '${atRule.params}' has no '@media (prefers-reduced-motion: reduce)' guard in this stylesheet.`,
+    });
+  });
+
+  root.walkDecls(/^animation$/i, (declaration) => {
+    if (
+      !INFINITE_ANIMATION_RE.test(declaration.value) ||
+      keyword(declaration.value.trim()) === "none" ||
+      hasReducedMotionAncestor(declaration)
+    )
+      return;
+    stylelint.utils.report({
+      ruleName: REDUCED_MOTION_NAME,
+      result,
+      node: declaration,
+      word: declaration.prop,
+      message: `Infinite animation '${declaration.value}' has no '@media (prefers-reduced-motion: reduce)' guard in this stylesheet.`,
+    });
+  });
+};
+reducedMotionRule.ruleName = REDUCED_MOTION_NAME;
+reducedMotionRule.messages = {
+  missingGuard: "Pair custom @keyframes or infinite animations with a prefers-reduced-motion media query.",
+};
+reducedMotionRule.meta = { url: DOCS_URL };
+
+export default [
+  stylelint.createPlugin(SHORTHAND_RESET_NAME, shorthandResetRule),
+  stylelint.createPlugin(UNSAFE_OUTLINE_NAME, unsafeOutlineRule),
+  stylelint.createPlugin(REDUCED_MOTION_NAME, reducedMotionRule),
+];

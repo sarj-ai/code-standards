@@ -304,6 +304,7 @@ warns-extend-require-match-for = [
 "typing.AnyStr".msg                  = "Deprecated since Python 3.13. Use a constrained parameter: `def join[S: (str, bytes)](parts: list[S]) -> S`."
 "typing_extensions.AnyStr".msg       = "Deprecated since Python 3.13. Use a constrained parameter: `def join[S: (str, bytes)](parts: list[S]) -> S`."
 "asyncio.get_event_loop".msg         = "Use `asyncio.get_running_loop()` inside a coroutine and `asyncio.run()`/`asyncio.Runner` at the entry point."
+"dataclasses.asdict".msg             = "Prefer typed Pydantic BaseModel serialization (model_dump/model_dump_json) or an explicit typed mapping; dataclasses.asdict erases field types to dict[str, Any]."
 
 # BEGIN GENERATED LIBRARY POLICY
 "aioredis".msg = "LIB020: aioredis was merged into redis-py; use redis.asyncio. Replace with redis.asyncio."

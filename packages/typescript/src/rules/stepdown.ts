@@ -128,7 +128,8 @@ function reportMisordered(
     const helperCallers = callers.get(helper.key);
     if (pinned.has(helper.key) || helperCallers?.size !== 1) continue;
     const callerName = helperCallers.values().next().value as string;
-    if (cycles.has(helper.key) && cycles.get(helper.key) === cycles.get(callerName)) continue;
+    const helperCycle = cycles.get(helper.key);
+    if (helperCycle !== undefined && helperCycle === cycles.get(callerName)) continue;
     const caller = byName.get(callerName);
     if (caller === undefined || helper.node.range[0] >= caller.node.range[0] || !canMove(helper, caller)) continue;
     if (fix === undefined) fix = declarationOrderFix(state.sourceCode, scopeDefinitions, calls, pinned);

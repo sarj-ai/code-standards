@@ -24,7 +24,7 @@ class NoConstantCount(Rule):
     id = "no-constant-count"
     code = "SARJ248"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Remove count = 1; a constant count only forces [0] on every reader.",
         rationale=(
             "count = 1 never varies, yet it turns the object into a list: every reader must index [0] and a later "
@@ -71,7 +71,7 @@ class NoConstantCount(Rule):
                 self.code,
                 "count = 1 is constant and only forces [0] on every reader; remove count and add a moved block "
                 "from [0] to the plain address",
-                severity=DefaultLevel.WARNING,
+                severity=DefaultLevel.ERROR,
             )
             for block in top
             if block.type in {"resource", "data", "module"}

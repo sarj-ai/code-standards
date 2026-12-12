@@ -251,7 +251,12 @@ export async function selectCorpora(filter: string | undefined): Promise<readonl
     (corpus) =>
       wanted?.some((name) => corpus.name === name || corpus.name.startsWith(`${name}/`)) ?? true,
   );
-  const present = await Promise.all(selected.map(async (corpus) => exists(corpus.cwd)));
+  const present: boolean[] = [];
+  const batchSize = 16;
+  for (let index = 0; index < selected.length; index += batchSize) {
+    const batch = selected.slice(index, index + batchSize);
+    present.push(...(await Promise.all(batch.map(async (corpus) => exists(corpus.cwd)))));
+  }
   return selected.filter((_, index) => present[index] === true);
 }
 

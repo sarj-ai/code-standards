@@ -1,0 +1,71 @@
+import { expect, it } from "vitest";
+
+import { RULES } from "../../src/catalog.js";
+import rule from "../../src/rules/no-rsc-sequential-data-waterfalls.js";
+import { verifyRuleExamples } from "../../src/verify-rule-examples.js";
+import { ruleTester } from "./_tester.js";
+
+ruleTester().run("no-rsc-sequential-data-waterfalls", rule, {
+  valid: [
+    {
+      name: "parallel Promise.all in page.tsx",
+      filename: "src/app/calls/page.tsx",
+      code: "export default async function Page() { const [a, b] = await Promise.all([getA(), getB()]); return <div>{a}{b}</div>; }",
+    },
+    {
+      name: "dependent sequential awaits",
+      filename: "src/app/calls/page.tsx",
+      code: "export default async function Page() { const svcs = await Services.forRequest(); const me = await svcs.user.me(); return <div>{me.id}</div>; }",
+    },
+    {
+      name: "dependent destructured await",
+      filename: "src/app/calls/page.tsx",
+      code: "export default async function Page({ params }: { params: Promise<{ id: string }> }) { const { id } = await params; const item = await getItem(id); return <div>{item.name}</div>; }",
+    },
+    {
+      name: "guard followed by read is exempt",
+      filename: "src/app/calls/page.tsx",
+      code: "export default async function Page() { const session = await requireSession(); const items = await listItems(); return <div>{items.length}</div>; }",
+    },
+    {
+      name: "use client file is skipped",
+      filename: "src/app/calls/widget.tsx",
+      code: "'use client';\nexport async function helper() { const a = await getA(); const b = await getB(); return [a, b]; }",
+    },
+    {
+      name: "use server file is skipped",
+      filename: "src/app/calls/actions.ts",
+      code: "'use server';\nexport async function loader() { const a = await getA(); const b = await getB(); return [a, b]; }",
+    },
+  ],
+  invalid: [
+    {
+      name: "two independent awaits in page.tsx",
+      filename: "src/app/calls/page.tsx",
+      code: "export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string>> }) { const sp = await searchParams; const pageSize = await getSavedPageSize(); return <div>{sp.q}{pageSize}</div>; }",
+      errors: [{ messageId: "sequentialWaterfall" }],
+    },
+    {
+      name: "three independent awaits reported once per run",
+      filename: "src/app/scenarios/page.tsx",
+      code: "export default async function Page() { const a = await getA(); const b = await getB(); const c = await getC(); return <div>{a}{b}{c}</div>; }",
+      errors: [{ messageId: "sequentialWaterfall" }],
+    },
+    {
+      name: "independent awaits in TanStack Router loader",
+      filename: "src/routes/dashboard.ts",
+      code: "export const Route = createRoute({ loader: async ({ context }) => { const a = await context.queryClient.fetchQuery(q1); const b = await context.queryClient.fetchQuery(q2); return { a, b }; } });",
+      errors: [{ messageId: "sequentialWaterfall" }],
+    },
+    {
+      name: "independent awaits in async Server Component tsx",
+      filename: "src/components/summary-panel.tsx",
+      code: "export async function SummaryPanel() { const stats = await getStats(); const alerts = await getAlerts(); return <section>{stats.total}{alerts.length}</section>; }",
+      errors: [{ messageId: "sequentialWaterfall" }],
+    },
+  ],
+});
+
+it("executes the documented examples", async () => {
+  await expect(verifyRuleExamples(RULES["no-rsc-sequential-data-waterfalls"])).resolves.toBeGreaterThan(0);
+});

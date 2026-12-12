@@ -17,8 +17,10 @@ await main();
 async function main(): Promise<void> {
   const rules = await modules("src/rules");
   const docs = await modules("src/docs");
-  const undocumented = rules.filter((rule) => !docs.includes(rule));
-  const orphaned = docs.filter((doc) => !rules.includes(doc));
+  const ruleSet = new Set(rules);
+  const docSet = new Set(docs);
+  const undocumented = rules.filter((rule) => !docSet.has(rule));
+  const orphaned = docs.filter((doc) => !ruleSet.has(doc));
   if (undocumented.length > 0 || orphaned.length > 0) {
     throw new Error(`every rule needs src/docs/<rule>.ts and every docs module a rule: undocumented [${undocumented.join(", ")}], orphaned [${orphaned.join(", ")}]`);
   }

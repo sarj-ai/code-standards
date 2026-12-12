@@ -412,7 +412,7 @@ async function verifyProviderPages(
   )
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
-    .sort((left, right) => Number(left) - Number(right));
+    .sort((left, right) => left.localeCompare(right, "en", { numeric: true }));
   assert.deepEqual(
     actualPageDirectories,
     expectedPageDirectories,

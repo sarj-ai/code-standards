@@ -900,3 +900,45 @@ def test_prepared_builder_keeps_observed_or_captured_destination(replacement: st
         + "    for row in rows:\n        if not accepted(row):\n            continue\n        result.append(Entry(row.id))\n    return result\n"
     )
     assert PreferCollectionComprehension().check(Path("app/builder.py"), source) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "expected_snippet"),
+    [
+        (
+            "def has_match(rows):\n    found = False\n    for row in rows:\n        if row.ready:\n            found = True\n            break\n    return found\n",
+            "any(...)",
+        ),
+        (
+            "def all_ready(rows):\n    ok: bool = True\n    for row in rows:\n        if not row.ready:\n            ok = False\n            break\n    return ok\n",
+            "all(...)",
+        ),
+        (
+            "def any_expired(rows):\n    for row in rows:\n        if row.expired:\n            return True\n    return False\n",
+            "return any(...)",
+        ),
+        (
+            "def none_invalid(rows):\n    for row in rows:\n        if row.invalid:\n            return False\n    return True\n",
+            "return all(...)",
+        ),
+    ],
+)
+def test_boolean_search_loops_warn_for_any_and_all(source: str, expected_snippet: str) -> None:
+    findings = _check(source)
+    assert len(findings) == 1
+    assert findings[0].severity is Severity.WARNING
+    assert expected_snippet in findings[0].message
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "async def has_remote(rows):\n    for row in rows:\n        if await check(row):\n            return True\n    return False\n",
+        "def leaks_loop_var(rows):\n    found = False\n    for row in rows:\n        if row.ready:\n            found = True\n            break\n    return found, row\n",
+        "def shadowed_any(rows, any):\n    for row in rows:\n        if row.ready:\n            return True\n    return False\n",
+        "def same_bool_value(rows):\n    for row in rows:\n        if row.ready:\n            return True\n    return True\n",
+        "def suppressed(rows):\n    for row in rows:  # sarj-noqa: SARJ430 -- keep explicit loop\n        if row.ready:\n            return True\n    return False\n",
+    ],
+)
+def test_boolean_search_loop_boundaries(source: str) -> None:
+    assert _check(source) == []

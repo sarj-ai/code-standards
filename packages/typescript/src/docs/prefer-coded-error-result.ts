@@ -5,7 +5,7 @@ import type { RuleDocumentation } from "../documentation.js";
 export const PREFER_CODED_ERROR_RESULT_DOCUMENTATION = {
   summary:
     "Return a stable error code and typed context instead of only a rendered failure message.",
-  defaultLevel: "warning",
+  defaultLevel: "error",
   rationale:
     "A message-only or opaque failure hides the identity needed for repair, conflict handling, localization and exhaustive dispatch. Preserve a finite error code and the minimum handling context; let the consumer format its message. Reuse the native no-explicit-any rule, compiler narrowing and type-aware exhaustiveness checks.",
   remediation:

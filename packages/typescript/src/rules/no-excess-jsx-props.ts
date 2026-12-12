@@ -101,10 +101,12 @@ function supportedImplementation(native: NativeTypes, source: SourceFile, caller
     program.isSourceFileFromExternalLibrary(source)) return false;
   if (source === caller) return true;
   if (projectReferences(native)) return false;
-  if (!overrides.has(source.path)) {
-    overrides.set(source.path, (ast.getLeadingCommentRanges(source.text, 0) ?? []).some((range) => JSX_DIRECTIVE.test(source.text.slice(range.pos, range.end))));
+  let overridden = overrides.get(source.path);
+  if (overridden === undefined) {
+    overridden = (ast.getLeadingCommentRanges(source.text, 0) ?? []).some((range) => JSX_DIRECTIVE.test(source.text.slice(range.pos, range.end)));
+    overrides.set(source.path, overridden);
   }
-  return !overrides.get(source.path);
+  return !overridden;
 }
 
 /**
@@ -159,8 +161,12 @@ function receivingContract(native: NativeTypes, opening: ESTree.JSXOpeningElemen
   if (receiver.isUnionType() || signatures.length !== 1 || !signature || signature.typeParameters?.length) return null;
   const props = checker.getContextualType(element.attributes);
   if (!props) return null;
-  if (!contracts.has(props)) contracts.set(props, closedObjectContract(native, props));
-  return contracts.get(props) ? { tag: element.tagName, signature, props } : null;
+  let closed = contracts.get(props);
+  if (closed === undefined) {
+    closed = closedObjectContract(native, props);
+    contracts.set(props, closed);
+  }
+  return closed ? { tag: element.tagName, signature, props } : null;
 }
 
 interface PrimitiveProof {
@@ -267,8 +273,12 @@ function primitiveMember(node: TsNode, proof: PrimitiveProof, active: Set<TsNode
   const key = accessKey(ast, node);
   const symbol = checker.getSymbolAtLocation(node.expression);
   if (!symbol || key === undefined || (symbol.flags & sync.SymbolFlags.Alias) !== 0) return false;
-  if (!proof.objects.has(symbol.id)) proof.objects.set(symbol.id, localObjectFields(symbol, node.getSourceFile(), proof));
-  const field = proof.objects.get(symbol.id)?.get(key);
+  let fields = proof.objects.get(symbol.id);
+  if (fields === undefined) {
+    fields = localObjectFields(symbol, node.getSourceFile(), proof);
+    proof.objects.set(symbol.id, fields);
+  }
+  const field = fields?.get(key);
   const value = field && proof.native.node(field.value);
   return value !== undefined && primitiveValue(value, proof, active);
 }
@@ -461,8 +471,11 @@ export default defineRule({
         const excess = [...candidate.fields.keys()].filter((key) => checker.getPropertyOfType(contract.props, key) === undefined).sort();
         if (!excess.length || !stableReceiver(native, contract.tag, contract.signature, overrides)) return null;
         const signature = contract.signature;
-        if (!receivers.has(signature)) receivers.set(signature, receiverReads(native, signature));
-        const reads = receivers.get(signature);
+        let reads = receivers.get(signature);
+        if (reads === undefined) {
+          reads = receiverReads(native, signature);
+          receivers.set(signature, reads);
+        }
         proof ??= { native, sourceCode, exports: exportedSymbols(native, native.source), values: new Set(), objects: new Map(),
           invocations: new Map(), primitiveOperators: primitiveOperators(native) };
         return reads && closedSpread(candidate, opening, contract, reads, proof) ? excess.join(", ") : null;

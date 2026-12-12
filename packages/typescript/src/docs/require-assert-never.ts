@@ -4,17 +4,17 @@ import type { RuleDocumentation } from "../documentation.js";
 
 export const REQUIRE_ASSERT_NEVER_DOCUMENTATION = {
   summary:
-    "Require a never witness in empty switch defaults so discriminated unions remain exhaustive at compile time.",
+    "Require a never witness in empty or unreachable fallback switch defaults so discriminated unions remain exhaustive at compile time.",
   rationale:
-    "An empty default silently accepts new union members instead of making the compiler identify the missing case.",
+    "An empty default or a silent fallback return on an already-exhaustive switch silently accepts new union members instead of making the compiler identify the missing case.",
   remediation:
-    "Use `void (value satisfies never)` or a helper accepting never, preserving the intended runtime fallback.",
+    "Use `void (value satisfies never)` or a helper accepting `never`, preserving any intended runtime fallback.",
   category: "correctness",
   autofix: "safe",
   limitations: [
-    "Requires type information and singleton case values covering the current union. The helper must accept never to provide a compile-time check; its spelling alone is not a proof of that contract. Review the desired runtime behavior for unexpected external values.",
+    "Requires type information and singleton case values covering the current union. A helper must accept or return `never` (or use `satisfies never` / `: never`) to establish compile-time exhaustiveness. Review the desired runtime behavior for unexpected external values.",
     "Unique-symbol alternatives are compared by native compiler type identity. Distinct symbols can share the same printed type name; a handled symbol or its typed alias covers only that identity. Unavailable literal names do not establish coverage.",
-    "Automatic fixes add void (parameter satisfies never), which only reads the existing parameter at runtime and introduces no helper dependency when the exported function is serialized on its own. The complete comment-free module must contain one exported ordinary function, optionally preceded by an exactly empty private ordinary assertNever helper with one never parameter and explicit void return. The dispatcher needs one string-literal-union parameter, an explicit primitive return type, a complete switch with primitive literal returns and a final empty or break default, followed by a primitive fallback return. Other module statements, imports, defaults, aliases, async functions and dynamic behavior remain manual.",
+    "Automatic fixes apply only to empty or break defaults and add `void (parameter satisfies never)`, which only reads the existing parameter at runtime and introduces no helper dependency when the exported function is serialized on its own. Silent fallback returns require manual remediation.",
   ],
   examples: [
     {
@@ -45,6 +45,38 @@ export const REQUIRE_ASSERT_NEVER_DOCUMENTATION = {
       ],
       focusPath: "src/render.ts",
       expectedCount: 1,
+      public: true,
+    },
+    {
+      id: "silent-fallback-default",
+      scenarioId: "silent-fallback",
+      title: "Do not silently return a fallback when every union member is already handled",
+      outcome: "match",
+      files: [
+        {
+          path: "src/render.ts",
+          source:
+            "export function label(kind: 'a' | 'b'): string { switch (kind) { case 'a': return 'A'; case 'b': return 'B'; default: return 'other'; } }",
+        },
+      ],
+      focusPath: "src/render.ts",
+      expectedCount: 1,
+      public: true,
+    },
+    {
+      id: "silent-fallback-witness",
+      scenarioId: "silent-fallback",
+      title: "Keep a never witness before any runtime fallback return",
+      outcome: "no-match",
+      files: [
+        {
+          path: "src/render.ts",
+          source:
+            "export function label(kind: 'a' | 'b'): string { switch (kind) { case 'a': return 'A'; case 'b': return 'B'; default: void (kind satisfies never); return 'other'; } }",
+        },
+      ],
+      focusPath: "src/render.ts",
+      expectedCount: 0,
       public: true,
     },
     {
