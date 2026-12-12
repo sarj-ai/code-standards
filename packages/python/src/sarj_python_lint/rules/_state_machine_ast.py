@@ -48,13 +48,21 @@ def _base_name(base: ast.expr) -> str:
 
 
 def self_is_not_none(node: ast.expr, slots: frozenset[str]) -> str | None:
+    return _self_none_compare(node, slots, op=ast.IsNot)
+
+
+def self_is_none(node: ast.expr, slots: frozenset[str]) -> str | None:
+    return _self_none_compare(node, slots, op=ast.Is)
+
+
+def _self_none_compare(node: ast.expr, slots: frozenset[str], *, op: type[ast.Is | ast.IsNot]) -> str | None:
     match node:
         case ast.Compare(
             left=ast.Attribute(value=ast.Name(id="self"), attr=attr)
             | ast.NamedExpr(value=ast.Attribute(value=ast.Name(id="self"), attr=attr)),
-            ops=[ast.IsNot()],
+            ops=[cmp_op],
             comparators=[ast.Constant(value=None)],
-        ) if attr in slots:
+        ) if isinstance(cmp_op, op) and attr in slots:
             return attr
         case _:
             return None
