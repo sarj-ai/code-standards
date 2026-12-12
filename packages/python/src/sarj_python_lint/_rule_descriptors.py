@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-placeholder-field-default"),
+        module="sarj_python_lint.rules.no_placeholder_field_default",
+        class_name="NoPlaceholderFieldDefault",
+        code="SARJ622",
+        description="Set a field when its object or state is built instead of holding a placeholder until then.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("prefer-nominal-index-key"),
         module="sarj_python_lint.rules.prefer_nominal_index_key",
         class_name="PreferNominalIndexKey",

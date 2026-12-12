@@ -1,0 +1,152 @@
+from pathlib import Path
+
+import pytest
+from sarj_rule_contracts.examples import verify_native_rule
+
+from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rules.no_placeholder_field_default import NoPlaceholderFieldDefault
+
+
+_PATH = Path("app/players.py")
+
+
+def test_documented_examples() -> None:
+    verify_native_rule(NoPlaceholderFieldDefault, analyze)
+
+
+def _lines(source: str, path: Path = _PATH) -> list[int]:
+    return [issue.line for issue in NoPlaceholderFieldDefault().check(path, source)]
+
+
+_FACTORY = (
+    "class Mixer(Base):\n"
+    "{fields}"
+    "    @classmethod\n"
+    "    def create(cls, first: Track, second: Track | None = None, *, rate: int = 0) -> Mixer:\n"
+    "        mixer = cls([first])\n"
+    "{fills}"
+    "        return mixer\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("fields", "fills"),
+    [
+        pytest.param("    tracks: tuple[Track, ...] = ()\n", "        mixer.tracks = (first,)\n", id="empty-tuple"),
+        pytest.param("    label: str = ''\n", "        mixer.label = first.label\n", id="empty-string"),
+        pytest.param(
+            "    seen: weakref.WeakSet[Track] | None = None\n", "        mixer.seen = weakref.WeakSet()\n", id="none"
+        ),
+        pytest.param("    started_at: dict[int, float]\n", "        mixer.started_at = {}\n", id="annotation-only"),
+        pytest.param("    lanes: list[int] = list()\n", "        mixer.lanes = [1]\n", id="empty-factory"),
+        pytest.param("    gain: float = 0.0\n", "        mixer.gain = first.gain\n", id="zero"),
+    ],
+)
+def test_reports_a_factory_that_fills_placeholders(fields: str, fills: str) -> None:
+    assert _lines(_FACTORY.format(fields=fields, fills=fills)) == [5]
+
+
+def test_reports_a_module_function_that_fills_a_same_file_class() -> None:
+    source = (
+        "class Mixer(Base):\n"
+        "    label: str = ''\n\n"
+        "def mixer_for(first: Track) -> Mixer:\n"
+        "    mixer = Mixer([first])\n"
+        "    mixer.label = first.label\n"
+        "    return mixer\n"
+    )
+    assert _lines(source) == [5]
+
+
+@pytest.mark.parametrize(
+    ("fields", "fills"),
+    [
+        pytest.param("    second: Track | None = None\n", "        mixer.second = second\n", id="optional-parameter"),
+        pytest.param("    rate: int = 0\n", "        mixer.rate = rate\n", id="parameter-with-placeholder-default"),
+        pytest.param("    index: int = 0\n", "        mixer.index = 0\n", id="same-as-default"),
+        pytest.param("    second: Track | None = None\n", "        mixer.second = None\n", id="none-fill"),
+        pytest.param("    failed: bool = False\n", "        mixer.failed = True\n", id="bool-state"),
+        pytest.param("    wait: float = 2.0\n", "        mixer.wait = 3.0\n", id="real-default"),
+        pytest.param("    limit: ClassVar[int] = 0\n", "        mixer.limit = 3\n", id="class-var"),
+        pytest.param("    label: str = ''\n", "        other.label = first.label\n", id="other-object"),
+    ],
+)
+def test_ignores_fills_that_are_not_placeholders(fields: str, fills: str) -> None:
+    assert _lines(_FACTORY.format(fields=fields, fills=fills)) == []
+
+
+def test_ignores_a_class_declared_elsewhere() -> None:
+    source = "def mixer_for(first: Track) -> Mixer:\n    mixer = Mixer([first])\n    mixer.label = first.label\n    return mixer\n"
+    assert _lines(source) == []
+
+
+_SIBLING = (
+    "class Closer:\n"
+    "    def __init__(self) -> None:\n"
+    "        self._deadline = 0.0\n"
+    "        self._task: Task | None = None\n\n"
+    "    def close(self, now: float) -> None:\n"
+    "        if self._task is None:\n"
+    "            self._deadline = now + 5\n"
+    "{fill}"
+    "{extra}"
+)
+
+
+@pytest.mark.parametrize(
+    "fill",
+    [
+        pytest.param("            self._task = start(self._deadline)\n", id="same-block"),
+        pytest.param(
+            "            if ready:\n                self._task = start()\n            else:\n                self._task = done()\n",
+            id="nested-branches",
+        ),
+    ],
+)
+def test_reports_a_placeholder_set_only_with_its_slot(fill: str) -> None:
+    assert _lines(_SIBLING.format(fill=fill, extra="")) == [3]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        pytest.param("\n    def reset(self) -> None:\n        self._task = None\n", id="slot-reset"),
+        pytest.param("\n    def extend(self) -> None:\n        self._deadline += 1\n", id="augmented"),
+        pytest.param("\n    def push(self, at: float) -> None:\n        self._deadline = at\n", id="set-outside-guard"),
+    ],
+)
+def test_ignores_a_placeholder_with_its_own_life(extra: str) -> None:
+    source = _SIBLING.format(fill="            self._task = start()\n", extra=extra)
+    assert _lines(source) == []
+
+
+def test_ignores_a_guard_that_does_not_fill_the_slot() -> None:
+    assert _lines(_SIBLING.format(fill="            log(self._deadline)\n", extra="")) == []
+
+
+def test_ignores_a_counter_set_before_an_optional_task() -> None:
+    source = (
+        "class Checker:\n"
+        "    def __init__(self) -> None:\n"
+        "        self._turn = 0\n"
+        "        self._check: Task | None = None\n\n"
+        "    def start(self, turn: int) -> None:\n"
+        "        if turn <= self._turn:\n"
+        "            return\n"
+        "        self._turn = turn\n"
+        "        self._check = begin(turn)\n"
+    )
+    assert _lines(source) == []
+
+
+def test_skips_tests() -> None:
+    source = _FACTORY.format(fields="    label: str = ''\n", fills="        mixer.label = first.label\n")
+    assert _lines(source, Path("tests/test_players.py")) == []
+
+
+def test_ignores_fills_after_other_work() -> None:
+    source = _FACTORY.format(
+        fields="    label: str = ''\n",
+        fills="        if not first:\n            return mixer\n        mixer.label = first.label\n",
+    )
+    assert _lines(source) == []
