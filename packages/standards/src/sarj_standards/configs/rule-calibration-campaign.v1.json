@@ -5896,7 +5896,9 @@
       "task": "rule-audit/python/prefer-literal-over-choice-pattern",
       "family": "python",
       "ruleId": "prefer-literal-over-choice-pattern",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Scanned two consumer repositories and code-standards; inspected all 20 hits (20 in first consumer, 0 in second consumer, 0 in code-standards). Every finding was a closed-word regex alternation on a Pydantic or FastAPI string field (20/20 TP, 0 FP).",
+      "outcome": "Promoted SARJ791 to ERROR after full inspection of all consumer hits (20/20 TP, 0 FP)."
     },
     {
       "task": "rule-audit/python/prefer-named-state-transition",
