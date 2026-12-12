@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "provenance": {
-    "bundleVersion": "9.474.0",
+    "bundleVersion": "9.476.0",
     "consumerBaseSha": "f7c8d4d66a5fc3726ff0c4b01a369911421d8b3b",
-    "catalogDigest": "7b3cbef4385487d54abb8f0657d9f300421b7f3f07fae50f2bc69e15b96bd2e0"
+    "catalogDigest": "d4fce1a45f7885dd75c6a21f8d0011b7eb078e25574e16f4148d91971754ee51"
   },
   "diagnostics": [
     {
@@ -403,13 +403,6 @@
       "source": "sarj-python-lint",
       "ruleId": "inline-single-use-local",
       "path": "packages/python/src/sarj_python_lint/rules/mock_without_spec.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "f095fc7f4c267981711aba7f838223649a115733551b7ef10e45e1d8b972f741",
-      "source": "sarj-python-lint",
-      "ruleId": "inline-single-use-local",
-      "path": "packages/python/src/sarj_python_lint/rules/no_broad_keyword_capture.py",
       "count": 1
     },
     {
