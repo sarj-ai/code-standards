@@ -53,7 +53,8 @@ function singleOrigins(type: Type, origins: Map<string, string>): boolean {
     const declaration = declarations[0];
     if (!declaration || declarations.length !== 1) return false;
     const key = handleKey(declaration);
-    if (origins.has(property.name) && origins.get(property.name) !== key) return false;
+    const existing = origins.get(property.name);
+    if (existing !== undefined && existing !== key) return false;
     origins.set(property.name, key);
   }
   return true;

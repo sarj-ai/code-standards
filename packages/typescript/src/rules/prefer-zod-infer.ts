@@ -304,9 +304,10 @@ function unwrapNullish(annotation: TypeNode): { readonly core: TypeNode | null; 
     if (member.type === "TSUndefinedKeyword") continue;
     rest.push(member);
   }
-  if (rest.length === 1) return { core: rest[0] ?? null, nullable };
+  const [only, extra] = rest;
+  if (only !== undefined && extra === undefined) return { core: only, nullable };
   // A genuine union of two or more non-nullish members stays a union.
-  return { core: rest.length === 0 ? null : annotation, nullable };
+  return { core: only === undefined ? null : annotation, nullable };
 }
 
 /** True only when the established rule owns this pair under its default options. */

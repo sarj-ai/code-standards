@@ -20,9 +20,9 @@ type Identifier = Extract<Node, { type: "Identifier" }>;
 interface Candidate { readonly node: ESTree.CallExpression; readonly named: boolean }
 
 function literalDomain(node: ESTree.CallExpression): readonly string[] | null {
-  if (node.arguments.length !== 1) return null;
-  const first = node.arguments[0];
-  const argument = first === undefined ? undefined : unwrapExpression(first);
+  const [first, extra] = node.arguments;
+  if (first === undefined || extra !== undefined) return null;
+  const argument = unwrapExpression(first);
   if (argument?.type !== "ArrayExpression" || argument.elements.length < 2) return null;
   const values: string[] = [];
   for (const element of argument.elements) {

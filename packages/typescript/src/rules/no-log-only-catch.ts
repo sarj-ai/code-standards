@@ -201,11 +201,13 @@ export default defineRule({
       if (slot === null) return false;
       let next = slot.list[slot.index + 1];
       let target = sourceCode.getText(left);
-      if (next?.type === "VariableDeclaration" && next.kind === "const" && next.declarations.length === 1) {
-        const alias = next.declarations[0];
-        if (alias?.id.type !== "Identifier" || alias.init === null || sourceCode.getText(alias.init) !== target) return false;
-        target = alias.id.name;
-        next = slot.list[slot.index + 2];
+      if (next?.type === "VariableDeclaration" && next.kind === "const") {
+        const [alias, extraAlias] = next.declarations;
+        if (alias !== undefined && extraAlias === undefined) {
+          if (alias.id.type !== "Identifier" || alias.init === null || sourceCode.getText(alias.init) !== target) return false;
+          target = alias.id.name;
+          next = slot.list[slot.index + 2];
+        }
       }
       return next?.type === "IfStatement" && checksCoercedType(next.test, target, coercion);
     }

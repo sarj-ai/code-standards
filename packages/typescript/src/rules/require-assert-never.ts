@@ -33,14 +33,14 @@ function isFallthroughDefault(node: ESTree.SwitchStatement, defaultIndex: number
 
 /** Honor a comment that makes an empty default an intentional no-op. */
 function isCommentOnlyNoopDefault(defaultCase: ESTree.SwitchCase, sourceCode: SourceCode): boolean {
-  if (defaultCase.consequent.length === 0) {
+  const [only, extra] = defaultCase.consequent;
+  if (only === undefined) {
     const defaultToken = sourceCode.getFirstToken(defaultCase);
     const colonToken = defaultToken ? sourceCode.getTokenAfter(defaultToken) : null;
     return colonToken !== null && sourceCode.getCommentsAfter(colonToken).length > 0;
   }
-  const only = defaultCase.consequent[0];
   if (
-    only !== undefined && defaultCase.consequent.length === 1 && only.type === "BlockStatement" &&
+    extra === undefined && only.type === "BlockStatement" &&
     !only.body.some(isRuntimeHandlingStatement)
   ) {
     return sourceCode.getCommentsInside(only).length > 0;

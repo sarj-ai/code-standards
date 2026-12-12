@@ -263,8 +263,9 @@ export default defineRule({
         }
         if (fallthrough !== null) exits.push(fallthrough);
         if (!hasDefault) exits.push(new Map(state));
-        if (exits.length === 0) return true;
-        let merged = exits[0]!;
+        const [firstExit] = exits;
+        if (firstExit === undefined) return true;
+        let merged = firstExit;
         for (let i = 1; i < exits.length; i += 1) merged = intersectOrigins(merged, exits[i]!);
         replaceOrigins(state, merged);
         return false;
