@@ -464,8 +464,8 @@ def test_text_evaluation_counts_declared_engines_and_native_aliases(
 
     def analyze(
         _self: api.Standards,
-        paths: Sequence[str] | None = None,  # ruff: ignore[unused-function-argument] -- matches Standards.analyze.
-        **kwargs: Unpack[StandardsAnalyzeOptions],  # ruff: ignore[unused-function-argument] -- matches Standards.analyze.
+        paths: Sequence[str] | None = None,  # ruff: ignore[unused-function-parameter] -- matches Standards.analyze.
+        **kwargs: Unpack[StandardsAnalyzeOptions],  # ruff: ignore[unused-function-parameter] -- matches Standards.analyze.
     ) -> AnalysisReport:
         return report
 

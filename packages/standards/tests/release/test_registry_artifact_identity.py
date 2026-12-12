@@ -53,7 +53,7 @@ def test_simple_artifact_requires_its_own_project_identity(
     def open_url(
         _request: Request,
         *,
-        timeout: int,  # ruff: ignore[unused-function-argument] -- HTTP transport fixes this keyword.
+        timeout: int,  # ruff: ignore[unused-function-parameter] -- HTTP transport fixes this keyword.
     ) -> Response:
         return Response()
 

@@ -173,7 +173,7 @@ def test_main_module_metadata_fix_preserves_runtime_description(
     assert fixed == source
     module = ModuleType("__main__")
     monkeypatch.setitem(sys.modules, "__main__", module)
-    exec(  # ruff: ignore[exec-builtin] -- execute only the authored module-description fixture.
+    exec(  # ruff: ignore[exec] -- execute only the authored module-description fixture.
         compile(  # sarj-noqa: SARJ557 -- Compile reviewed fixtures to validate compiler behavior and transformation equivalence.
             fixed, "cli.py", "exec", dont_inherit=True
         ),
@@ -206,7 +206,7 @@ def test_pydoc_generated_help_remains_unchanged(monkeypatch: pytest.MonkeyPatch)
     assert fixed == source
     module = ModuleType("__main__")
     monkeypatch.setitem(sys.modules, "__main__", module)
-    exec(  # ruff: ignore[exec-builtin] -- execute only the authored standard-library help fixture.
+    exec(  # ruff: ignore[exec] -- execute only the authored standard-library help fixture.
         compile(  # sarj-noqa: SARJ557 -- Compile reviewed fixtures to validate compiler behavior and transformation equivalence.
             fixed, "cli.py", "exec", dont_inherit=True
         ),

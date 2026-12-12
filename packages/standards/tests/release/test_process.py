@@ -56,8 +56,8 @@ def test_build_process_isolates_posix_and_windows_config_homes(monkeypatch: pyte
     def run(
         _argv: tuple[str, ...],
         *,
-        cwd: Path,  # ruff: ignore[unused-function-argument] -- The process adapter fixes this keyword.
-        capture_output: bool,  # ruff: ignore[unused-function-argument] -- The process adapter fixes this keyword.
+        cwd: Path,  # ruff: ignore[unused-function-parameter] -- The process adapter fixes this keyword.
+        capture_output: bool,  # ruff: ignore[unused-function-parameter] -- The process adapter fixes this keyword.
         environment: dict[str, str] | None,
     ) -> ProcessResult:
         assert environment is not None

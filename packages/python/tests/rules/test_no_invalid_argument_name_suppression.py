@@ -26,6 +26,7 @@ def test_public_examples_are_executable(example: RuleExample) -> None:
     "comment",
     [
         "# ruff: ignore[invalid-argument-name]",
+        "# ruff: ignore[non-lowercase-parameter-name]",
         "# noqa: N803 — vendor spelling",
         "# ruff: noqa: N803",
         "# ruff: ignore[boolean-default-value-positional-argument, invalid-argument-name]",

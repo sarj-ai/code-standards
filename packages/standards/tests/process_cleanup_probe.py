@@ -110,7 +110,7 @@ def _run_leader(directory: Path, *, mode: str, decorated: bool) -> str:
     source = _CLOSED_STREAMS_LEADER if mode == "closed-streams" else _LEADER
     try:
         executor.run(external.process_request((sys.executable, "-c", source), cwd=directory, timeout_seconds=2))
-    except BaseException as error:  # ruff: ignore[blind-except] -- fixture cleanup must still reap real children when the implementation fails unexpectedly.
+    except BaseException as error:  # ruff: ignore[catch-exception-or-base-exception] -- fixture cleanup must still reap real children when the implementation fails unexpectedly.
         return type(error).__name__
     return "no-failure"
 
@@ -158,7 +158,7 @@ def _run_outer_groups(directory: Path, *, decorated: bool) -> str:
     observed = "no-failure"
     try:
         analyze_groups(directory, native, external_group, jobs=2)
-    except BaseException as error:  # ruff: ignore[blind-except] -- report the outer caller's actual interruption separately from the worker's outcome.
+    except BaseException as error:  # ruff: ignore[catch-exception-or-base-exception] -- report the outer caller's actual interruption separately from the worker's outcome.
         observed = type(error).__name__
     finally:
         finished.set()

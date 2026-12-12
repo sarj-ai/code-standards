@@ -1781,7 +1781,7 @@ def _merged_npm_overrides(
     overrides: Overrides | None,
     *,
     client: PackageManager,
-    package: _PackageMigration = _PackageMigration(),  # ruff: ignore[function-call-in-default-argument] -- immutable tuple.
+    package: _PackageMigration = _PackageMigration(),  # ruff: ignore[function-call-in-parameter-default] -- immutable tuple.
     peers: bool = True,
 ) -> str | None:
     parsed = parse_json(text)

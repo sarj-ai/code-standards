@@ -96,10 +96,10 @@ ignore = [
 
   # DEMAND MORE PROSE. These make a machine ask for text that the signature,
   # the type annotations and the `raise` statements already carry.
-  "D417",    # undocumented-param        — describe every argument
-  "DOC201",  # docstring-missing-returns — describe the return
-  "DOC402",  # docstring-missing-yields  — describe the yield
-  "DOC501",  # docstring-missing-exception
+  "D417",    # undocumented-parameter    — describe every argument
+  "DOC201",  # missing-docstring-returns-section — describe the return
+  "DOC402",  # missing-docstring-yields-section  — describe the yield
+  "DOC501",  # undocumented-raised-exception
 
   # WORDING AND SECTION CEREMONY. None of these catch a defect; they tax someone
   # for writing a short useful sentence, which is the sentence most worth having.

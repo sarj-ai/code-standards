@@ -54,7 +54,7 @@ def _function(source: str, name: str, namespace: Mapping[str, object] | None = N
     parsed = ast.parse(source)
     declaration = next(item for item in parsed.body if isinstance(item, ast.FunctionDef) and item.name == name)
     scope = {} if namespace is None else dict(namespace)
-    exec(  # ruff: ignore[exec-builtin] -- trusted fixture declarations require real Python lazy annotation behavior.
+    exec(  # ruff: ignore[exec] -- trusted fixture declarations require real Python lazy annotation behavior.
         compile(  # sarj-noqa: SARJ557 -- Compile reviewed fixtures to validate compiler behavior and transformation equivalence.
             ast.Module(body=[declaration], type_ignores=[]), str(_PATH), "exec", dont_inherit=True
         ),
