@@ -24,9 +24,11 @@ import mergeConvergingAdjacentGuards from "./rules/merge-converging-adjacent-gua
 import mergeIdenticalAdjacentCases from "./rules/merge-identical-adjacent-cases.js";
 import namedChildSchemaType from "./rules/named-child-schema-type.js";
 import noAdjacentBooleanParameters from "./rules/no-adjacent-boolean-parameters.js";
+import noArbitraryTailwindValues from "./rules/no-arbitrary-tailwind-values.js";
 import noBareReturnFromTestCatch from "./rules/no-bare-return-from-test-catch.js";
 import noBarrelIconImport from "./rules/no-barrel-icon-import.js";
 import noBespokeApiCaseConversion from "./rules/no-bespoke-api-case-conversion.js";
+import noBloatedClassname from "./rules/no-bloated-classname.js";
 import noBlockedInputPaste from "./rules/no-blocked-input-paste.js";
 import noBooleanSelectorParameter from "./rules/no-boolean-selector-parameter.js";
 import noBooleanStateSoup from "./rules/no-boolean-state-soup.js";
@@ -86,6 +88,7 @@ import noLogOnlyCatch from "./rules/no-log-only-catch.js";
 import noLogicalOrFallback from "./rules/no-logical-or-fallback.js";
 import noLongComment from "./rules/no-long-comment.js";
 import noMagicArithmetic from "./rules/no-magic-arithmetic.js";
+import noMagicZIndex from "./rules/no-magic-z-index.js";
 import noManualAsyncStateTriplet from "./rules/no-manual-async-state-triplet.js";
 import noMessageOriginStringMatching from "./rules/no-message-origin-string-matching.js";
 import noMirroringQueryDataInState from "./rules/no-mirroring-query-data-in-state.js";
@@ -120,6 +123,7 @@ import noRedundantCnWrapper from "./rules/no-redundant-cn-wrapper.js";
 import noRedundantConsumerUnion from "./rules/no-redundant-consumer-union.js";
 import noRedundantLocalAlias from "./rules/no-redundant-local-alias.js";
 import noRedundantOptionalArrayDefault from "./rules/no-redundant-optional-array-default.js";
+import noRedundantOrConflictingTailwind from "./rules/no-redundant-or-conflicting-tailwind.js";
 import noRenamedDefaultImport from "./rules/no-renamed-default-import.js";
 import noRepeatedStringLiteral from "./rules/no-repeated-string-literal.js";
 import noRestatedComment from "./rules/no-restated-comment.js";
@@ -139,11 +143,14 @@ import noSharedMutableZodDefault from "./rules/no-shared-mutable-zod-default.js"
 import noSilentPromiseCatch from "./rules/no-silent-promise-catch.js";
 import noSilentZodRecovery from "./rules/no-silent-zod-recovery.js";
 import noSleepInTestBody from "./rules/no-sleep-in-test-body.js";
+import noSpaceBetweenUtilities from "./rules/no-space-between-utilities.js";
 import noStaleSearchParamsInTimer from "./rules/no-stale-search-params-in-timer.js";
+import noStaticInlineStyle from "./rules/no-static-inline-style.js";
 import noStorageInStatelessModules from "./rules/no-storage-in-stateless-modules.js";
 import noStringConcatInLoop from "./rules/no-string-concat-in-loop.js";
 import noStuckBusyFlag from "./rules/no-stuck-busy-flag.js";
 import noSwapPronePositionalParameters from "./rules/no-swap-prone-positional-parameters.js";
+import noTailwindImportant from "./rules/no-tailwind-important.js";
 import noTautologicalExpect from "./rules/no-tautological-expect.js";
 import noTestComments from "./rules/no-test-comments.js";
 import noTestMethodGrafting from "./rules/no-test-method-grafting.js";
@@ -289,9 +296,11 @@ const RULES = {
   "merge-identical-adjacent-cases": mergeIdenticalAdjacentCases,
   "named-child-schema-type": namedChildSchemaType,
   "no-adjacent-boolean-parameters": noAdjacentBooleanParameters,
+  "no-arbitrary-tailwind-values": noArbitraryTailwindValues,
   "no-bare-return-from-test-catch": noBareReturnFromTestCatch,
   "no-barrel-icon-import": noBarrelIconImport,
   "no-bespoke-api-case-conversion": noBespokeApiCaseConversion,
+  "no-bloated-classname": noBloatedClassname,
   "no-blocked-input-paste": noBlockedInputPaste,
   "no-boolean-selector-parameter": noBooleanSelectorParameter,
   "no-boolean-state-soup": noBooleanStateSoup,
@@ -351,6 +360,7 @@ const RULES = {
   "no-logical-or-fallback": noLogicalOrFallback,
   "no-long-comment": noLongComment,
   "no-magic-arithmetic": noMagicArithmetic,
+  "no-magic-z-index": noMagicZIndex,
   "no-manual-async-state-triplet": noManualAsyncStateTriplet,
   "no-message-origin-string-matching": noMessageOriginStringMatching,
   "no-mirroring-query-data-in-state": noMirroringQueryDataInState,
@@ -385,6 +395,7 @@ const RULES = {
   "no-redundant-consumer-union": noRedundantConsumerUnion,
   "no-redundant-local-alias": noRedundantLocalAlias,
   "no-redundant-optional-array-default": noRedundantOptionalArrayDefault,
+  "no-redundant-or-conflicting-tailwind": noRedundantOrConflictingTailwind,
   "no-renamed-default-import": noRenamedDefaultImport,
   "no-repeated-string-literal": noRepeatedStringLiteral,
   "no-restated-comment": noRestatedComment,
@@ -404,11 +415,14 @@ const RULES = {
   "no-silent-promise-catch": noSilentPromiseCatch,
   "no-silent-zod-recovery": noSilentZodRecovery,
   "no-sleep-in-test-body": noSleepInTestBody,
+  "no-space-between-utilities": noSpaceBetweenUtilities,
   "no-stale-search-params-in-timer": noStaleSearchParamsInTimer,
+  "no-static-inline-style": noStaticInlineStyle,
   "no-storage-in-stateless-modules": noStorageInStatelessModules,
   "no-string-concat-in-loop": noStringConcatInLoop,
   "no-stuck-busy-flag": noStuckBusyFlag,
   "no-swap-prone-positional-parameters": noSwapPronePositionalParameters,
+  "no-tailwind-important": noTailwindImportant,
   "no-tautological-expect": noTautologicalExpect,
   "no-test-comments": noTestComments,
   "no-test-method-grafting": noTestMethodGrafting,

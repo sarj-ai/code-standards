@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "dd8f0f98c86fdf2e84bf39a6952816bfb28eaebd1dabc439df979e808e8a3226",
-  "cliSha256": "e9a7cc14e40acb8633d8a2693a11840c698c07ecff1a866f49640fdf1d491d1f",
+  "catalogSha256": "20dfa1a5569b8f576d3cef8d161cf477d8050c42d7933ec4d1d2bfdf2238b343",
+  "cliSha256": "85fc475396f6dc7b6325db287f2b6b57518729d2d0d62b8b92557edae0f5ed28",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -3661,6 +3661,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-arbitrary-tailwind-values": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/card-header.tsx",
+              "source": "<div className=\"w-30 text-xs data-[state=open]:bg-accent h-[var(--header-height)]\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/card-header.tsx",
+          "id": "theme-scale-utilities",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use theme scale utilities and CSS custom properties"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/card-header.tsx",
+              "source": "<div className=\"w-[120px] p-4\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/card-header.tsx",
+          "id": "unscaled-pixel-width",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not use unscaled arbitrary bracket dimensions"
+        }
+      ],
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allow\": {\n      \"description\": \"Exact utility tokens or trailing-wildcard prefixes exempt from the arbitrary value check.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    },\n    \"allowedPrefixes\": {\n      \"description\": \"Utility prefixes permitted to use arbitrary bracket values (for example structural grid tracks).\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
     "oxlint:no-bare-return-from-test-catch": {
       "examples": [
         {
@@ -3825,6 +3860,41 @@
         }
       ],
       "optionsSchemaSource": null
+    },
+    "oxlint:no-bloated-classname": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/save-bar.tsx",
+              "source": "<div className=\"fixed inset-x-0 bottom-0 z-40 flex items-center justify-between gap-4 border-t bg-card px-6 py-4 text-sm font-medium text-foreground shadow-lg backdrop-blur-sm transition-opacity\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/save-bar.tsx",
+          "id": "bloated-utility-soup",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not inline sprawling utility soups"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/save-bar.tsx",
+              "source": "<div className=\"flex items-center justify-between gap-4 rounded-lg border bg-card px-4 py-3\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/save-bar.tsx",
+          "id": "concise-classname",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Keep inline className lists concise"
+        }
+      ],
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"maxClasses\": {\n      \"description\": \"Maximum number of utility tokens permitted in a single inline JSX className string.\",\n      \"minimum\": 1,\n      \"type\": \"integer\"\n    },\n    \"maxLength\": {\n      \"description\": \"Maximum normalized character length permitted in a single inline JSX className string.\",\n      \"minimum\": 1,\n      \"type\": \"integer\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-blocked-input-paste": {
       "examples": [
@@ -7206,6 +7276,71 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-magic-z-index": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/sticky-header.tsx",
+              "source": "<header className=\"sticky top-0 z-[9999] bg-background\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/sticky-header.tsx",
+          "id": "arbitrary-z-index",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not use arbitrary magic z-index utilities"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/floating-bar.tsx",
+              "source": "<div className=\"z-30\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/floating-bar.tsx",
+          "id": "bounded-inline-z-index",
+          "outcome": "accept",
+          "scenarioId": "inline-z-index",
+          "title": "Keep stacking layers within the design system scale"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/floating-bar.tsx",
+              "source": "<div style={{ zIndex: 999 }} />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/floating-bar.tsx",
+          "id": "high-inline-z-index",
+          "outcome": "reject",
+          "scenarioId": "inline-z-index",
+          "title": "Do not set high numeric inline zIndex"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/sticky-header.tsx",
+              "source": "<header className=\"sticky top-0 z-20 bg-background\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/sticky-header.tsx",
+          "id": "scale-z-index",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use standard Tailwind z-index scale or CSS token"
+        }
+      ],
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"maxZIndex\": {\n      \"description\": \"Highest inline numeric `zIndex` permitted outside design-system primitives.\",\n      \"minimum\": 0,\n      \"type\": \"integer\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
     "oxlint:no-manual-async-state-triplet": {
       "examples": [
         {
@@ -8978,6 +9113,76 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-redundant-or-conflicting-tailwind": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/panel.tsx",
+              "source": "<div className=\"flex items-center p-2 px-4 sm:p-6 text-sm text-muted-foreground\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/panel.tsx",
+          "id": "clean-distinct-utilities",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Allow distinct utilities and different variants"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/panel.tsx",
+              "source": "<div className=\"p-2 p-4\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/panel.tsx",
+          "id": "conflicting-padding",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not declare conflicting utilities on the same variant"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/row.tsx",
+              "source": "<div className=\"flex items-center\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/row.tsx",
+          "id": "deduplicated-row",
+          "outcome": "accept",
+          "scenarioId": "duplicate-class",
+          "title": "Keep each utility once"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/row.tsx",
+              "source": "<div className=\"flex items-center flex\" />;\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "src/row.tsx",
+              "source": "<div className=\"flex items-center\" />;\n"
+            }
+          ],
+          "focusPath": "src/row.tsx",
+          "id": "duplicate-class-autofix",
+          "outcome": "reject",
+          "scenarioId": "duplicate-class",
+          "title": "Remove exact duplicate Tailwind classes"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-renamed-default-import": {
       "examples": [
         {
@@ -10044,6 +10249,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-space-between-utilities": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/form-section.tsx",
+              "source": "<div className=\"flex flex-col gap-4\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/form-section.tsx",
+          "id": "flex-gap-stack",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use flex column gap instead of space-y"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/form-section.tsx",
+              "source": "<div className=\"space-y-4\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/form-section.tsx",
+          "id": "legacy-space-y",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not use space-y margin utilities"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-stale-search-params-in-timer": {
       "examples": [
         {
@@ -10078,6 +10318,41 @@
         }
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"debounceFunctions\": {\n      \"description\": \"Names of debounce or throttle helpers whose first argument runs later.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
+    "oxlint:no-static-inline-style": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/progress-bar.tsx",
+              "source": "export const Bar = ({ pct }: { pct: number }) => (\n  <div style={{ \"--progress\": `${pct}%`, width: `${pct}%` }} />\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/progress-bar.tsx",
+          "id": "dynamic-and-custom-props",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Allow CSS custom properties and dynamic geometry"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/progress-bar.tsx",
+              "source": "export const Box = () => <div style={{ width: 200, marginTop: \"12px\" }} />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/progress-bar.tsx",
+          "id": "static-inline-style",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not use fully static inline styles"
+        }
+      ],
+      "optionsSchemaSource": null
     },
     "oxlint:no-storage-in-stateless-modules": {
       "examples": [
@@ -10229,6 +10504,71 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Two positional cutoff strings can be swapped"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-tailwind-important": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/detail-sheet.tsx",
+              "source": "<SheetContent size=\"xl\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/detail-sheet.tsx",
+          "id": "clean-sheet-width",
+          "outcome": "accept",
+          "scenarioId": "v3-prefix",
+          "title": "Configure width with a sheet variant"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/settings-form.tsx",
+              "source": "<Button size=\"auto\" className=\"w-full\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/settings-form.tsx",
+          "id": "typed-variant",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use a typed variant instead of ! overrides"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/detail-sheet.tsx",
+              "source": "<SheetContent className=\"sm:!max-w-3xl\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/detail-sheet.tsx",
+          "id": "v3-prefix-important",
+          "outcome": "reject",
+          "scenarioId": "v3-prefix",
+          "title": "Do not use Tailwind v3 prefix important overrides"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/settings-form.tsx",
+              "source": "<Button className=\"h-auto! w-full\" />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/settings-form.tsx",
+          "id": "v4-trailing-important",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not use Tailwind v4 trailing important overrides"
         }
       ],
       "optionsSchemaSource": null

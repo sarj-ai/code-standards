@@ -5665,6 +5665,48 @@
       "family": "python",
       "ruleId": "no-production-assert-narrowing",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-arbitrary-tailwind-values",
+      "family": "typescript",
+      "ruleId": "no-arbitrary-tailwind-values",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-bloated-classname",
+      "family": "typescript",
+      "ruleId": "no-bloated-classname",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-magic-z-index",
+      "family": "typescript",
+      "ruleId": "no-magic-z-index",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-redundant-or-conflicting-tailwind",
+      "family": "typescript",
+      "ruleId": "no-redundant-or-conflicting-tailwind",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-space-between-utilities",
+      "family": "typescript",
+      "ruleId": "no-space-between-utilities",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-static-inline-style",
+      "family": "typescript",
+      "ruleId": "no-static-inline-style",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-tailwind-important",
+      "family": "typescript",
+      "ruleId": "no-tailwind-important",
+      "state": "pending"
     }
   ]
 }
