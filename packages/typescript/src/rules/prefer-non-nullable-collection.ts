@@ -187,6 +187,9 @@ function processOwnershipWork(work: OwnershipWork, source: SourceCode, graph: Ow
     case "value":
       processOwnershipValue(work.identifier, source, graph);
       return;
+    default:
+      void (work satisfies never);
+      return;
   }
 }
 

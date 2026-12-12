@@ -213,6 +213,7 @@ export default defineRule({
         case "??": useRight = left.value == null; break;
         case "&&": useRight = Boolean(left.value); break;
         case "||": useRight = !left.value; break;
+        default: void (value.operator satisfies never); useRight = false; break;
       }
       return useRight ? [value.right] : [];
     }

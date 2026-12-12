@@ -235,6 +235,7 @@ class ActionResults {
       case "??": right = left.value == null; break;
       case "&&": right = Boolean(left.value); break;
       case "||": right = !left.value; break;
+      default: void (node.operator satisfies never); right = false; break;
     }
     return right ? [node.right] : [];
   }

@@ -581,6 +581,7 @@
       "no-offset-pagination",
       "no-one-sided-normalized-comparison",
       "no-open-record-fixed-key-read",
+      "no-open-record-in-domain-model",
       "no-open-status-comparison",
       "no-outline-none-without-focus-visible",
       "no-oxlint-directive",
@@ -653,6 +654,7 @@
       "no-unsafe-omit",
       "no-unsafe-test-double-cast",
       "no-unsignaled-poll",
+      "no-unvalidated-json-response-cast",
       "no-use-client-in-page-or-layout",
       "no-vague-suppression-description",
       "no-wide-interface",
@@ -695,6 +697,7 @@
       "prefer-non-nullable-collection",
       "prefer-nullish-filter-predicate",
       "prefer-react-state-machine",
+      "prefer-readonly-component-props",
       "prefer-readonly-record-fields",
       "prefer-required-constructor-parameters",
       "prefer-required-prerequisite",
@@ -739,6 +742,7 @@
       "require-constrained-schema-integer",
       "require-draggable-keyboard-alternative",
       "require-each-title-placeholder",
+      "require-exhaustive-union-switch",
       "require-explicit-contract-implementation",
       "require-explicit-service-contract",
       "require-fetch-timeout",
@@ -784,6 +788,7 @@
       "no-bare-python-script-launch",
       "no-collapsed-secrets-baseline",
       "no-shell-comments",
+      "no-tsconfig-strictness-relaxation",
       "no-unsafe-command-argument-interpolation",
       "no-wildcard-secret-read-permission",
       "repeated-instruction-text",
@@ -1278,7 +1283,8 @@
       "SARJ326",
       "SARJ327",
       "SARJ330",
-      "SARJ331"
+      "SARJ331",
+      "SARJ332"
     ]
   },
   "retired": [

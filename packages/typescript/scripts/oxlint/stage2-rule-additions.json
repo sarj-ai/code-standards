@@ -967,6 +967,22 @@
     "jsx-a11y/prefer-tag-over-role": {
       "level": "warn",
       "note": "Modern Web Guidance: native accessibility check."
+    },
+    "typescript/no-inferrable-types": {
+      "level": "error",
+      "note": "Disallow redundant explicit primitive type annotations on literals."
+    },
+    "@sarj/no-unvalidated-json-response-cast": {
+      "level": "warn"
+    },
+    "@sarj/require-exhaustive-union-switch": {
+      "level": "warn"
+    },
+    "@sarj/prefer-readonly-component-props": {
+      "level": "warn"
+    },
+    "@sarj/no-open-record-in-domain-model": {
+      "level": "warn"
     }
   },
   "later": {}

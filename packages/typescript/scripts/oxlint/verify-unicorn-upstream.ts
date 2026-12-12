@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 
+import { z } from "zod";
+
 import { PACKAGE_DIR } from "./lib.ts";
 
 const source = process.env["SARJ_UPSTREAM_SOURCE"];
@@ -41,10 +43,16 @@ function typeError(value: unknown) { if (typeof value !== "string") throw new Er
 const values = new Array(3); const first = values[values.length - 1];
 const empty = values.filter(Boolean); console.log(parseInt("10"));
 `;
-interface Finding {
-  message: string;
-  code?: string;
-}
+const UnicornFindingSchema = z.object({
+  message: z.string(),
+  code: z.string().optional(),
+});
+
+const UnicornOutputSchema = z.object({
+  diagnostics: z.array(UnicornFindingSchema),
+});
+
+type Finding = z.infer<typeof UnicornFindingSchema>;
 function lint(config: string, fix: boolean): Finding[] {
   const result = spawnSync(
     join(PACKAGE_DIR, "node_modules/.bin/oxlint"),
@@ -53,7 +61,7 @@ function lint(config: string, fix: boolean): Finding[] {
   );
   if (result.error) throw result.error;
   assert.ok(result.status === 0 || result.status === 1, result.stderr);
-  const output = JSON.parse(result.stdout) as { diagnostics: Finding[] };
+  const output = UnicornOutputSchema.parse(JSON.parse(result.stdout));
   assert.ok(
     output.diagnostics.every(({ message }) => !message.includes("Error running JS plugin")),
     JSON.stringify(output.diagnostics),

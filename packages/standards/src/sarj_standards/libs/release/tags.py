@@ -120,7 +120,12 @@ RELEASE_ARTIFACT_PREFIXES: Final[Mapping[str, tuple[str, ...]]] = MappingProxyTy
         ReleaseTargetId.IAC: ("packages/iac/src/",),
         ReleaseTargetId.STANDARDS: ("packages/standards/src/", "packages/standards-compat/src/"),
         ReleaseTargetId.TYPESCRIPT: ("packages/typescript/src/",),
-        ReleaseTargetId.TSCONFIG: ("packages/tsconfig/base.json", "packages/tsconfig/strict.json"),
+        ReleaseTargetId.TSCONFIG: (
+            "packages/tsconfig/base.json",
+            "packages/tsconfig/strict.json",
+            "packages/tsconfig/react.json",
+            "packages/tsconfig/next.json",
+        ),
     }
 )
 RELEASE_ARTIFACT_FILES: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(

@@ -11,6 +11,7 @@ from sarj_standards.libs.linting.text_rules.curl_without_fail import CurlWithout
 from sarj_standards.libs.linting.text_rules.no_bare_python_script_launch import NoBarePythonScriptLaunch
 from sarj_standards.libs.linting.text_rules.no_collapsed_secrets_baseline import NoCollapsedSecretsBaseline
 from sarj_standards.libs.linting.text_rules.no_shell_comments import NoShellComments
+from sarj_standards.libs.linting.text_rules.no_tsconfig_strictness_relaxation import NoTsconfigStrictnessRelaxation
 from sarj_standards.libs.linting.text_rules.repeated_instruction_text import RepeatedInstructionText
 from sarj_standards.libs.linting.text_rules.slack_event_text_in_mrkdwn import SlackEventTextInMrkdwn
 from sarj_standards.libs.linting.text_rules.subshell_masked_pipeline_failure import SubshellMaskedPipelineFailure
@@ -40,5 +41,6 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         CurlWithoutFail.id: CurlWithoutFail,
         WorkflowJobTimeout.id: WorkflowJobTimeout,
         BuildImageDigest.id: BuildImageDigest,
+        NoTsconfigStrictnessRelaxation.id: NoTsconfigStrictnessRelaxation,
     }
 )

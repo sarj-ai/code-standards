@@ -309,6 +309,14 @@ def test_a_local_base_can_leave_a_project_without_strict_checking(
             '{"outDir": "./dist", "rootDir": "./src", "isolatedDeclarations": false}}',
             id="managed-emit-overrides",
         ),
+        pytest.param(
+            '{"extends": "@sarj/tsconfig/react.json", "compilerOptions": {"paths": {"@/*": ["./src/*"]}}}',
+            id="managed-react-preset",
+        ),
+        pytest.param(
+            '{"extends": "@sarj/tsconfig/next.json", "compilerOptions": {"paths": {"@/*": ["./src/*"]}}}',
+            id="managed-next-preset",
+        ),
         pytest.param('{"extends": "astro/tsconfigs/strict"}', id="unknown-package"),
         pytest.param('{"extends": "./absent.json"}', id="missing-relative-parent"),
         pytest.param('{"extends": "./broken.json"}', id="malformed-relative-parent"),

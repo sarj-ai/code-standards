@@ -160,3 +160,20 @@ def test_skips_tests(tmp_path: Path) -> None:
         "        return self._b and self._c\n"
     )
     assert _lines(tmp_path, body, name="tests/test_monitor.py") == []
+
+
+def test_flags_boolean_state_soup_mutated_via_tuple_unpacking(tmp_path: Path) -> None:
+    body = (
+        "class Monitor:\n"
+        "    def __init__(self) -> None:\n"
+        "        self._a = False\n"
+        "        self._b = False\n"
+        "        self._c = False\n"
+        "    def reset(self) -> None:\n"
+        "        self._a, self._b, self._c = True, True, True\n"
+        "    def first(self) -> bool:\n"
+        "        return self._a and self._b\n"
+        "    def second(self) -> bool:\n"
+        "        return self._b and self._c\n"
+    )
+    assert _lines(tmp_path, body) == [1]

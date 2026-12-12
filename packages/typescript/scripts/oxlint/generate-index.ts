@@ -5,10 +5,11 @@
 // either file is stale instead of writing it.
 
 import { readdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import { PACKAGE_DIR } from "./lib.ts";
+const PACKAGE_DIR = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 
 const { values } = parseArgs({ options: { check: { type: "boolean", default: false } } });
 
