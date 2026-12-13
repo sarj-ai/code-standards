@@ -4436,8 +4436,8 @@
       "family": "python",
       "ruleId": "no-pydantic-validation-opt-out",
       "state": "complete",
-      "evidence": "Pydantic 2.14.4 reproduced coercion from lax field metadata, model configuration, decorator and adapter defaults, and explicit call overrides. Two pinned Python snapshots with 4,007 files yielded 45 warnings. Review found zero false positives across the hits and zero false negatives in 60 sampled unreported locations. No duplicate locations or overlaps with the construction and copy bypass rule were observed. A 96-file paired replay increased median cold and warm analysis by 0.153 and 0.127 seconds with equal median peak RSS.",
-      "outcome": "Promoted to ERROR after calibrated corpus audit (12/12 sampled TP across 41 hits, 0 FP)."
+      "evidence": "2026-12-13 on five consumer heads: field opt-outs on string enums, UUIDs, their NewTypes and frozenset or tuple fields of them, which strict mode rejects as database, request-body or stored-JSON strings and lists, made 32 of 57 findings, and a blind label of 25 of them was 25/25 false; a blind label of the 25 remaining findings was 0/25 true (TypeAdapters over object or JsonValue, deliberate Decimal and datetime opt-outs, lax model_validate calls on database rows).",
+      "outcome": "Accept field-level strict=False on those canonical wire forms, including types imported from declared workspace dependencies; ERROR is kept because this only removes findings, but the remaining shapes scored 0/25, so the owner decides between WARNING and a redesign around producer-type evidence for adapters, model configuration and validation calls."
     },
     {
       "task": "rule-audit/python/merge-converging-adjacent-guards",

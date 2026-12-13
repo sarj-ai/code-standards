@@ -29,13 +29,15 @@ class NoPydanticValidationOptOut(Rule):
         summary="Report Pydantic strict-validation opt-outs.",
         rationale="Lax field, schema, or call settings can coerce a value even when the surrounding Pydantic model uses strict validation.",
         remediation=(
-            "Remove explicit lax overrides to keep the enclosing validation policy. "
+            "Remove explicit lax overrides to keep the enclosing validation policy, "
+            "or narrow the opt-out to a field whose wire form needs lax parsing. "
             "Set strict=True in the validate_call or TypeAdapter configuration, or at the adapter validation call."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Checks import-proven Field, ConfigDict, Annotated Strict metadata, and explicit lax configuration on source-proven Pydantic classes. Model defaults are a model-level choice.",
+            "Accepts Field(strict=False) on string enums, UUIDs, NewTypes over them, containers of them, and frozenset, set or tuple fields of strings, where lax validation only parses the canonical string or list form.",
             "Checks lax validate_call configuration and TypeAdapter defaults for known coercive built-in and standard library schemas. Strict direct uses and equivalent JSON-only uses of simple string schemas are accepted.",
             "Checks explicit strict=False on native validation methods of source-proven models and adapters, including models imported directly from local source. Dynamic configuration, indirect method aliases, generated files, and tests are excluded.",
         ),
@@ -61,6 +63,18 @@ class NoPydanticValidationOptOut(Rule):
                 focus_path="app/models.py",
                 expected_count=0,
                 public=True,
+            ),
+            "wire-form-field": RuleExample(
+                title="A string enum field accepts its stored string value",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/models.py": "from enum import StrEnum\nfrom typing import Annotated\n\n"
+                    "from pydantic import BaseModel, Field\n\n"
+                    "class Status(StrEnum):\n    ACTIVE = 'active'\n\n"
+                    "class Row(BaseModel, strict=True):\n    status: Annotated[Status, Field(strict=False)]\n"
+                },
+                focus_path="app/models.py",
+                expected_count=0,
             ),
             "lax-adapter-call": RuleExample(
                 scenario="adapter-validation",
