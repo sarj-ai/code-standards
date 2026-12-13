@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-nominal-wrap-of-raw-field"),
+        module="sarj_python_lint.rules.no_nominal_wrap_of_raw_field",
+        class_name="NoNominalWrapOfRawField",
+        code="SARJ777",
+        description="Declare a first-party field with the NewType its readers wrap it in.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-redeclared-shared-constant"),
         module="sarj_python_lint.rules.no_redeclared_shared_constant",
         class_name="NoRedeclaredSharedConstant",

@@ -19,6 +19,7 @@ from sarj_python_lint.rules._annotation_semantics import union_members
 from sarj_python_lint.rules._ast_names import root_node
 from sarj_python_lint.rules._declared_contracts import MODEL_BASES, DeclaredContracts
 from sarj_python_lint.rules._imports import TYPING_SOURCES
+from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._scalar_aliases import module_alias
 from sarj_python_lint.rules.no_nominal_rebrand import (
     _NominalBindings,  # pyright: ignore[reportPrivateUsage] -- reuse the scoped NewType resolver.
@@ -136,6 +137,10 @@ class NoOptionalNominalRewrap(ProjectRule):
         return findings
 
 
+def _production(context: PythonFileContext) -> bool:
+    return not (context.generated or is_test_path(context.path) or is_test_support_path(context.path))
+
+
 def _matching_wrap(expression: ast.IfExp) -> tuple[ast.expr, ast.expr] | None:
     match expression:
         case ast.IfExp(body=ast.Call(args=[value], keywords=[]) as call, orelse=ast.Constant(value=None)):
@@ -231,6 +236,30 @@ class _AnnotatedSources:
             nominal.lineno,
             nominal.col_offset,
         )
+
+    def raw_field(self, value: ast.Attribute, carrier: str | ast.ClassDef) -> ast.ClassDef | None:
+        source = self._value(value, _MAX_DEPTH)
+        if source is None or source.returned or (contract := self._contract(source.reference, _MAX_DEPTH)) is None:
+            return None
+        owner, member, at = contract.reference
+        at = at or member
+        declared = source.reference.owner
+        if (
+            contract.optional
+            or not _production(declared)
+            or (bindings := self._bindings(owner)) is None
+            or bindings.brand(member, at) is not None
+        ):
+            return None
+        origins = bindings.origins
+        bare = origins.qualified(member, at) == carrier or (
+            isinstance(member, ast.Name)
+            and carrier == f"builtins.{member.id}"
+            and origins.builtin(member, member.id, at)
+        )
+        field = declared.parents.get(source.reference.expression)
+        record = declared.parents.get(field) if isinstance(field, ast.AnnAssign) else None
+        return record if bare and isinstance(record, ast.ClassDef) else None
 
     def field_brand(self, annotation: ast.expr, path: tuple[str, ...]) -> _Brand | None:
         model = self._model(_Reference(self.context, annotation), _MAX_DEPTH)

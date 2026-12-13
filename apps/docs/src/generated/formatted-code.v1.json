@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "2332703b6d3db13c9ccda9e7467c4882cb8268e7b23130afa04151895aa2001c",
-  "cliSha256": "b86d3f8f1c086678d073e78e3ec905a13419a7b7c79385ac330684ca31b7b56b",
+  "catalogSha256": "64705315d4dcb7761fe939e4db0d851e19fe80c310f6164dcf692a6df4b71a84",
+  "cliSha256": "fd3b8c72dfbf952a665f75f5704d600ff35181ab24f5b368fde4bbf2590bbcad",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -24527,6 +24527,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Introduce a user key from its raw carrier"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-nominal-wrap-of-raw-field": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/invoices.py",
+              "source": "from typing import NewType\n\nfrom pydantic import BaseModel\n\nInvoiceId = NewType(\"InvoiceId\", str)\n\n\nclass Invoice(BaseModel):\n    id: InvoiceId\n    total: int\n\n\ndef archive(invoice_id: InvoiceId) -> None: ...\n\n\ndef close(invoice: Invoice) -> None:\n    archive(invoice.id)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/invoices.py",
+          "id": "nominal-field",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The invoice declares its id as InvoiceId"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/invoices.py",
+              "source": "from typing import NewType\n\nfrom pydantic import BaseModel\n\nInvoiceId = NewType(\"InvoiceId\", str)\n\n\nclass Invoice(BaseModel):\n    id: str\n    total: int\n\n\ndef archive(invoice_id: InvoiceId) -> None: ...\n\n\ndef close(invoice: Invoice) -> None:\n    archive(InvoiceId(invoice.id))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/invoices.py",
+          "id": "wrapped-raw-field",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A reader wraps the invoice's raw id in InvoiceId"
         }
       ],
       "optionsSchemaSource": null
