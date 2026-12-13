@@ -551,6 +551,7 @@
       "no-dynamic-sql",
       "no-enum",
       "no-erased-zod-literal-union",
+      "no-erased-zod-number-domain",
       "no-error-message-dispatch",
       "no-exception-text-in-5xx-response",
       "no-excess-jsx-props",

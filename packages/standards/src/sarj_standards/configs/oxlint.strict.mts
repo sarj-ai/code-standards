@@ -1003,6 +1003,7 @@ const RULES = {
   "@sarj/no-dynamic-sql": ["error", {}],
   "@sarj/no-enum": ["error", {}],
   "@sarj/no-erased-zod-literal-union": "warn",
+  "@sarj/no-erased-zod-number-domain": "warn",
   "@sarj/no-exception-text-in-5xx-response": "error",
   "@sarj/no-excess-jsx-props": "error",
   "@sarj/no-excessive-cognitive-complexity": "error",
