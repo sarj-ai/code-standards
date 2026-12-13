@@ -106,7 +106,6 @@ class NoCloudArmorCaptureGroup(Rule):
                 expression.col,
                 self.code,
                 f"Cloud Armor rejects the capturing group in matches('{pattern}') at apply; write the group as (?:...).",
-                severity=DefaultLevel.WARNING,
             )
             for block in blocks
             if block.type == "resource" and block.labels[:1] and block.labels[0] in _POLICY_RESOURCES

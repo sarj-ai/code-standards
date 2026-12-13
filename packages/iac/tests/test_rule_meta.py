@@ -6,15 +6,19 @@ import warnings
 import pytest
 from sarj_rule_contracts import relative_path
 
-from sarj_iac_lint.rule_base import ExampleOutcome, Rule, RuleExample
+from sarj_iac_lint.__main__ import analyze
+from sarj_iac_lint.rule_base import DefaultLevel, ExampleOutcome, Rule, RuleExample
 from sarj_iac_lint.rules import REGISTRY
 
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from sarj_rule_contracts import RuleId
 
 
 MIN_DESCRIPTION_LEN = 10
+WARNING_TIER_RULES = frozenset({"no-environment-conditional"})
 
 
 @pytest.mark.parametrize("rule_id", sorted(REGISTRY))
@@ -81,3 +85,25 @@ def test_rule_examples_are_private_by_default_path_aware_and_multi_file() -> Non
 def test_rule_example_files_reject_unsafe_paths(path: str) -> None:
     with pytest.raises(ValueError, match="safe relative paths"):
         relative_path(path)
+
+
+@pytest.mark.parametrize(
+    "rule_id",
+    sorted(
+        rule_id
+        for rule_id, cls in REGISTRY.items()
+        if cls.documentation is not None
+        and cls.documentation.default_level is DefaultLevel.ERROR
+        and rule_id not in WARNING_TIER_RULES
+    ),
+)
+def test_error_rule_examples_report_errors(rule_id: RuleId, tmp_path: Path) -> None:
+    severities: set[DefaultLevel] = set()
+    for name, example in REGISTRY[rule_id].public_examples().items():
+        if example.outcome is not ExampleOutcome.MATCH:
+            continue
+        for path, source in example.files.items():
+            (tmp_path / name / path).parent.mkdir(parents=True, exist_ok=True)
+            (tmp_path / name / path).write_text(source)
+        severities.update(finding.severity for finding in analyze([rule_id], [tmp_path / name / example.focus_path]))
+    assert severities <= {DefaultLevel.ERROR}
