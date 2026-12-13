@@ -2230,8 +2230,8 @@
       "family": "typescript",
       "ruleId": "no-raw-env",
       "state": "complete",
-      "evidence": "Three independent reviews accepted process binding identity and AST-based boundary markers; 44 focused cases pass. All 24 findings in the pinned eight-source local corpus are actual raw reads, with portability and configuration ownership remaining application policy judgments.",
-      "outcome": "Retain the selector and existing policy severity. Exclude injected process objects; recognize actual validation calls rather than comments or string contents. Document boundary and write exemptions as policy, not proof that every export is validated."
+      "evidence": "2026-12-13 on five consumer heads: module-scope Zod parses in files without a boundary name, presence guards choosing an alias or a default, and private helpers returning values into the parse made 27 of 46 findings, and a blind label of all 26 removed locations was 26/26 false; a blind label of the 19 remaining locations was 2/19 true (unvalidated Number limits; the rest are statement-checked credential helpers, flag comparisons and optional pass-through values).",
+      "outcome": "Accept reads proven to reach a parse held by a module-scope const in any file, presence-guarded aliases selected by a value arm, and stable private same-file helper returns whose every call is parsed; ERROR is kept because this only removes findings, but the remaining shapes scored 2/19, so the owner decides between WARNING and recognizing statement-checked credential helpers."
     },
     {
       "task": "rule-audit/typescript/no-raw-fetch-outside-clients",
