@@ -491,6 +491,7 @@
       "require-helm-chart-version",
       "require-https-proxy-tls-policy",
       "require-load-balancing-scheme",
+      "require-namespace-reference",
       "require-precise-variable-type",
       "require-prevent-destroy-on-irreplaceable",
       "unstable-sorted-instance-identity",
@@ -1290,7 +1291,8 @@
       "SARJ253",
       "SARJ254",
       "SARJ255",
-      "SARJ256"
+      "SARJ256",
+      "SARJ257"
     ],
     "text": [
       "SARJ300",

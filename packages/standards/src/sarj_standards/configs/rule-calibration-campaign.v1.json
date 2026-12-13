@@ -19,6 +19,14 @@
       "outcome": "Promote the released warning to error without autofix. Independent blind labels scored 12/12."
     },
     {
+      "task": "rule-audit/iac/require-namespace-reference",
+      "family": "iac",
+      "ruleId": "require-namespace-reference",
+      "state": "pending",
+      "evidence": "Seeded from four consumer pull requests where a Kubernetes object repeated the namespace local and could be created before its namespace. On one consumer head SARJ257 reports 12 objects, every one with no reference or depends_on path to the namespace resource (7 are the objects the source review named); 22 objects that repeat the name but reach the namespace through another resource are suppressed. 0 findings on the Terraform in three public corpora (52 files) that declare no namespace resources.",
+      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+    },
+    {
       "task": "rule-audit/iac/no-ignored-declared-attribute",
       "family": "iac",
       "ruleId": "no-ignored-declared-attribute",

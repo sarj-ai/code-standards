@@ -52,6 +52,7 @@ from sarj_iac_lint.rules.require_deletion_protection import RequireDeletionProte
 from sarj_iac_lint.rules.require_helm_chart_version import RequireHelmChartVersion
 from sarj_iac_lint.rules.require_https_proxy_tls_policy import RequireHttpsProxyTlsPolicy
 from sarj_iac_lint.rules.require_load_balancing_scheme import RequireLoadBalancingScheme
+from sarj_iac_lint.rules.require_namespace_reference import RequireNamespaceReference
 from sarj_iac_lint.rules.require_precise_variable_type import RequirePreciseVariableType
 from sarj_iac_lint.rules.require_prevent_destroy import RequirePreventDestroyOnIrreplaceable
 from sarj_iac_lint.rules.unstable_sorted_instance_identity import UnstableSortedInstanceIdentity
@@ -66,6 +67,7 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        RequireNamespaceReference.id: RequireNamespaceReference,
         NoNullableBooleanVariable.id: NoNullableBooleanVariable,
         NoCoupledBoolPayloadVariables.id: NoCoupledBoolPayloadVariables,
         RequireClosedStringEnumValidation.id: RequireClosedStringEnumValidation,
