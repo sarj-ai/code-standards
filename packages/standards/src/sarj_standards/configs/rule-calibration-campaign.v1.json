@@ -5029,8 +5029,8 @@
       "family": "python",
       "ruleId": "no-model-dump-revalidate",
       "state": "complete",
-      "evidence": "The platform Python corpus at 037758f3 yielded 73 production findings and 182 in tests, where serialization round trips are what the test asserts, so tests are skipped. A first census sample had 19 of 20 true; the false positive wrapped a model_dump(mode='json') in a JSON container, now skipped. A fresh random sample of 20 of the 73 findings was 20 true positives.",
-      "outcome": "Promoted to ERROR after calibrated corpus audit (47 hits across platform and banking, 0 FP)."
+      "evidence": "On five consumer snapshots a blind relabel of the 71 findings scored 12/25 true because neither suggested remedy fits serializer-option dumps, cross-class merges with added keys, merges of caller mappings or deliberate revalidation; the 16 findings those shapes produced were all labelled false, and the remaining labelled findings score 17/28 true.",
+      "outcome": "Report merges only for the source's own class, skip serializer-option dumps, model_copy sources, caller-mapping merges and same-type copies guarded by ValidationError, and name the remedy per shape; ERROR is kept because this only removes findings, although the 2026-12-06 promotion review (9/20) did not support it: the owner decides between WARNING and a further fix for subclass-to-base projections, JSON containers and deliberate config revalidation, which must reach 90% blind precision."
     },
     {
       "task": "rule-audit/python/no-field-by-field-model-copy",
