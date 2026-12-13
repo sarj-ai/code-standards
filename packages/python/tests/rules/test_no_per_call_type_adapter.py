@@ -8,7 +8,7 @@ from sarj_python_lint.rules.no_per_call_type_adapter import NoPerCallTypeAdapter
 
 
 def test_documented_examples() -> None:
-    verify_native_rule(NoPerCallTypeAdapter, analyze)
+    assert verify_native_rule(NoPerCallTypeAdapter, analyze) == 4
 
 
 @pytest.mark.parametrize(
@@ -25,6 +25,32 @@ def test_documented_examples() -> None:
         ),
         (
             "import functools\nfrom pydantic import TypeAdapter\n@functools.cache\ndef adapter(kind):\n    return TypeAdapter(kind)\n",
+            0,
+        ),
+        (
+            (
+                "from pydantic import TypeAdapter as Adapter\n"
+                "def parse(rows):\n"
+                "    return [[Adapter(int).validate_python(cell) for cell in row] for row in rows]\n"
+            ),
+            1,
+        ),
+        (
+            (
+                "from functools import lru_cache as memoize\n"
+                "from pydantic.root_model import RootModel as Root\n"
+                "@memoize(maxsize=8)\n"
+                "def build(rows):\n"
+                "    return [Root[int].model_validate(row).root for row in rows]\n"
+            ),
+            0,
+        ),
+        (
+            (
+                "from pydantic import TypeAdapter\n"
+                "def parse(raw, adapter=TypeAdapter(int)):\n"
+                "    return adapter.validate_python(raw)\n"
+            ),
             0,
         ),
         ("from pydantic import TypeAdapter\nclass Rows:\n    ADAPTER = TypeAdapter(list[int])\n", 0),

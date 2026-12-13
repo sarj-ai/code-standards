@@ -13,6 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._binding_inventory import enclosing_scope
 from sarj_python_lint.rules._httpx_clients import COMPREHENSIONS
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
@@ -143,9 +144,10 @@ def _annotation_or_base(context: PythonFileContext, node: ast.AST) -> bool:
 
 
 def _per_call(context: PythonFileContext, node: ast.AST) -> bool:
-    scope = context.binding_inventory.scope(node)
+    parents = context.parents
+    scope = enclosing_scope(parents, node)
     while isinstance(scope, COMPREHENSIONS):
-        scope = context.binding_inventory.scope(scope)
+        scope = enclosing_scope(parents, scope)
     match scope:
         case ast.Lambda():
             return True
