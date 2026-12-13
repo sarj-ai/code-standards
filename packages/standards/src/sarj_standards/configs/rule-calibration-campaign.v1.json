@@ -5994,6 +5994,12 @@
       "family": "typescript",
       "ruleId": "no-zod-presence-refinement",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-erased-zod-literal-union",
+      "family": "typescript",
+      "ruleId": "no-erased-zod-literal-union",
+      "state": "pending"
     }
   ]
 }

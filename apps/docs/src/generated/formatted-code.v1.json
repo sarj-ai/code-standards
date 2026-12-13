@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "945b9cde06dd8f83afef53796de90715436cfc19f82572411787532b4d4d870b",
-  "cliSha256": "86a1af7737db13baa5d2bc1e2409cdaae55155a475b0eb2be02bc79013d30488",
+  "catalogSha256": "b2452ffe1ba1ab6146094dd284b2f8940307630cdee543f13cd7697d3eb4ec54",
+  "cliSha256": "987f65164f772475f3b2b8bc63eab4c63f617c3c08fce6fe1749fdfdb62e5c3e",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -5518,6 +5518,53 @@
         }
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"ignoreFiles\": {\n      \"description\": \"Additional generated-file globs to ignore; shared generated paths and header markers are always ignored.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
+    "oxlint:no-erased-zod-literal-union": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/rule.ts",
+              "source": "import { z } from \"zod\";\ntype Locale = \"en\" | \"fr\";\nconst LocaleSchema = z.enum([\"en\", \"fr\"]);\ndeclare const client: { getRule(): Promise<{ id: string; locale: Locale }> };\nconst RuleSchema = z.object({ id: z.string(), locale: z.string() });\nexport async function load() {\n  return RuleSchema.parse(await client.getRule());\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/rule.ts",
+          "id": "erased-domain",
+          "installedDependencies": [
+            {
+              "module": "zod",
+              "version": "4.6.7"
+            }
+          ],
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A decoder widens a generated domain to string"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/rule.ts",
+              "source": "import { z } from \"zod\";\ntype Locale = \"en\" | \"fr\";\nconst LocaleSchema = z.enum([\"en\", \"fr\"]);\ndeclare const client: { getRule(): Promise<{ id: string; locale: Locale }> };\nconst RuleSchema = z.object({ id: z.string(), locale: LocaleSchema });\nexport async function load() {\n  return RuleSchema.parse(await client.getRule());\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/rule.ts",
+          "id": "kept-domain",
+          "installedDependencies": [
+            {
+              "module": "zod",
+              "version": "4.6.7"
+            }
+          ],
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Decode the field with the domain's schema"
+        }
+      ],
+      "optionsSchemaSource": null
     },
     "oxlint:no-error-message-dispatch": {
       "examples": [

@@ -928,6 +928,9 @@
     "@sarj/no-bool-or-state-coupled-nullable": {
       "level": "warn"
     },
+    "@sarj/no-erased-zod-literal-union": {
+      "level": "warn"
+    },
     "@sarj/no-error-message-dispatch": {
       "level": "warn"
     },
