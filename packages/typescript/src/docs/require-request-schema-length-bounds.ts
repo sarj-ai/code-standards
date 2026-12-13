@@ -12,8 +12,10 @@ export const REQUIRE_REQUEST_SCHEMA_LENGTH_BOUNDS_DOCUMENTATION = {
   category: "security",
   runtimeImports: ["zod"],
   limitations: [
-    "Scoped to Zod object schemas named `*RequestSchema`, `*InputSchema`, `*PayloadSchema`, `*BodySchema`, `*QuerySchema`, `*CommandSchema`, or `*ParamsSchema` (excluding outbound/error response schemas), schemas passed to `zValidator(...)` or OpenAPI `request` blocks, and inline `.parse()`/`.safeParse()` calls in `route.ts` or `'use server'` files.",
-    "Fixed-format string schemas (`z.uuid()`, `z.ulid()`, `z.email()`, `z.iso.*`, `z.enum(...)`, `z.literal(...)`), regex/piped/refined/transformed schemas, named schema references, test files, and generated files are excluded.",
+    "Scoped to named Zod object schemas matching `*RequestSchema`, `*InputSchema`, `*BodySchema`, `*QuerySchema`, or `*ParamsSchema` (including chained `.refine()`, `.strict()`, `.meta()`, and `.extend()` schemas, while excluding outbound, error, failure, receipt, webhook, and event schemas as well as `z.looseObject()` / `.loose()` schemas on name-only matches).",
+    "Also inspects explicit boundary schemas passed to `zValidator(...)`, OpenAPI `request` blocks, and inline or local module-level schemas (including `z.discriminatedUnion(...)` and `z.union(...)`) parsed from inbound handler or action input in `route.ts` or `'use server'` files, excluding `catch` blocks and upstream responses.",
+    "Checks `z.array(...)` elements recursively (including bounded arrays of unbounded strings and nested arrays) as well as `z.optional(...)`, `z.nullable(...)`, `z.nullish(...)`, and `z.readonly(...)` wrappers.",
+    "Fixed-format string schemas (`z.uuid()`, `z.ulid()`, `z.email()`, `z.iso.*`, `z.enum(...)`, `z.literal(...)`), regex/piped/refined/transformed schemas, named schema references on fields, test files, and generated files are excluded.",
   ],
   examples: [
     {
