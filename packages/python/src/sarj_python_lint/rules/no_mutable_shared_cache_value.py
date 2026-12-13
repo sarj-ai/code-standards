@@ -1,0 +1,363 @@
+import ast
+from typing import TYPE_CHECKING, Final, NamedTuple, final, override
+
+from sarj_python_lint.rule_base import (
+    AutofixPolicy,
+    Diagnostic,
+    ExampleOutcome,
+    Rule,
+    RuleCategory,
+    RuleDocumentation,
+    RuleExample,
+    Severity,
+)
+from sarj_python_lint.rules._ast_names import is_none
+from sarj_python_lint.rules._model_scope import SPREAD, config_entries, mutates_itself, pydantic_models
+from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from sarj_python_lint._file_context import PythonFileContext
+
+
+_CACHE_DECORATORS: Final = frozenset({"functools.cache", "functools.lru_cache"})
+_DATACLASS: Final = "dataclasses.dataclass"
+_MUTABLE_BUILTINS: Final = frozenset({"bytearray", "dict", "list", "set"})
+_MUTABLE_IMPORTED: Final = frozenset(
+    {
+        "collections.Counter",
+        "collections.OrderedDict",
+        "collections.defaultdict",
+        "collections.deque",
+        "typing.Counter",
+        "typing.DefaultDict",
+        "typing.Deque",
+        "typing.Dict",
+        "typing.List",
+        "typing.OrderedDict",
+        "typing.Set",
+    }
+)
+_MUTATING_METHODS: Final = frozenset(
+    {
+        "add",
+        "append",
+        "clear",
+        "discard",
+        "extend",
+        "insert",
+        "pop",
+        "popitem",
+        "remove",
+        "reverse",
+        "setdefault",
+        "sort",
+        "update",
+    }
+)
+
+_MATCH = """\
+from pydantic import BaseModel
+
+
+class Profile(BaseModel):
+    id: str
+    terms: list[str]
+
+
+class ProfileStore:
+    def __init__(self) -> None:
+        self._cache: dict[str, Profile] = {}
+
+    def get(self, profile_id: str) -> Profile:
+        if profile_id in self._cache:
+            return self._cache[profile_id]
+        profile = Profile(id=profile_id, terms=[])
+        self._cache[profile_id] = profile
+        return profile
+"""
+
+_NO_MATCH = (
+    _MATCH.replace(
+        "class Profile(BaseModel):\n",
+        'class Profile(BaseModel):\n    model_config = ConfigDict(frozen=True, extra="forbid")\n\n',
+    )
+    .replace("import BaseModel", "import BaseModel, ConfigDict")
+    .replace("list[str]", "tuple[str, ...]")
+    .replace("terms=[]", "terms=()")
+)
+
+
+type _Function = ast.FunctionDef | ast.AsyncFunctionDef
+
+
+class _Scoped(NamedTuple):
+    node: ast.AST
+    owner: str | None
+
+
+class _Method(NamedTuple):
+    function: _Function
+    owner: str | None
+
+
+class _Owner(NamedTuple):
+    owner: str
+    value: str
+
+
+@final
+class NoMutableSharedCacheValue(Rule):
+    id = "no-mutable-shared-cache-value"
+    code = "SARJ628"
+    documentation = RuleDocumentation(
+        default_level=Severity.WARNING,
+        summary="Do not hand every caller the same mutable object from a cache.",
+        rationale=(
+            "A `functools.cache` function, or a method that stores its result in an instance cache and returns "
+            "it, gives every caller the same object. When that object is a `list`/`dict`/`set` or a non-frozen "
+            "Pydantic model or dataclass, one caller's in-place change silently rewrites what every later caller "
+            "reads, and the cache no longer matches its source."
+        ),
+        remediation=(
+            "Freeze the cached record (`model_config = ConfigDict(frozen=True, ...)` or "
+            "`@dataclass(frozen=True)`) and give its collection fields `tuple`/`frozenset`/`Mapping` types, or "
+            "annotate the cached function's result as `tuple[T, ...]`, `frozenset[T]` or `Mapping[K, V]`."
+        ),
+        category=RuleCategory.CORRECTNESS,
+        autofix=AutofixPolicy.NONE,
+        limitations=(
+            (
+                "Cached functions are those decorated with `functools.cache` or `functools.lru_cache`; their "
+                "declared return type (without `None`) is checked. Instance caches are methods that assign a local "
+                "name to `self.<attribute>[key]` and return that same name."
+            ),
+            (
+                "Records are module-level Pydantic models or plain dataclasses declared in the same file. A record "
+                "whose `frozen` setting is declared (even `False`) or comes from a shared config object, that "
+                "mutates itself, or whose field names are written, deleted or mutated anywhere in the file is skipped."
+            ),
+            "Cached functions assigned to an attribute (a framework callback such as `app.openapi`) are skipped.",
+            "Tests, test support and generated files are skipped. One diagnostic per cache owner and value type.",
+        ),
+        examples={
+            "cached-mutable-model": RuleExample(
+                title="A store caches a mutable model and returns the shared instance",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/profiles.py": _MATCH},
+                focus_path="app/profiles.py",
+                expected_count=1,
+                public=True,
+            ),
+            "cached-frozen-model": RuleExample(
+                title="A store caches a frozen model with tuple fields",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/profiles.py": _NO_MATCH},
+                focus_path="app/profiles.py",
+                expected_count=0,
+                public=True,
+            ),
+        },
+    )
+    description = documentation.summary
+
+    @override
+    def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        tree = context.tree
+        if tree is None or _skipped(context):
+            return []
+        records = _mutable_records(context, tree)
+        callbacks = _attribute_assigned_names(tree)
+        findings: list[Diagnostic] = []
+        seen: set[_Owner] = set()
+        for function, owner in sorted(_functions(tree), key=lambda item: item.function.lineno):
+            if function.returns is None:
+                continue
+            value = _value_type(context, function.returns, records)
+            if value is None:
+                continue
+            if _is_cached(context, function):
+                if function.name in callbacks:
+                    continue
+                anchor: ast.AST = function
+                subject = f"`{function.name}` is cached, so every caller shares the same `{value}`"
+            elif owner is not None and (store := _instance_cache_store(function)) is not None:
+                anchor = store
+                subject = f"`{owner}.{function.name}` caches and returns one shared `{value}`"
+            else:
+                continue
+            key = _Owner(owner or function.name, value)
+            if key in seen:
+                continue
+            seen.add(key)
+            findings.append(
+                Diagnostic(
+                    context.path,
+                    anchor.lineno,
+                    anchor.col_offset + 1,
+                    self.code,
+                    f"{subject}; an in-place change by one caller rewrites what every later caller reads. "
+                    "Freeze the value or return a read-only type (tuple, frozenset, Mapping).",
+                    severity=Severity.WARNING,
+                )
+            )
+        return findings
+
+
+def _skipped(context: PythonFileContext) -> bool:
+    return (
+        context.generated
+        or is_test_path(context.path)
+        or is_test_support_path(context.path)
+        or ("cache" not in context.source and "self." not in context.source)
+    )
+
+
+def _functions(tree: ast.Module) -> Iterator[_Method]:
+    pending = [_Scoped(tree, None)]
+    while pending:
+        node, owner = pending.pop()
+        for child in ast.iter_child_nodes(node):
+            match child:
+                case ast.ClassDef(name=name):
+                    pending.append(_Scoped(child, name))
+                case ast.FunctionDef() | ast.AsyncFunctionDef():
+                    yield _Method(child, owner)
+                    pending.append(_Scoped(child, None))
+                case _:
+                    pending.append(_Scoped(child, owner))
+
+
+def _is_cached(context: PythonFileContext, function: _Function) -> bool:
+    return any(
+        context.module_imports.resolved_qualified_name(_decorator_target(decorator)) in _CACHE_DECORATORS
+        for decorator in function.decorator_list
+    )
+
+
+def _decorator_target(decorator: ast.expr) -> ast.expr:
+    match decorator:
+        case ast.Call(func=target):
+            return target
+        case _:
+            return decorator
+
+
+def _instance_cache_store(function: _Function) -> ast.Assign | None:
+    returned = {
+        node.value.id
+        for node in ast.walk(function)
+        if isinstance(node, ast.Return) and isinstance(node.value, ast.Name)
+    }
+    for node in ast.walk(function):
+        match node:
+            case ast.Assign(
+                targets=[ast.Subscript(value=ast.Attribute(value=ast.Name(id="self")))], value=ast.Name(id=name)
+            ) if name in returned:
+                return node
+            case _:
+                continue
+    return None
+
+
+def _value_type(context: PythonFileContext, annotation: ast.expr, records: frozenset[str]) -> str | None:
+    match [member for member in _union_members(annotation) if not is_none(member)]:
+        case [ast.Subscript(value=base) | base]:
+            pass
+        case _:
+            return None
+    match base:
+        case ast.Name(id=name) if name in records or (
+            name in _MUTABLE_BUILTINS and context.module_imports.builtin_is_unshadowed(name)
+        ):
+            return name
+        case _:
+            qualified = context.module_imports.resolved_qualified_name(base)
+            return qualified.rpartition(".")[2] if qualified in _MUTABLE_IMPORTED else None
+
+
+def _union_members(annotation: ast.expr) -> Iterator[ast.expr]:
+    match annotation:
+        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+            yield from _union_members(left)
+            yield from _union_members(right)
+        case ast.Constant(value=str() as text):
+            try:
+                parsed = ast.parse(text, mode="eval").body
+            except SyntaxError:
+                return
+            yield from _union_members(parsed)
+        case _:
+            yield annotation
+
+
+def _mutable_records(context: PythonFileContext, tree: ast.Module) -> frozenset[str]:
+    models = pydantic_models(context)
+    candidates: dict[str, ast.ClassDef] = {
+        name: model.node
+        for name, model in models.items()
+        if not model.settings and {"frozen", SPREAD}.isdisjoint(config_entries(model.node, models))
+    }
+    for node in tree.body:
+        match node:
+            case ast.ClassDef(bases=[], name=name) if _is_unfrozen_dataclass(context, node):
+                candidates[name] = node
+            case _:
+                continue
+    if not candidates:
+        return frozenset()
+    written = _written_attributes(tree)
+    return frozenset(
+        name for name, node in candidates.items() if not mutates_itself(node) and written.isdisjoint(_field_names(node))
+    )
+
+
+def _is_unfrozen_dataclass(context: PythonFileContext, node: ast.ClassDef) -> bool:
+    for decorator in node.decorator_list:
+        if context.module_imports.resolved_qualified_name(_decorator_target(decorator)) != _DATACLASS:
+            continue
+        match decorator:
+            case ast.Call(keywords=keywords):
+                return all(keyword.arg != "frozen" for keyword in keywords)
+            case _:
+                return True
+    return False
+
+
+def _field_names(node: ast.ClassDef) -> set[str]:
+    return {
+        statement.target.id
+        for statement in node.body
+        if isinstance(statement, ast.AnnAssign) and isinstance(statement.target, ast.Name)
+    }
+
+
+def _written_attributes(tree: ast.Module) -> set[str]:
+    written: set[str] = set()
+    for node in ast.walk(tree):
+        match node:
+            case ast.Attribute(value=receiver, attr=name, ctx=ast.Store() | ast.Del()) if not (
+                isinstance(receiver, ast.Name) and receiver.id in {"self", "cls"}
+            ):
+                written.add(name)
+            case ast.Subscript(value=ast.Attribute(attr=name), ctx=ast.Store() | ast.Del()):
+                written.add(name)
+            case ast.Call(func=ast.Attribute(value=ast.Attribute(attr=name), attr=method)) if (
+                method in _MUTATING_METHODS
+            ):
+                written.add(name)
+            case _:
+                continue
+    return written
+
+
+def _attribute_assigned_names(tree: ast.Module) -> set[str]:
+    return {
+        node.value.id
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assign)
+        and isinstance(node.value, ast.Name)
+        and any(isinstance(target, ast.Attribute) for target in node.targets)
+    }

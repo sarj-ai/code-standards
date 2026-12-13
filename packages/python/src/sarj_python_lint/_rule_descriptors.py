@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-mutable-shared-cache-value"),
+        module="sarj_python_lint.rules.no_mutable_shared_cache_value",
+        class_name="NoMutableSharedCacheValue",
+        code="SARJ628",
+        description="Do not hand every caller the same mutable object from a cache.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("prefer-literal-argument-domain"),
         module="sarj_python_lint.rules.prefer_literal_argument_domain",
         class_name="PreferLiteralArgumentDomain",

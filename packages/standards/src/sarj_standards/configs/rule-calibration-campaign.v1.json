@@ -5954,6 +5954,12 @@
       "family": "python",
       "ruleId": "prefer-literal-argument-domain",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-mutable-shared-cache-value",
+      "family": "python",
+      "ruleId": "no-mutable-shared-cache-value",
+      "state": "pending"
     }
   ]
 }
