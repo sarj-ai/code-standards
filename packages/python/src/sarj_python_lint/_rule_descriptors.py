@@ -2951,15 +2951,6 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
-        rule_id=RuleId("no-mutating-input-with-result"),
-        module="sarj_python_lint.rules.no_mutating_input_with_result",
-        class_name="NoMutatingInputWithResult",
-        code="SARJ555",
-        description="Separate input attribute mutation from functions that return a result.",
-        aliases=(),
-        enabled_by_default=True,
-    ),
-    RuleDescriptor(
         rule_id=RuleId("no-dunder-all"),
         module="sarj_python_lint.rules.no_dunder_all",
         class_name="NoDunderAll",

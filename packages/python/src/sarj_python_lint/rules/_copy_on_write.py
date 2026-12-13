@@ -13,8 +13,11 @@ from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, sc
 from sarj_python_lint.rules._ast_index import comprehension_results
 from sarj_python_lint.rules._closed_helpers import plain_class_members
 from sarj_python_lint.rules._imports import ImportIndex
+from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit, SymbolRef, imports_outside
+from sarj_python_lint.rules._pytest import collected_tests
 from sarj_python_lint.rules._resource_provenance import ResourceProvenance
+from sarj_python_lint.rules._test_composition import direct_nodes
 
 
 if TYPE_CHECKING:
@@ -29,6 +32,7 @@ _MAX_BEFORE_VALIDATOR_DECORATORS = 2
 _TYPING = frozenset({"typing", "typing_extensions"})
 _COLLECTIONS = frozenset({"collections.abc", "typing", "typing_extensions"})
 _TWO_ARGUMENTS = 2
+_FIXTURE_MODULES = frozenset({"pytest", "pytest_asyncio"})
 _ANNOTATION_DEPTH_LIMIT = 24
 _LIST_MUTATORS = frozenset({"append", "clear", "extend", "insert", "pop", "remove", "reverse", "sort"})
 _DICT_MUTATORS = frozenset({"clear", "pop", "popitem", "setdefault", "update"})
@@ -568,6 +572,8 @@ class CopyOnWriteAnalysis:
     ) -> dict[str, _Value]:
         bindings: dict[str, _Value] = {}
         receiver = self._receiver(function, parameters)
+        fixtures = self._fresh_fixtures(function)
+        bodies = self._request_bodies(function)
         for parameter in parameters:
             shape = self.models.shape(parameter.annotation, blocked=self._blocked)
             if parameter.arg == before_input:
@@ -575,8 +581,103 @@ class CopyOnWriteAnalysis:
             elif receiver is not None and parameter is parameters[0]:
                 bindings[parameter.arg] = receiver
             elif _contains_model(shape):
-                bindings[parameter.arg] = _Value(shape, borrowed=True, shared_children=True)
+                bindings[parameter.arg] = (
+                    _Value(shape)
+                    if parameter in bodies
+                    else _Value(shape, borrowed=parameter.arg not in fixtures, shared_children=True)
+                )
         return bindings
+
+    def _fresh_fixtures(self, function: _Function) -> frozenset[str]:
+        if function not in self._collected_tests:
+            return frozenset()
+        decorators = [*function.decorator_list]
+        match self.context.parents.get(function):
+            case ast.ClassDef(decorator_list=inherited):
+                decorators += inherited
+            case _:
+                pass
+        parametrized: set[str] = set()
+        for decorator in decorators:
+            match decorator:
+                case ast.Call(func=ast.Attribute(attr="parametrize")):
+                    if (names := _parametrized_names(decorator)) is None:
+                        return frozenset()
+                    parametrized |= names
+                case _:
+                    pass
+        return self._function_fixtures - parametrized
+
+    @cached_property
+    def _collected_tests(self) -> frozenset[_Function]:
+        tree = self.context.tree
+        if tree is None or not is_test_path(self.context.path) or self.context.path.name == "conftest.py":
+            return frozenset()
+        return frozenset(collected_tests(tree.body))
+
+    @cached_property
+    def _function_fixtures(self) -> frozenset[str]:
+        tree = self.context.tree
+        names: dict[str, bool] = {}
+        for statement in tree.body if tree is not None else ():
+            match statement:
+                case ast.FunctionDef(decorator_list=decorators) | ast.AsyncFunctionDef(decorator_list=decorators):
+                    for decorator in filter(self._fixture_decorator, decorators):
+                        name = _fixture_name(statement, decorator)
+                        fresh = _function_scoped(decorator) and self._returns_fresh(statement)
+                        names[name] = name not in names and fresh
+                case _:
+                    pass
+        return frozenset(name for name, fresh in names.items() if fresh)
+
+    def _fixture_decorator(self, decorator: ast.expr) -> bool:
+        match decorator:
+            case ast.Call(func=target):
+                pass
+            case _:
+                target = decorator
+        return self.context.module_imports.resolves(target, sources=_FIXTURE_MODULES, symbol="fixture")
+
+    def _returns_fresh(self, fixture: _Function) -> bool:
+        values = [
+            node.value
+            for node in direct_nodes(fixture)
+            if isinstance(node, ast.Return | ast.Yield) and node.value is not None
+        ]
+        return bool(values) and all(self._fresh_value(value) for value in values)
+
+    def _fresh_value(self, value: ast.expr) -> bool:
+        match value:
+            case ast.Dict() | ast.List() | ast.Set():
+                return True
+            case ast.Call(func=constructor):
+                symbol = self.models.symbol(constructor)
+                return symbol is not None and self.models.pydantic(symbol)
+            case _:
+                return False
+
+    def _request_bodies(self, function: _Function) -> frozenset[ast.arg]:
+        if (
+            not function.decorator_list
+            or "fastapi" not in self.context.source
+            or not self.context.fastapi.routes(function)
+        ):
+            return frozenset()
+        fastapi = self.context.fastapi
+        arguments = function.args
+        positional = [*arguments.posonlyargs, *arguments.args]
+        defaults = {
+            **dict(zip(positional[len(positional) - len(arguments.defaults) :], arguments.defaults, strict=True)),
+            **dict(zip(arguments.kwonlyargs, arguments.kw_defaults, strict=True)),
+        }
+        bodies: set[ast.arg] = set()
+        for parameter in (*positional, *arguments.kwonlyargs):
+            parts = fastapi.annotated_parts(parameter.annotation)
+            candidates = (*(parts.metadata if parts is not None else ()), defaults.get(parameter))
+            markers = [marker for node in candidates if node is not None and (marker := fastapi.marker(node))]
+            if all(marker.name == "Body" for marker in markers):
+                bodies.add(parameter)
+        return frozenset(bodies)
 
     def _receiver(self, function: _Function, parameters: list[ast.arg]) -> _Value | None:
         parent = self.context.parents.get(function)
@@ -1119,3 +1220,44 @@ class CopyOnWriteAnalysis:
             kind = _container_kind(test.args[1], self._imports)
             if kind is not None and name in bindings:
                 bindings[name] = replace(bindings[name], shape=_Shape(kind, element=bindings[name].shape.element))
+
+
+def _keywords(decorator: ast.expr) -> dict[str | None, ast.expr]:
+    match decorator:
+        case ast.Call(keywords=keywords):
+            return {keyword.arg: keyword.value for keyword in keywords}
+        case _:
+            return {}
+
+
+def _fixture_name(fixture: _Function, decorator: ast.expr) -> str:
+    match _keywords(decorator).get("name"):
+        case ast.Constant(value=str() as name):
+            return name
+        case _:
+            return fixture.name
+
+
+def _function_scoped(decorator: ast.expr) -> bool:
+    match _keywords(decorator).get("scope"):
+        case None | ast.Constant(value="function"):
+            return True
+        case _:
+            return False
+
+
+def _parametrized_names(decorator: ast.Call) -> set[str] | None:
+    match decorator.args[0] if decorator.args else _keywords(decorator).get("argnames"):
+        case ast.Constant(value=str() as joined):
+            return {name.strip() for name in joined.split(",")}
+        case ast.List(elts=items) | ast.Tuple(elts=items):
+            names: set[str] = set()
+            for item in items:
+                match item:
+                    case ast.Constant(value=str() as name):
+                        names.add(name)
+                    case _:
+                        return None
+            return names
+        case _:
+            return None

@@ -427,3 +427,51 @@ def test_resolves_imported_model_without_executing_application_code(tmp_path: Pa
     rule.prepare(ProjectIndexSet.build([target, models], {target: source, models: models.read_text()}))
     [finding] = rule.check(target, source)
     assert (finding.code, finding.line) == ("SARJ481", 3)
+
+
+_FIXTURE = "import pytest\n@pytest.fixture{scope}\ndef record():\n    return Record(name='old', attachment=Attachment(url='old'), tags=[])\n"
+_TEST = "def test_rename(record: Record):\n    record.name = 'new'\n"
+_ROUTE = "from typing import Annotated\nfrom fastapi import APIRouter, Body, Depends\nrouter = APIRouter()\n@router.put('/records')\ndef put(record: {parameter}):\n    {body}\n"
+
+
+@pytest.mark.parametrize(
+    ("path", "source", "expected"),
+    [
+        ("tests/test_records.py", _FIXTURE.format(scope="") + _TEST, 0),
+        ("tests/test_records.py", _FIXTURE.format(scope="(scope='function')") + _TEST, 0),
+        ("tests/test_records.py", _FIXTURE.format(scope="(scope='module')") + _TEST, 1),
+        ("tests/test_records.py", _TEST, 1),
+        (
+            "tests/test_records.py",
+            _FIXTURE.format(scope="") + "@pytest.mark.parametrize('record', [RECORD])\n" + _TEST,
+            1,
+        ),
+        ("tests/test_records.py", "import pytest\n@pytest.fixture\ndef record():\n    return RECORD\n" + _TEST, 1),
+        ("tests/test_records.py", _FIXTURE.format(scope="") + _TEST.replace("test_", "check_"), 1),
+        ("app/records.py", _FIXTURE.format(scope="") + _TEST, 1),
+        ("app/routes.py", _ROUTE.format(parameter="Annotated[Record, Body()]", body="record.name = 'new'"), 0),
+        ("app/routes.py", _ROUTE.format(parameter="Record", body="record.attachment.url = 'new'"), 0),
+        ("app/routes.py", _ROUTE.format(parameter="Annotated[Record, Depends(load)]", body="record.name = 'new'"), 1),
+        (
+            "app/routes.py",
+            _ROUTE.format(parameter="Record", body="rename(record)") + _BAD["direct-field"].replace("update", "rename"),
+            1,
+        ),
+    ],
+    ids=[
+        "function-fixture",
+        "explicit-function-fixture",
+        "module-fixture",
+        "conftest-fixture",
+        "parametrized-value",
+        "shared-fixture-value",
+        "uncollected-helper",
+        "production-helper",
+        "annotated-body",
+        "bare-body-child",
+        "dependency",
+        "route-helper",
+    ],
+)
+def test_fresh_test_fixtures_and_request_bodies_are_owned(path: str, source: str, expected: int) -> None:
+    assert len(_check(_MODELS + source, Path(path))) == expected

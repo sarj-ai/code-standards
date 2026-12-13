@@ -155,7 +155,6 @@
       "no-mutable-field-on-frozen-model",
       "no-mutable-module-state",
       "no-mutating-container-transform",
-      "no-mutating-input-with-result",
       "no-naive-cursor-datetime",
       "no-nested-pool-acquisition",
       "no-nested-pydantic-field-validator",
@@ -1009,7 +1008,6 @@
       "SARJ552",
       "SARJ553",
       "SARJ554",
-      "SARJ555",
       "SARJ556",
       "SARJ557",
       "SARJ558",
@@ -1837,6 +1835,13 @@
       "note": "Replace SARJ546 suppressions and baselines with SARJ517; store-field-update-reuses-upsert owns the same findings."
     },
     {
+      "id": "SARJ555",
+      "kind": "code",
+      "status": "removed",
+      "replacement": null,
+      "note": "Remove this selector or suppression. Pydantic input writes stay with SARJ481 and builtin container item writes with SARJ520."
+    },
+    {
       "id": "SARJ581",
       "kind": "code",
       "status": "removed",
@@ -2178,6 +2183,13 @@
       "status": "renamed",
       "replacement": "no-migration-comment-cruft",
       "note": "Replace sarj-no-long-migration-narration with sarj-no-migration-comment-cruft before upgrading."
+    },
+    {
+      "id": "no-mutating-input-with-result",
+      "kind": "python",
+      "status": "removed",
+      "replacement": null,
+      "note": "Remove this selector or suppression. Pydantic input writes stay with SARJ481 and builtin container item writes with SARJ520."
     },
     {
       "id": "no-optional-tenant-predicate",
