@@ -5,6 +5,7 @@ from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, NamedTuple, Self
 
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, module_rebindings
@@ -61,12 +62,14 @@ class LiteralDomainIndex:
     aliases: Mapping[frozenset[str], list[DomainDeclaration]]
     enums: Mapping[frozenset[str], list[DomainDeclaration]]
     inline: Mapping[frozenset[str], int]
+    fields: Mapping[frozenset[str], list[DomainDeclaration]] = MappingProxyType({})
 
     @classmethod
     def build(cls, sources: Mapping[str, NominalSource]) -> Self:
         aliases: defaultdict[frozenset[str], list[DomainDeclaration]] = defaultdict(list)
         enums: defaultdict[frozenset[str], list[DomainDeclaration]] = defaultdict(list)
         inline: defaultdict[frozenset[str], int] = defaultdict(int)
+        fields: defaultdict[frozenset[str], list[DomainDeclaration]] = defaultdict(list)
         for module, source in sources.items():
             has_literal = "Literal" in source.text
             has_enum = "Enum" in source.text and "enum" in source.text
@@ -78,16 +81,39 @@ class LiteralDomainIndex:
                     aliases[alias.members].append(DomainDeclaration(module, source.path, alias.name))
                 if not is_test_path(source.path):
                     _count_inline(tree, imports, inline)
+                    _collect_fields(tree, imports, DomainDeclaration(module, source.path, ""), fields)
             if has_enum:
                 for name, members in _string_enums(tree, imports).items():
                     enums[members].append(DomainDeclaration(module, source.path, name))
-        return cls(aliases, enums, inline)
+        return cls(aliases, enums, inline, fields)
+
+
+def _collect_fields(
+    tree: ast.Module,
+    imports: ImportIndex,
+    owner: DomainDeclaration,
+    fields: defaultdict[frozenset[str], list[DomainDeclaration]],
+) -> None:
+    for name, members in _literal_fields(tree, imports):
+        fields[members].append(owner._replace(name=name))
 
 
 def _count_inline(tree: ast.Module, imports: ImportIndex, counts: defaultdict[frozenset[str], int]) -> None:
     for literal in inline_literals(tree, imports):
         if (members := string_literal_members(literal.node)) is not None:
             counts[members] += 1
+
+
+def _literal_fields(tree: ast.Module, imports: ImportIndex) -> Iterator[tuple[str, frozenset[str]]]:
+    for model in tree.body:
+        if not isinstance(model, ast.ClassDef):
+            continue
+        for statement in model.body:
+            if not isinstance(statement, ast.AnnAssign) or not isinstance(statement.target, ast.Name):
+                continue
+            for literal in _annotation_literals(statement.annotation, imports):
+                if (members := string_literal_members(literal.node)) is not None:
+                    yield f"{model.name}.{statement.target.id}", members
 
 
 def string_literal_members(node: ast.Subscript, *, minimum: int = 2) -> frozenset[str] | None:

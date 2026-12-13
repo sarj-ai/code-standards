@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 
 
 _MINIMUM_FIELDS: Final = 3
+_TYPE_PARAMETERS: Final = "[type parameters]"
 _MODEL_BASES: Final = frozenset({"pydantic.BaseModel", "pydantic.main.BaseModel"})
 _PYDANTIC_HOOKS: Final = frozenset(
     {
@@ -112,6 +113,11 @@ class NoMirrorModel(ProjectRule):
                 "or module-level origin, so a same-named alias from another module is a different type."
             ),
             (
+                "A class with the same name as a model in a module that the reported module imports from is "
+                "compared even when it is not imported itself and declares a single field. Generic models also "
+                "compare their type parameters."
+            ),
+            (
                 "A class with a Pydantic validator, serializer or computed field, or whose fields or config set an "
                 "alias, is skipped: those change what the model accepts or emits. Model config such as `frozen` or "
                 "`extra` is not compared."
@@ -155,12 +161,13 @@ class NoMirrorModel(ProjectRule):
         for name in imports.bindings:
             if (source := _imported_model(project, unit, name)) is not None:
                 originals.setdefault(tuple(sorted(source[1].items())), source[0])
+        namesakes = _namesakes(project, context.tree, imports)
         findings: list[Diagnostic] = []
-        for model in context.tree.body if originals else ():
+        for model in context.tree.body if originals or namesakes else ():
             if not isinstance(model, ast.ClassDef) or context.suppressions.is_suppressed(model.lineno, self.code):
                 continue
-            fields = _shape(model, context.tree, unit.module, imports)
-            original = None if fields is None else originals.get(tuple(sorted(fields.items())))
+            fields = _shape(model, context.tree, unit.module, imports, minimum=1)
+            original = None if fields is None else _original(model.name, fields, originals, namesakes)
             if fields is None or original is None or original == (unit.module, model.name):
                 continue
             module, name = original
@@ -170,12 +177,23 @@ class NoMirrorModel(ProjectRule):
                     model.lineno,
                     model.col_offset + 1,
                     self.code,
-                    f"`{model.name}` declares the same {len(fields)} fields as `{name}` from `{module}`, "
+                    f"`{model.name}` declares the same {_field_count(fields)} fields as `{name}` from `{module}`, "
                     f"which this module imports; use `{name}` instead of a copy.",
                     severity=Severity.WARNING,
                 )
             )
         return findings
+
+
+def _original(
+    name: str,
+    fields: dict[str, tuple[str, str]],
+    originals: dict[tuple[tuple[str, tuple[str, str]], ...], tuple[str, str]],
+    namesakes: dict[tuple[str, tuple[tuple[str, tuple[str, str]], ...]], tuple[str, str]],
+) -> tuple[str, str] | None:
+    key = tuple(sorted(fields.items()))
+    imported = originals.get(key) if _field_count(fields) >= _MINIMUM_FIELDS else None
+    return imported or namesakes.get((name, key))
 
 
 def _production(context: PythonFileContext) -> bool:
@@ -201,12 +219,36 @@ def _imported_model(
     return None if fields is None else ((source.module, declared.name), fields)
 
 
+def _namesakes(
+    project: ProjectIndexSet, tree: ast.Module, imports: ImportIndex
+) -> dict[tuple[str, tuple[tuple[str, tuple[str, str]], ...]], tuple[str, str]]:
+    names = {node.name for node in tree.body if isinstance(node, ast.ClassDef)}
+    modules = {target.module for target in imports.bindings.values() if target.symbol is not None}
+    found: dict[tuple[str, tuple[tuple[str, tuple[str, str]], ...]], tuple[str, str]] = {}
+    for module in sorted(modules) if names else ():
+        source = project.source_unit(module)
+        if source is None or source.tree is None or source.module is None or is_test_path(source.path):
+            continue
+        source_imports = ImportIndex.from_tree(source.tree, module_scope_only=True)
+        for declared in source.tree.body:
+            if (
+                isinstance(declared, ast.ClassDef)
+                and declared.name in names
+                and (fields := _shape(declared, source.tree, source.module, source_imports, minimum=1)) is not None
+            ):
+                found.setdefault((declared.name, tuple(sorted(fields.items()))), (source.module, declared.name))
+    return found
+
+
+def _field_count(fields: dict[str, tuple[str, str]]) -> int:
+    return len(fields) - (_TYPE_PARAMETERS in fields)
+
+
 def _shape(
-    model: ast.ClassDef, tree: ast.Module, module: str, imports: ImportIndex
+    model: ast.ClassDef, tree: ast.Module, module: str, imports: ImportIndex, *, minimum: int = _MINIMUM_FIELDS
 ) -> dict[str, tuple[str, str]] | None:
     if (
         len(model.bases) != 1
-        or model.type_params
         or imports.resolved_qualified_name(model.bases[0]) not in _MODEL_BASES
         or _changes_input_or_output(model, tree)
     ):
@@ -219,7 +261,9 @@ def _shape(
             return None
         default = "" if statement.value is None else _render(statement.value, module, imports, local)
         fields[statement.target.id] = (_render(annotation, module, imports, local), default)
-    return fields if len(fields) >= _MINIMUM_FIELDS else None
+    if model.type_params:
+        fields[_TYPE_PARAMETERS] = (", ".join(ast.unparse(parameter) for parameter in model.type_params), "")
+    return fields if _field_count(fields) >= minimum else None
 
 
 def _changes_input_or_output(model: ast.ClassDef, tree: ast.Module) -> bool:

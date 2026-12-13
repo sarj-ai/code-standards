@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from sarj_rule_contracts import DiagnosticSeverity
 
     from sarj_python_lint._file_context import PythonFileContext
-    from sarj_python_lint.rules._literal_domains import LiteralAlias
+    from sarj_python_lint.rules._literal_domains import DomainDeclaration, LiteralAlias
 
 
 _INLINE_MESSAGE = "Name this Literal domain with a `type` alias and reuse it instead of inlining it."
@@ -47,6 +47,32 @@ class _ProjectDomains:
 
 
 _NO_PROJECT_DOMAINS = _ProjectDomains()
+
+
+@dataclass(frozen=True, slots=True)
+class _ImportReach:
+    modules: frozenset[str]
+    symbols: frozenset[tuple[str, str]]
+
+    def reaches(self, declaration: DomainDeclaration) -> bool:
+        owner = declaration.name.partition(".")[0]
+        return declaration.module in self.modules or (declaration.module, owner) in self.symbols
+
+
+def _import_reach(context: PythonFileContext) -> _ImportReach:
+    targets = [target for target in context.module_imports.bindings.values() if target.symbol is not None]
+    modules = frozenset(target.module for target in targets)
+    session = context.session
+    scope = session.nominal_project.scope(context.path, session.first_party, project=session.project)
+    symbols = {(target.module, target.symbol) for target in targets if target.symbol is not None}
+    for module in modules:
+        if (source := scope.get(module)) is not None and source.tree is not None:
+            symbols.update(
+                (target.module, target.symbol)
+                for target in source.imports.bindings.values()
+                if target.symbol is not None
+            )
+    return _ImportReach(modules, frozenset(symbols))
 
 
 def _project_domains(context: PythonFileContext) -> _ProjectDomains:
@@ -136,6 +162,47 @@ def _alias_message(
     return None
 
 
+def _imported_copy(
+    alias: LiteralAlias, path: Path, reach: _ImportReach, *indexes: LiteralDomainIndex | None
+) -> str | None:
+    for domains in indexes:
+        if domains is None:
+            continue
+        if message := (
+            _reached_alias(alias, path, reach, domains)
+            or _reached_enum(alias, reach, domains)
+            or _reached_field(alias, path, reach, domains)
+        ):
+            return message
+    return None
+
+
+def _reached_alias(alias: LiteralAlias, path: Path, reach: _ImportReach, domains: LiteralDomainIndex) -> str | None:
+    for peer in domains.aliases.get(alias.members, []):
+        if (peer.path != path or peer.name != alias.name) and reach.reaches(peer):
+            return f"This Literal alias repeats `{peer.name}` from `{peer.module}`. Reuse one shared alias."
+    return None
+
+
+def _reached_enum(alias: LiteralAlias, reach: _ImportReach, domains: LiteralDomainIndex) -> str | None:
+    for enum in domains.enums.get(alias.members, []):
+        if reach.reaches(enum):
+            return (
+                f"This Literal alias mirrors `{enum.name}` from `{enum.module}`. Share one declaration of the domain."
+            )
+    return None
+
+
+def _reached_field(alias: LiteralAlias, path: Path, reach: _ImportReach, domains: LiteralDomainIndex) -> str | None:
+    for field in domains.fields.get(alias.members, []):
+        if field.path != path and reach.reaches(field):
+            return (
+                f"This Literal alias repeats the Literal of `{field.name}` from `{field.module}`. "
+                "Name that domain once beside the field and reuse it."
+            )
+    return None
+
+
 @final
 class PreferNamedLiteralAlias(Rule):
     id = "prefer-named-literal-alias"
@@ -161,8 +228,19 @@ class PreferNamedLiteralAlias(Rule):
             "Across distributions, only public declarations in unambiguous, declared runtime dependencies are suggested.",
             "Private and test-only aliases are suggested only within their defining module.",
             "HTTP method vocabularies are excluded from cross-distribution matches.",
-            "Aliases in different modules must share a name or at least three members. Ambiguous matches are omitted.",
-            "An enum and an alias must share a name as well as their full value set.",
+            (
+                "Aliases in different modules must share a name or at least three members, unless the alias's module "
+                "imports from the other declaration's module or imports a module that imports that declaration. "
+                "Ambiguous matches are omitted."
+            ),
+            (
+                "An enum and an alias must share a name as well as their full value set, unless the alias's module "
+                "reaches the enum through its imports in the same way."
+            ),
+            (
+                "An alias that repeats the Literal annotation of a class field is reported only when its module "
+                "imports from the field's module or imports the class."
+            ),
         ),
         examples={
             "inline-literal-domain": RuleExample(
@@ -227,12 +305,14 @@ class PreferNamedLiteralAlias(Rule):
             for location, message in _inline_advice(inline, aliases, domains, module_path)
         ]
         if domains.local is not None and aliases:
+            reach = _import_reach(context)
             diagnostics.extend(
                 self._diagnostic(context, alias.node, message, Severity.WARNING)
                 for alias in aliases
                 if (
                     message := _alias_message(alias, module_path, domains.local)
                     or _alias_message(alias, module_path, domains.dependencies, dependency=True)
+                    or _imported_copy(alias, module_path, reach, domains.local, domains.dependencies)
                 )
                 is not None
             )
