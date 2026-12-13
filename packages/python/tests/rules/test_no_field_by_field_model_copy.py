@@ -70,28 +70,22 @@ def test_reports_only_pure_copies_into_project_models(project: Path, body: str, 
 
 
 @pytest.mark.parametrize(
-    ("model_body", "level"),
+    "model_body",
     [
-        ("    pass\n", Severity.ERROR),
-        ("    omitted: int = 0\n", Severity.WARNING),
-        ("    a: int = pydantic.Field(validation_alias='other_a')\n", Severity.WARNING),
-        ("    model_config = pydantic.ConfigDict(alias_generator=str.upper)\n", Severity.WARNING),
+        "    pass\n",
+        "    omitted: int = 0\n",
+        "    a: int = pydantic.Field(validation_alias='other_a')\n",
+        "    model_config = pydantic.ConfigDict(alias_generator=str.upper)\n",
         (
-            (
-                "    @pydantic.model_validator(mode='before')\n"
-                "    @classmethod\n"
-                "    def backfill(cls, data):\n"
-                "        return {**data, 'a': 0} if isinstance(data, dict) else data\n"
-            ),
-            Severity.WARNING,
+            "    @pydantic.model_validator(mode='before')\n"
+            "    @classmethod\n"
+            "    def backfill(cls, data):\n"
+            "        return {**data, 'a': 0} if isinstance(data, dict) else data\n"
         ),
-        (
-            ("    @pydantic.model_validator(mode='after')\n    def check_values(self):\n        return self\n"),
-            Severity.ERROR,
-        ),
+        "    @pydantic.model_validator(mode='after')\n    def check_values(self):\n        return self\n",
     ],
 )
-def test_copy_severity_preserves_diagnostic(project: Path, model_body: str, level: Severity) -> None:
+def test_copy_emits_error_and_preserves_diagnostic(project: Path, model_body: str) -> None:
     path = project / "app" / "use.py"
     path.write_text(
         f"import pydantic\nfrom app.models import Target\n\nclass Projection(Target):\n{model_body}"
@@ -101,7 +95,7 @@ def test_copy_severity_preserves_diagnostic(project: Path, model_body: str, leve
         encoding="utf-8",
     )
     [finding] = analyze([_RULE], [path])
-    assert finding.severity is level
+    assert finding.severity is Severity.ERROR
     assert (finding.line, finding.col) == (len(model_body.splitlines()) + 16, 16)
     assert finding.message == (
         "`Projection(...)` copies 6 fields one by one from `self`; use "
@@ -110,7 +104,7 @@ def test_copy_severity_preserves_diagnostic(project: Path, model_body: str, leve
 
 
 @pytest.mark.parametrize("target", ["Projection", "Target"])
-def test_copy_into_source_model_or_base_remains_advisory(project: Path, target: str) -> None:
+def test_copy_into_source_model_or_base_emits_error(project: Path, target: str) -> None:
     path = project / "app" / "use.py"
     path.write_text(
         "from app.models import Target\n\nclass Projection(Target):\n"
@@ -118,10 +112,10 @@ def test_copy_into_source_model_or_base_remains_advisory(project: Path, target: 
         encoding="utf-8",
     )
     [finding] = analyze([_RULE], [path])
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
 
 
-def test_copy_into_subclass_remains_advisory(project: Path) -> None:
+def test_copy_into_subclass_emits_error(project: Path) -> None:
     path = project / "app" / "use.py"
     path.write_text(
         "from app.models import Target\n\nclass Producer(Target):\n"
@@ -130,11 +124,11 @@ def test_copy_into_subclass_remains_advisory(project: Path) -> None:
         encoding="utf-8",
     )
     [finding] = analyze([_RULE], [path])
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
 
 
 @pytest.mark.parametrize("annotation", ["", ": Target"])
-def test_copy_from_unknown_or_same_model_parameter_remains_advisory(project: Path, annotation: str) -> None:
+def test_copy_from_unknown_or_same_model_parameter_emits_error(project: Path, annotation: str) -> None:
     path = project / "app" / "use.py"
     path.write_text(
         "from app.models import Target\n\n"
@@ -142,20 +136,23 @@ def test_copy_from_unknown_or_same_model_parameter_remains_advisory(project: Pat
         encoding="utf-8",
     )
     [finding] = analyze([_RULE], [path])
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
     assert (finding.line, finding.col) == (4, 12)
     assert "`Target.model_validate(source, from_attributes=True)`" in finding.message
 
 
 def test_resolves_cls_in_a_class_method(project: Path) -> None:
-    body = (
+    path = project / "app" / "mirror.py"
+    path.write_text(
         "from app.models import Base\n\n\nclass Mirror(Base):\n"
         + "".join(f"    {name}: int\n" for name in _FIELDS)
-        + f"\n    @classmethod\n    def of(cls, src):\n        return {_copy('cls')}\n"
+        + f"\n    @classmethod\n    def of(cls, src):\n        return {_copy('cls')}\n",
+        encoding="utf-8",
     )
-    [message] = _check(project, "app/mirror.py", body)
-    assert message.startswith("`Mirror(...)` copies 6 fields one by one from `src`")
-    assert "`Mirror.model_validate(src, from_attributes=True)`" in message
+    [finding] = analyze([_RULE], [path])
+    assert finding.severity is Severity.ERROR
+    assert finding.message.startswith("`Mirror(...)` copies 6 fields one by one from `src`")
+    assert "`Mirror.model_validate(src, from_attributes=True)`" in finding.message
 
 
 def test_skips_tests(project: Path) -> None:

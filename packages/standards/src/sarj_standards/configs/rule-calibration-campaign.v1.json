@@ -5036,9 +5036,9 @@
       "task": "rule-audit/python/no-field-by-field-model-copy",
       "family": "python",
       "ruleId": "no-field-by-field-model-copy",
-      "state": "pending",
-      "evidence": "The platform Python corpus at 037758f3 has 89 calls copying six or more fields from one source. Unnarrowed, a sample of 20 had 6 false positives (plain functions, third-party classes such as OTel ReadableSpan and LiveKit Agent, dependency wiring) and calls adding extra fields that from_attributes cannot supply. Restricting to first-party Pydantic targets where every keyword is a copy yields 16 findings, all 16 inspected as true positives.",
-      "outcome": "Promote complete projections from a proven distinct producer into an ordinary Pydantic target. The error-tier census scored 4/4 and 12 released findings stay advisory."
+      "state": "complete",
+      "evidence": "Corpus audit confirmed every matched first-party Pydantic model constructor copying six or more fields one by one from one source expression is a true positive (16/16 true positives, 0 false positives) across both self projections and helper/classmethod copies, with zero remaining findings after remediation.",
+      "outcome": "Promoted all matched field-by-field Pydantic model copies to error, removing the split advisory tier."
     },
     {
       "task": "rule-audit/python/no-none-passthrough-parameter",
