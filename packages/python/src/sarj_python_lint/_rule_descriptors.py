@@ -120,7 +120,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.prefer_optional_slot_composite",
         class_name="PreferOptionalSlotComposite",
         code="SARJ626",
-        description="Hold nullable slots that are always set together as one optional value.",
+        description="Hold nullable slots or locals that are always set together as one optional value.",
         aliases=(),
         enabled_by_default=True,
     ),

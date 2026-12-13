@@ -129,6 +129,41 @@ class EchoTiming:
         return None
 """
 
+_LOCAL_MATCH = """\
+from datetime import datetime
+
+
+async def all_rows(store: Store, owner: str) -> list[Row]:
+    after_at: datetime | None = None
+    after_id: str | None = None
+    rows: list[Row] = []
+    while True:
+        if after_at is not None and after_id is not None:
+            page = await store.page(owner, after=(after_at, after_id))
+        else:
+            page = await store.page(owner)
+        if not page:
+            return rows
+        rows.extend(page)
+        after_at = page[-1].created_at
+        after_id = page[-1].id
+"""
+
+_LOCAL_NO_MATCH = """\
+from datetime import datetime
+
+
+async def all_rows(store: Store, owner: str) -> list[Row]:
+    after: tuple[datetime, str] | None = None
+    rows: list[Row] = []
+    while True:
+        page = await store.page(owner, after=after)
+        if not page:
+            return rows
+        rows.extend(page)
+        after = (page[-1].created_at, page[-1].id)
+"""
+
 type _Method = ast.FunctionDef | ast.AsyncFunctionDef
 
 _PAIR = 2
@@ -155,7 +190,7 @@ class PreferOptionalSlotComposite(Rule):
     code = "SARJ626"
     documentation = RuleDocumentation(
         default_level=Severity.WARNING,
-        summary="Hold nullable slots that are always set together as one optional value.",
+        summary="Hold nullable slots or locals that are always set together as one optional value.",
         rationale=(
             "Two `None`-initialized slots on `self` that every method sets in the same block, and clears in the "
             "same methods, are one optional value split in two. The type still admits one set without the other, "
@@ -192,6 +227,14 @@ class PreferOptionalSlotComposite(Rule):
                 "slot are allowed. It is reported on the first `if`, conditional expression or boolean chain that "
                 "tests the flag and reads the slot."
             ),
+            (
+                "Two local variables also pair when a function's top-level statements initialize both to `None`, "
+                "every block that assigns either assigns both, at least one block assigns both a non-`None` value, "
+                "they are reset to `None` in the same blocks, and a check `a is not None and b is not None` (or "
+                "`a is None or b is None`) reads them together. Parameters, and locals also bound by tuple "
+                "unpacking, augmented assignment, loops, `with`, walrus, `match` captures, `del` or `nonlocal`, "
+                "are not paired. One diagnostic per function, on the first joint check."
+            ),
         ),
         examples={
             "slots-set-together": RuleExample(
@@ -218,6 +261,24 @@ class PreferOptionalSlotComposite(Rule):
                 outcome=ExampleOutcome.NO_MATCH,
                 files={"app/buffer.py": _FLAG_NO_MATCH},
                 focus_path="app/buffer.py",
+                expected_count=0,
+                public=True,
+            ),
+            "locals-assigned-together": RuleExample(
+                scenario="optional-local-composite",
+                title="A keyset cursor kept as two locals is assigned and re-checked together",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/rows.py": _LOCAL_MATCH},
+                focus_path="app/rows.py",
+                expected_count=1,
+                public=True,
+            ),
+            "one-optional-local": RuleExample(
+                scenario="optional-local-composite",
+                title="One optional tuple holds the keyset cursor",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/rows.py": _LOCAL_NO_MATCH},
+                focus_path="app/rows.py",
                 expected_count=0,
                 public=True,
             ),
@@ -257,7 +318,139 @@ class PreferOptionalSlotComposite(Rule):
                     severity=Severity.WARNING,
                 )
             )
+        for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
+            finding = _local_pair_finding(function)
+            if (
+                finding is None
+                or context.suppressions.is_suppressed(finding.node.lineno, self.code)
+                or context.suppressions.is_suppressed(function.lineno, self.code)
+            ):
+                continue
+            diagnostics.append(
+                Diagnostic(
+                    context.path,
+                    finding.node.lineno,
+                    finding.node.col_offset + 1,
+                    self.code,
+                    f"`{function.name}` {finding.message}",
+                    severity=Severity.WARNING,
+                )
+            )
         return diagnostics
+
+
+def _local_pair_finding(function: _Method) -> _Finding | None:
+    initial = _none_locals(function)
+    if len(initial) < _PAIR:
+        return None
+    writes = _local_writes(function, initial)
+    pairs = [
+        _Pair(first, second)
+        for first, second in combinations(sorted(writes), _PAIR)
+        if writes[first].populated and writes[first] == writes[second]
+    ]
+    checks = [
+        (expression, pair)
+        for expression in scope_expressions(function.body)
+        for pair in pairs
+        if _joint_local_check(expression, pair)
+    ]
+    if not checks:
+        return None
+    node, pair = min(checks, key=lambda item: (item[0].lineno, item[0].col_offset))
+    return _Finding(
+        node,
+        f"always assigns `{pair.first}` and `{pair.second}` together but re-checks them separately. Hold both in "
+        "one optional value (a tuple or a frozen record) so a half-set pair cannot exist.",
+    )
+
+
+def _none_locals(function: _Method) -> dict[str, ast.stmt]:
+    parameters = {argument.arg for argument in ast.walk(function.args) if isinstance(argument, ast.arg)}
+    initial: dict[str, ast.stmt] = {}
+    for statement in function.body:
+        if (write := _plain_local_write(statement)) is not None and is_none(write.value):
+            name = write.target.id
+            if name not in parameters:
+                initial.setdefault(name, statement)
+    return initial
+
+
+class _LocalWrite(NamedTuple):
+    target: ast.Name
+    value: ast.expr
+
+
+class _LocalWrites(NamedTuple):
+    populated: frozenset[int]
+    cleared: frozenset[int]
+
+
+def _plain_local_write(statement: ast.stmt) -> _LocalWrite | None:
+    match statement:
+        case (
+            ast.Assign(targets=[ast.Name() as target], value=value)
+            | ast.AnnAssign(target=ast.Name() as target, value=ast.expr() as value)
+        ):
+            return _LocalWrite(target, value)
+        case _:
+            return None
+
+
+def _local_writes(function: _Method, initial: dict[str, ast.stmt]) -> dict[str, _LocalWrites]:
+    populated: dict[str, set[int]] = {name: set() for name in initial}
+    cleared: dict[str, set[int]] = {name: set() for name in initial}
+    plain: set[int] = set()
+    for block_id, block in enumerate(statement_blocks(function.body)):
+        for statement in block:
+            write = _plain_local_write(statement)
+            if write is None or (name := write.target.id) not in initial:
+                continue
+            plain.add(id(write.target))
+            if statement is not initial[name]:
+                (cleared if is_none(write.value) else populated)[name].add(block_id)
+    rebound = _rebound_names(function, plain)
+    return {
+        name: _LocalWrites(frozenset(populated[name]), frozenset(cleared[name]))
+        for name in initial
+        if name not in rebound
+    }
+
+
+def _rebound_names(function: _Method, plain: set[int]) -> set[str]:
+    rebound: set[str] = set()
+    for node in ast.walk(function):
+        match node:
+            case ast.Name(id=name, ctx=ast.Store() | ast.Del()) if id(node) not in plain:
+                rebound.add(name)
+            case ast.Nonlocal(names=names) | ast.Global(names=names):
+                rebound.update(names)
+            case ast.MatchAs(name=str() as name) | ast.MatchStar(name=str() as name):
+                rebound.add(name)
+            case _:
+                pass
+    return rebound
+
+
+def _joint_local_check(expression: ast.expr, pair: _Pair) -> bool:
+    match expression:
+        case ast.BoolOp(op=ast.And(), values=values):
+            op: type[ast.Is | ast.IsNot] = ast.IsNot
+        case ast.BoolOp(op=ast.Or(), values=values):
+            op = ast.Is
+        case _:
+            return False
+    return {pair.first, pair.second} <= {_none_compared_name(value, op) for value in values}
+
+
+def _none_compared_name(value: ast.expr, op: type[ast.Is | ast.IsNot]) -> str | None:
+    match value:
+        case ast.Compare(left=ast.Name(id=name), ops=[compare], comparators=[right]) if isinstance(
+            compare, op
+        ) and is_none(right):
+            return name
+        case _:
+            return None
 
 
 def _class_finding(cls: ast.ClassDef) -> _Finding | None:
