@@ -34,7 +34,6 @@ if TYPE_CHECKING:
 
 
 _MIN_BRANCHES = 2
-_MIN_REVIEW_BRANCHES = 1
 _REVIEW_BASES = MODEL_BASES | {"enum.Enum", "enum.IntEnum", "enum.StrEnum"}
 _ISINSTANCE_ARGS = 2
 _BUILTIN_TYPES = frozenset(
@@ -123,14 +122,14 @@ class PreferMatchTypeDispatch(ProjectRule):
         limitations=(
             "Safe fixes require a closed private nested synchronous helper with proven inert containing scopes and exact primitive literal callers. Only comment-free builtin class-check ladders on one parameter qualify; unknown subjects, callbacks, frame/closure escapes, sibling checks, grouped conditions, guards and custom classes remain review-only.",
             "General dispatch errors require two or more adjacent, unguarded `isinstance` branches over the same simple name. Repeated isinstance calls joined only by or on that same name are also checked; use an OR class pattern for shared behavior.",
-            "Other statement-level isinstance checks whose classes can be class patterns default to warnings, including an if/elif chain led by a positive check (optionally followed by `and` guards or OR-ed with `subject is None`), a negated check with a plain else, and a return or assignment of an isinstance-led `and` or of a conditional expression. These if findings are errors when the first two tests are bare `isinstance` calls on the same subject, with the second test in the first `elif` or the immediately following sibling `if` when the first `if` has a terminating body and no `else`. Later checks of a terminating same-subject sequence join the first finding.",
+            "Other statement-level isinstance checks whose classes can be class patterns are warnings when they name an alternative arm: an if/elif chain led by a positive check (optionally followed by `and` guards or OR-ed with `subject is None`), a same-subject `is None` arm, two or more class checks joined by or, a terminating check followed by a same-subject check, or two or more consecutive returns or assignments of isinstance-led `and` or conditional expressions on one subject. A single guard, or one class check with a plain else, is not a dispatch. These if findings are errors when the first two tests are bare `isinstance` calls on the same subject, with the second test in the first `elif` or the immediately following sibling `if` when the first `if` has a terminating body and no `else`. Later checks of a terminating same-subject sequence join the first finding.",
             "A single class test followed by an explicit is-not-None presence check can use an if when its fallback does nothing. A class-only match with that guard and one direct use of the optional value receives manual guidance. Preserve capture scope, short-circuit order and observable attribute reads. Structural patterns and meaningful fallbacks remain eligible for match.",
             "Asserts, comprehension and lambda filters, call arguments, nested conditional expressions, while tests, bare predicate returns, non-leading conjuncts, negated guards without else, and subjects other than names or attribute chains remain allowed because no match statement fits there cleanly. Classes must be builtins, file-local classes or non-typing imports; CONSTANT_STYLE names are presumed runtime type tuples. A keyword sub-pattern on a missing attribute falls through instead of raising AttributeError.",
             "Guarded dispatch over proven stdlib AST classes is an error; other proven classes retain a manual warning. Keep the type check first, preserve guard order and retain the fallback. Guards with assignment expressions, await or yield are excluded. Imported classes without source proof remain excluded; this extension has no automatic fix.",
             "Call-bearing guards, a guarded type repeated in a later arm, and a terminating prefix whose final arm falls through are warnings only for proven non-builtin classes on a function-local subject that no global or nonlocal declaration can rebind; an unguarded repeated type remains excluded as dead dispatch. A `subject is None` arm joins this dispatch as `case None` when at least two class arms remain; equality with None does not.",
             "A single ordinary-class reuse-or-construction normalization is a warning when both branches first assign the same simple target, reusing the subject or constructing the checked class. Preserve all following branch work. This branch has no automatic fix and does not change established dispatch errors.",
             "Normalization requires an undecorated, stable module-local class with proven ordinary ancestry and nonescaping class references. Dynamic or mutated classes, unknown imports, constructor argument effects, pre-assignment work and later reassignment of the subject, target or class remain excluded; constructor arguments are simple names or constants.",
-            "Source-proven Pydantic/Enum dispatch is an error even for a single positive isinstance branch. Mixed model/builtin dispatch is supported. These findings have no automatic fixes; preserve nested checks inside case bodies.",
+            "Source-proven Pydantic/Enum dispatch is an error when two or more class arms share one subject. Mixed model/builtin dispatch is supported. These findings have no automatic fixes; preserve nested checks inside case bodies.",
             "A terminating sibling prefix may precede a two-arm if/elif tail whose bodies can fall through. Preserve nested checks inside case bodies rather than moving them into case guards.",
             "The checked types must be unshadowed builtins, undecorated module-local classes without an explicit or known locally inherited custom metaclass, or proven stdlib ast classes; unresolved imports, runtime type groups, repeated type references, generated files, and non-terminating sibling checks are excluded.",
             "Local ancestry must resolve to stable undeclared-metaclass classes or proven builtin/stdlib ast bases. External bases, runtime base aliases, and parameterized base expressions remain excluded because their metaclass or __class_getitem__ effects are unproven.",
@@ -161,33 +160,38 @@ class PreferMatchTypeDispatch(ProjectRule):
                 expected_count=0,
                 public=True,
             ),
-            "single-model-type-branch": RuleExample(
-                scenario="single-model-type-dispatch",
-                title="One model-specific branch still dispatches on runtime type",
+            "model-type-branches": RuleExample(
+                scenario="model-type-dispatch",
+                title="Model branches dispatch on runtime type",
                 outcome=ExampleOutcome.MATCH,
                 files={
                     "app/authorization.py": "from pydantic import BaseModel\n"
                     "class Session(BaseModel):\n    allowed: bool\n"
+                    "class Token(BaseModel):\n    scope: str\n"
                     "def authorize(subject):\n"
                     "    if isinstance(subject, Session):\n"
                     "        if not subject.allowed:\n            raise PermissionError\n"
+                    "    elif isinstance(subject, Token):\n"
+                    "        check(subject.scope)\n"
                 },
                 focus_path="app/authorization.py",
                 expected_count=1,
                 public=True,
             ),
-            "single-model-class-pattern": RuleExample(
-                scenario="single-model-type-dispatch",
-                title="A class pattern keeps the nested permission check in its body",
+            "model-class-patterns": RuleExample(
+                scenario="model-type-dispatch",
+                title="Class patterns keep the nested permission check in its body",
                 outcome=ExampleOutcome.NO_MATCH,
                 files={
                     "app/authorization.py": "from pydantic import BaseModel\n"
                     "class Session(BaseModel):\n    allowed: bool\n"
+                    "class Token(BaseModel):\n    scope: str\n"
                     "def authorize(subject):\n"
                     "    match subject:\n"
                     "        case Session():\n"
                     "            if not subject.allowed:\n                raise PermissionError\n"
-                    "        case _:\n            return\n"
+                    "        case Token():\n"
+                    "            check(subject.scope)\n"
                 },
                 focus_path="app/authorization.py",
                 expected_count=0,
@@ -195,43 +199,44 @@ class PreferMatchTypeDispatch(ProjectRule):
             ),
             "single-type-checks": RuleExample(
                 scenario="single-type-check",
-                title="Single isinstance checks hide class patterns",
+                title="A class check with an alternative arm hides class patterns",
                 outcome=ExampleOutcome.MATCH,
                 files={
-                    "app/voices.py": "from voices import Adapter, Primary, Secondary\n"
-                    "def unavailable(session):\n"
-                    "    renderer = session.tts\n"
-                    "    return isinstance(renderer, Adapter) and renderer.index is None\n"
+                    "app/voices.py": "from voices import Adapter\n"
                     "def current(session, settings):\n"
                     "    if isinstance(session.tts, Adapter):\n"
                     "        settings = session.tts.settings\n"
-                    "    return settings if isinstance(settings, (Primary, Secondary)) else None\n"
+                    "    elif session.tts is None:\n"
+                    "        settings = settings.default\n"
+                    "    return settings\n"
+                    "def describe(renderer):\n"
+                    "    name = renderer.name if isinstance(renderer, Adapter) else None\n"
+                    "    index = renderer.index if isinstance(renderer, Adapter) else None\n"
+                    "    return name, index\n"
                 },
                 focus_path="app/voices.py",
-                expected_count=3,
+                expected_count=2,
                 public=True,
             ),
             "single-class-patterns": RuleExample(
                 scenario="single-type-check",
-                title="Class patterns absorb attribute tests and name the fallback",
+                title="Class patterns absorb attribute reads and name the fallback",
                 outcome=ExampleOutcome.NO_MATCH,
                 files={
-                    "app/voices.py": "from voices import Adapter, Primary, Secondary\n"
-                    "def unavailable(session):\n"
-                    "    match session.tts:\n"
-                    "        case Adapter(index=None):\n"
-                    "            return True\n"
-                    "        case _:\n"
-                    "            return False\n"
+                    "app/voices.py": "from voices import Adapter\n"
                     "def current(session, settings):\n"
                     "    match session.tts:\n"
                     "        case Adapter():\n"
                     "            settings = session.tts.settings\n"
-                    "    match settings:\n"
-                    "        case Primary() | Secondary():\n"
-                    "            return settings\n"
+                    "        case None:\n"
+                    "            settings = settings.default\n"
+                    "    return settings\n"
+                    "def describe(renderer):\n"
+                    "    match renderer:\n"
+                    "        case Adapter(name=name, index=index):\n"
+                    "            return name, index\n"
                     "        case _:\n"
-                    "            return None\n"
+                    "            return None, None\n"
                 },
                 focus_path="app/voices.py",
                 expected_count=0,
@@ -575,9 +580,9 @@ def _single_check_findings(context: PythonFileContext, existing: list[Diagnostic
             "Use match/case class patterns instead of this isinstance check; absorb subject attribute tests "
             "as keyword sub-patterns, keep other conditions as case guards and use `case _` for the fallback."
         )
+        parent = context.parents.get(node)
         match node:
             case ast.If():
-                parent = context.parents.get(node)
                 flagged = _starts_if_check(node, parent, checks, reported, subjects)
                 if flagged and (subject := _bare_class_dispatch_subject(node, parent, checks)) is not None:
                     severity = Severity.ERROR
@@ -587,7 +592,7 @@ def _single_check_findings(context: PythonFileContext, existing: list[Diagnostic
                         "assert_never for a closed union."
                     )
             case _:
-                flagged = _value_checks_type(node.value, checks)
+                flagged = _starts_value_run(node, parent, checks)
         if flagged:
             findings.append(
                 Diagnostic(
@@ -638,7 +643,9 @@ def _starts_if_check(
     if subject is None:
         return False
     subjects[node.lineno] = subject
-    match _previous_statement(node, parent):
+    if not _has_alternative_arm(node, parent, checks, subject):
+        return False
+    match _neighbour(node, parent, -1):
         case ast.If(test=test, body=body, orelse=[], lineno=line) if body_terminates(body):
             reported_subject = checks.subject(test) if line in reported else None
             return subjects.get(line, reported_subject) != subject
@@ -646,14 +653,57 @@ def _starts_if_check(
             return True
 
 
-def _value_checks_type(value: ast.expr | None, checks: _CheckParser) -> bool:
-    match value:
-        case ast.BoolOp(op=ast.And(), values=[first, *_]):
-            return checks.subject(first) is not None
-        case ast.IfExp(test=test):
-            return checks.subject(test) is not None or checks.subject(test, negated=True) is not None
+def _has_alternative_arm(node: ast.If, parent: ast.AST | None, checks: _CheckParser, subject: str) -> bool:
+    match node.test:
+        case (
+            ast.BoolOp(op=ast.Or(), values=values)
+            | ast.BoolOp(op=ast.And(), values=[ast.BoolOp(op=ast.Or(), values=values), *_])
+        ) if sum(isinstance(value, ast.Call) for value in values) >= _MIN_BRANCHES:
+            return True
+        case _:
+            pass
+    if sum(_arm_subject(branch.test, checks) == subject for branch in _chain(node)) >= _MIN_BRANCHES:
+        return True
+    match _neighbour(node, parent, 1):
+        case ast.If(test=following) if not node.orelse:
+            return body_terminates(node.body) and checks.subject(following) == subject
         case _:
             return False
+
+
+def _arm_subject(test: ast.expr, checks: _CheckParser) -> str | None:
+    match test:
+        case ast.BoolOp(op=ast.And(), values=[first, *_]):
+            return checks.subject(first) or _none_subject(first)
+        case _:
+            return checks.subject(test) or _none_subject(test)
+
+
+def _starts_value_run(node: ast.stmt, parent: ast.AST | None, checks: _CheckParser) -> bool:
+    subject = _value_subject(node, checks)
+    return (
+        subject is not None
+        and _value_subject(_neighbour(node, parent, -1), checks) != subject
+        and _value_subject(_neighbour(node, parent, 1), checks) == subject
+    )
+
+
+def _value_subject(statement: ast.stmt | None, checks: _CheckParser) -> str | None:
+    match statement:
+        case (
+            ast.Return(value=ast.BoolOp(op=ast.And(), values=[first, *_]))
+            | ast.Assign(value=ast.BoolOp(op=ast.And(), values=[first, *_]))
+            | ast.AnnAssign(value=ast.BoolOp(op=ast.And(), values=[first, *_]))
+        ):
+            return checks.subject(first)
+        case (
+            ast.Return(value=ast.IfExp(test=test))
+            | ast.Assign(value=ast.IfExp(test=test))
+            | ast.AnnAssign(value=ast.IfExp(test=test))
+        ):
+            return checks.subject(test) or checks.subject(test, negated=True)
+        case _:
+            return None
 
 
 def _present_value(test: ast.expr | None) -> ast.expr | None:
@@ -764,11 +814,11 @@ def _chain(node: ast.If) -> Iterator[ast.If]:
         yield node
 
 
-def _previous_statement(node: ast.stmt, parent: ast.AST | None) -> ast.stmt | None:
+def _neighbour(node: ast.stmt, parent: ast.AST | None, step: int) -> ast.stmt | None:
     for block in _statement_blocks(parent) if parent is not None else ():
         for index, statement in enumerate(block):
             if statement is node:
-                return block[index - 1] if index else None
+                return block[index + step] if 0 <= index + step < len(block) else None
     return None
 
 
@@ -1197,7 +1247,7 @@ def _review_dispatch_proven(branches: Iterable[ast.If], evidence: _ReviewEvidenc
         seen.update(branch.types)
         has_model_or_enum |= branch.model_or_enum
         proven.append(node)
-    return proven if len(proven) >= _MIN_REVIEW_BRANCHES and has_model_or_enum else None
+    return proven if len(proven) >= _MIN_BRANCHES and has_model_or_enum else None
 
 
 def _review_branches(statements: list[ast.stmt], index: int) -> Iterator[ast.If]:
