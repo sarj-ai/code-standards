@@ -526,5 +526,6 @@
   "SARJ789": "no-erased-nominal-argument",
   "SARJ735": "no-sql-absence-sentinel",
   "SARJ736": "prefer-read-only-mapping-constant",
-  "SARJ737": "no-duplicate-protocol"
+  "SARJ737": "no-duplicate-protocol",
+  "SARJ793": "no-duplicate-record-class"
 }

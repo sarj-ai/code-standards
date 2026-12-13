@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "2ecea49f200fdb48c6bcf2ed8113353bf10248e6af66bae8e2e29505065e2790",
-  "cliSha256": "8007a30145525d58c4cca91919522c9e5f7c5a812e0138651f0bbaab49067a15",
+  "catalogSha256": "14f8b970e3649ae3dcc990e96f4c6efa7fb75ad94d33c0e49e535140b8f97426",
+  "cliSha256": "3c39e2c0c9e3c8474ee2f668be04fecf6b701d29ec1ae8550e075d81e2e63c2e",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -21890,6 +21890,65 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The second Protocol declares another member"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-duplicate-record-class": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/keys.py",
+              "source": "import pydantic\n\n\nclass _IssueView(pydantic.BaseModel):\n    \"\"\"An issue without the rejected input.\"\"\"\n\n    kind: str\n    location: tuple[str | int, ...]\n    text: str\n"
+            },
+            {
+              "path": "app/routes.py",
+              "source": "from pydantic import BaseModel\n\n\nclass _IssueView(BaseModel):\n    \"\"\"Issue without input.\"\"\"\n\n    kind: str\n    location: tuple[str | int, ...]\n    text: str\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routes.py",
+          "id": "copied-record",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A second module redeclares a private record class"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/keys.py",
+              "source": "import pydantic\n\n\nclass _IssueView(pydantic.BaseModel):\n    \"\"\"An issue without the rejected input.\"\"\"\n\n    kind: str\n    location: tuple[str | int, ...]\n    text: str\n"
+            },
+            {
+              "path": "app/routes.py",
+              "source": "from pydantic import BaseModel\n\n\nclass _IssueView(BaseModel):\n    \"\"\"Issue without input.\"\"\"\n\n    kind: str\n    location: tuple[str | int, ...]\n    text: str\n    hint: str | None = None\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routes.py",
+          "id": "different-record",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The second record declares a different field set"
         }
       ],
       "optionsSchemaSource": null
