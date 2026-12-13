@@ -11,9 +11,9 @@ export const NO_LENGTH_GUARD_INDEX_ZERO_DOCUMENTATION = {
     "Destructure `const [first] = items` and branch on `first !== undefined`, or `const [only, extra] = items` and check `only !== undefined && extra === undefined` for singleton checks.",
   category: "maintainability",
   limitations: [
-    "Requires type-aware mode (`tsrs`) and inspects arrays, tuples, and DOM array-like collections (`FileList`, `NodeList`, `HTMLCollection`).",
-    "Exempts arrays whose element type explicitly includes `undefined`, string receivers, and index-zero assignment targets (`items[0] = ...`).",
-    "In inline logical/ternary expressions, reports only `!` and `??`/`||` fallbacks so concise expression-level optional chains remain readable. Test files and generated files are excluded.",
+    "Requires type-aware mode (`tsrs`) and inspects arrays, tuples, unions of arrays/tuples, and standard DOM array-like collections (`FileList`, `NodeList`, `HTMLCollection`) for both `[0]` and `.at(0)` reads.",
+    "Exempts arrays whose element type permits `undefined` (including unconstrained generic type parameters), `null`-permitting elements for null-sensitive checks, `boolean` elements for truthiness checks, string receivers, and index-zero assignment targets (`items[0] = ...`).",
+    "In inline logical/ternary expressions, reports `!`, `??`/`||` fallbacks, and explicit `undefined`/`null` comparisons so concise expression-level optional chains remain readable. Test files and generated files are excluded.",
   ],
   examples: [
     {

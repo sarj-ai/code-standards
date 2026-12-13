@@ -5,7 +5,7 @@
 import type { Type } from "tsrs/sync";
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
-import { forEachOwnAstChild, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { forEachAstChild, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { nativeTypes, type NativeTypes, unionMembers } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { hasSideEffect } from "../utils/has-side-effect.js";
@@ -25,6 +25,7 @@ const ARRAY_MUTATORS: ReadonlySet<string> = new Set([
   "reverse",
   "sort",
   "fill",
+  "copyWithin",
 ]);
 const ARRAY_LIKE_DOM_TYPES: ReadonlySet<string> = new Set([
   "FileList",
@@ -33,9 +34,26 @@ const ARRAY_LIKE_DOM_TYPES: ReadonlySet<string> = new Set([
   "HTMLCollection",
   "HTMLCollectionOf",
 ]);
+const ARRAY_SUBTYPE_LIB_TYPES: ReadonlySet<string> = new Set([
+  "RegExpMatchArray",
+  "RegExpExecArray",
+]);
 
-type ScanVerdict = "found" | "mutated" | "none";
+type BlindSensitivity = "undefined-only" | "nullish" | "truthy";
+type ElementSafety = "none" | BlindSensitivity;
+type IndexZeroAccess = "[0]" | ".at(0)";
 type ReadContext = "statement" | "expression";
+
+interface BlindRead {
+  readonly readNode: Node;
+  readonly access: IndexZeroAccess;
+  readonly sensitivity: BlindSensitivity;
+}
+
+type ScanVerdict =
+  | { readonly kind: "found"; readonly read: BlindRead }
+  | { readonly kind: "mutated" }
+  | { readonly kind: "none" };
 
 interface LengthGuard {
   readonly reportNode: Node;
@@ -45,8 +63,21 @@ interface LengthGuard {
 
 interface Candidate {
   readonly guard: LengthGuard;
+  readonly read: BlindRead;
   readonly targetText: string;
 }
+
+interface StatementSlice {
+  readonly list: readonly ESTree.Statement[];
+  readonly startIndex: number;
+}
+
+const SAFETY_RANK: Readonly<Record<ElementSafety, number>> = {
+  none: 0,
+  "undefined-only": 1,
+  nullish: 2,
+  truthy: 3,
+};
 
 export default defineRule({
   meta: {
@@ -58,62 +89,102 @@ export default defineRule({
     schema: [],
     messages: {
       noLengthGuardIndexZero:
-        "Checking `{{target}}.length` before reading `{{target}}[0]` with a non-null assertion, optional chain, fallback, or extra guard drops the witness. Destructure `const [first] = {{target}}` and narrow `first !== undefined` instead.",
+        "Checking `{{target}}.length` before reading `{{target}}{{access}}` with a non-null assertion, optional chain, fallback, or extra guard drops the witness. Destructure `const [first] = {{target}}` and narrow `first !== undefined` instead.",
       noSingletonLengthGuardIndexZero:
-        "Checking `{{target}}.length === 1` before reading `{{target}}[0]` with extra narrowing drops the witness. Destructure `const [only, extra] = {{target}}` and check `only !== undefined && extra === undefined` instead.",
+        "Checking `{{target}}.length` for a single element before reading `{{target}}{{access}}` with extra narrowing drops the witness. Destructure `const [only, extra] = {{target}}` and check `only !== undefined && extra === undefined` instead.",
     },
   },
   createOnce(context) {
     let tsrs: TsrsServices | null = null;
     let candidates: Candidate[] = [];
-    let reported = new Set<Node>();
 
-    function record(guard: LengthGuard): void {
-      if (reported.has(guard.reportNode)) return;
-      reported.add(guard.reportNode);
-      candidates.push({ guard, targetText: context.sourceCode.getText(guard.target) });
+    function record(guard: LengthGuard, read: BlindRead): void {
+      candidates.push({ guard, read, targetText: context.sourceCode.getText(guard.target) });
     }
 
     function checkIfStatement(node: ESTree.IfStatement): void {
       const source = context.sourceCode;
       for (const guard of positiveLengthGuards(node.test, source)) {
-        if (containsBlindIndexZeroRead(node.consequent, guard.target, source, "statement")) record(guard);
+        const verdict = scanForBlindIndexZero(node.consequent, guard.target, source, "statement");
+        if (verdict.kind === "found") record(guard, verdict.read);
       }
-      const emptyGuard = negativeLengthGuard(node.test, source);
-      if (emptyGuard === null) return;
+      const negGuards = negativeLengthGuards(node.test, source);
+      if (negGuards.length === 0) return;
+      checkIfNegativeGuards(node, negGuards, source);
+    }
+
+    function checkIfNegativeGuards(
+      node: ESTree.IfStatement,
+      negGuards: readonly LengthGuard[],
+      source: SourceCode,
+    ): void {
+      const consequentExits = alwaysExits(node.consequent);
       if (node.alternate !== null) {
-        if (containsBlindIndexZeroRead(node.alternate, emptyGuard.target, source, "statement")) record(emptyGuard);
+        const following = consequentExits && !alwaysExits(node.alternate) ? followingSlice(node) : null;
+        for (const emptyGuard of negGuards) {
+          const altVerdict = scanForBlindIndexZero(node.alternate, emptyGuard.target, source, "statement");
+          if (altVerdict.kind === "found") {
+            record(emptyGuard, altVerdict.read);
+          } else if (altVerdict.kind === "none" && following !== null) {
+            const followVerdict = scanStatementsForBlindIndexZero(following, emptyGuard.target, source);
+            if (followVerdict.kind === "found") record(emptyGuard, followVerdict.read);
+          }
+        }
         return;
       }
-      if (!alwaysExits(node.consequent)) return;
-      const following = followingStatements(node);
-      if (following.length > 0 && statementsContainBlindIndexZeroRead(following, emptyGuard.target, source)) {
-        record(emptyGuard);
+      if (!consequentExits) return;
+      const following = followingSlice(node);
+      if (following === null) return;
+      for (const emptyGuard of negGuards) {
+        const verdict = scanStatementsForBlindIndexZero(following, emptyGuard.target, source);
+        if (verdict.kind === "found") record(emptyGuard, verdict.read);
       }
     }
 
     function checkLogicalExpression(node: ESTree.LogicalExpression): void {
+      if (node.operator !== "&&" && node.operator !== "||") return;
+      const parent = parentOf(outerExpression(node));
+      if (parent?.type === "LogicalExpression" && parent.operator === node.operator) return;
       const source = context.sourceCode;
+      const terms = flattenLogical(node, node.operator);
       if (node.operator === "&&") {
-        for (const guard of positiveLengthGuards(node.left, source)) {
-          if (containsBlindIndexZeroRead(node.right, guard.target, source, "expression")) record(guard);
-        }
-      } else if (node.operator === "||") {
-        const emptyGuard = negativeLengthGuard(node.left, source);
-        if (emptyGuard !== null && containsBlindIndexZeroRead(node.right, emptyGuard.target, source, "expression")) {
-          record(emptyGuard);
-        }
+        checkConjunctionTerms(terms, source);
+      } else {
+        checkDisjunctionTerms(terms, source);
+      }
+    }
+
+    function checkConjunctionTerms(terms: readonly Node[], source: SourceCode): void {
+      for (let i = 0; i < terms.length - 1; i += 1) {
+        const term = terms[i];
+        if (term === undefined) continue;
+        const guard = singlePositiveLengthGuard(term, source);
+        if (guard === null) continue;
+        const verdict = scanTermsForBlindIndexZero(terms, i + 1, guard.target, source);
+        if (verdict.kind === "found") record(guard, verdict.read);
+      }
+    }
+
+    function checkDisjunctionTerms(terms: readonly Node[], source: SourceCode): void {
+      for (let i = 0; i < terms.length - 1; i += 1) {
+        const term = terms[i];
+        if (term === undefined) continue;
+        const guard = singleNegativeLengthGuard(term, source);
+        if (guard === null || !isIndependentOfPriorTerms(guard.target, terms, i, source)) continue;
+        const verdict = scanTermsForBlindIndexZero(terms, i + 1, guard.target, source);
+        if (verdict.kind === "found") record(guard, verdict.read);
       }
     }
 
     function checkConditionalExpression(node: ESTree.ConditionalExpression): void {
       const source = context.sourceCode;
       for (const guard of positiveLengthGuards(node.test, source)) {
-        if (containsBlindIndexZeroRead(node.consequent, guard.target, source, "expression")) record(guard);
+        const verdict = scanForBlindIndexZero(node.consequent, guard.target, source, "expression");
+        if (verdict.kind === "found") record(guard, verdict.read);
       }
-      const emptyGuard = negativeLengthGuard(node.test, source);
-      if (emptyGuard !== null && containsBlindIndexZeroRead(node.alternate, emptyGuard.target, source, "expression")) {
-        record(emptyGuard);
+      for (const emptyGuard of negativeLengthGuards(node.test, source)) {
+        const verdict = scanForBlindIndexZero(node.alternate, emptyGuard.target, source, "expression");
+        if (verdict.kind === "found") record(emptyGuard, verdict.read);
       }
     }
 
@@ -121,16 +192,16 @@ export default defineRule({
       before() {
         tsrs = null;
         candidates = [];
-        reported = new Set<Node>();
         const source = context.sourceCode;
-        const file = { filename: context.filename, cwd: context.cwd };
         if (
           source.text.length > MAX_SOURCE_LENGTH ||
-          isTestFile(file) ||
-          isGeneratedFile(file, source.text) ||
           !source.text.includes(".length") ||
-          !source.text.includes("[0]")
+          (!source.text.includes("[0]") && !source.text.includes(".at(0)"))
         ) {
+          return false;
+        }
+        const file = { filename: context.filename, cwd: context.cwd };
+        if (isTestFile(file) || isGeneratedFile(file, source.text)) {
           return false;
         }
         tsrs = tsrsServices(context);
@@ -140,50 +211,312 @@ export default defineRule({
       LogicalExpression: checkLogicalExpression,
       ConditionalExpression: checkConditionalExpression,
       "Program:exit"() {
-        if (tsrs === null || candidates.length === 0) return;
-        const matched = tsrs.run((file) => {
-          const native = nativeTypes(file);
-          const types = native.file.typesOf(candidates.map((item) => item.guard.target)) as (Type | undefined)[];
-          return types.map((type) => isIndexableArrayWithoutUndefined(native, type));
-        });
-        if (matched === null) return;
-        for (const [index, candidate] of candidates.entries()) {
-          if (matched[index] !== true) continue;
-          context.report({
-            node: candidate.guard.reportNode,
-            messageId: candidate.guard.singleton ? "noSingletonLengthGuardIndexZero" : "noLengthGuardIndexZero",
-            data: { target: candidate.targetText },
+        try {
+          if (tsrs === null || candidates.length === 0) return;
+          const safeties = tsrs.run((file) => {
+            const native = nativeTypes(file);
+            const types = native.file.typesOf(candidates.map((item) => item.guard.target)) as (Type | undefined)[];
+            const typeVerdicts = new Map<Type, ElementSafety>();
+            return types.map((type) => {
+              if (type === undefined) return "none" as const;
+              const cached = typeVerdicts.get(type);
+              if (cached !== undefined) return cached;
+              const verdict = elementSafety(native, type);
+              typeVerdicts.set(type, verdict);
+              return verdict;
+            });
           });
+          if (safeties === null) return;
+          for (const candidate of selectWinningCandidates(candidates, safeties)) {
+            context.report({
+              node: candidate.guard.reportNode,
+              messageId: candidate.guard.singleton ? "noSingletonLengthGuardIndexZero" : "noLengthGuardIndexZero",
+              data: { target: candidate.targetText, access: candidate.read.access },
+            });
+          }
+        } finally {
+          candidates = [];
+          tsrs = null;
         }
       },
     };
   },
 });
 
-function isIndexableArrayWithoutUndefined(native: NativeTypes, type: Type | undefined): boolean {
-  if (type === undefined) return false;
-  const flags = native.sync.TypeFlags;
-  const nonNullable = type.getNonNullableType();
-  if ((nonNullable.flags & (flags.Any | flags.Unknown | flags.Never | flags.StringLike | flags.TypeParameter)) !== 0) {
-    return false;
+function selectWinningCandidates(
+  candidates: readonly Candidate[],
+  safeties: readonly ElementSafety[],
+): Candidate[] {
+  const bestByRead = new Map<Node, Candidate>();
+  for (const [index, candidate] of candidates.entries()) {
+    const safety = safeties[index];
+    if (safety === undefined || !safetySatisfies(safety, candidate.read.sensitivity)) continue;
+    const existing = bestByRead.get(candidate.read.readNode);
+    if (existing === undefined || isBetterCandidate(candidate, existing)) {
+      bestByRead.set(candidate.read.readNode, candidate);
+    }
   }
-  if (native.checker.isArrayType(nonNullable)) {
-    const elementType = nonNullable.isTypeReference()
-      ? native.checker.getTypeArguments(nonNullable)[0]
-      : nonNullable.getNumberIndexType();
-    return elementType !== undefined && !typeAllowsUndefined(native, elementType);
+  const winners: Candidate[] = [];
+  const seenGuards = new Set<Node>();
+  for (const candidate of bestByRead.values()) {
+    if (seenGuards.has(candidate.guard.reportNode)) continue;
+    seenGuards.add(candidate.guard.reportNode);
+    winners.push(candidate);
   }
-  if (native.checker.isTupleType(nonNullable)) {
-    const elementType = nonNullable.getNumberIndexType();
-    return elementType !== undefined && !typeAllowsUndefined(native, elementType);
-  }
-  const symbol = nonNullable.getSymbol();
-  return symbol !== undefined && ARRAY_LIKE_DOM_TYPES.has(symbol.name);
+  return winners;
 }
 
-function typeAllowsUndefined(native: NativeTypes, type: Type): boolean {
+function isBetterCandidate(next: Candidate, current: Candidate): boolean {
+  if (next.guard.singleton !== current.guard.singleton) return next.guard.singleton;
+  return next.guard.reportNode.range[0] > current.guard.reportNode.range[0];
+}
+
+function safetySatisfies(safety: ElementSafety, sensitivity: BlindSensitivity): boolean {
+  return SAFETY_RANK[safety] >= SAFETY_RANK[sensitivity];
+}
+
+function elementSafety(
+  native: NativeTypes,
+  type: Type | undefined,
+  visiting: Set<Type> = new Set(),
+): ElementSafety {
+  if (type === undefined || visiting.has(type)) return "none";
+  visiting.add(type);
+  try {
+    const flags = native.sync.TypeFlags;
+    const nonNullable = type.getNonNullableType();
+    if ((nonNullable.flags & (flags.Any | flags.Unknown | flags.Never | flags.StringLike | flags.TypeParameter)) !== 0) {
+      return "none";
+    }
+    if (nonNullable.isUnionType()) {
+      return unionElementSafety(native, nonNullable, visiting);
+    }
+    if (native.checker.isArrayType(nonNullable)) {
+      const elementType = nonNullable.isTypeReference()
+        ? native.checker.getTypeArguments(nonNullable)[0]
+        : nonNullable.getNumberIndexType();
+      return elementType === undefined ? "none" : classifyElementType(native, elementType);
+    }
+    if (native.checker.isTupleType(nonNullable)) {
+      const elementType = nonNullable.getNumberIndexType();
+      return elementType === undefined ? "none" : classifyElementType(native, elementType);
+    }
+    return builtinArrayLikeSafety(native, nonNullable);
+  } finally {
+    visiting.delete(type);
+  }
+}
+
+function builtinArrayLikeSafety(native: NativeTypes, nonNullable: Type): ElementSafety {
+  const symbol = nonNullable.getSymbol();
+  if (symbol === undefined || !isDefaultLibraryDomSymbol(native, symbol)) return "none";
+  if (ARRAY_LIKE_DOM_TYPES.has(symbol.name)) return "truthy";
+  if (!ARRAY_SUBTYPE_LIB_TYPES.has(symbol.name)) return "none";
+  const elementType = nonNullable.getNumberIndexType();
+  return elementType === undefined ? "none" : classifyElementType(native, elementType);
+}
+
+function unionElementSafety(native: NativeTypes, unionType: Type, visiting: Set<Type>): ElementSafety {
+  const members = unionMembers(unionType);
+  if (members.length === 0) return "none";
+  let combined: ElementSafety = "truthy";
+  for (const member of members) {
+    combined = weakestSafety(combined, elementSafety(native, member, visiting));
+    if (combined === "none") return "none";
+  }
+  return combined;
+}
+
+function weakestSafety(left: ElementSafety, right: ElementSafety): ElementSafety {
+  return SAFETY_RANK[left] <= SAFETY_RANK[right] ? left : right;
+}
+
+function classifyElementType(native: NativeTypes, elementType: Type): ElementSafety {
   const flags = native.sync.TypeFlags;
-  return unionMembers(type).some((member) => (member.flags & (flags.Undefined | flags.Void | flags.Any | flags.Unknown)) !== 0);
+  if (typeAllowsFlags(native, elementType, flags.Undefined | flags.Void | flags.Any | flags.Unknown)) {
+    return "none";
+  }
+  if (typeAllowsFlags(native, elementType, flags.Null)) {
+    return "undefined-only";
+  }
+  if (typeAllowsFlags(native, elementType, flags.BooleanLike)) {
+    return "nullish";
+  }
+  return "truthy";
+}
+
+function typeAllowsFlags(
+  native: NativeTypes,
+  type: Type,
+  targetFlags: number,
+  visiting: Set<Type> = new Set(),
+): boolean {
+  if (visiting.has(type)) return true;
+  visiting.add(type);
+  try {
+    const flags = native.sync.TypeFlags;
+    const deferredFlags = flags.TypeParameter | flags.Conditional | flags.IndexedAccess | flags.Substitution;
+    for (const member of unionMembers(type)) {
+      if ((member.flags & targetFlags) !== 0) return true;
+      if ((member.flags & deferredFlags) !== 0) {
+        const constraint = native.checker.getBaseConstraintOfType(member);
+        if (constraint === undefined || typeAllowsFlags(native, constraint, targetFlags, visiting)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  } finally {
+    visiting.delete(type);
+  }
+}
+
+function isDefaultLibraryDomSymbol(
+  native: NativeTypes,
+  symbol: NonNullable<ReturnType<Type["getSymbol"]>>,
+): boolean {
+  if (native.file.isDefaultLibrarySymbol(symbol)) return true;
+  return (
+    symbol.declarations.length > 0 &&
+    symbol.declarations.every(
+      (decl) =>
+        native.program.getSourceFileMetadataByPath(decl.path)?.isDefaultLibrary === true ||
+        decl.path.includes("/node_modules/") ||
+        decl.path.includes("\\node_modules\\"),
+    )
+  );
+}
+
+function flattenLogical(node: Node, operator: "&&" | "||"): Node[] {
+  const terms: Node[] = [];
+  function collect(current: Node): void {
+    const unwrapped = unwrapExpression(current);
+    if (unwrapped.type === "LogicalExpression" && unwrapped.operator === operator) {
+      collect(unwrapped.left);
+      collect(unwrapped.right);
+      return;
+    }
+    terms.push(unwrapped);
+  }
+  collect(node);
+  return terms;
+}
+
+function positiveLengthGuards(node: Node, source: SourceCode): LengthGuard[] {
+  const guards: LengthGuard[] = [];
+  for (const term of flattenLogical(node, "&&")) {
+    const guard = singlePositiveLengthGuard(term, source);
+    if (guard !== null) guards.push(guard);
+  }
+  return guards;
+}
+
+function singlePositiveLengthGuard(node: Node, source: SourceCode): LengthGuard | null {
+  const unwrapped = unwrapExpression(node);
+  const directTarget = lengthTarget(unwrapped, source);
+  if (directTarget !== null) return { reportNode: unwrapped, target: directTarget, singleton: false };
+  if (unwrapped.type !== "BinaryExpression") return null;
+  const cmp = normalizeLengthComparison(unwrapped, source);
+  if (cmp === null) return null;
+  if (
+    (cmp.op === ">" && cmp.value === 0) ||
+    (cmp.op === ">=" && cmp.value === 1) ||
+    ((cmp.op === "!==" || cmp.op === "!=") && cmp.value === 0)
+  ) {
+    return { reportNode: unwrapped, target: cmp.target, singleton: false };
+  }
+  if ((cmp.op === "===" || cmp.op === "==") && cmp.value === 1) {
+    return { reportNode: unwrapped, target: cmp.target, singleton: true };
+  }
+  return null;
+}
+
+function negativeLengthGuards(node: Node, source: SourceCode): LengthGuard[] {
+  const terms = flattenLogical(node, "||");
+  const guards: LengthGuard[] = [];
+  for (let i = 0; i < terms.length; i += 1) {
+    const term = terms[i];
+    if (term === undefined) continue;
+    const guard = singleNegativeLengthGuard(term, source);
+    if (guard !== null && isIndependentOfPriorTerms(guard.target, terms, i, source)) {
+      guards.push(guard);
+    }
+  }
+  return guards;
+}
+
+function singleNegativeLengthGuard(node: Node, source: SourceCode): LengthGuard | null {
+  const unwrapped = unwrapExpression(node);
+  if (unwrapped.type === "UnaryExpression" && unwrapped.operator === "!") {
+    const target = lengthTarget(unwrapped.argument, source);
+    return target === null ? null : { reportNode: unwrapped, target, singleton: false };
+  }
+  if (unwrapped.type !== "BinaryExpression") return null;
+  const cmp = normalizeLengthComparison(unwrapped, source);
+  if (cmp === null) return null;
+  if (
+    ((cmp.op === "===" || cmp.op === "==" || cmp.op === "<=") && cmp.value === 0) ||
+    (cmp.op === "<" && cmp.value === 1)
+  ) {
+    return { reportNode: unwrapped, target: cmp.target, singleton: false };
+  }
+  if ((cmp.op === "!==" || cmp.op === "!=") && cmp.value === 1) {
+    return { reportNode: unwrapped, target: cmp.target, singleton: true };
+  }
+  return null;
+}
+
+function isIndependentOfPriorTerms(
+  target: Node,
+  terms: readonly Node[],
+  index: number,
+  source: SourceCode,
+): boolean {
+  if (index === 0) return true;
+  const targetNames = new Set<string>();
+  collectReferencedIdentifiers(target, source, targetNames);
+  const targetUsesThis = hasThisRoot(target);
+  for (let i = 0; i < index; i += 1) {
+    const prior = terms[i];
+    if (prior === undefined) continue;
+    if (termReferencesAny(prior, targetNames, targetUsesThis, source)) return false;
+  }
+  return true;
+}
+
+function hasThisRoot(node: Node): boolean {
+  let current = unwrapExpression(node);
+  while (current.type === "MemberExpression" || current.type === "ChainExpression") {
+    current = unwrapExpression(current.type === "ChainExpression" ? current.expression : current.object);
+  }
+  return current.type === "ThisExpression";
+}
+
+function termReferencesAny(
+  root: Node,
+  names: ReadonlySet<string>,
+  checkThis: boolean,
+  source: SourceCode,
+): boolean {
+  let matched = false;
+  function visit(node: Node): boolean {
+    if (matched) return true;
+    const unwrapped = unwrapExpression(node);
+    if (
+      (unwrapped.type === "Identifier" && names.has(unwrapped.name)) ||
+      (checkThis && unwrapped.type === "ThisExpression")
+    ) {
+      matched = true;
+      return true;
+    }
+    if (unwrapped.type === "MemberExpression") {
+      if (visit(unwrapped.object)) return true;
+      return unwrapped.computed ? visit(unwrapped.property) : false;
+    }
+    return forEachAstChild(unwrapped, source.visitorKeys, visit);
+  }
+  visit(root);
+  return matched;
 }
 
 function lengthTarget(node: Node, source: SourceCode): Node | null {
@@ -226,48 +559,88 @@ function flipComparison(op: string): string {
   }
 }
 
-function positiveLengthGuards(node: Node, source: SourceCode): LengthGuard[] {
-  const unwrapped = unwrapExpression(node);
-  if (unwrapped.type === "LogicalExpression" && unwrapped.operator === "&&") {
-    return [...positiveLengthGuards(unwrapped.left, source), ...positiveLengthGuards(unwrapped.right, source)];
+function scanStatementsForBlindIndexZero(
+  slice: StatementSlice,
+  target: Node,
+  source: SourceCode,
+): ScanVerdict {
+  const trackedNames = trackedIdentifierNames(target, source);
+  for (let i = slice.startIndex; i < slice.list.length; i += 1) {
+    const statement = slice.list[i];
+    if (statement === undefined) continue;
+    if (declarationBindsAny(statement, trackedNames)) return { kind: "mutated" };
+    const verdict = scanForBlindIndexZero(statement, target, source, "statement", trackedNames);
+    if (verdict.kind !== "none") return verdict;
   }
-  const directTarget = lengthTarget(unwrapped, source);
-  if (directTarget !== null) return [{ reportNode: unwrapped, target: directTarget, singleton: false }];
-  if (unwrapped.type !== "BinaryExpression") return [];
-  const cmp = normalizeLengthComparison(unwrapped, source);
-  if (cmp === null) return [];
-  if (
-    (cmp.op === ">" && cmp.value === 0) ||
-    (cmp.op === ">=" && cmp.value === 1) ||
-    ((cmp.op === "!==" || cmp.op === "!=") && cmp.value === 0)
-  ) {
-    return [{ reportNode: unwrapped, target: cmp.target, singleton: false }];
-  }
-  if ((cmp.op === "===" || cmp.op === "==") && cmp.value === 1) {
-    return [{ reportNode: unwrapped, target: cmp.target, singleton: true }];
-  }
-  return [];
+  return { kind: "none" };
 }
 
-function negativeLengthGuard(node: Node, source: SourceCode): LengthGuard | null {
-  const unwrapped = unwrapExpression(node);
-  if (unwrapped.type === "UnaryExpression" && unwrapped.operator === "!") {
-    const target = lengthTarget(unwrapped.argument, source);
-    return target === null ? null : { reportNode: unwrapped, target, singleton: false };
+function scanTermsForBlindIndexZero(
+  terms: readonly Node[],
+  startIndex: number,
+  target: Node,
+  source: SourceCode,
+): ScanVerdict {
+  const trackedNames = trackedIdentifierNames(target, source);
+  for (let i = startIndex; i < terms.length; i += 1) {
+    const term = terms[i];
+    if (term === undefined) continue;
+    const verdict = scanForBlindIndexZero(term, target, source, "expression", trackedNames);
+    if (verdict.kind !== "none") return verdict;
   }
-  if (unwrapped.type !== "BinaryExpression") return null;
-  const cmp = normalizeLengthComparison(unwrapped, source);
-  if (cmp === null) return null;
-  if (
-    ((cmp.op === "===" || cmp.op === "==" || cmp.op === "<=") && cmp.value === 0) ||
-    (cmp.op === "<" && cmp.value === 1)
-  ) {
-    return { reportNode: unwrapped, target: cmp.target, singleton: false };
+  return { kind: "none" };
+}
+
+function scanForBlindIndexZero(
+  root: Node,
+  target: Node,
+  source: SourceCode,
+  readContext: ReadContext,
+  trackedNames: ReadonlySet<string> = trackedIdentifierNames(target, source),
+): ScanVerdict {
+  let result: ScanVerdict = { kind: "none" };
+
+  function visitForInOrOf(node: ESTree.ForInStatement | ESTree.ForOfStatement): boolean {
+    if (node.left.type === "VariableDeclaration") {
+      return declarationBindsAny(node.left, trackedNames)
+        ? visit(node.right)
+        : forEachAstChild(node, source.visitorKeys, visit);
+    }
+    if (writesExpression(node.left, target)) {
+      if (visit(node.right)) return true;
+      result = { kind: "mutated" };
+      return true;
+    }
+    return forEachAstChild(node, source.visitorKeys, visit);
   }
-  if ((cmp.op === "!==" || cmp.op === "!=") && cmp.value === 1) {
-    return { reportNode: unwrapped, target: cmp.target, singleton: true };
+
+  function visit(node: Node): boolean {
+    if (result.kind !== "none") return true;
+    if (isFunctionBoundary(node) || isShadowedScope(node, trackedNames)) return false;
+
+    if (node.type === "ForInStatement" || node.type === "ForOfStatement") {
+      return visitForInOrOf(node);
+    }
+
+    const access = isIndexZeroReadOf(node, target);
+    if (access !== null) {
+      const sensitivity = blindReadSensitivity(node, source, readContext);
+      if (sensitivity !== null) {
+        result = { kind: "found", read: { readNode: node, access, sensitivity } };
+        return true;
+      }
+    }
+
+    if (isTargetMutation(node, target)) {
+      result = { kind: "mutated" };
+      return true;
+    }
+
+    return forEachAstChild(node, source.visitorKeys, visit);
   }
-  return null;
+
+  visit(root);
+  return result;
 }
 
 function isFunctionBoundary(node: Node): boolean {
@@ -278,91 +651,196 @@ function isFunctionBoundary(node: Node): boolean {
   );
 }
 
-function statementsContainBlindIndexZeroRead(
-  statements: readonly ESTree.Statement[],
-  target: Node,
-  source: SourceCode,
-): boolean {
-  for (const statement of statements) {
-    const verdict = scanForBlindIndexZero(statement, target, source, "statement");
-    if (verdict === "found") return true;
-    if (verdict === "mutated") return false;
+function isShadowedScope(node: Node, trackedNames: ReadonlySet<string>): boolean {
+  if (node.type === "BlockStatement") {
+    return node.body.some((statement) => declarationBindsAny(statement, trackedNames));
+  }
+  if (node.type === "ForStatement") {
+    return node.init?.type === "VariableDeclaration" && declarationBindsAny(node.init, trackedNames);
+  }
+  if (node.type === "CatchClause") return patternBindsAny(node.param, trackedNames);
+  return false;
+}
+
+function trackedIdentifierNames(target: Node, source: SourceCode): Set<string> {
+  const names = new Set<string>();
+  collectReferencedIdentifiers(target, source, names);
+  return names;
+}
+
+function collectReferencedIdentifiers(node: Node, source: SourceCode, names: Set<string>): void {
+  const unwrapped = unwrapExpression(node);
+  if (unwrapped.type === "Identifier") {
+    names.add(unwrapped.name);
+    return;
+  }
+  if (unwrapped.type === "MemberExpression") {
+    collectReferencedIdentifiers(unwrapped.object, source, names);
+    if (unwrapped.computed) collectReferencedIdentifiers(unwrapped.property, source, names);
+    return;
+  }
+  forEachAstChild(unwrapped, source.visitorKeys, (child) => {
+    collectReferencedIdentifiers(child, source, names);
+  });
+}
+
+function declarationBindsAny(statement: ESTree.Statement, names: ReadonlySet<string>): boolean {
+  if (statement.type === "VariableDeclaration") {
+    return statement.declarations.some((declarator) => patternBindsAny(declarator.id, names));
+  }
+  if (statement.type === "FunctionDeclaration" || statement.type === "ClassDeclaration") {
+    return statement.id !== null && names.has(statement.id.name);
   }
   return false;
 }
 
-function containsBlindIndexZeroRead(
-  root: Node,
-  target: Node,
-  source: SourceCode,
-  readContext: ReadContext,
-): boolean {
-  return scanForBlindIndexZero(root, target, source, readContext) === "found";
+function patternBindsAny(pattern: Node | null | undefined, names: ReadonlySet<string>): boolean {
+  if (pattern === null || pattern === undefined) return false;
+  switch (pattern.type) {
+    case "Identifier":
+      return names.has(pattern.name);
+    case "ObjectPattern":
+      return pattern.properties.some((prop) =>
+        prop.type === "RestElement" ? patternBindsAny(prop.argument, names) : patternBindsAny(prop.value, names),
+      );
+    case "ArrayPattern":
+      return pattern.elements.some((element) => patternBindsAny(element, names));
+    case "AssignmentPattern":
+      return patternBindsAny(pattern.left, names);
+    case "RestElement":
+      return patternBindsAny(pattern.argument, names);
+    default:
+      return false;
+  }
 }
 
-function scanForBlindIndexZero(
-  root: Node,
-  target: Node,
-  source: SourceCode,
-  readContext: ReadContext,
-): ScanVerdict {
-  let result: ScanVerdict = "none";
-
-  function visit(node: Node): boolean {
-    if (result !== "none") return true;
-    if (isFunctionBoundary(node)) return false;
-
-    if (node.type === "MemberExpression" && isIndexZeroReadOf(node, target) && isBlindNarrowedRead(node, source, readContext)) {
-      result = "found";
-      return true;
-    }
-
+function isIndexZeroReadOf(node: Node, target: Node): IndexZeroAccess | null {
+  if (node.type === "MemberExpression") {
+    if (!node.computed || node.optional || writtenMember(node)) return null;
+    return staticValue(node.property)?.value === 0 && sameExpression(unwrapExpression(node.object), target)
+      ? "[0]"
+      : null;
+  }
+  if (node.type === "CallExpression") {
+    if (node.optional) return null;
+    const [arg, extra] = node.arguments;
     if (
-      (node.type === "CallExpression" && isArrayMutation(node, target)) ||
-      (node.type === "AssignmentExpression" && writesExpression(node.left, target))
+      arg === undefined ||
+      extra !== undefined ||
+      arg.type === "SpreadElement" ||
+      staticValue(arg)?.value !== 0
     ) {
-      result = "mutated";
-      return true;
+      return null;
     }
-
-    return forEachOwnAstChild(node, visit, (key) => key !== "tokens" && key !== "comments");
+    const callee = unwrapExpression(node.callee);
+    if (callee.type !== "MemberExpression" || callee.optional || getPropertyName(callee) !== "at") return null;
+    return sameExpression(unwrapExpression(callee.object), target) ? ".at(0)" : null;
   }
-
-  visit(root);
-  return result;
+  return null;
 }
 
-function isIndexZeroReadOf(node: ESTree.MemberExpression, target: Node): boolean {
-  if (!node.computed || node.optional || writtenMember(node)) return false;
-  return staticValue(node.property)?.value === 0 && sameExpression(unwrapExpression(node.object), target);
-}
-
-function isBlindNarrowedRead(
-  member: ESTree.MemberExpression,
+function blindReadSensitivity(
+  readNode: Node,
   source: SourceCode,
   readContext: ReadContext,
-): boolean {
-  const directParent = parentOf(member);
-  // 1. Non-null assertion: `arr[0]!`
-  if (directParent?.type === "TSNonNullExpression" && directParent.expression === member) return true;
-
-  const subject = outerExpression(member);
-  const parent = parentOf(subject);
-  if (parent === null) return false;
-
-  // 2. Fallback coalescing: `arr[0] ?? fallback` or `arr[0] || fallback`
-  if (parent.type === "LogicalExpression" && (parent.operator === "??" || parent.operator === "||") && parent.left === subject) {
-    return true;
+): BlindSensitivity | null {
+  const directParent = parentOf(readNode);
+  if (directParent?.type === "TSNonNullExpression" && directParent.expression === readNode) {
+    return "nullish";
   }
+
+  const subject = outerExpression(readNode);
+  const parent = parentOf(subject);
+  if (parent === null) return null;
+
+  if (parent.type === "LogicalExpression" && parent.left === subject) {
+    if (parent.operator === "??") return "nullish";
+    if (parent.operator === "||") return "truthy";
+  }
+
+  const comparison = nullishComparisonSensitivity(subject, parent);
+  if (comparison !== null) return comparison;
 
   // Inside inline `&&`/`||`/`?:` expressions, `arr.length === 1 && arr[0]?.prop` cannot bind a destructured local inline.
-  if (readContext === "expression") return false;
+  if (readContext === "expression") return null;
 
-  // 3. Optional chaining in a statement branch: `arr[0]?.foo` or `arr[0]?.()`
-  if (isOptionalAccessOn(subject, parent)) return true;
+  if (isOptionalAccessOn(subject, parent)) return "nullish";
 
-  // 4. Assigned to a local `const x = arr[0]` that is then redundantly checked (`if (!x)`, `x === undefined`, `x?.`, `x ??`, `x!`)
-  return parent.type === "VariableDeclarator" && parent.init === subject && parent.id.type === "Identifier" && hasRedundantNullishCheckOnBinding(parent.id, source);
+  if (parent.type === "VariableDeclarator" && parent.init === subject && parent.id.type === "Identifier") {
+    return bindingBlindSensitivity(parent.id, source);
+  }
+  return null;
+}
+
+function bindingBlindSensitivity(identifier: Identifier, source: SourceCode): BlindSensitivity | null {
+  const variable = findVariable(source.getScope(identifier), identifier.name);
+  if (variable === null) return null;
+  let firstWritePos = Number.POSITIVE_INFINITY;
+  for (const reference of variable.references) {
+    if (reference.identifier !== identifier && reference.isWrite()) {
+      firstWritePos = Math.min(firstWritePos, reference.identifier.range[0]);
+    }
+  }
+  let strongest: BlindSensitivity | null = null;
+  for (const reference of variable.references) {
+    if (
+      reference.identifier === identifier ||
+      reference.isWrite() ||
+      reference.identifier.range[0] >= firstWritePos
+    ) {
+      continue;
+    }
+    strongest = strongestSensitivity(strongest, referenceBlindSensitivity(reference.identifier));
+    if (strongest === "undefined-only") return strongest;
+  }
+  return strongest;
+}
+
+function strongestSensitivity(left: BlindSensitivity | null, right: BlindSensitivity | null): BlindSensitivity | null {
+  if (left === null) return right;
+  if (right === null) return left;
+  return SAFETY_RANK[left] <= SAFETY_RANK[right] ? left : right;
+}
+
+function referenceBlindSensitivity(id: Node): BlindSensitivity | null {
+  const directParent = parentOf(id);
+  if (directParent?.type === "TSNonNullExpression" && directParent.expression === id) return "nullish";
+  const outer = outerExpression(id);
+  const parent = parentOf(outer);
+  if (parent === null) return null;
+  if (isOptionalAccessOn(outer, parent)) return "nullish";
+  if (parent.type === "LogicalExpression" && parent.left === outer) {
+    if (parent.operator === "??") return "nullish";
+    if (parent.operator === "||") return "truthy";
+  }
+  const comparison = nullishComparisonSensitivity(outer, parent);
+  if (comparison !== null) return comparison;
+  if (
+    (parent.type === "UnaryExpression" && parent.operator === "!" && parent.argument === outer) ||
+    (parent.type === "IfStatement" && parent.test === outer) ||
+    (parent.type === "ConditionalExpression" && parent.test === outer)
+  ) {
+    return "truthy";
+  }
+  return null;
+}
+
+function nullishComparisonSensitivity(subject: Node, parent: Node): BlindSensitivity | null {
+  if (
+    parent.type !== "BinaryExpression" ||
+    (parent.operator !== "===" && parent.operator !== "!==" && parent.operator !== "==" && parent.operator !== "!=") ||
+    (parent.left !== subject && parent.right !== subject)
+  ) {
+    return null;
+  }
+  const sibling = parent.left === subject ? unwrapExpression(parent.right) : unwrapExpression(parent.left);
+  if (sibling.type === "Identifier" && sibling.name === "undefined") {
+    return parent.operator === "===" || parent.operator === "!==" ? "undefined-only" : "nullish";
+  }
+  if (sibling.type === "Literal" && sibling.value === null) {
+    return "nullish";
+  }
+  return null;
 }
 
 function isOptionalAccessOn(subject: Node, parent: Node): boolean {
@@ -372,38 +850,16 @@ function isOptionalAccessOn(subject: Node, parent: Node): boolean {
   );
 }
 
-function hasRedundantNullishCheckOnBinding(identifier: Identifier, source: SourceCode): boolean {
-  const variable = findVariable(source.getScope(identifier), identifier.name);
-  if (variable === null) return false;
-  return variable.references.some(
-    (reference) => reference.identifier !== identifier && !reference.isWrite() && isBlindReferenceUse(reference.identifier),
-  );
-}
-
-function isBlindReferenceUse(id: Node): boolean {
-  const directParent = parentOf(id);
-  if (directParent?.type === "TSNonNullExpression" && directParent.expression === id) return true;
-  const outer = outerExpression(id);
-  const parent = parentOf(outer);
-  if (parent === null) return false;
-  return (
-    isOptionalAccessOn(outer, parent) ||
-    (parent.type === "LogicalExpression" && parent.operator === "??" && parent.left === outer) ||
-    isPresenceGuardOnIdentifier(outer, parent)
-  );
-}
-
-function isPresenceGuardOnIdentifier(outer: Node, parent: Node): boolean {
-  if (
-    (parent.type === "UnaryExpression" && parent.operator === "!" && parent.argument === outer) ||
-    (parent.type === "IfStatement" && parent.test === outer) ||
-    (parent.type === "ConditionalExpression" && parent.test === outer)
-  ) {
-    return true;
+function isTargetMutation(node: Node, target: Node): boolean {
+  if (node.type === "CallExpression") return isArrayMutation(node, target);
+  if (node.type === "AssignmentExpression") {
+    return writesExpression(node.left, target) || isLengthMemberOf(node.left, target);
   }
-  if (parent.type === "BinaryExpression" && (parent.operator === "===" || parent.operator === "!==" || parent.operator === "==" || parent.operator === "!=")) {
-    const sibling = parent.left === outer ? unwrapExpression(parent.right) : unwrapExpression(parent.left);
-    return (sibling.type === "Identifier" && sibling.name === "undefined") || (sibling.type === "Literal" && sibling.value === null);
+  if (node.type === "UpdateExpression") {
+    return writesExpression(node.argument, target) || isLengthMemberOf(node.argument, target);
+  }
+  if (node.type === "UnaryExpression" && node.operator === "delete") {
+    return isDeleteMutation(node.argument, target);
   }
   return false;
 }
@@ -415,8 +871,35 @@ function isArrayMutation(call: ESTree.CallExpression, target: Node): boolean {
   return name !== null && ARRAY_MUTATORS.has(name) && sameExpression(unwrapExpression(callee.object), target);
 }
 
+function isLengthMemberOf(node: Node, target: Node): boolean {
+  const expr = unwrapExpression(node);
+  return expr.type === "MemberExpression" && getPropertyName(expr) === "length" && sameExpression(expr.object, target);
+}
+
+function isDeleteMutation(argument: Node, target: Node): boolean {
+  const expr = unwrapExpression(argument);
+  if (writesExpression(expr, target)) return true;
+  return expr.type === "MemberExpression" && expr.computed && sameExpression(expr.object, target);
+}
+
 function writesExpression(left: Node, target: Node): boolean {
   const unwrappedLeft = unwrapExpression(left);
+  switch (unwrappedLeft.type) {
+    case "ObjectPattern":
+      return unwrappedLeft.properties.some((prop) =>
+        prop.type === "RestElement"
+          ? writesExpression(prop.argument, target)
+          : writesExpression(prop.value, target),
+      );
+    case "ArrayPattern":
+      return unwrappedLeft.elements.some((element) => element !== null && writesExpression(element, target));
+    case "AssignmentPattern":
+      return writesExpression(unwrappedLeft.left, target);
+    case "RestElement":
+      return writesExpression(unwrappedLeft.argument, target);
+    default:
+      break;
+  }
   if (sameExpression(unwrappedLeft, target)) return true;
   return target.type === "MemberExpression" && writesExpression(unwrappedLeft, unwrapExpression(target.object));
 }
@@ -431,21 +914,27 @@ function alwaysExits(statement: ESTree.Statement): boolean {
     return true;
   }
   if (statement.type === "BlockStatement") return statement.body.some((item) => alwaysExits(item));
-  return statement.type === "IfStatement" && statement.alternate !== null && alwaysExits(statement.consequent) && alwaysExits(statement.alternate);
+  return (
+    statement.type === "IfStatement" &&
+    statement.alternate !== null &&
+    alwaysExits(statement.consequent) &&
+    alwaysExits(statement.alternate)
+  );
 }
 
-function followingStatements(node: ESTree.IfStatement): readonly ESTree.Statement[] {
+function followingSlice(node: ESTree.IfStatement): StatementSlice | null {
   const parent = parentOf(node);
-  if (parent === null) return [];
+  if (parent === null) return null;
   const list =
     parent.type === "BlockStatement" || parent.type === "Program"
       ? parent.body
       : parent.type === "SwitchCase"
         ? parent.consequent
         : null;
-  if (list === null) return [];
+  if (list === null) return null;
   const index = list.indexOf(node);
-  return index === -1 ? [] : list.slice(index + 1);
+  if (index === -1 || index + 1 >= list.length) return null;
+  return { list, startIndex: index + 1 };
 }
 
 function sameExpression(left: Node, right: Node): boolean {

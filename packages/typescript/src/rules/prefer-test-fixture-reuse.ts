@@ -125,8 +125,9 @@ function fixtureConstructor(source: SourceCode, value: Node): TsVariable | null 
   const calls = scopeNodes(value.body as Node, source).filter(node => node.type === "CallExpression").filter((node) =>
     !node.optional && node.arguments.length === 1 &&
     node.callee.type === "Identifier" && stableBinding(source, node.callee) === binding);
-  if (calls.length !== 1 || binding === null) return null;
-  const argument = calls[0]?.arguments[0];
+  const [onlyCall, extraCall] = calls;
+  if (onlyCall === undefined || extraCall !== undefined || binding === null) return null;
+  const argument = onlyCall.arguments[0];
   return argument === undefined || argument.type === "SpreadElement" ? null : newConstructor(source, argument);
 }
 

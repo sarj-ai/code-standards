@@ -49,8 +49,9 @@ function referenceCarrier(
   ) {
     return arrayCarrier(rawCarrier(args[0], context, depth + 1));
   }
-  if (args !== undefined || definitions.length !== 1) return undefined;
-  const declaration = definitions[0]?.node;
+  const [definition, extra] = definitions;
+  if (args !== undefined || definition === undefined || extra !== undefined) return undefined;
+  const declaration = definition.node;
   if (
     declaration?.type !== "TSTypeAliasDeclaration" ||
     isPresent(declaration.typeParameters)
