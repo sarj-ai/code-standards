@@ -2698,8 +2698,8 @@
       "family": "typescript",
       "ruleId": "require-port-for-service",
       "state": "complete",
-      "evidence": "Three independent source, test and UI reviews accepted the repair; 122 focused cases pass within the 621-case integrated batch. All three findings were inspected as uncovered service methods under the architecture policy. Representative calibration used 2,963 parsed files across five local consumers and three installed public packages, not complete upstream repositories, with zero rule crashes.",
-      "outcome": "Resolve quoted literal method names. Retain intentional overlap with the advisory exported-interface rule, not a single-diagnostic ownership claim."
+      "evidence": "On the 2026-12-11 consumer snapshots 106 of 118 exported-class contract findings named subclasses of imported or call-built bases (runtime objects, tagged errors, editor nodes); treating any non-local or local-abstract base as a declared contract removes those (blind sample 27/27 false) and adds none, and all 12 remaining findings labelled true.",
+      "outcome": "Keep at ERROR with the safe factory-contract autofix; an imported, global, expression-built or local abstract base is a declared contract for both checks, a local concrete base is not."
     },
     {
       "task": "rule-audit/typescript/require-static-next-matcher",
