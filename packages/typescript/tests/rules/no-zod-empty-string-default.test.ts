@@ -12,6 +12,19 @@ ruleTester().run("no-zod-empty-string-default", rule, {
     { name: "transformed chain", code: "import { z } from 'zod'; const S = z.string().transform((v) => v.trim()).default('');" },
     { name: "generated file", filename: "src/config.generated.ts", code: "import { z } from 'zod'; const S = z.string().default('');" },
     { name: "test file", filename: "tests/config.test.ts", code: "import { z } from 'zod'; const S = z.string().default('');" },
+    {
+      name: "empty default consumed by a transform",
+      code: "import { z } from 'zod'; const S = z.string().optional().default('').transform((raw) => raw.split(',').filter(Boolean));",
+    },
+    {
+      name: "empty default consumed by a transform after a refinement",
+      code: "import { z } from 'zod'; const S = z.string().optional().default('').refine((v) => v === '' || v.length === 8).transform((v) => (v === '' ? null : v));",
+    },
+    { name: "empty default consumed by a pipe", code: "import { z } from 'zod'; const S = z.string().default('').pipe(z.string().max(10));" },
+    { name: "regex declares empty legal", code: "import { z } from 'zod'; const S = z.object({ basePath: z.string().regex(/^(?:\\/[0-9]{1,7})?$/u).default('') });" },
+    { name: "explicit empty literal union", code: "import { z } from 'zod'; const S = z.union([z.literal(''), z.uuid()]).optional().default('');" },
+    { name: "non-format factory", code: "import { z } from 'zod'; const S = z.enum(['', 'a']).default('');" },
+    { name: "type-only zod import", code: "import type { z } from 'zod'; const S = z.email().default('');" },
   ],
   invalid: [
     {
@@ -38,6 +51,35 @@ ruleTester().run("no-zod-empty-string-default", rule, {
       name: "named string import",
       code: "import { string as text } from 'zod'; const S = text().default('');",
       errors: [{ messageId: "noZodEmptyStringDefault" }],
+    },
+    {
+      name: "regex that rejects empty",
+      code: "import { z } from 'zod'; const S = z.string().regex(/^C[A-Z0-9]+$/u).optional().default('');",
+      errors: [{ messageId: "noZodEmptyStringDefault" }],
+    },
+    {
+      name: "refined default whose sentinel escapes",
+      code: "import { z } from 'zod'; const S = z.string().optional().default('').refine((v) => v.length < 64);",
+      errors: [{ messageId: "noZodEmptyStringDefault" }],
+    },
+    {
+      name: "object transform does not hide a field default",
+      code: "import { z } from 'zod'; const S = z.object({ id: z.string().default('') }).transform((v) => v.id);",
+      errors: [{ messageId: "noZodEmptyStringDefault" }],
+    },
+    {
+      name: "email format with empty default",
+      code: "import { z } from 'zod'; const S = z.object({ adminSubject: z.email().optional().default('') });",
+      errors: [{ messageId: "noZodEmptyFormatDefault", data: { factory: "email" } }],
+    },
+    {
+      name: "url, uuid and iso formats with empty default",
+      code: "import { z } from 'zod'; const S = z.object({ a: z.url().default(''), b: z.uuid().default(\"\"), c: z.iso.datetime().nullable().default('') });",
+      errors: [
+        { messageId: "noZodEmptyFormatDefault", data: { factory: "url" } },
+        { messageId: "noZodEmptyFormatDefault", data: { factory: "uuid" } },
+        { messageId: "noZodEmptyFormatDefault", data: { factory: "iso.datetime" } },
+      ],
     },
   ],
 });

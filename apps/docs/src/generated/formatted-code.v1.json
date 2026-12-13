@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "8e876ebd1362e9e23e54ba152567b735c54116b7ed2d0d526fd6ea03f26e1926",
-  "cliSha256": "e0bfc0f026cea9fba07a69a245ea4908c42051efaa780be3f2c97eee87d09180",
+  "catalogSha256": "ed8d3f80352e98402508d5c7ce2e4ce22e5248286491bedac30cd7bedc3f8fff",
+  "cliSha256": "62913611104d8e14959a61fe844ba3f628890be51a4eea313c9ad727dfd8bf44",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -12379,6 +12379,36 @@
     },
     "oxlint:no-zod-empty-string-default": {
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/env.ts",
+              "source": "import { z } from \"zod\";\nexport const EnvSchema = z.object({ ADMIN_EMAIL: z.email().optional() });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/env.ts",
+          "id": "empty-format-default-after",
+          "outcome": "accept",
+          "scenarioId": "empty-format-default",
+          "title": "Optional email format keeps absence explicit"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/env.ts",
+              "source": "import { z } from \"zod\";\nexport const EnvSchema = z.object({ ADMIN_EMAIL: z.email().optional().default(\"\") });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/env.ts",
+          "id": "empty-format-default-before",
+          "outcome": "reject",
+          "scenarioId": "empty-format-default",
+          "title": "Empty default on a string format skips validation"
+        },
         {
           "expectedCount": 0,
           "files": [
