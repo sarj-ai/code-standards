@@ -15,6 +15,7 @@ from sarj_standards.libs.adoption import manifest, transaction
 from sarj_standards.libs.diagnostics import Diagnostic, Location, Severity
 
 from . import runner, textlint
+from .analysis import legacy_fingerprint
 from .policy import Policy
 
 
@@ -81,6 +82,12 @@ class FixResult:
 class BaselineFixResult:
     files: int
     removed: int
+
+
+@dataclass(frozen=True, slots=True)
+class _FindingFingerprints:
+    current: str
+    legacy: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -265,18 +272,19 @@ def fix_baselined(
     if not plan.changes:
         return BaselineFixResult(0, 0)
 
+    accepted = baseline.load(ledger)
     changed = [str(change.path) for change in plan.changes]
-    before = _rule_counts(root, changed, analyze(changed), selector=selector, source=source)
+    before = _rule_fingerprints(root, changed, analyze(changed), selector=selector, source=source)
     with _applied_plan(root, plan, extra=(ledger,)) as mutation:
         if mutation.before[ledger].contents != original_ledger:
             msg = f"diagnostic baseline changed while planning: {ledger}"
             raise OSError(msg)
-        after = _rule_counts(root, changed, analyze(changed), selector=selector, source=source)
+        after = _rule_fingerprints(root, changed, analyze(changed), selector=selector, source=source)
         for change in plan.changes:
             transaction.assert_expected(root, change.path, change.replacement)
-        remaining = {
-            fingerprint: after[fingerprint] for fingerprint, count in before.items() if after[fingerprint] < count
-        }
+        ambiguous_keys = {finding.current for finding in Counter(after) - Counter(before)}
+        removed = _accepted_counts(before, accepted, ambiguous_keys) - _accepted_counts(after, accepted, ambiguous_keys)
+        remaining = {fingerprint: accepted[fingerprint] - count for fingerprint, count in removed.items()}
         transaction.assert_expected(root, ledger, original_ledger)
         pruned = baseline.prune_resolved(ledger, remaining)
         if pruned.removed:
@@ -302,9 +310,9 @@ def _baselined_plan(policy: Policy, paths: Sequence[str], *, ledger: Path, selec
     return _plan(policy.root, scoped, runner.group_paths(candidates, policy=scoped), staged=False, terraform=False)
 
 
-def _rule_counts(
+def _rule_fingerprints(
     root: Path, paths: Sequence[str], report: AnalysisReport, *, selector: str, source: str
-) -> Counter[str]:
+) -> tuple[_FindingFingerprints, ...]:
     from sarj_standards.libs.diagnostics import baseline  # ruff: ignore[import-outside-top-level] -- only baselined fixes compare findings.
 
     problems = [issue.message for issue in report.issues]
@@ -313,14 +321,28 @@ def _rule_counts(
         msg = f"cannot verify {selector} on the selected files: {', '.join(problems)}"
         raise ValueError(msg)
     selected = {Path(path).relative_to(root).as_posix() for path in paths}
-    return Counter(
-        diagnostic.fingerprint
+    return tuple(
+        _FindingFingerprints(diagnostic.fingerprint, legacy_fingerprint(diagnostic))
         for diagnostic in report.iter_diagnostics()
         if diagnostic.source == source
         and diagnostic.location.path in selected
         and diagnostic.fingerprint is not None
         and baseline.is_baselineable(diagnostic)
     )
+
+
+def _accepted_counts(
+    fingerprints: Sequence[_FindingFingerprints], accepted: Mapping[str, int], ambiguous_keys: set[str]
+) -> Counter[str]:
+    used = Counter[str]()
+    for finding in fingerprints:
+        if finding.current in ambiguous_keys:
+            continue
+        for fingerprint in (finding.current, finding.legacy):
+            if fingerprint is not None and used[fingerprint] < accepted.get(fingerprint, 0):
+                used[fingerprint] += 1
+                break
+    return used
 
 
 @contextmanager

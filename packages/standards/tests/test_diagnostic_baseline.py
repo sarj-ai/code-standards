@@ -136,6 +136,56 @@ def test_baseline_fix_limits_edits_and_pruning(baselined_fix_workspace: Path) ->
     assert baseline.load(ledger) == expected
 
 
+@pytest.fixture
+def alter_table_fix_workspace(git_root: Path) -> Path:
+    migration = git_root / "migrations/001.sql"
+    migration.parent.mkdir()
+    migration.write_text(
+        "-- migrate:up\n"
+        "ALTER TABLE item DROP COLUMN a;\n"
+        "ALTER /* retain this header comment */ TABLE item DROP COLUMN b;\n"
+        "ALTER TABLE item DROP COLUMN c;\n",
+        encoding="utf-8",
+    )
+    (git_root / MANIFEST_NAME).write_text(_manifest("diagnostic-baseline.json").render(), encoding="utf-8")
+    return git_root
+
+
+@pytest.mark.parametrize(
+    ("current_count", "legacy_count", "remaining_current", "remaining_legacy"),
+    [(3, 0, 2, 0), (0, 3, 0, 2), (1, 2, 1, 1)],
+    ids=("current", "legacy", "mixed"),
+)
+def test_baseline_fix_prunes_only_resolved_alter_table_allowances(
+    alter_table_fix_workspace: Path,
+    current_count: int,
+    legacy_count: int,
+    remaining_current: int,
+    remaining_legacy: int,
+) -> None:
+    root = alter_table_fix_workspace
+    selector = "sql:combine-alter-table"
+    standards = api.Standards(root)
+    paths = ["migrations/001.sql"]
+    before = standards.analyze(paths, mode=api.AnalysisMode.CORPUS, rules=[selector]).diagnostics
+    current = before[0]
+    legacy = diagnostic_fingerprint(current, anchor=current.message)
+    assert current.fingerprint is not None
+    assert current.fingerprint != legacy
+    ledger = root / "diagnostic-baseline.json"
+    ledger.write_text(
+        _policy_baseline((current,) * current_count + (replace(current, fingerprint=legacy),) * legacy_count),
+        encoding="utf-8",
+    )
+    assert cli_main(["--root", str(root), "baseline", "fix", "--rule", selector, *paths]) == 0
+    assert standards.analyze(paths, mode=api.AnalysisMode.CORPUS, rules=[selector]).diagnostics == before[:1]
+    assert baseline.load(ledger) == {
+        fingerprint: count
+        for fingerprint, count in ((current.fingerprint, remaining_current), (legacy, remaining_legacy))
+        if count
+    }
+
+
 def test_check_fix_applies_only_the_selected_rule_outside_accepted_files(baselined_fix_workspace: Path) -> None:
     root = baselined_fix_workspace
     selector = "python:numeric-literal-separators"
