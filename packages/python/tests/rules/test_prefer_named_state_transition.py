@@ -12,12 +12,15 @@ _ENUM = (
     "class SeatStatus(StrEnum):\n"
     "    HELD = 'held'\n"
     "    SOLD = 'sold'\n"
-    "    RELEASED = 'released'\n"
+    "    RELEASED = 'released'\n\n"
+    "class SeatKind(StrEnum):\n"
+    "    AISLE = 'aisle'\n"
+    "    WINDOW = 'window'\n"
 )
 _HEAD = (
     "from typing import Literal\n"
     "from psycopg_pool import AsyncConnectionPool\n"
-    "from app.seats import SeatStatus\n\n"
+    "from app.seats import SeatKind, SeatStatus\n\n"
     "class SeatStore:\n"
     "    def __init__(self, pool: AsyncConnectionPool) -> None:\n"
     "        self.pool = pool\n\n"
@@ -132,3 +135,80 @@ def test_ignores_tests(tmp_path: Path) -> None:
         "            )\n"
     )
     assert _lines(tmp_path, body, name="tests/test_seat_store.py") == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        (
+            "    async def check(self, seat_id: str, error: str | None, now: str) -> None:\n"
+            "        await self.record_check(\n"
+            "            seat_id,\n"
+            "            status=SeatStatus.SOLD if error is None else SeatStatus.RELEASED,\n"
+            "            sold_at=now if error is None else None,\n"
+            "            error=error,\n"
+            "        )\n"
+        ),
+        (
+            "    async def check(self, seat_id: str, paid: bool, now: str) -> None:\n"
+            "        await self.write(seat_id, SeatStatus.HELD if not paid else SeatStatus.SOLD, None if not paid else now)\n"
+        ),
+    ],
+    ids=["keyword-status-and-payload", "positional-status-and-payload"],
+)
+def test_reports_call_switching_state_and_payload(tmp_path: Path, body: str) -> None:
+    assert _lines(tmp_path, body) == [10]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        (
+            "    async def check(self, seat_id: str, error: str | None, now: str) -> None:\n"
+            "        if error is None:\n"
+            "            await self.record_sold(seat_id, at=now)\n"
+            "        else:\n"
+            "            await self.record_released(seat_id, error=error)\n"
+        ),
+        (
+            "    async def check(self, seat_id: str, error: str | None, now: str) -> None:\n"
+            "        await self.record_check(seat_id, Sold(at=now) if error is None else Released(error=error))\n"
+        ),
+        (
+            "    async def check(self, seat_id: str, window: bool, row: str) -> None:\n"
+            "        await self.place(seat_id, kind=SeatKind.WINDOW if window else SeatKind.AISLE, row=row if window else None)\n"
+        ),
+        (
+            "    async def check(self, seat_id: str, paid: bool, late: bool, now: str) -> None:\n"
+            "        await self.write(seat_id, status=SeatStatus.SOLD if paid else SeatStatus.HELD, at=now if late else None)\n"
+        ),
+        (
+            "    async def check(self, seat_id: str, paid: bool, now: str) -> None:\n"
+            "        await self.write(seat_id, status=SeatStatus.SOLD if paid else SeatStatus.HELD, note='a' if paid else 'b')\n"
+        ),
+        (
+            "    async def check(self, seat_id: str, mine: bool) -> None:\n"
+            "        await self.write(who=seat_id if mine else None, other=None if mine else seat_id)\n"
+        ),
+    ],
+    ids=[
+        "branch-per-transition",
+        "variant-value",
+        "attribute-enum",
+        "different-conditions",
+        "no-nullable-payload",
+        "no-state-switch",
+    ],
+)
+def test_ignores_calls_without_a_switched_transition(tmp_path: Path, body: str) -> None:
+    assert _lines(tmp_path, body) == []
+
+
+def test_ignores_switched_calls_in_tests(tmp_path: Path) -> None:
+    body = (
+        "    async def check(self, seat_id: str, error: str | None, now: str) -> None:\n"
+        "        await self.record_check(\n"
+        "            seat_id, status=SeatStatus.SOLD if error is None else SeatStatus.RELEASED, at=now if error is None else None\n"
+        "        )\n"
+    )
+    assert _lines(tmp_path, body, name="tests/test_seat_check.py") == []
