@@ -49,7 +49,7 @@ def _check(body: str, path: str = "app/ledgers.py") -> list[str]:
 
 
 def test_documented_examples() -> None:
-    assert verify_native_rule(NoNominalWrapOfRawField, analyze) == 2
+    assert verify_native_rule(NoNominalWrapOfRawField, analyze) == 4
 
 
 @pytest.mark.parametrize(
@@ -112,3 +112,84 @@ def test_skips_values_without_a_raw_first_party_field(body: str) -> None:
 
 def test_skips_fields_declared_in_tests() -> None:
     assert _check("def run(ledger: Ledger) -> None:\n    use(LedgerId(ledger.id))\n", "tests/test_ledgers.py") == []
+
+
+_ATTEMPTS = """\
+from dataclasses import dataclass
+from enum import IntEnum, StrEnum
+
+from pydantic import BaseModel
+
+
+class Family(StrEnum):
+    READ = "read"
+    WRITE = "write"
+
+
+class Only(StrEnum):
+    ONE = "one"
+
+
+class Priority(IntEnum):
+    LOW = 1
+    HIGH = 2
+
+
+@dataclass(frozen=True)
+class AttemptRow:
+    family: str
+    rank: int
+    note: str | None
+
+
+class Attempt(BaseModel):
+    family: Family
+    kind: str
+
+
+def use(value: object) -> None: ...
+"""
+
+
+def _check_enum(body: str) -> list[str]:
+    return [item.message for item in NoNominalWrapOfRawField().check(Path("app/attempts.py"), _ATTEMPTS + body)]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param("def run(row: AttemptRow) -> None:\n    use(Family(row.family))\n", id="dataclass-row"),
+        pytest.param("def run(row: AttemptRow) -> None:\n    use(Priority(row.rank))\n", id="int-enum"),
+        pytest.param("def run(attempt: Attempt) -> None:\n    use(Family(attempt.kind))\n", id="model-field"),
+        pytest.param(
+            "class Holder:\n    row: AttemptRow\n\n    def run(self) -> None:\n        use(Family(self.row.family))\n",
+            id="nested-self-field",
+        ),
+    ],
+)
+def test_reports_enum_wrap_of_raw_field(body: str) -> None:
+    [message] = _check_enum(body)
+    assert "annotate the field as" in message
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param("def run(attempt: Attempt) -> None:\n    use(Family(attempt.family))\n", id="enum-field"),
+        pytest.param("def run(row: AttemptRow) -> None:\n    use(Only(row.family))\n", id="single-member-enum"),
+        pytest.param("def run(row: AttemptRow) -> None:\n    use(Priority(row.family))\n", id="other-carrier"),
+        pytest.param("def run(row: AttemptRow) -> None:\n    use(Family(row.note))\n", id="optional-field"),
+        pytest.param(
+            "def run(row: AttemptRow) -> None:\n    try:\n        use(Family(row.family))\n    except ValueError:\n"
+            "        use(None)\n",
+            id="caught-parse",
+        ),
+        pytest.param(
+            "def run(row: AttemptRow) -> None:\n    if row.family not in set(Family):\n        raise ValueError\n"
+            "    use(Family(row.family))\n",
+            id="membership-guard",
+        ),
+    ],
+)
+def test_skips_enum_wraps_that_parse_open_values(body: str) -> None:
+    assert _check_enum(body) == []
