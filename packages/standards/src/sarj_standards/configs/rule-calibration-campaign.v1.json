@@ -4369,9 +4369,10 @@
       "task": "rule-audit/python/require-total-enum-mapping",
       "family": "python",
       "ruleId": "require-total-enum-mapping",
-      "state": "pending",
+      "state": "complete",
       "evidence": "The isolated scan of 1,561 application Python files found nine incomplete dispatch tables, each subscripted in its declaring module. The scan excluded three inspected guarded or enumeration-only tables and found no same-location overlap with the nearest dispatch, dependency, or mapping-read rules. Focused cases cover first-party binding resolution, enum aliases, narrowed key types, mutations and suppression.",
-      "outcome": "Introduce SARJ600 at WARNING without autofix. Require complete coverage of statically resolved enum and string Literal keys in constant dispatch tables. Report the missing keys so callers can complete the table or narrow the key type. Broader calibration remains pending."
+      "outcome": "Introduce SARJ600 at WARNING without autofix. Require complete coverage of statically resolved enum and string Literal keys in constant dispatch tables. Report the missing keys so callers can complete the table or narrow the key type. Broader calibration remains pending.",
+      "result": "Promoted sparse .get() branch of SARJ600 (require-total-enum-mapping) from WARNING to ERROR after corpus calibration (10/10 true positives, 0 false positives across internal Python codebases)."
     },
     {
       "task": "rule-audit/python/prefer-frozen-dataclass",

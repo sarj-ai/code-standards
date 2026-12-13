@@ -67,7 +67,7 @@ class RequireTotalEnumMapping(ProjectRule):
         limitations=(
             "Checks direct module and class assignments with a dict display or a resolved read-only wrapper. Test files and generated sources are excluded.",
             "Resolves direct standard enum declarations with static string or integer values, or uniform auto() values, and string Literal domains.",
-            "Skips ambiguous declarations, computed or spread keys, mutable or escaping tables, and tables used only for guarded subscript lookups or enumeration (`.items()`, `.keys()`, `.values()`, membership checks). Sparse enum/Literal mappings read via `.get()` emit a warning to narrow the key type or include explicit `None` entries; total enum mappings read via `.get(key, ...)` where `key` is annotated as that exact enum emit an error to prefer total subscript lookup `TABLE[key]`.",
+            "Skips ambiguous declarations, computed or spread keys, mutable or escaping tables, and tables used only for guarded subscript lookups or enumeration (`.items()`, `.keys()`, `.values()`, membership checks). Sparse enum/Literal mappings read via `.get()` emit an error to narrow the key type or include explicit `None` entries; total enum mappings read via `.get(key, ...)` where `key` is annotated as that exact enum emit an error to prefer total subscript lookup `TABLE[key]`.",
         ),
         examples={
             "missing-acceptance": RuleExample(
@@ -158,7 +158,7 @@ def _findings(node: ast.AnnAssign, facts: AnnotationOrigins) -> list[Diagnostic]
                         f"Mapping {target.id!r} omits declared keys {', '.join(domain.missing)} and is read via `.get()`. "
                         "Narrow the key type to `Literal[...]` or make the mapping total (e.g. with explicit `None` entries) so new members force a decision."
                     ),
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             ]
         use = " A subscript read in this module requires the key to be present." if access == "indexed" else ""
