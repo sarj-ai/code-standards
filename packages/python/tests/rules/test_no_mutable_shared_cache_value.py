@@ -1,0 +1,140 @@
+from pathlib import Path
+
+import pytest
+from sarj_rule_contracts.examples import verify_native_rule
+
+from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rules.no_mutable_shared_cache_value import NoMutableSharedCacheValue
+
+
+_PATH = Path("app/stores/persona_store.py")
+
+
+def test_documented_examples() -> None:
+    verify_native_rule(NoMutableSharedCacheValue, analyze)
+
+
+def _lines(source: str, path: Path = _PATH) -> list[int]:
+    return [issue.line for issue in NoMutableSharedCacheValue().check(path, source)]
+
+
+_STORE = (
+    "from pydantic import BaseModel, ConfigDict\n\n"
+    "class Persona(BaseModel):\n"
+    "{config}"
+    "    id: str\n"
+    "    terms: list[str]\n\n"
+    "class PersonaStore:\n"
+    "    def __init__(self) -> None:\n"
+    "        self._cache: dict[str, Persona | None] = {{}}\n\n"
+    "    async def get(self, persona_id: str) -> Persona | None:\n"
+    "        if persona_id in self._cache:\n"
+    "            return self._cache[persona_id]\n"
+    "        result = await self._read(persona_id)\n"
+    "        self._cache[persona_id] = result\n"
+    "        return result\n"
+    "{extra}"
+)
+
+
+def test_reports_an_instance_cache_of_a_mutable_model() -> None:
+    assert _lines(_STORE.format(config="", extra="")) == [15]
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        '    model_config = ConfigDict(frozen=True, extra="forbid")\n',
+        "    model_config = ConfigDict(frozen=False)\n",
+        "    model_config = _STRICT\n",
+    ],
+    ids=["frozen", "declared-mutable", "shared-config"],
+)
+def test_ignores_a_model_whose_frozen_setting_is_declared(config: str) -> None:
+    assert _lines(_STORE.format(config=config, extra="")) == []
+
+
+def test_ignores_a_model_whose_fields_are_written_in_the_module() -> None:
+    extra = "\n    def rename(self, persona: Persona) -> None:\n        persona.terms.append('x')\n"
+    assert _lines(_STORE.format(config="", extra=extra)) == []
+
+
+def test_ignores_a_registry_that_replaces_its_entries() -> None:
+    source = _STORE.format(config="", extra="").replace("        self._cache[persona_id] = result\n", "")
+    assert _lines(source) == []
+
+
+def test_reports_a_cached_mutable_snapshot_model() -> None:
+    source = (
+        "from pydantic import BaseModel\n\n"
+        "class Run(BaseModel):\n"
+        "    id: str\n"
+        "    status: str\n\n"
+        "class Runner:\n"
+        "    def __init__(self) -> None:\n"
+        "        self._runs: dict[str, Run] = {}\n\n"
+        "    def start(self) -> Run:\n"
+        "        run = Run(id='a', status='running')\n"
+        "        self._runs[run.id] = run\n"
+        "        return run\n\n"
+        "    def finish(self, run_id: str) -> Run:\n"
+        "        run = self._runs[run_id].model_copy(update={'status': 'done'})\n"
+        "        self._runs[run_id] = run\n"
+        "        return run\n"
+    )
+    assert _lines(source) == [13]
+
+
+@pytest.mark.parametrize(
+    ("returns", "expected"),
+    [
+        ("list[Path]", [5]),
+        ("set[str]", [5]),
+        ("dict[str, int] | None", [5]),
+        ("tuple[Path, ...]", []),
+        ("frozenset[str]", []),
+        ("Mapping[str, int]", []),
+    ],
+)
+def test_checks_the_declared_result_of_a_cached_function(returns: str, expected: list[int]) -> None:
+    source = (
+        "from collections.abc import Mapping\n"
+        "from functools import cache\n"
+        "from pathlib import Path\n\n"
+        f"@cache\ndef makefiles() -> {returns}:\n"
+        "    return load()\n"
+    )
+    assert _lines(source) == [line + 1 for line in expected]
+
+
+def test_reports_an_lru_cache_returning_a_mutable_dataclass() -> None:
+    source = (
+        "import functools\n"
+        "from dataclasses import dataclass\n\n"
+        "@dataclass\n"
+        "class Corpus:\n"
+        "    words: tuple[str, ...]\n\n"
+        "@functools.lru_cache(maxsize=4)\n"
+        "def read_corpus(language: str) -> Corpus:\n"
+        "    return Corpus(words=())\n"
+    )
+    assert _lines(source) == [9]
+
+
+def test_ignores_a_cached_function_installed_as_a_framework_callback() -> None:
+    source = (
+        "from functools import cache\n\n"
+        "def register(app: App) -> None:\n"
+        "    @cache\n"
+        "    def cached_openapi() -> dict[str, object]:\n"
+        "        return build(app)\n\n"
+        "    app.openapi = cached_openapi\n"
+    )
+    assert _lines(source) == []
+
+
+def test_ignores_an_uncached_function_and_tests() -> None:
+    source = "from pathlib import Path\n\ndef makefiles() -> list[Path]:\n    return []\n"
+    assert _lines(source) == []
+    cached = "from functools import cache\n\n@cache\ndef makefiles() -> list[str]:\n    return []\n"
+    assert _lines(cached, Path("tests/test_files.py")) == []

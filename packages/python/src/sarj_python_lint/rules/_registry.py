@@ -85,6 +85,7 @@ from sarj_python_lint.rules.no_method_contradicting_route import NoMethodContrad
 from sarj_python_lint.rules.no_mirror_model import NoMirrorModel
 from sarj_python_lint.rules.no_missing_money_as_zero import NoMissingMoneyAsZero
 from sarj_python_lint.rules.no_mocked_pydantic_value_object import NoMockedPydanticValueObject
+from sarj_python_lint.rules.no_mutable_shared_cache_value import NoMutableSharedCacheValue
 from sarj_python_lint.rules.no_mutating_container_transform import NoMutatingContainerTransform
 from sarj_python_lint.rules.no_naive_cursor_datetime import NoNaiveCursorDatetime
 from sarj_python_lint.rules.no_nested_pydantic_field_validator import NoNestedPydanticFieldValidator
@@ -439,6 +440,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoMutableSharedCacheValue.id: NoMutableSharedCacheValue,
         PreferLiteralArgumentDomain.id: PreferLiteralArgumentDomain,
         PreferOptionalSlotComposite.id: PreferOptionalSlotComposite,
         NoMirrorModel.id: NoMirrorModel,

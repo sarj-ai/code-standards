@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "d3d3e8d9e5d1b094b55d88c2ccd3122fa13f824fbde1fdb6b04fcb3ef7b7c065",
-  "cliSha256": "954fcf4e97f547f19e9626916ac69e015f855b1b661dd5d43852eb64b4248ef0",
+  "catalogSha256": "1cf968d6a02a42000a94111c6bbb991546efdea228614da86612ce699c294d7f",
+  "cliSha256": "13baafa5bd2c46d2ed57e48664df640ef46643073171e5a7c5379615c5ea4c38",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -24228,6 +24228,41 @@
           "outcome": "accept",
           "scenarioId": "initialized-container",
           "title": "A module-level dictionary is only read from a function"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-mutable-shared-cache-value": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/profiles.py",
+              "source": "from pydantic import BaseModel, ConfigDict\n\n\nclass Profile(BaseModel):\n    model_config = ConfigDict(frozen=True, extra=\"forbid\")\n\n    id: str\n    terms: tuple[str, ...]\n\n\nclass ProfileStore:\n    def __init__(self) -> None:\n        self._cache: dict[str, Profile] = {}\n\n    def get(self, profile_id: str) -> Profile:\n        if profile_id in self._cache:\n            return self._cache[profile_id]\n        profile = Profile(id=profile_id, terms=())\n        self._cache[profile_id] = profile\n        return profile\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/profiles.py",
+          "id": "cached-frozen-model",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A store caches a frozen model with tuple fields"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/profiles.py",
+              "source": "from pydantic import BaseModel\n\n\nclass Profile(BaseModel):\n    id: str\n    terms: list[str]\n\n\nclass ProfileStore:\n    def __init__(self) -> None:\n        self._cache: dict[str, Profile] = {}\n\n    def get(self, profile_id: str) -> Profile:\n        if profile_id in self._cache:\n            return self._cache[profile_id]\n        profile = Profile(id=profile_id, terms=[])\n        self._cache[profile_id] = profile\n        return profile\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/profiles.py",
+          "id": "cached-mutable-model",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A store caches a mutable model and returns the shared instance"
         }
       ],
       "optionsSchemaSource": null
