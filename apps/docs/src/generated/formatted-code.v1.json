@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "ec26cc90af91caee4ce0615ae5b3c5bacc05cd350bdcfd30627296232b2e2b6e",
-  "cliSha256": "259e71edb697ee344f67b3fe8ab6e2045dd80ec6d931437fa7a29b79c0b9b456",
+  "catalogSha256": "70361ecfed45fd1cd30d63208ff11ba88db18193a980e3deaf63b88708df683c",
+  "cliSha256": "85dfa98b32f6a1cc0198a4f885c7cf8b814e894dda888dd56578be8435f540cb",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -14843,6 +14843,36 @@
     },
     "oxlint:prefer-react-state-machine": {
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/revoke-dialog.tsx",
+              "source": "import { useState } from \"react\";\ntype ActionState =\n  { kind: \"idle\" } | { kind: \"pending\" } | { kind: \"failed\"; message: string };\nexport function RevokeDialog({ revoke }: { revoke: () => Promise<boolean> }) {\n  const [action, setAction] = useState<ActionState>({ kind: \"idle\" });\n  const confirm = async () => {\n    setAction({ kind: \"pending\" });\n    const ok = await revoke();\n    setAction(\n      ok ? { kind: \"idle\" } : { kind: \"failed\", message: \"Could not revoke the key.\" },\n    );\n  };\n  return (\n    <button disabled={action.kind === \"pending\"} onClick={confirm}>\n      {action.kind === \"failed\" ? action.message : \"Revoke\"}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/revoke-dialog.tsx",
+          "id": "async-handler-action-state",
+          "outcome": "accept",
+          "scenarioId": "async-action",
+          "title": "One action state union carries the error only after a failed attempt"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/revoke-dialog.tsx",
+              "source": "import { useState } from \"react\";\nexport function RevokeDialog({ revoke }: { revoke: () => Promise<boolean> }) {\n  const [pending, setPending] = useState(false);\n  const [error, setError] = useState<string | null>(null);\n  const confirm = async () => {\n    setPending(true);\n    setError(null);\n    const ok = await revoke();\n    setPending(false);\n    if (!ok) setError(\"Could not revoke the key.\");\n  };\n  return (\n    <button disabled={pending} onClick={confirm}>\n      {error ?? \"Revoke\"}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/revoke-dialog.tsx",
+          "id": "async-handler-pending-error-hooks",
+          "outcome": "reject",
+          "scenarioId": "async-action",
+          "title": "One async handler drives a pending flag and a nullable error through start and settle"
+        },
         {
           "expectedCount": 1,
           "files": [
