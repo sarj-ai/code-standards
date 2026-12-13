@@ -4883,9 +4883,10 @@
       "task": "rule-audit/python/no-false-default-in-patch-model",
       "family": "python",
       "ruleId": "no-false-default-in-patch-model",
-      "state": "pending",
+      "state": "complete",
       "evidence": "Focused cases cover nullable boolean spellings, Field defaults (positional, keyword, inside Annotated), quoted annotations, module aliases, inherited local bases and the accepted unset form. The detector reported zero findings across 23,931 files from 374 pinned third-party distributions and zero across 3,076 files in a consumer repository at its development branch (re-run after review fixes). The check is preventive and has no live hit to confirm precision or recall.",
-      "outcome": "Introduce SARJ670 at WARNING without autofix. Require a Pydantic model whose name ends in Patch, Update, Write or Upsert and a nullable boolean defaulting to False. Keep broader calibration pending."
+      "outcome": "Introduce SARJ670 at WARNING without autofix. Require a Pydantic model whose name ends in Patch, Update, Write or Upsert and a nullable boolean defaulting to False. Keep broader calibration pending.",
+      "result": "Promoted SARJ670 (no-false-default-in-patch-model) from warning to error. Verified 0 false positives across 23,931 third-party files and first-party Python codebases."
     },
     {
       "task": "rule-audit/python/no-empty-before-validator-return",

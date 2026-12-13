@@ -14,7 +14,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
-from sarj_python_lint.rules._warning_sites import is_pydantic_model, warning_diagnostics
+from sarj_python_lint.rules._warning_sites import error_diagnostics, is_pydantic_model
 
 
 if TYPE_CHECKING:
@@ -59,7 +59,7 @@ class NoFalseDefaultInPatchModel(Rule):
     id = "no-false-default-in-patch-model"
     code = "SARJ670"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Default nullable booleans on partial-update models to None.",
         rationale=(
             "A Patch, Update, Write or Upsert model distinguishes a field the caller omitted from one the caller set. "
@@ -110,7 +110,7 @@ class NoFalseDefaultInPatchModel(Rule):
         ):
             return []
         sites = [site for model in context.nodes(ast.ClassDef) for site in _false_default_fields(model, context)]
-        return warning_diagnostics(context, self.code, _MESSAGE, sites)
+        return error_diagnostics(context, self.code, _MESSAGE, sites)
 
 
 def _false_default_fields(model: ast.ClassDef, context: PythonFileContext) -> list[ast.stmt]:
