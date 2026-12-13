@@ -8,12 +8,14 @@ export const PREFER_ZOD_EMAIL_FIELD_DOCUMENTATION = {
   rationale:
     "Accepting an arbitrary `z.string()` for an email field lets malformed addresses cross the validation boundary and fail later during delivery, lookup, or identity matching.",
   remediation:
-    "Use `z.email()` (or `.pipe(z.email())` / a shared `*EmailSchema`) on email address properties.",
+    "Use `z.email()` (or `.pipe(z.email())` / a shared `*EmailSchema`) on email address properties, and `z.array(z.email())` on email address lists.",
   category: "correctness",
   runtimeImports: ["zod"],
   limitations: [
-    "Checks direct properties ending in `email`, `Email`, or `_email` inside runtime-imported Zod object constructors.",
-    "Non-address fields such as `emailBody`, `emailSubject`, `emailTemplate`, `emailDomain`, `emailHtml`, and `emailText`, as well as `z.email()`, Zod 3 `z.string().email()`, regex/piped/branded strings, named schemas, test files, and generated files are excluded.",
+    "Checks direct properties of runtime-imported Zod `object`/`strictObject`/`looseObject` shapes and `.extend()`/`.safeExtend()` object literals whose name ends in `email`, `Email`, `_email`, or a separated `EMAIL` token, optionally followed by `Address`/`_address`/`_ADDRESS`.",
+    "Plural email names (`emails`, `*Emails`, `*_emails`, `*_EMAILS`, `*EmailAddresses`) are checked only when declared as `z.array(z.string())` or `z.string().array()`; a plural plain string such as a delimited environment value is not reported.",
+    "Names that do not end in an email token (for example `emailBody`, `emailSubject`, `emailTemplate`, `emailDomain`, `VOICEMAIL`), `z.email()`, Zod 3 `z.string().email()`, regex/refined/piped/transformed/branded strings, named schemas, test files, and generated files are not reported.",
+    "Provider-mirrored values whose producer accepts non-address text (for example Git commit author emails) cannot be distinguished by name; parse them with a named schema that documents the provider format, or suppress the diagnostic with a reason.",
   ],
   examples: [
     {
