@@ -226,6 +226,9 @@ def _is_factory(node: ast.stmt) -> TypeGuard[ast.FunctionDef]:
         and not node.decorator_list
         and node.args.vararg is None
         and node.args.kwarg is None
+        and any(
+            isinstance(default, ast.Constant | ast.Name) for default in (*node.args.defaults, *node.args.kw_defaults)
+        )
         and _returns_construction(node.body)
     )
 
