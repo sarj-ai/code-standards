@@ -2808,21 +2808,6 @@
       "design-system-tsx": "error"
     }
   },
-  "@sarj/test-phase-label-comment": {
-    "kind": "js-alias",
-    "oxlintId": "@sarj/test-phase-label-comment",
-    "contexts": {
-      "source-ts": "error",
-      "source-tsx": "error",
-      "source-js": "error",
-      "source-jsx": "error",
-      "test-ts": "error",
-      "test-bun-ts": "error",
-      "test-playwright-ts": "error",
-      "config-ts": "error",
-      "design-system-tsx": "error"
-    }
-  },
   "@typescript-eslint/adjacent-overload-signatures": {
     "kind": "native",
     "oxlintId": "typescript/adjacent-overload-signatures",

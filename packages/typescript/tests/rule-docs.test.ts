@@ -248,6 +248,7 @@ describe("a rename ships a map, not a hole", () => {
     "directive-no-aggregating-enable",
     "directive-no-unused-enable",
     "no-unvalidated-json-response-cast",
+    "test-phase-label-comment",
   ];
 
   it("froze the whole list, so a name cannot be dropped from the guard itself", () => {
