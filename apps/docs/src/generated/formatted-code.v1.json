@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "ab0909276668352c7ec6957399f1fe1d691ea656bdbd10bdb5f35ad279e34cb1",
-  "cliSha256": "0f8239d752d4219880ce7df6edd02c48814009e6ea107f2069becd2d3fe7bc09",
+  "catalogSha256": "9122e693b65010e63dd176ba39ebb6b8f0819f2dc0b84e2e4c0bbea364579179",
+  "cliSha256": "fadae358eaf9c0036c207b8e6e76fe223a424f3911c8d9eb983e6365609b7fb9",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -23059,21 +23059,6 @@
     "python:no-impure-value-model-or-property": {
       "examples": [
         {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/clock.py",
-              "source": "from datetime import UTC, datetime\n\n\ndef stamp() -> datetime:\n    return datetime.now(UTC)\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/clock.py",
-          "id": "aware-datetime-now",
-          "outcome": "accept",
-          "scenarioId": "naive-now",
-          "title": "Explicit UTC timezone keeps timestamps aware"
-        },
-        {
           "expectedCount": 1,
           "files": [
             {
@@ -23107,16 +23092,31 @@
           "expectedCount": 1,
           "files": [
             {
-              "path": "app/clock.py",
-              "source": "from datetime import datetime\n\n\ndef stamp() -> datetime:\n    return datetime.now()\n"
+              "path": "app/counter.py",
+              "source": "class Counter:\n    def __init__(self) -> None:\n        self.count = 0\n\n    @property\n    def next_value(self) -> int:\n        self.count += 1\n        return self.count\n"
             }
           ],
           "fixedFiles": [],
-          "focusPath": "app/clock.py",
-          "id": "naive-datetime-now",
+          "focusPath": "app/counter.py",
+          "id": "mutating-property",
           "outcome": "reject",
-          "scenarioId": "naive-now",
-          "title": "Naive datetime.now() drops timezone awareness"
+          "scenarioId": "mutating-property",
+          "title": "A property mutates its receiver on every read"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/counter.py",
+              "source": "from functools import cached_property\n\n\nclass Counter:\n    def __init__(self, values: tuple[int, ...]) -> None:\n        self.values = values\n        self.count = 0\n\n    def advance(self) -> int:\n        self.count += 1\n        return self.count\n\n    @cached_property\n    def total(self) -> int:\n        return sum(self.values)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/counter.py",
+          "id": "pure-method-or-cached-property",
+          "outcome": "accept",
+          "scenarioId": "mutating-property",
+          "title": "An explicit method mutates state and a cached property memoizes"
         }
       ],
       "optionsSchemaSource": null
