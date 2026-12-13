@@ -31,7 +31,7 @@ class NoInputModelMutation(ProjectRule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Only source-proven Pydantic fields, typed model collections, stable local aliases, and recognized shallow copies are analyzed; application modules are never imported.",
-            "Mutation of ordinary instance receivers and fresh owned values is excluded. Before-validator raw inputs belong to SARJ482.",
+            "Mutation of ordinary instance receivers and fresh owned values is excluded, including FastAPI request bodies and same-module function-scoped fixtures that a collected test receives unparametrized and that return a new model or literal. Before-validator raw inputs belong to SARJ482.",
             "Ambiguous branch bindings, mixed-ownership literals, closures, opaque calls, custom copy hooks, dynamic update mappings, and deep-copy provenance are left unreported. Readonly collection interfaces do not imply immutable elements.",
             "Recursive or deeply nested annotation traversal is bounded. Constructor argument aliases are not propagated through potentially custom validation.",
             "Builtin list/dict/set mutators require a known container shape. Generated/vendor sources are excluded; maintained tests are checked. No automatic copying or validation rewrite is offered.",

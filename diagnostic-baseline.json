@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "provenance": {
-    "bundleVersion": "9.521.0",
+    "bundleVersion": "9.523.0",
     "consumerBaseSha": "f7c8d4d66a5fc3726ff0c4b01a369911421d8b3b",
-    "catalogDigest": "47de0a3ce37cb7ee0174aaedc6786ebdba0b7a4ef63170d9090551b289653192"
+    "catalogDigest": "c2e7268bec1b2bb635912375015bdd49ade80360dfdf8c5f45e7c091561a197a"
   },
   "diagnostics": [
     {
@@ -5093,13 +5093,6 @@
       "source": "sarj-python-lint",
       "ruleId": "prefer-match-none-check",
       "path": "packages/python/src/sarj_python_lint/rules/no_injected_module_loader.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "784bc331fcd3d69f2e3e22d52594a54b6744230cb3f3d71789bb76bd855b7e44",
-      "source": "sarj-python-lint",
-      "ruleId": "prefer-match-none-check",
-      "path": "packages/python/src/sarj_python_lint/rules/no_mutating_input_with_result.py",
       "count": 1
     },
     {

@@ -86,7 +86,6 @@ from sarj_python_lint.rules.no_mirror_model import NoMirrorModel
 from sarj_python_lint.rules.no_missing_money_as_zero import NoMissingMoneyAsZero
 from sarj_python_lint.rules.no_mocked_pydantic_value_object import NoMockedPydanticValueObject
 from sarj_python_lint.rules.no_mutating_container_transform import NoMutatingContainerTransform
-from sarj_python_lint.rules.no_mutating_input_with_result import NoMutatingInputWithResult
 from sarj_python_lint.rules.no_naive_cursor_datetime import NoNaiveCursorDatetime
 from sarj_python_lint.rules.no_nested_pydantic_field_validator import NoNestedPydanticFieldValidator
 from sarj_python_lint.rules.no_nullable_dependency_fallback import NoNullableDependencyFallback
@@ -767,7 +766,6 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoGenericJsonParser.id: NoGenericJsonParser,
         RequireConstrainedApiInteger.id: RequireConstrainedApiInteger,
         NoRedundantAttributeUnpacking.id: NoRedundantAttributeUnpacking,
-        NoMutatingInputWithResult.id: NoMutatingInputWithResult,
         NoDunderAll.id: NoDunderAll,
         NoDeleteStatement.id: NoDeleteStatement,
         NoBroadKeywordCapture.id: NoBroadKeywordCapture,

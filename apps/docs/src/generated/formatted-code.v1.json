@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "cec7d75deca0b36fe0ec507fd839da5fc54fc38f50cb9bc8a45594855ef8c7f0",
-  "cliSha256": "1dff25124726fa83faf4dfa91e7b4aac4027d7bc34c37af15b166a90642c4f41",
+  "catalogSha256": "fd9f735ec8ed7dfb01f4e7ae3c911519026af110c8fc42d2ade79ab62c6b8d5d",
+  "cliSha256": "db8391dad73948b9631e8f9be41621ca03a6a3b41e5588401c41dac677fa4958",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -24263,41 +24263,6 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Build the replacement before changing it"
-        }
-      ],
-      "optionsSchemaSource": null
-    },
-    "python:no-mutating-input-with-result": {
-      "examples": [
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "api.py",
-              "source": "from attrs import define\n\n\n@define\nclass Request:\n    expected_version: int\n\n\ndef send_update(body: Request) -> Response:\n    body.expected_version = 2\n    return send(body)\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "api.py",
-          "id": "attrs-request-mutated-before-response",
-          "outcome": "reject",
-          "scenarioId": "primary",
-          "title": "Sending a generated request changes the caller's request"
-        },
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "api.py",
-              "source": "from attrs import define, evolve\n\n\n@define\nclass Request:\n    expected_version: int\n\n\ndef send_update(body: Request) -> Response:\n    updated = evolve(body, expected_version=2)\n    return send(updated)\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "api.py",
-          "id": "attrs-request-replaced-before-response",
-          "outcome": "accept",
-          "scenarioId": "primary",
-          "title": "Send a replacement and keep the input unchanged"
         }
       ],
       "optionsSchemaSource": null
