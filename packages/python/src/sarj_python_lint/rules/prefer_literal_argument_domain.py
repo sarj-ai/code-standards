@@ -36,6 +36,7 @@ _OPEN_PARAMETER: Final = re.compile(
 _RECEIVERS: Final = frozenset({"self", "cls"})
 _BINDING_DECORATORS: Final = frozenset({"classmethod", "staticmethod"})
 _KEY_VIEWS: Final = frozenset({"items", "keys"})
+_GROWERS: Final = frozenset({"append", "extend"})
 _KEYED_CONTAINERS: Final = frozenset(
     {"AbstractSet", "Counter", "Mapping", "MutableMapping", "MutableSet", "OrderedDict", "Set", "defaultdict", "dict"}
     | {"Sequence", "frozenset", "list", "set", "tuple"}
@@ -117,6 +118,11 @@ class _Parameter(NamedTuple):
     position: int | None
 
 
+class _RowWrite(NamedTuple):
+    rows: list[ast.expr] | None
+    binds: bool
+
+
 class _Candidate(NamedTuple):
     function: _Function
     parameters: tuple[_Parameter, ...]
@@ -150,8 +156,11 @@ class PreferLiteralArgumentDomain(Rule):
                 "Every call must supply the argument, or the parameter must have a string default. An argument "
                 "counts when it is a string literal, `None`, a conditional expression of those, a parameter of the "
                 "calling function annotated with a module `Literal` alias, a `str` parameter of another such "
-                "private function that itself qualifies, or the key of a `for` loop over a module or `self` "
-                "attribute annotated as a `Counter`/`dict`/`Mapping`/`set` keyed by a module `Literal` alias."
+                "private function that itself qualifies, the key of a `for` loop over a module or `self` "
+                "attribute annotated as a `Counter`/`dict`/`Mapping`/`set` keyed by a module `Literal` alias, or "
+                "an element of a `for` loop over list, tuple or set displays of string literals or of tuples with "
+                "a string literal in that position, written inline or as a local variable that is only assigned "
+                "such displays, extended with `+=`, `append` or `extend`, and iterated."
             ),
             (
                 "Reports only when the calls pass at least two distinct lowercase token values and the parameter "
@@ -254,7 +263,8 @@ class _Domains:
             return None
         if (parameter := _parameter(caller, argument.id)) is not None:
             return self._forwarded(caller, parameter)
-        return self._loop_key(caller, argument.id)
+        keyed = self._loop_key(caller, argument.id)
+        return keyed if keyed is not None else self._loop_element(caller, argument.id)
 
     def _forwarded(self, caller: _Function, parameter: ast.arg) -> _Domain:
         if parameter.annotation is not None and (domain := self._annotation(parameter.annotation)) is not None:
@@ -272,6 +282,56 @@ class _Domains:
         collection = _keyed_collection(loops[0].iter)
         annotation = self._collections.get(collection) if collection is not None else None
         return None if annotation is None else self._key_domain(annotation)
+
+    def _loop_element(self, caller: _Function, name: str) -> _Domain:
+        loops = [node for node in ast.walk(caller) if isinstance(node, ast.For) and _position(node.target, name) != -1]
+        if len(loops) != 1 or _rebinds(caller, name, loops[0]):
+            return None
+        loop = loops[0]
+        rows = _rows(loop.iter) if not isinstance(loop.iter, ast.Name) else self._local_rows(caller, loop.iter)
+        if rows is None:
+            return None
+        position = _position(loop.target, name)
+        values: set[str] = set()
+        for row in rows:
+            match row:
+                case ast.Tuple(elts=cells) if position is not None and len(cells) == len(_names(loop.target)):
+                    domain = _literal(cells[position])
+                case _ if position is None:
+                    domain = _literal(row)
+                case _:
+                    return None
+            if domain is None:
+                return None
+            values |= domain
+        return frozenset(values)
+
+    def _local_rows(self, caller: _Function, sequence: ast.Name) -> list[ast.expr] | None:
+        rows: list[ast.expr] = []
+        bound = False
+        for node in ast.walk(caller):
+            match node:
+                case ast.Name(id=name, ctx=ast.Load()) if name == sequence.id and not self._grows_or_iterates(node):
+                    return None
+                case _:
+                    pass
+            if (write := _row_write(node, sequence.id)) is None:
+                continue
+            if write.rows is None:
+                return None
+            rows.extend(write.rows)
+            bound = bound or write.binds
+        return rows if bound else None
+
+    def _grows_or_iterates(self, node: ast.Name) -> bool:
+        parents = self._context.parents
+        match parents.get(node):
+            case ast.For(iter=iterable):
+                return iterable is node
+            case ast.Attribute(attr=grow) as method if grow in _GROWERS:
+                return isinstance(call := parents.get(method), ast.Call) and call.func is method
+            case _:
+                return False
 
     def _key_domain(self, annotation: ast.expr) -> _Domain:
         match annotation:
@@ -490,6 +550,45 @@ def _rebinds(function: _Function, name: str, loop: ast.For) -> bool:
 
 def _assigns(target: ast.expr, name: str) -> bool:
     return any(isinstance(node, ast.Name) and node.id == name for node in ast.walk(target))
+
+
+def _position(target: ast.expr, name: str) -> int | None:
+    match target:
+        case ast.Name(id=bound) if bound == name:
+            return None
+        case ast.Tuple(elts=elements) if all(isinstance(item, ast.Name) for item in elements):
+            return next((index for index, item in enumerate(_names(target)) if item == name), -1)
+        case _:
+            return -1
+
+
+def _names(target: ast.expr) -> list[str]:
+    return [item.id for item in target.elts if isinstance(item, ast.Name)] if isinstance(target, ast.Tuple) else []
+
+
+def _rows(node: ast.expr | None) -> list[ast.expr] | None:
+    match node:
+        case ast.List(elts=rows) | ast.Tuple(elts=rows) | ast.Set(elts=rows):
+            return None if any(isinstance(row, ast.Starred) for row in rows) else list(rows)
+        case _:
+            return None
+
+
+def _row_write(node: ast.AST, name: str) -> _RowWrite | None:
+    match node:
+        case (
+            ast.Assign(targets=[ast.Name(id=target)], value=value)
+            | ast.AnnAssign(target=ast.Name(id=target), value=value)
+        ) if target == name:
+            return _RowWrite([] if value is None else _rows(value), binds=True)
+        case ast.AugAssign(target=ast.Name(id=target), op=ast.Add(), value=value) if target == name:
+            return _RowWrite(_rows(value), binds=False)
+        case ast.Call(func=ast.Attribute(value=ast.Name(id=target), attr=grow), args=[item], keywords=[]) if (
+            target == name and grow in _GROWERS
+        ):
+            return _RowWrite([item] if grow == "append" else _rows(item), binds=False)
+        case _:
+            return None
 
 
 def _keyed_collection(iterable: ast.expr) -> str | None:
