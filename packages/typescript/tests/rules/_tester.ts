@@ -19,7 +19,6 @@ type CaseDefaults = Pick<RuleTester.ValidTestCase, "filename" | "settings">;
 
 export function withDefaults(defaults: CaseDefaults, cases: RuleTester.TestCases): RuleTester.TestCases {
   return {
-    // eslint-disable-next-line @sarj/no-runtime-typeof -- Oxlint's RuleTester takes a valid case as a bare code string or an untagged case object.
     valid: cases.valid.map((test) => (typeof test === "string" ? { ...defaults, code: test } : { ...defaults, ...test })),
     invalid: cases.invalid.map((test) => ({ ...defaults, ...test })),
   };

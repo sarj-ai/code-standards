@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "dd79cdc4e4295c7448b8502fdd64ac3d3a9d016629848245bfadd41817178e27",
-  "cliSha256": "fa08ae047780d2d7ac385147ce476c5dfebf35af4a1883e0a3c42edd985173ba",
+  "catalogSha256": "47596083ef48e240aae415d7ff58a059915b87a10ef209d871579d0d45087812",
+  "cliSha256": "4ab4f75abe64886c28c83890d700739d931b473c1a5f1eabd89aefb7867360ec",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -10380,6 +10380,21 @@
           "expectedCount": 0,
           "files": [
             {
+              "path": "src/label.ts",
+              "source": "function label(value: string | number) {\n  return typeof value === \"string\" ? value : value.toFixed(0);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/label.ts",
+          "id": "declared-primitive-union",
+          "outcome": "accept",
+          "scenarioId": "primitive-narrowing",
+          "title": "Narrow a declared primitive union"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
               "path": "src/value.ts",
               "source": "type Value = { kind: \"text\"; value: string } | { kind: \"count\"; value: number };\nfunction render(value: Value) {\n  return value.kind === \"text\" ? value.value : value.value.toString();\n}\n"
             }
@@ -10476,8 +10491,23 @@
           "expectedCount": 1,
           "files": [
             {
+              "path": "src/label.ts",
+              "source": "function label(value: unknown) {\n  return typeof value === \"string\" ? value : \"\";\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/label.ts",
+          "id": "unknown-primitive-narrowing",
+          "outcome": "reject",
+          "scenarioId": "primitive-narrowing",
+          "title": "Parse an unknown value instead of probing its representation"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
               "path": "src/value.ts",
-              "source": "function render(value: string | number) {\n  return typeof value === \"string\" ? value : value.toString();\n}\n"
+              "source": "type Value = { value: string } | { value: number };\nfunction render(item: Value) {\n  return typeof item.value === \"string\" ? item.value : item.value.toString();\n}\n"
             }
           ],
           "fixedFiles": [],

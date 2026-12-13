@@ -4055,8 +4055,8 @@
       "family": "typescript",
       "ruleId": "no-runtime-typeof",
       "state": "pending",
-      "evidence": "Policy controls cover 22 reporting and 12 non-reporting cases, four public before/after pairs, preset severity, exact local exceptions and parser diagnostics. The isolated scan covers 271 immutable public files with 232 raw policy matches and no parser gaps or duplicate locations; eight deterministic sampled findings are discussed. Five alternating fresh-process and warm-pass comparisons, exact revisions and limitations are recorded in packages/standards/benchmarks/no-runtime-typeof-20261103.json. The compiler/linter-heavy raw findings are unlabeled, and the eight inspected locations do not complete the campaign precision gate. Broader field calibration remains pending.",
-      "outcome": "Introduce the explicit runtime typeof design policy at ERROR without autofix. Prefer specific Zod schemas at structured boundaries and discriminated unions for owned variants. Preserve type-only queries, safe absent-global probes and shared generated/vendor exclusions; required native primitive contracts need explained local exceptions. Matches are policy violations, not intrinsic JavaScript correctness defects."
+      "evidence": "2026-12-13 on five consumer heads: test and mock files, files importing a lint or parser API, callable checks, declared primitive unions and annotated primitive type predicates made 142 of 402 findings, and a blind label of a seeded sample of 53 removed locations was 52/53 false; a seeded sample of 65 remaining locations was 10 true, 22 true boundary reads where a schema was judged heavy, and 33 false (mostly generic JSON walkers and untyped JavaScript).",
+      "outcome": "Skip tests, mocks and AST tooling, and accept callable checks, declared primitive unions and primitive predicates over annotated parameters; ERROR is kept because this only removes findings, but the remaining sample scored 32/65 counting heavy-schema boundary reads as true (10/43 without them), so the owner decides between WARNING and a generic-walker exemption."
     },
     {
       "task": "rule-audit/iac/no-terraform-comments",
