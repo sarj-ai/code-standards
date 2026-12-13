@@ -45,7 +45,7 @@ def test_reports_model_mapping_reader_once_for_multiple_fixed_fields() -> None:
 
     assert len(findings) == 1
     assert findings[0].code == "SARJ522"
-    assert findings[0].severity is Severity.WARNING
+    assert findings[0].severity is Severity.ERROR
     assert "Route" in findings[0].message
     assert "model_validate" in findings[0].message
 

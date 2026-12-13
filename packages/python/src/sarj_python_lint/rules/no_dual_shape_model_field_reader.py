@@ -60,7 +60,7 @@ class NoDualShapeModelFieldReader(Rule):
     id = "no-dual-shape-model-field-reader"
     code = "SARJ522"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Normalize a known model instead of reading its fields through a model-or-dict accessor.",
         rationale=(
             "A string-selected object return discards the model's field types and duplicates the raw and validated "
@@ -76,7 +76,7 @@ class NoDualShapeModelFieldReader(Rule):
             "Checks stable private module functions with two parameters, an object/Any input and return, and a string field selector in either parameter order. The body must consist of a known local Pydantic model getattr branch, a builtin dict or import-proven standard Mapping get/subscript branch and a None fallback. Import-proven typing casts are transparent.",
             "Every visible use must be a direct call with a declared model field selected by a literal or a bounded chain of dominating single-assignment constants. Dynamic selectors, escaped/public helpers, imported/inherited models, custom attribute hooks, shadowed builtins and ambiguous or rebound bindings abstain. No application modules are imported.",
             "Opaque values, arbitrary dictionaries and generic reflection alone are valid. Raw Pydantic validators are not prohibited, but extracting this closed dual-shape reader does not make its erased field contract typed.",
-            "Authored tests are checked; generated/vendor code is excluded. This is a warning without an autofix because normalization can change rejection, coercion, default generation and error timing.",
+            "Authored tests are checked; generated/vendor code is excluded. There is no autofix because normalization can change rejection, coercion, default generation and error timing.",
         ),
         examples={
             "model-or-dict-reader": RuleExample(
@@ -128,7 +128,7 @@ class NoDualShapeModelFieldReader(Rule):
                     self.code,
                     f"Normalize input once with {model.name}.model_validate(...) and read typed attributes instead "
                     "of projecting the same known fields through model getattr and mapping lookup branches.",
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return findings
