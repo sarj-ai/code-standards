@@ -212,3 +212,95 @@ def test_ignores_switched_calls_in_tests(tmp_path: Path) -> None:
         "        )\n"
     )
     assert _lines(tmp_path, body, name="tests/test_seat_check.py") == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        (
+            "    async def end_seat(self, seat_id: str, status: SeatStatus, *, note: str | None = None) -> bool:\n"
+            "        async with self.pool.connection() as conn, conn.cursor() as cur:\n"
+            "            await cur.execute(\n"
+            "                'UPDATE seat SET status = %s, note = %s WHERE id = %s AND status = %s',\n"
+            "                (status, note, seat_id, 'held'),\n"
+            "            )\n"
+            "            ended = cur.rowcount > 0\n"
+            "        if ended and status is SeatStatus.RELEASED:\n"
+            "            await self.announce(seat_id, note)\n"
+            "        return ended\n"
+        ),
+        (
+            "    async def end_seat(self, seat_id: str, status: SeatStatus, note: str | None) -> None:\n"
+            "        async with self.pool.connection() as conn:\n"
+            "            await conn.execute('UPDATE seat SET status = %s, note = %s WHERE id = %s', (status, note, seat_id))\n"
+            "        if status == SeatStatus.SOLD:\n"
+            "            await self.announce(seat_id, note)\n"
+        ),
+        (
+            "    async def end_seat(self, seat_id: str, status: SeatStatus, note: str | None) -> None:\n"
+            "        async with self.pool.connection() as conn:\n"
+            "            await conn.execute('UPDATE seat SET status = %s, note = %s WHERE id = %s', (status, note, seat_id))\n"
+            "        match status:\n"
+            "            case SeatStatus.SOLD:\n"
+            "                await self.announce(seat_id, note)\n"
+            "            case _:\n"
+            "                pass\n"
+        ),
+    ],
+    ids=["is-member", "equals-member", "match-member"],
+)
+def test_reports_writer_that_special_cases_one_target(tmp_path: Path, body: str) -> None:
+    assert _lines(tmp_path, body) == [9]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        (
+            "    async def release(self, seat_id: str, *, note: str) -> bool:\n"
+            "        async with self.pool.connection() as conn, conn.cursor() as cur:\n"
+            "            await cur.execute(\n"
+            "                \"UPDATE seat SET status = 'released', note = %s WHERE id = %s AND status = 'held'\",\n"
+            "                (note, seat_id),\n"
+            "            )\n"
+            "            return cur.rowcount > 0\n"
+        ),
+        (
+            "    async def end_seat(self, seat_id: str, status: SeatStatus, note: str | None) -> None:\n"
+            "        async with self.pool.connection() as conn:\n"
+            "            await conn.execute('UPDATE seat SET status = %s, note = %s WHERE id = %s', (status, note, seat_id))\n"
+        ),
+        (
+            "    async def end_seat(self, seat_id: str, status: SeatStatus, note: str) -> None:\n"
+            "        async with self.pool.connection() as conn:\n"
+            "            await conn.execute('UPDATE seat SET status = %s, note = %s WHERE id = %s', (status, note, seat_id))\n"
+            "        if status is SeatStatus.SOLD:\n"
+            "            await self.announce(seat_id, note)\n"
+        ),
+        (
+            "    async def place(self, seat_id: str, kind: SeatKind, note: str | None) -> None:\n"
+            "        async with self.pool.connection() as conn:\n"
+            "            await conn.execute('UPDATE seat SET kind = %s, note = %s WHERE id = %s', (kind, note, seat_id))\n"
+            "        if kind is SeatKind.WINDOW:\n"
+            "            await self.announce(seat_id, note)\n"
+        ),
+        (
+            "    def seat_changed(self, seat_id: str, status: SeatStatus, note: str | None) -> dict:\n"
+            "        if status is SeatStatus.SOLD:\n"
+            "            return {'seat_id': seat_id, 'note': note}\n"
+            "        return {'seat_id': seat_id}\n"
+        ),
+        (
+            "    async def end_seat(self, seat_id: str, status: SeatStatus, note: str | None) -> None:\n"
+            "        async with self.pool.connection() as conn:\n"
+            "            await conn.execute(\n"
+            "                'INSERT INTO seat_log (seat_id, status, note) VALUES (%s, %s, %s)', (seat_id, status, note)\n"
+            "            )\n"
+            "        if status is SeatStatus.SOLD:\n"
+            "            await self.announce(seat_id, note)\n"
+        ),
+    ],
+    ids=["named-transition", "no-special-case", "required-payload", "not-a-state-enum", "observer", "insert"],
+)
+def test_ignores_writers_without_a_callee_chosen_transition(tmp_path: Path, body: str) -> None:
+    assert _lines(tmp_path, body) == []
