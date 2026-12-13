@@ -111,7 +111,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.no_mutable_module_state",
         class_name="NoMutableModuleState",
         code="SARJ733",
-        description="Disallow global statements and mutated module-level containers.",
+        description="Disallow module-level mutable containers that are mutated inside callables.",
         aliases=(),
         enabled_by_default=True,
     ),
