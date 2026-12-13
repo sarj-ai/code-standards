@@ -994,6 +994,18 @@ def test_flags_aiohttp_typed_client_response() -> None:
     assert len(diagnostics) == 1
 
 
+def test_flags_get_inside_a_nested_function_with_a_typed_response() -> None:
+    diagnostics = _check("""
+        from aiohttp import ClientResponse
+        def handler():
+            async def parse(response: ClientResponse):
+                raw = await response.json()
+                return raw.get("id")
+            return parse
+    """)
+    assert len(diagnostics) == 1
+
+
 def test_accepts_validated_aiohttp_response() -> None:
     assert (
         _check("""

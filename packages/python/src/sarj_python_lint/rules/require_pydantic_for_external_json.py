@@ -198,18 +198,17 @@ class RequirePydanticForExternalJson(Rule):
         tree = context.tree
         if tree is None:
             return []
-        functions = _functions(tree, node_index=context.node_index)
-        if not any(
-            _summary_record_receiver(node) is not None for function in functions for node in _own_scope(function)
-        ):
+        calls = context.nodes(ast.Call)
+        if not context.nodes(ast.Subscript) and not any(_summary_record_receiver(call) is not None for call in calls):
             return []
         imports = context.imports
         if not any(
             _is_json_loads(call, imports)
             or (isinstance(call.func, ast.Attribute) and call.func.attr == "json" and not call.args)
-            for call in context.nodes(ast.Call)
+            for call in calls
         ):
             return []
+        functions = _functions(tree, node_index=context.node_index)
         source_lines = context.source_lines
         summaries = _module_summaries(tree, imports, source_lines, node_index=context.node_index)
         findings: list[tuple[ast.expr, ast.Call]] = []
