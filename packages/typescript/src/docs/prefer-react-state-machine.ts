@@ -13,7 +13,8 @@ export const PREFER_REACT_STATE_MACHINE_DOCUMENTATION = {
   limitations: [
     "Inspects top-level `const [value, setValue] = useState(...)` hooks in a React component or custom hook initialized to a boolean literal, `null`, `undefined`, no argument, or a finite string-literal union.",
     "Reports connected clusters of 3+ coupled hooks (with at least one boolean or status-union hook and at least two toggling hooks) as well as coupled 2-slot `(boolean | status-union, nullable)` pairs where both hooks toggle across at least two distinct transition handlers.",
-    "Independent UI toggles, single one-shot reset handlers, test files, and generated files are excluded.",
+    "Each handler is a transition site. An async handler whose writes complete both before and after its first `await` (or `for await`) counts as two sites, start and settle, so one handler that sets `pending`, clears `error`, awaits, then clears `pending` and sets `error` is reported. Handlers that delegate the writes to a helper are not followed.",
+    "Independent UI toggles, single one-shot reset handlers, synchronous handlers, test files, and generated files are excluded.",
   ],
   examples: [
     {
@@ -74,6 +75,60 @@ export const PREFER_REACT_STATE_MACHINE_DOCUMENTATION = {
       ],
       focusPath: "src/item-dialog.tsx",
       expectedCount: 1,
+      public: true,
+    },
+    {
+      id: "async-handler-pending-error-hooks",
+      scenarioId: "async-action",
+      title: "One async handler drives a pending flag and a nullable error through start and settle",
+      outcome: "match",
+      files: [
+        {
+          path: "src/revoke-dialog.tsx",
+          source:
+            "import { useState } from 'react';\n" +
+            "export function RevokeDialog({ revoke }: { revoke: () => Promise<boolean> }) {\n" +
+            "  const [pending, setPending] = useState(false);\n" +
+            "  const [error, setError] = useState<string | null>(null);\n" +
+            "  const confirm = async () => {\n" +
+            "    setPending(true);\n" +
+            "    setError(null);\n" +
+            "    const ok = await revoke();\n" +
+            "    setPending(false);\n" +
+            "    if (!ok) setError('Could not revoke the key.');\n" +
+            "  };\n" +
+            "  return <button disabled={pending} onClick={confirm}>{error ?? 'Revoke'}</button>;\n" +
+            "}\n",
+        },
+      ],
+      focusPath: "src/revoke-dialog.tsx",
+      expectedCount: 1,
+      public: true,
+    },
+    {
+      id: "async-handler-action-state",
+      scenarioId: "async-action",
+      title: "One action state union carries the error only after a failed attempt",
+      outcome: "no-match",
+      files: [
+        {
+          path: "src/revoke-dialog.tsx",
+          source:
+            "import { useState } from 'react';\n" +
+            "type ActionState = { kind: 'idle' } | { kind: 'pending' } | { kind: 'failed'; message: string };\n" +
+            "export function RevokeDialog({ revoke }: { revoke: () => Promise<boolean> }) {\n" +
+            "  const [action, setAction] = useState<ActionState>({ kind: 'idle' });\n" +
+            "  const confirm = async () => {\n" +
+            "    setAction({ kind: 'pending' });\n" +
+            "    const ok = await revoke();\n" +
+            "    setAction(ok ? { kind: 'idle' } : { kind: 'failed', message: 'Could not revoke the key.' });\n" +
+            "  };\n" +
+            "  return <button disabled={action.kind === 'pending'} onClick={confirm}>{action.kind === 'failed' ? action.message : 'Revoke'}</button>;\n" +
+            "}\n",
+        },
+      ],
+      focusPath: "src/revoke-dialog.tsx",
+      expectedCount: 0,
       public: true,
     },
     {

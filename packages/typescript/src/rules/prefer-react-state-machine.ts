@@ -34,7 +34,7 @@ interface LifecycleSlot {
 
 interface SlotWrite {
   readonly slot: LifecycleSlot;
-  readonly scope: Owner;
+  readonly site: string;
   readonly polarity: WritePolarity;
   readonly statusLiteral: string | null;
 }
@@ -60,11 +60,13 @@ export default defineRule({
   createOnce(context) {
     let tsrs: TsrsServices | null = null;
     const slots: LifecycleSlot[] = [];
+    const firstAwaits = new Map<Owner, number>();
     const localStringUnions = new Map<string, boolean>();
     return {
       before() {
         tsrs = null;
         slots.length = 0;
+        firstAwaits.clear();
         localStringUnions.clear();
         const source = context.sourceCode;
         const file = { filename: context.filename, cwd: context.cwd };
@@ -80,6 +82,12 @@ export default defineRule({
         tsrs = tsrsServices(context);
         return true;
       },
+      AwaitExpression(node: Node) {
+        recordFirstAwait(firstAwaits, node);
+      },
+      ForOfStatement(node: Node) {
+        if (node.type === "ForOfStatement" && node.await) recordFirstAwait(firstAwaits, node);
+      },
       CallExpression(node: Node) {
         if (node.type !== "CallExpression") return;
         const slot = lifecycleSlot(context.sourceCode, node, localStringUnions);
@@ -91,7 +99,7 @@ export default defineRule({
         if (resolvedSlots.length < MIN_CLUSTER_SIZE) return;
         for (const ownerSlots of groupByOwner(resolvedSlots)) {
           if (ownerSlots.length < MIN_CLUSTER_SIZE) continue;
-          for (const cluster of findCoupledClusters(ownerSlots)) {
+          for (const cluster of findCoupledClusters(ownerSlots, firstAwaits)) {
             context.report({
               node: cluster.slots[0]!.value,
               messageId: "preferReactStateMachine",
@@ -267,16 +275,27 @@ function isFiniteStringUnionTsrsNode(native: NativeTypes, node: Node): boolean {
   return members.every((member) => member.isStringLiteralType() || (member.flags & flags.EnumLiteral) !== 0);
 }
 
-function findCoupledClusters(ownerSlots: readonly LifecycleSlot[]): readonly CoupledCluster[] {
+function recordFirstAwait(firstAwaits: Map<Owner, number>, node: Node): void {
+  const owner = enclosingFunction(node);
+  if (owner === null) return;
+  const start = node.range[0];
+  const previous = firstAwaits.get(owner);
+  if (previous === undefined || start < previous) firstAwaits.set(owner, start);
+}
+
+function findCoupledClusters(
+  ownerSlots: readonly LifecycleSlot[],
+  firstAwaits: ReadonlyMap<Owner, number>,
+): readonly CoupledCluster[] {
   const writesBySlot = new Map<LifecycleSlot, readonly SlotWrite[]>();
-  const slotsByScope = new Map<Owner, Set<LifecycleSlot>>();
+  const slotsByScope = new Map<string, Set<LifecycleSlot>>();
   for (const slot of ownerSlots) {
-    const writes = collectSlotWrites(slot);
+    const writes = collectSlotWrites(slot, firstAwaits);
     writesBySlot.set(slot, writes);
     for (const write of writes) {
-      const bucket = slotsByScope.get(write.scope) ?? new Set<LifecycleSlot>();
+      const bucket = slotsByScope.get(write.site) ?? new Set<LifecycleSlot>();
       bucket.add(slot);
-      slotsByScope.set(write.scope, bucket);
+      slotsByScope.set(write.site, bucket);
     }
   }
   const adjacency = buildCoTransitionGraph(slotsByScope);
@@ -294,7 +313,9 @@ function findCoupledClusters(ownerSlots: readonly LifecycleSlot[]): readonly Cou
   return clusters;
 }
 
-function collectSlotWrites(slot: LifecycleSlot): readonly SlotWrite[] {
+// An async handler that writes the hooks before its first `await` and again after it settles performs two
+// transitions (start and settle), so each half is its own transition site.
+function collectSlotWrites(slot: LifecycleSlot, firstAwaits: ReadonlyMap<Owner, number>): readonly SlotWrite[] {
   const writes: SlotWrite[] = [];
   for (const reference of slot.setter.references) {
     if (typeOnlyReference(reference) || (reference.init === true && reference.isWrite() && !reference.isRead())) {
@@ -310,9 +331,11 @@ function collectSlotWrites(slot: LifecycleSlot): readonly SlotWrite[] {
     const scope = enclosingFunction(call);
     if (scope === null) continue;
     const statusLiteral = slot.kind === "status" ? staticString(argument) : null;
+    const firstAwait = firstAwaits.get(scope);
+    const settled = firstAwait !== undefined && call.range[1] > firstAwait;
     writes.push({
       slot,
-      scope,
+      site: `${String(scope.range[0])}:${settled ? "settled" : "started"}`,
       polarity: classifyWritePolarity(slot.kind, argument),
       statusLiteral,
     });
@@ -342,7 +365,7 @@ function classifyWritePolarity(kind: SlotKind, arg: ESTree.Expression): WritePol
 }
 
 function buildCoTransitionGraph(
-  slotsByScope: ReadonlyMap<Owner, ReadonlySet<LifecycleSlot>>,
+  slotsByScope: ReadonlyMap<string, ReadonlySet<LifecycleSlot>>,
 ): Map<LifecycleSlot, Set<LifecycleSlot>> {
   const adjacency = new Map<LifecycleSlot, Set<LifecycleSlot>>();
   for (const bucket of slotsByScope.values()) {
@@ -380,7 +403,7 @@ function collectComponent(
 
 function countSharedScopes(
   component: readonly LifecycleSlot[],
-  slotsByScope: ReadonlyMap<Owner, ReadonlySet<LifecycleSlot>>,
+  slotsByScope: ReadonlyMap<string, ReadonlySet<LifecycleSlot>>,
 ): number {
   const memberSet = new Set(component);
   let shared = 0;

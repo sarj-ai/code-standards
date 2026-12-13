@@ -96,6 +96,40 @@ ruleTester().run(
           }
         `,
       },
+      {
+        filename: "src/sync-save.tsx",
+        code: `
+          import { useState } from "react";
+          export function SyncSave({ save }: { save: () => void }) {
+            const [saving, setSaving] = useState(false);
+            const [error, setError] = useState<string | null>(null);
+            const submit = () => {
+              setSaving(true);
+              setError(null);
+              save();
+              setSaving(false);
+            };
+            return String(saving) + String(error) + submit.name;
+          }
+        `,
+      },
+      {
+        filename: "src/async-settle-only.tsx",
+        code: `
+          import { useState } from "react";
+          export function Picker({ load }: { load: () => Promise<string> }) {
+            const [loading, setLoading] = useState(false);
+            const [picked, setPicked] = useState<string | null>(null);
+            const pick = async () => {
+              setLoading(true);
+              const value = await load();
+              setLoading(false);
+              setPicked(value);
+            };
+            return String(loading) + String(picked) + pick.name;
+          }
+        `,
+      },
     ],
     invalid: [
       {
@@ -200,6 +234,46 @@ ruleTester().run(
             const startCreate = () => { setMode("create"); setEditingItem(null); };
             const startEdit = (item: string) => { setMode("edit"); setEditingItem(item); };
             return mode + String(editingItem) + startCreate.name + startEdit.name;
+          }
+        `,
+        errors: [{ messageId: "preferReactStateMachine" }],
+      },
+      {
+        filename: "src/async-one-handler.tsx",
+        code: `
+          import { useState } from "react";
+          export function RevokeDialog({ revoke }: { revoke: () => Promise<boolean> }) {
+            const [pending, setPending] = useState(false);
+            const [error, setError] = useState<string | null>(null);
+            const confirm = async () => {
+              setPending(true);
+              setError(null);
+              const ok = await revoke();
+              setPending(false);
+              if (!ok) setError("Could not revoke the key.");
+            };
+            return String(pending) + String(error) + confirm.name;
+          }
+        `,
+        errors: [{ messageId: "preferReactStateMachine" }],
+      },
+      {
+        filename: "src/async-try-finally.tsx",
+        code: `
+          import { useState } from "react";
+          export function Transcriber({ run }: { run: () => Promise<string> }) {
+            const [busy, setBusy] = useState(false);
+            const [result, setResult] = useState<string | null>(null);
+            const start = async () => {
+              setBusy(true);
+              setResult(null);
+              try {
+                setResult(await run());
+              } finally {
+                setBusy(false);
+              }
+            };
+            return String(busy) + String(result) + start.name;
           }
         `,
         errors: [{ messageId: "preferReactStateMachine" }],
