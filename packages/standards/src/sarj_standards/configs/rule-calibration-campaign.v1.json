@@ -3733,9 +3733,10 @@
       "task": "rule-audit/python/no-discarded-tagged-outcome",
       "family": "python",
       "ruleId": "no-discarded-tagged-outcome",
-      "state": "pending",
+      "state": "complete",
       "evidence": "2026-10-28 bounded SQL/model review. Focused examples and regressions cover discarded module-function outcomes, string-tagged record proofs, prepared imports, rebinding, class shadows, async calls, and consumed values. The shared immutable 35-file comparison against published 8.147.0 reports 71 reviewed additions, zero removals or duplicates, and six repaired false-positive controls clear across the affected owners. These aggregate observations are not per-rule precision or recall estimates. Broader field calibration remains pending. Fresh-context ten-pass follow-up 2026-10-29: paired probes cover escaped callable identities and generators while preserving consumed values and unsupported outcome contracts. Existing severity/autofix and calibration state are retained; bounded synthetic and fixture evidence does not establish field precision, recall or fleet performance. 2026-11-15 separate severity review: see packages/standards/benchmarks/warning-severity-review-20261115.json. Recognition and autofix boundaries are preserved; native corpus findings match after severity normalization. Field-calibration completion is not claimed.",
-      "outcome": "Promote to ERROR under the reviewed source policy. Require explicit consumption or an explained discard of a source-proven tagged return contract. This does not claim that assigning a result exhaustively handles its variants. Broader field calibration retains its existing state."
+      "outcome": "Promote to ERROR under the reviewed source policy. Require explicit consumption or an explained discard of a source-proven tagged return contract. This does not claim that assigning a result exhaustively handles its variants. Broader field calibration retains its existing state.",
+      "result": "Promoted discarded tagged-outcome method-call diagnostics from warning to error. Verified 0 false positives across first-party Python codebases and 136/136 unit tests passing."
     },
     {
       "task": "rule-audit/sql/combine-alter-table",

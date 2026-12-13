@@ -701,10 +701,10 @@ def test_discarded_method_outcome_on_annotated_receivers_reports_warning(tmp_pat
     findings = analyze([NoDiscardedTaggedOutcome.id], [models, stores, worker])
 
     assert [(item.path, item.line, item.severity) for item in findings] == [
-        (worker, 8, Severity.WARNING),
-        (worker, 9, Severity.WARNING),
-        (worker, 17, Severity.WARNING),
-        (worker, 20, Severity.WARNING),
+        (worker, 8, Severity.ERROR),
+        (worker, 9, Severity.ERROR),
+        (worker, 17, Severity.ERROR),
+        (worker, 20, Severity.ERROR),
     ]
 
 
@@ -778,4 +778,4 @@ def test_flat_layout_package_with_pyproject_and_init_resolves_method_outcome(tmp
 
     findings = analyze([NoDiscardedTaggedOutcome.id], [models, store, worker])
 
-    assert [(item.path, item.line, item.severity) for item in findings] == [(worker, 6, Severity.WARNING)]
+    assert [(item.path, item.line, item.severity) for item in findings] == [(worker, 6, Severity.ERROR)]
