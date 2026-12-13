@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "b9950c9053ddaa2455789c703bc1fb144e34f6e8e42148ef3cbe9c897ee32dcc",
-  "cliSha256": "968eff4395e7482a1ffceffea6597d1eedac2b105e844b8dd704ec69988e17f1",
+  "catalogSha256": "ec26cc90af91caee4ce0615ae5b3c5bacc05cd350bdcfd30627296232b2e2b6e",
+  "cliSha256": "259e71edb697ee344f67b3fe8ab6e2045dd80ec6d931437fa7a29b79c0b9b456",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -32398,6 +32398,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "The contract is implicit"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-nominal-route-parameter": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/shipments.py",
+              "source": "from typing import Annotated, NewType\nfrom uuid import UUID\n\nfrom fastapi import APIRouter, Path\n\nShipmentId = NewType(\"ShipmentId\", str)\nLabelId = NewType(\"LabelId\", UUID)\nShipmentIdPath = Annotated[ShipmentId, Path(description=\"Shipment id.\")]\n\nrouter = APIRouter()\n\n\ndef load(shipment_id: ShipmentId) -> None: ...\n\n\ndef cancel(shipment_id: ShipmentId) -> None: ...\n\n\ndef print_label(label_id: LabelId) -> None: ...\n\n\n@router.post(\"/shipments/{shipment_id}/cancel\")\nasync def cancel_shipment(shipment_id: ShipmentIdPath) -> None:\n    load(shipment_id)\n    cancel(shipment_id)\n\n\n@router.post(\"/labels/{label_id}/print\")\nasync def print_shipment_label(label_id: Annotated[LabelId, Path()]) -> None:\n    print_label(label_id)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/shipments.py",
+          "id": "nominal-route-id",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The route parameters declare the NewType"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/shipments.py",
+              "source": "from typing import Annotated, NewType\nfrom uuid import UUID\n\nfrom fastapi import APIRouter, Path\n\nShipmentId = NewType(\"ShipmentId\", str)\nLabelId = NewType(\"LabelId\", UUID)\nShipmentIdPath = Annotated[str, Path(description=\"Shipment id.\")]\n\nrouter = APIRouter()\n\n\ndef load(shipment_id: ShipmentId) -> None: ...\n\n\ndef cancel(shipment_id: ShipmentId) -> None: ...\n\n\ndef print_label(label_id: LabelId) -> None: ...\n\n\n@router.post(\"/shipments/{shipment_id}/cancel\")\nasync def cancel_shipment(shipment_id: ShipmentIdPath) -> None:\n    load(ShipmentId(shipment_id))\n    cancel(ShipmentId(shipment_id))\n\n\n@router.post(\"/labels/{label_id}/print\")\nasync def print_shipment_label(label_id: Annotated[UUID, Path()]) -> None:\n    print_label(LabelId(label_id))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/shipments.py",
+          "id": "wrapped-route-id",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Route handlers wrap their raw ID parameters at every use"
         }
       ],
       "optionsSchemaSource": null

@@ -528,5 +528,6 @@
   "SARJ736": "prefer-read-only-mapping-constant",
   "SARJ737": "no-duplicate-protocol",
   "SARJ793": "no-duplicate-record-class",
-  "SARJ734": "prefer-aware-datetime-input"
+  "SARJ734": "prefer-aware-datetime-input",
+  "SARJ743": "prefer-nominal-route-parameter"
 }
