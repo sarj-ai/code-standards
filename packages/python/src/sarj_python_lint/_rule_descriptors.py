@@ -75,7 +75,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.no_nominal_wrap_of_raw_field",
         class_name="NoNominalWrapOfRawField",
         code="SARJ777",
-        description="Declare a first-party field with the NewType its readers wrap it in.",
+        description="Declare a first-party field with the NewType or enum its readers wrap it in.",
         aliases=(),
         enabled_by_default=True,
     ),

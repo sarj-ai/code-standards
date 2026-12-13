@@ -1,5 +1,5 @@
 import ast
-from typing import Final, final, override
+from typing import Final, NamedTuple, final, override
 
 from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rule_base import (
@@ -12,6 +12,8 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._declared_contracts import DeclaredContracts
+from sarj_python_lint.rules._enum_declarations import closed_enum_class, stdlib_enum_base
 from sarj_python_lint.rules.no_nominal_rebrand import (
     _NominalBindings,  # pyright: ignore[reportPrivateUsage] -- reuse the scoped NewType resolver.
 )
@@ -41,6 +43,28 @@ def close(invoice: Invoice) -> None:
     archive(InvoiceId(invoice.id))
 """
 
+_BAD_ENUM: Final = """\
+from enum import StrEnum
+
+from pydantic import BaseModel
+
+
+class Outcome(StrEnum):
+    SENT = "sent"
+    FAILED = "failed"
+
+
+class Attempt(BaseModel):
+    outcome: str
+
+
+def report(outcome: Outcome) -> None: ...
+
+
+def close(attempt: Attempt) -> None:
+    report(Outcome(attempt.outcome))
+"""
+
 
 @final
 class NoNominalWrapOfRawField(ProjectRule):
@@ -48,15 +72,19 @@ class NoNominalWrapOfRawField(ProjectRule):
     code = "SARJ777"
     documentation = RuleDocumentation(
         default_level=Severity.WARNING,
-        summary="Declare a first-party field with the NewType its readers wrap it in.",
+        summary="Declare a first-party field with the NewType or enum its readers wrap it in.",
         rationale=(
             "Wrapping `record.id` in `InvoiceId(...)` at a use site shows the field holds an `InvoiceId`, but the "
             "record declares the bare carrier. Every reader repeats the wrap, and any other value of the same "
-            "carrier can be stored in the field without a type error."
+            "carrier can be stored in the field without a type error. The same holds for `Status(row.status)`: "
+            "the field holds a closed set but declares `str`, so a bad value fails only at the reader."
         ),
         remediation=(
             "Annotate the field with the NewType, for example `id: InvoiceId`, and pass `record.id` without the "
-            "wrap. A NewType over `str`, `int` or `UUID` keeps the runtime value and the wire format unchanged."
+            "wrap. A NewType over `str`, `int` or `UUID` keeps the runtime value and the wire format unchanged. "
+            "For an enum, annotate the field with the `StrEnum` or `IntEnum`; a dataclass or NamedTuple row that a "
+            "database driver fills does not convert values, so make it a validating model (or build it from the "
+            "enum) before dropping the wrap."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
@@ -70,6 +98,11 @@ class NoNominalWrapOfRawField(ProjectRule):
                 "The field must be declared in the class body of a non-test, non-generated module and must not be "
                 "optional; optional sources are left to SARJ782 and fields that already carry the NewType to SARJ608. "
                 "Call sites in tests are reported because they wrap the same production field."
+            ),
+            (
+                "Enum wraps are reported for a first-party `StrEnum` over a `str` field or an `IntEnum` over an `int` "
+                "field, when the enum has at least two members. A wrap inside a `try` with handlers or after an "
+                "`in`/`not in` test of the same value is a parse of an open value and is not reported."
             ),
             "Parameters, locals, call results, subscripts and fields assigned only in `__init__` are not checked.",
         ),
@@ -90,6 +123,26 @@ class NoNominalWrapOfRawField(ProjectRule):
                 expected_count=0,
                 public=True,
             ),
+            "wrapped-raw-enum-field": RuleExample(
+                title="A reader wraps the stored attempt's raw outcome in an enum",
+                outcome=ExampleOutcome.MATCH,
+                files={_PATH: _BAD_ENUM},
+                focus_path=_PATH,
+                expected_count=1,
+                public=False,
+            ),
+            "enum-field": RuleExample(
+                title="The stored attempt declares its outcome as the enum",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    _PATH: _BAD_ENUM.replace("outcome: str", "outcome: Outcome").replace(
+                        "Outcome(attempt.outcome)", "attempt.outcome"
+                    )
+                },
+                focus_path=_PATH,
+                expected_count=0,
+                public=False,
+            ),
         },
     )
     description = documentation.summary
@@ -99,9 +152,8 @@ class NoNominalWrapOfRawField(ProjectRule):
         if context.generated or (tree := context.tree) is None:
             return []
         bindings = _NominalBindings(context, tree)
-        if not bindings.might_call_constructor():
-            return []
         sources = _AnnotatedSources(context, bindings)
+        nominal = bindings.might_call_constructor()
         findings: list[Diagnostic] = []
         for call in context.nodes(ast.Call):
             match call:
@@ -111,20 +163,64 @@ class NoNominalWrapOfRawField(ProjectRule):
                     pass
                 case _:
                     continue
-            if (brand := bindings.brand(call.func, call.func, runtime=True)) is None or (
-                record := sources.raw_field(value, brand.carrier)
-            ) is None:
+            if nominal and (brand := bindings.brand(call.func, call.func, runtime=True)) is not None:
+                record = sources.raw_field(value, brand.carrier)
+                target = brand.declaration.id
+            elif (enum := _closed_enum(call.func, sources.contracts)) is not None and not _parse_guarded(
+                call, value, context
+            ):
+                record = sources.raw_field(value, enum.carrier)
+                target = enum.name
+            else:
                 continue
-            nominal = brand.declaration.id
-            findings.append(
-                Diagnostic(
-                    context.path,
-                    call.lineno,
-                    call.col_offset + 1,
-                    self.code,
-                    f"`{record.name}.{value.attr}` is wrapped in `{nominal}` here but declares the bare carrier; "
-                    f"annotate the field as `{nominal}` and pass it unchanged.",
-                    severity=Severity.WARNING,
+            if record is not None:
+                findings.append(
+                    self._finding(context, call, f"`{record.name}.{value.attr}` is wrapped in `{target}`", target)
                 )
-            )
         return findings
+
+    def _finding(self, context: PythonFileContext, node: ast.expr, subject: str, target: str) -> Diagnostic:
+        return Diagnostic(
+            context.path,
+            node.lineno,
+            node.col_offset + 1,
+            self.code,
+            f"{subject} here but declares the bare carrier; annotate the field as `{target}` and use it unchanged.",
+            severity=Severity.WARNING,
+        )
+
+
+class _Enum(NamedTuple):
+    name: str
+    carrier: str
+
+
+_MIN_MEMBERS: Final = 2
+_CARRIERS: Final = {"StrEnum": "builtins.str", "IntEnum": "builtins.int"}
+
+
+def _closed_enum(expression: ast.expr, contracts: DeclaredContracts) -> _Enum | None:
+    if (enum := closed_enum_class(expression, contracts)) is None or len(enum.members) < _MIN_MEMBERS:
+        return None
+    declaration = enum.declared.declaration
+    base = stdlib_enum_base(declaration.bases[0], contracts.imports_for(enum.declared.unit))
+    carrier = _CARRIERS.get(base or "")
+    return _Enum(declaration.name, carrier) if carrier is not None else None
+
+
+def _parse_guarded(call: ast.Call, value: ast.expr, context: PythonFileContext) -> bool:
+    text = ast.unparse(value)
+    node: ast.AST = call
+    while (parent := context.parents.get(node)) is not None and not isinstance(
+        parent, ast.FunctionDef | ast.AsyncFunctionDef | ast.Module
+    ):
+        if isinstance(parent, ast.Try) and node in parent.body and parent.handlers:
+            return True
+        node = parent
+    return parent is not None and any(
+        isinstance(test, ast.Compare)
+        and isinstance(test.ops[0], ast.In | ast.NotIn)
+        and ast.unparse(test.left) == text
+        and test.lineno < call.lineno
+        for test in ast.walk(parent)
+    )
