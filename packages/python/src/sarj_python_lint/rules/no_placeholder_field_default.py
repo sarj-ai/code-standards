@@ -26,6 +26,7 @@ _SCALAR_PLACEHOLDERS: Final = frozenset({0, ""})
 
 _MATCH = """\
 from livekit.agents import tts
+from pydantic import BaseModel
 
 
 class VoiceChain(tts.FallbackAdapter):
@@ -49,12 +50,23 @@ class Shutdown:
         if self._task is None:
             self._deadline = now + 10
             self._task = task
+
+
+class Session(BaseModel):
+    member: Member
+    delegate: Member | None = None
+    delegate_roles: tuple[Role, ...] = ()
+
+    @property
+    def acting_roles(self) -> tuple[Role, ...]:
+        return self.delegate_roles if self.delegate else self.member.roles
 """
 
 _NO_MATCH = """\
 from dataclasses import dataclass
 
 from livekit.agents import tts
+from pydantic import BaseModel, ConfigDict
 
 
 class VoiceChain(tts.FallbackAdapter):
@@ -77,6 +89,22 @@ class Shutdown:
     def start(self, now: float, task: object) -> None:
         if self._stopping is None:
             self._stopping = _Stopping(deadline=now + 10, task=task)
+
+
+class Delegation(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    member: Member
+    roles: tuple[Role, ...]
+
+
+class Session(BaseModel):
+    member: Member
+    delegation: Delegation | None = None
+
+    @property
+    def acting_roles(self) -> tuple[Role, ...]:
+        return self.delegation.roles if self.delegation else self.member.roles
 """
 
 
@@ -122,7 +150,8 @@ class NoPlaceholderFieldDefault(Rule):
         summary="Set a field when its object or state is built instead of holding a placeholder until then.",
         rationale=(
             "A field that defaults to `None`, `''`, `0`, `-1` or an empty collection only so a factory can fill it "
-            "after `cls(...)`, or so a later branch can fill it together with a sibling slot, makes the half-built "
+            "after `cls(...)`, so a later branch can fill it together with a sibling slot, or because it means "
+            "something only while a nullable sibling is set, makes the half-built "
             "object a valid value. Readers then guard the placeholder (`self.streams or ()`, `if chain.voices:`) "
             "or read a meaningless `0.0` deadline, and a direct construction silently skips the fill."
         ),
@@ -147,21 +176,30 @@ class NoPlaceholderFieldDefault(Rule):
                 "only inside `if self.slot is None:` blocks that also assign `self.slot`, where `self.slot` starts as "
                 "`None` and is never reset to `None`. Augmented assignments disqualify the field."
             ),
+            (
+                "Guarded companions: a class-body field with a placeholder default that no method assigns, read in "
+                "the class's methods only in the body of an `if self.slot:` or `if self.slot is not None:` statement "
+                "or conditional expression, for one sibling field `slot` annotated as nullable. A read in a test, an "
+                "`else` branch, a boolean operation or a nested condition leaves the field unreported."
+            ),
             "Tests and generated files are skipped.",
         ),
         examples={
             "placeholder-fields": RuleExample(
                 scenario="placeholder-field-default",
-                title="A factory fills placeholder fields after construction, and a deadline waits for its task",
+                title=(
+                    "A factory fills placeholder fields after construction, a deadline waits for its task, "
+                    "and roles are read only while a delegate is set"
+                ),
                 outcome=ExampleOutcome.MATCH,
                 files={"app/voices.py": _MATCH},
                 focus_path="app/voices.py",
-                expected_count=2,
+                expected_count=3,
                 public=True,
             ),
             "fields-set-when-built": RuleExample(
                 scenario="placeholder-field-default",
-                title="The constructor takes the values and the deadline lives in the slot's value",
+                title="The constructor takes the values, and the deadline and the roles live in the slot's value",
                 outcome=ExampleOutcome.NO_MATCH,
                 files={"app/voices.py": _NO_MATCH},
                 focus_path="app/voices.py",
@@ -177,7 +215,11 @@ class NoPlaceholderFieldDefault(Rule):
         if context.tree is None or context.generated or is_test_path(context.path):
             return []
         classes = {node.name: node for node in context.nodes(ast.ClassDef)}
-        findings = [*_factory_fills(context.tree, classes), *_sibling_fills(classes.values())]
+        findings = [
+            *_factory_fills(context.tree, classes),
+            *_sibling_fills(classes.values()),
+            *_guarded_companions(classes.values()),
+        ]
         return sorted(
             (
                 Diagnostic(
@@ -248,6 +290,72 @@ def _class_sibling_fills(init: _Function, methods: list[_Function]) -> Iterator[
                 f"`{name}` holds a placeholder until `{slot}` is filled and is only set together with it. "
                 f"Store it in `{slot}`'s value instead.",
             )
+
+
+def _guarded_companions(classes: Iterable[ast.ClassDef]) -> Iterator[_Finding]:
+    for cls in classes:
+        methods = list(_methods(cls))
+        written = {write.name for method in methods for write in _self_writes(method.body)}
+        nullable = _nullable_fields(cls)
+        for name, item in _unwritten_placeholders(cls, written):
+            if (slot := _read_only_under(name, methods, nullable - {name})) is not None:
+                yield _Finding(
+                    item,
+                    f"`{name}` is read only while `{slot}` is set, so its default is a placeholder that a "
+                    f"construction can leave beside a set `{slot}` or fill without it. Hold both in one "
+                    f"optional value, for example a frozen model with both fields as `{slot}`.",
+                )
+
+
+def _nullable_fields(cls: ast.ClassDef) -> set[str]:
+    return {
+        item.target.id
+        for item in cls.body
+        if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name) and _mentions_none(item.annotation)
+    }
+
+
+def _unwritten_placeholders(cls: ast.ClassDef, written: set[str]) -> Iterator[tuple[str, ast.stmt]]:
+    for item in cls.body:
+        match item:
+            case ast.AnnAssign(target=ast.Name(id=name), annotation=annotation, value=value) if (
+                value is not None and name not in written and not _is_class_var(annotation) and _is_placeholder(value)
+            ):
+                yield name, item
+            case _:
+                continue
+
+
+def _read_only_under(name: str, methods: list[_Function], nullable: set[str]) -> str | None:
+    slots: set[str | None] = set()
+    for method in methods:
+        parents = {child: node for node in ast.walk(method) for child in ast.iter_child_nodes(node)}
+        slots.update(_guard_slot(read, parents, nullable) for read in ast.walk(method) if self_field(read) == name)
+    return slots.pop() if len(slots) == 1 else None
+
+
+def _guard_slot(read: ast.AST, parents: dict[ast.AST, ast.AST], nullable: set[str]) -> str | None:
+    child, parent = read, parents.get(read)
+    while parent is not None:
+        match parent:
+            case ast.IfExp(test=test, body=body) if child is body:
+                return _presence_slot(test, nullable)
+            case ast.If(test=test, body=body) if child in body:
+                return _presence_slot(test, nullable)
+            case ast.IfExp() | ast.If() | ast.BoolOp() | ast.Lambda():
+                return None
+            case _:
+                child, parent = parent, parents.get(parent)
+    return None
+
+
+def _presence_slot(test: ast.expr, nullable: set[str]) -> str | None:
+    match test:
+        case ast.Compare(left=left, ops=[ast.IsNot()], comparators=[ast.Constant(value=None)]):
+            slot = self_field(left)
+        case _:
+            slot = self_field(test)
+    return slot if slot in nullable else None
 
 
 def _methods(cls: ast.ClassDef) -> Iterator[_Function]:

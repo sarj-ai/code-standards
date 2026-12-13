@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "fd9f735ec8ed7dfb01f4e7ae3c911519026af110c8fc42d2ade79ab62c6b8d5d",
-  "cliSha256": "db8391dad73948b9631e8f9be41621ca03a6a3b41e5588401c41dac677fa4958",
+  "catalogSha256": "ce0eabbfecc653e5c33cca29789a593ceb839766b649ec7985eb4bde0ab79dc8",
+  "cliSha256": "b360503bef5d47dc7f30fa13d521ea230f52d134038c881760b140d9ee0cc0fd",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -25035,7 +25035,7 @@
           "files": [
             {
               "path": "app/voices.py",
-              "source": "from dataclasses import dataclass\n\nfrom livekit.agents import tts\n\n\nclass VoiceChain(tts.FallbackAdapter):\n    def __init__(self, primary: tts.TTS, backup: tts.TTS) -> None:\n        super().__init__([primary, backup])\n        self.voices = (primary, backup)\n        self.primary_name = primary.label\n\n\n@dataclass(frozen=True, slots=True)\nclass _Stopping:\n    deadline: float\n    task: object\n\n\nclass Shutdown:\n    def __init__(self) -> None:\n        self._stopping: _Stopping | None = None\n\n    def start(self, now: float, task: object) -> None:\n        if self._stopping is None:\n            self._stopping = _Stopping(deadline=now + 10, task=task)\n"
+              "source": "from dataclasses import dataclass\n\nfrom livekit.agents import tts\nfrom pydantic import BaseModel, ConfigDict\n\n\nclass VoiceChain(tts.FallbackAdapter):\n    def __init__(self, primary: tts.TTS, backup: tts.TTS) -> None:\n        super().__init__([primary, backup])\n        self.voices = (primary, backup)\n        self.primary_name = primary.label\n\n\n@dataclass(frozen=True, slots=True)\nclass _Stopping:\n    deadline: float\n    task: object\n\n\nclass Shutdown:\n    def __init__(self) -> None:\n        self._stopping: _Stopping | None = None\n\n    def start(self, now: float, task: object) -> None:\n        if self._stopping is None:\n            self._stopping = _Stopping(deadline=now + 10, task=task)\n\n\nclass Delegation(BaseModel):\n    model_config = ConfigDict(frozen=True)\n\n    member: Member\n    roles: tuple[Role, ...]\n\n\nclass Session(BaseModel):\n    member: Member\n    delegation: Delegation | None = None\n\n    @property\n    def acting_roles(self) -> tuple[Role, ...]:\n        return self.delegation.roles if self.delegation else self.member.roles\n"
             }
           ],
           "fixedFiles": [],
@@ -25043,14 +25043,14 @@
           "id": "fields-set-when-built",
           "outcome": "accept",
           "scenarioId": "placeholder-field-default",
-          "title": "The constructor takes the values and the deadline lives in the slot's value"
+          "title": "The constructor takes the values, and the deadline and the roles live in the slot's value"
         },
         {
-          "expectedCount": 2,
+          "expectedCount": 3,
           "files": [
             {
               "path": "app/voices.py",
-              "source": "from livekit.agents import tts\n\n\nclass VoiceChain(tts.FallbackAdapter):\n    voices: tuple[tts.TTS, ...] = ()\n    primary_name: str = \"\"\n\n    @classmethod\n    def create(cls, primary: tts.TTS, backup: tts.TTS) -> \"VoiceChain\":\n        chain = cls([primary, backup])\n        chain.voices = (primary, backup)\n        chain.primary_name = primary.label\n        return chain\n\n\nclass Shutdown:\n    def __init__(self) -> None:\n        self._deadline = 0.0\n        self._task: object | None = None\n\n    def start(self, now: float, task: object) -> None:\n        if self._task is None:\n            self._deadline = now + 10\n            self._task = task\n"
+              "source": "from livekit.agents import tts\nfrom pydantic import BaseModel\n\n\nclass VoiceChain(tts.FallbackAdapter):\n    voices: tuple[tts.TTS, ...] = ()\n    primary_name: str = \"\"\n\n    @classmethod\n    def create(cls, primary: tts.TTS, backup: tts.TTS) -> \"VoiceChain\":\n        chain = cls([primary, backup])\n        chain.voices = (primary, backup)\n        chain.primary_name = primary.label\n        return chain\n\n\nclass Shutdown:\n    def __init__(self) -> None:\n        self._deadline = 0.0\n        self._task: object | None = None\n\n    def start(self, now: float, task: object) -> None:\n        if self._task is None:\n            self._deadline = now + 10\n            self._task = task\n\n\nclass Session(BaseModel):\n    member: Member\n    delegate: Member | None = None\n    delegate_roles: tuple[Role, ...] = ()\n\n    @property\n    def acting_roles(self) -> tuple[Role, ...]:\n        return self.delegate_roles if self.delegate else self.member.roles\n"
             }
           ],
           "fixedFiles": [],
@@ -25058,7 +25058,7 @@
           "id": "placeholder-fields",
           "outcome": "reject",
           "scenarioId": "placeholder-field-default",
-          "title": "A factory fills placeholder fields after construction, and a deadline waits for its task"
+          "title": "A factory fills placeholder fields after construction, a deadline waits for its task, and roles are read only while a delegate is set"
         }
       ],
       "optionsSchemaSource": null

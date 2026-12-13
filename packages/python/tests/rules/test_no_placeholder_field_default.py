@@ -150,3 +150,59 @@ def test_ignores_fills_after_other_work() -> None:
         fills="        if not first:\n            return mixer\n        mixer.label = first.label\n",
     )
     assert _lines(source) == []
+
+
+_COMPANION = (
+    "class Session(BaseModel):\n"
+    "    member: Member\n"
+    "    delegate: Member | None = None\n"
+    "    delegate_roles: tuple[Role, ...] = ()\n\n"
+    "    @property\n"
+    "    def acting_roles(self) -> tuple[Role, ...]:\n"
+    "{reader}"
+)
+
+
+@pytest.mark.parametrize(
+    "reader",
+    [
+        pytest.param(
+            "        return self.delegate_roles if self.delegate else self.member.roles\n", id="conditional-expression"
+        ),
+        pytest.param(
+            "        if self.delegate is not None:\n            return self.delegate_roles\n        return ()\n",
+            id="is-not-none-statement",
+        ),
+    ],
+)
+def test_reports_a_companion_read_only_while_its_slot_is_set(reader: str) -> None:
+    assert _lines(_COMPANION.format(reader=reader)) == [4]
+
+
+@pytest.mark.parametrize(
+    "reader",
+    [
+        pytest.param("        return self.member.roles if self.delegate else self.delegate_roles\n", id="else-branch"),
+        pytest.param("        return self.delegate_roles\n", id="unguarded"),
+        pytest.param("        return self.delegate_roles if self.member else ()\n", id="required-sibling"),
+        pytest.param("        return self.delegate_roles if self.delegate_roles else ()\n", id="own-guard"),
+        pytest.param("        return self.delegate and self.delegate_roles\n", id="boolean-operation"),
+        pytest.param(
+            "        self.delegate_roles = ()\n        return self.delegate_roles if self.delegate else ()\n",
+            id="assigned-in-method",
+        ),
+        pytest.param("        return self.member.roles\n", id="never-read"),
+    ],
+)
+def test_ignores_a_field_with_its_own_reads(reader: str) -> None:
+    assert _lines(_COMPANION.format(reader=reader)) == []
+
+
+def test_ignores_two_sibling_guards() -> None:
+    source = _COMPANION.format(
+        reader=(
+            "        if self.delegate is not None:\n            return self.delegate_roles\n"
+            "        return self.delegate_roles if self.backup else ()\n"
+        )
+    ).replace("    delegate_roles", "    backup: Member | None = None\n    delegate_roles")
+    assert _lines(source) == []
