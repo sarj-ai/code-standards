@@ -234,5 +234,65 @@ def test_imported_validation_method(tmp_path: Path) -> None:
     assert [finding.line for finding in findings] == [2, 5, 9]
 
 
+def test_wire_form_fields(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'fixture'\n", encoding="utf-8")
+    package = tmp_path / "app"
+    package.mkdir()
+    (package / "__init__.py").touch()
+    (package / "types.py").write_text(
+        "import enum\nfrom typing import NewType\nfrom uuid import UUID\n"
+        "class Status(enum.StrEnum):\n    ACTIVE = 'active'\n"
+        "class Capability(str, enum.Enum):\n    READ = 'read'\n"
+        "class Level(enum.IntEnum):\n    LOW = 1\n"
+        "RunId = NewType('RunId', UUID)\nUserId = NewType('UserId', str)\n",
+        encoding="utf-8",
+    )
+    rows = package / "rows.py"
+    rows.write_text(
+        "from datetime import datetime\nfrom decimal import Decimal\nfrom typing import Annotated, Optional\n"
+        "import uuid\nfrom pydantic import BaseModel, ConfigDict, Field, TypeAdapter\n"
+        "from .types import Capability, Level, RunId, Status, UserId\n"
+        "Key = Annotated[Status, Field(strict=False)]\n"
+        "class Row(BaseModel, strict=True):\n"
+        "    status: Annotated[Status, Field(strict=False)]\n"
+        "    run_id: Annotated[RunId, Field(strict=False)]\n"
+        "    caps: Annotated[frozenset[Capability], Field(strict=False)]\n"
+        "    users: tuple[UserId, ...] = Field(strict=False)\n"
+        "    previous: Optional[Status] = Field(default=None, strict=False)\n"
+        "    request_id: uuid.UUID | None = Field(default=None, strict=False)\n"
+        "    count: Annotated[int, Field(strict=False)]\n"
+        "    flag: bool = Field(strict=False)\n"
+        "    amount: Annotated[Decimal, Field(strict=False)]\n"
+        "    level: Annotated[Level, Field(strict=False)]\n"
+        "    seen: Annotated[datetime, Field(strict=False)]\n"
+        "    names: list[str] = Field(strict=False)\n"
+        "    mixed: frozenset[Status | int] = Field(strict=False)\n"
+        "class Lax(BaseModel):\n    model_config = ConfigDict(strict=False)\n"
+        "TypeAdapter(int).validate_python('1', strict=False)\n",
+        encoding="utf-8",
+    )
+
+    findings = analyze([NoPydanticValidationOptOut.id], [rows])
+
+    assert [finding.line for finding in findings] == [15, 16, 17, 18, 19, 20, 21, 23, 24, 24]
+
+
+def test_wire_form_from_a_declared_dependency(tmp_path: Path) -> None:
+    (tmp_path / ".git").mkdir()
+    files = {
+        "common/pyproject.toml": '[project]\nname = "common"\n',
+        "app/pyproject.toml": '[project]\nname = "app"\ndependencies = ["common"]\n',
+        "common/src/shared/types.py": "from enum import StrEnum\nclass Status(StrEnum):\n    ACTIVE = 'active'\n",
+        "app/src/app/requests.py": "from typing import Annotated\nfrom pydantic import BaseModel, Field\n"
+        "from shared.types import Status\n"
+        "class Request(BaseModel, strict=True):\n    status: Annotated[Status, Field(strict=False)]\n",
+    }
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text, encoding="utf-8")
+
+    assert not analyze([NoPydanticValidationOptOut.id], [tmp_path / "app/src/app/requests.py"])
+
+
 def test_documented_examples() -> None:
     verify_native_rule(NoPydanticValidationOptOut, analyze)

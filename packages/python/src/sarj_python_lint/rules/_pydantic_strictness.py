@@ -21,6 +21,11 @@ _STRICT = frozenset({"pydantic.Strict", "pydantic.types.Strict"})
 _VALIDATE_CALL = frozenset({"pydantic.validate_call", "pydantic.validate_call_decorator.validate_call"})
 _ADAPTERS = frozenset({"pydantic.TypeAdapter", "pydantic.type_adapter.TypeAdapter"})
 _ANNOTATED = frozenset({"typing.Annotated", "typing_extensions.Annotated"})
+_TYPING_UNIONS = frozenset(
+    f"{module}.{name}" for module in ("typing", "typing_extensions") for name in ("Optional", "Union")
+)
+_NEW_TYPES = frozenset({"typing.NewType", "typing_extensions.NewType"})
+_LIST_PARSED_CONTAINERS = frozenset({"frozenset", "set", "tuple"})
 _COERCIVE_SCALARS = frozenset({"bool", "bytes", "float", "int", "str"})
 _COERCIVE_CONTAINERS = frozenset({"dict", "frozenset", "list", "set", "tuple"})
 _ADAPTER_VALIDATORS = frozenset({"validate_python", "validate_json", "validate_strings"})
@@ -161,7 +166,12 @@ def _diagnostic(context: PythonFileContext, node: ast.expr, code: str, message: 
 def _factory_opt_out(call: ast.Call, context: PythonFileContext) -> str | None:
     qualified = _import_name(call.func, context)
     explicit_lax = _is_false(_keyword(call, "strict"))
-    if qualified in _FIELDS and explicit_lax and not _overridden_field(call, context):
+    if (
+        qualified in _FIELDS
+        and explicit_lax
+        and not _overridden_field(call, context)
+        and not _wire_form_field(call, context)
+    ):
         return "Remove strict=False from this Pydantic Field."
     if (
         qualified in _STRICT
@@ -309,6 +319,98 @@ def _overridden_field(call: ast.Call, context: PythonFileContext) -> bool:
         return False
     module, _, name = qualified.rpartition(".")
     return module in {"pydantic", "pydantic.types"} and name in _STRICT_ALIASES
+
+
+def _wire_form_field(call: ast.Call, context: PythonFileContext) -> bool:
+    match context.parents.get(call):
+        case ast.Tuple(elts=[annotation, *_]) if _annotated_metadata(call, context) is not None:
+            pass
+        case ast.AnnAssign(annotation=annotation, value=value) if value is call:
+            pass
+        case _:
+            return False
+    return _wire_form(annotation, context, remaining=_MAX_MODEL_DEPTH) is True
+
+
+def _wire_form(annotation: ast.expr, context: PythonFileContext, *, remaining: int) -> bool | None:
+    match annotation:
+        case _ if remaining <= 0:
+            return None
+        case ast.Constant(value=None):
+            return False
+        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+            return _wire_forms([left, right], context, remaining=remaining - 1)
+        case ast.Subscript(value=wrapper, slice=ast.Tuple(elts=items)):
+            return _wire_subscript(wrapper, items, context, remaining=remaining - 1)
+        case ast.Subscript(value=wrapper, slice=item):
+            return _wire_subscript(wrapper, [item], context, remaining=remaining - 1)
+        case ast.Name(id="str") if context.imports.builtin_is_unshadowed("str"):
+            return False
+        case ast.Name() | ast.Attribute() if _import_name(annotation, context) == "uuid.UUID":
+            return True
+        case ast.Name(id=name) if name not in context.static_resource_provenance.mutated:
+            return _wire_binding(
+                context.static_resource_provenance.binding(name, annotation), context, remaining=remaining - 1
+            )
+        case _:
+            return None
+
+
+def _wire_subscript(
+    wrapper: ast.expr, items: list[ast.expr], context: PythonFileContext, *, remaining: int
+) -> bool | None:
+    qualified = _import_name(wrapper, context)
+    if qualified in _ANNOTATED:
+        return _wire_forms(items[:1], context, remaining=remaining)
+    if qualified in _TYPING_UNIONS:
+        return _wire_forms(items, context, remaining=remaining)
+    match wrapper:
+        case ast.Name(id="dict" | "list" | "frozenset" | "set" | "tuple" as name) if (
+            context.imports.builtin_is_unshadowed(name)
+        ):
+            elements = [item for item in items if not (isinstance(item, ast.Constant) and item.value is Ellipsis)]
+            form = _wire_forms(elements, context, remaining=remaining)
+            return None if form is None else form or name in _LIST_PARSED_CONTAINERS
+        case _:
+            return None
+
+
+def _wire_forms(items: list[ast.expr], context: PythonFileContext, *, remaining: int) -> bool | None:
+    forms = [_wire_form(item, context, remaining=remaining) for item in items]
+    return None if not forms or None in forms else any(forms)
+
+
+def _wire_binding(binding: ast.AST | None, context: PythonFileContext, *, remaining: int) -> bool | None:
+    match binding:
+        case ast.ClassDef():
+            return True if _string_enum(binding, context) else None
+        case ast.alias():
+            owner = _imported_owner(binding, context, workspace=True)
+            match () if owner is None else owner.binding_inventory.bindings.get(owner.tree, {}).get(binding.name, ()):
+                case (definition,) if owner is not None:
+                    return _wire_binding(definition, owner, remaining=remaining - 1)
+                case _:
+                    return None
+        case ast.Name():
+            match context.parents.get(binding):
+                case ast.Assign(targets=[_], value=ast.Call(func=func, args=[_, base])) if (
+                    _import_name(func, context) in _NEW_TYPES
+                ):
+                    return _wire_form(base, context, remaining=remaining)
+                case ast.Assign(targets=[_], value=value) | ast.TypeAlias(value=value):
+                    return _wire_form(value, context, remaining=remaining)
+                case _:
+                    return None
+        case _:
+            return None
+
+
+def _string_enum(model: ast.ClassDef, context: PythonFileContext) -> bool:
+    qualified = {_import_name(base, context) for base in model.bases}
+    string_mixin = any(isinstance(base, ast.Name) and base.id == "str" for base in model.bases)
+    return "enum.StrEnum" in qualified or (
+        string_mixin and "enum.Enum" in qualified and context.imports.builtin_is_unshadowed("str")
+    )
 
 
 def _lax_config(call: ast.Call, context: PythonFileContext) -> bool:
@@ -490,24 +592,40 @@ def _inherits_native_validator(
 def _imported_model_validator(
     binding: ast.alias, method: str | None, context: PythonFileContext, *, remaining: int
 ) -> bool:
-    from sarj_python_lint._file_context import PythonFileContext  # ruff: ignore[import-outside-top-level] -- source resolution uses the engine's existing file context after registry initialization.
-
-    match context.parents.get(binding):
-        case ast.ImportFrom(module=module_name, level=level) if (
-            import_path := context.session.local_source.resolve_module(
-                context.path, module_name, level, facts=context.session.first_party
-            )
-        ) is not None:
-            module = context.session.local_source.read_module(import_path)
-        case _:
-            return False
-    if module is None:
-        return False
-    owner = PythonFileContext(module.path, module.source, context.session)
-    if owner.has_wildcard_import or owner.dynamic_namespace or binding.name in owner.binding_inventory.mutated:
-        return False
-    match owner.binding_inventory.bindings.get(owner.tree, {}).get(binding.name, ()):
-        case (ast.ClassDef() as model,):
+    owner = _imported_owner(binding, context, workspace=False)
+    match () if owner is None else owner.binding_inventory.bindings.get(owner.tree, {}).get(binding.name, ()):
+        case (ast.ClassDef() as model,) if owner is not None:
             return _inherits_native_validator(model, method, owner, remaining=remaining)
         case _:
             return False
+
+
+def _imported_owner(binding: ast.alias, context: PythonFileContext, *, workspace: bool) -> PythonFileContext | None:
+    match context.parents.get(binding):
+        case ast.ImportFrom(module=module_name, level=level) if (
+            owner := _module_context(module_name, level, context, workspace=workspace)
+        ) is not None:
+            pass
+        case _:
+            return None
+    if owner.has_wildcard_import or owner.dynamic_namespace or binding.name in owner.binding_inventory.mutated:
+        return None
+    return owner
+
+
+def _module_context(
+    module_name: str | None, level: int, context: PythonFileContext, *, workspace: bool
+) -> PythonFileContext | None:
+    from sarj_python_lint._file_context import PythonFileContext  # ruff: ignore[import-outside-top-level] -- source resolution uses the engine's existing file context after registry initialization.
+
+    session = context.session
+    if (
+        path := session.local_source.resolve_module(context.path, module_name, level, facts=session.first_party)
+    ) is not None:
+        module = session.local_source.read_module(path)
+        return None if module is None else PythonFileContext(module.path, module.source, session)
+    if not workspace or level or module_name is None or not context.path.is_file():
+        return None
+    scope = session.nominal_project.scope(context.path, session.first_party, project=session.project)
+    source = scope.get(module_name)
+    return None if source is None else PythonFileContext(source.path, source.text, session)
