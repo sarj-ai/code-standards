@@ -527,5 +527,6 @@
   "SARJ735": "no-sql-absence-sentinel",
   "SARJ736": "prefer-read-only-mapping-constant",
   "SARJ737": "no-duplicate-protocol",
-  "SARJ793": "no-duplicate-record-class"
+  "SARJ793": "no-duplicate-record-class",
+  "SARJ734": "prefer-aware-datetime-input"
 }

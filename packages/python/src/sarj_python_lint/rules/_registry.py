@@ -146,6 +146,7 @@ from sarj_python_lint.rules.opaque_parametrize_case_needs_id import OpaqueParame
 from sarj_python_lint.rules.over_mocked_test import OverMockedTest
 from sarj_python_lint.rules.phase_label_comment import TestPhaseLabelComment
 from sarj_python_lint.rules.prefer_autospec_for_callable_mock import PreferAutospecForCallableMock
+from sarj_python_lint.rules.prefer_aware_datetime_input import PreferAwareDatetimeInput
 from sarj_python_lint.rules.prefer_class_row import PreferClassRow
 from sarj_python_lint.rules.prefer_collection_comprehension import PreferCollectionComprehension
 from sarj_python_lint.rules.prefer_configured_cloud_scope import PreferConfiguredCloudScope
@@ -450,6 +451,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        PreferAwareDatetimeInput.id: PreferAwareDatetimeInput,
         NoDuplicateProtocol.id: NoDuplicateProtocol,
         PreferReadOnlyMappingConstant.id: PreferReadOnlyMappingConstant,
         NoSqlAbsenceSentinel.id: NoSqlAbsenceSentinel,
