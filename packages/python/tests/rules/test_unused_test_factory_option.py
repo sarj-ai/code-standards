@@ -6,6 +6,7 @@ import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, relative_path
 
 from sarj_python_lint.__main__ import analyze, main
+from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import AutofixPolicy, Severity
 from sarj_python_lint.rules.unused_test_factory_option import UnusedTestFactoryOption
@@ -217,6 +218,17 @@ def test_public_examples(example: RuleExample) -> None:
 @pytest.mark.parametrize("path", ["tests/generated/test_widgets.py", "vendor/tests/test_widgets.py", "app/widget.py"])
 def test_path_exclusions(path: str) -> None:
     assert UnusedTestFactoryOption().check(Path(path), _CASES[0].source) == []
+
+
+def test_ineligible_defaults_do_not_build_caller_provenance() -> None:
+    context = PythonFileContext(
+        Path("tests/test_widgets.py"),
+        "def _required(*, width):\n    return Widget(width=width)\n"
+        "def _computed(*, width=default_width()):\n    return Widget(width=width)\n"
+        "_required(width=3)\n_required(width=3)\n_computed()\n_computed()\n",
+    )
+    assert UnusedTestFactoryOption().check_context(context) == []
+    assert "resource_provenance" not in vars(context)
 
 
 def test_each_invariant_option_is_reported_once() -> None:
