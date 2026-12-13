@@ -420,3 +420,96 @@ def test_inline_domain_repeated_in_another_module_is_an_error(tmp_path: Path) ->
         ("latency.py", 2, Severity.ERROR),
         ("verification.py", 3, Severity.ERROR),
     ]
+
+
+_REGIONS = 'from typing import Literal\ntype PayoutRegion = Literal["eu-west", "us-east"]\n'
+_SETTINGS = "from app.regions import PayoutRegion\n\n\nclass PayoutSettings:\n    region: PayoutRegion\n"
+
+
+@pytest.mark.parametrize(
+    ("files", "expected"),
+    [
+        (
+            {
+                "src/app/regions.py": _REGIONS,
+                "src/app/signer.py": "from typing import Literal\n\nfrom app.regions import PayoutRegion\n\n"
+                'type SignerRegion = Literal["us-east", "eu-west"]\n',
+            },
+            "repeats `PayoutRegion` from `app.regions`",
+        ),
+        (
+            {
+                "src/app/regions.py": _REGIONS,
+                "src/app/settings.py": _SETTINGS,
+                "src/app/signer.py": "from typing import Literal\n\nfrom app.settings import PayoutSettings\n\n"
+                'type SignerRegion = Literal["us-east", "eu-west"]\n',
+            },
+            "repeats `PayoutRegion` from `app.regions`",
+        ),
+        (
+            {
+                "src/app/messages.py": "from enum import StrEnum\n\n\nclass JobKind(StrEnum):\n"
+                '    RUN_IMPORT = "run_import"\n    RUN_EXPORT = "run_export"\n',
+                "src/app/results.py": "from typing import Literal\n\nfrom app.messages import JobKind\n\n"
+                'type ResultKind = Literal["run_export", "run_import"]\n',
+            },
+            "mirrors `JobKind` from `app.messages`",
+        ),
+        (
+            {
+                "src/app/rules.py": "from typing import Literal\n\nfrom pydantic import BaseModel\n\n\n"
+                'class ReplyRule(BaseModel):\n    match_mode: Literal["whole", "contains"] = "whole"\n',
+                "src/app/engine.py": "from typing import Literal\n\nfrom app.rules import ReplyRule\n\n"
+                'type MatchMode = Literal["whole", "contains"]\n',
+            },
+            "repeats the Literal of `ReplyRule.match_mode` from `app.rules`",
+        ),
+    ],
+    ids=["imported-module-alias", "reexported-alias", "imported-enum", "imported-model-field"],
+)
+def test_reports_a_small_alias_copied_from_an_imported_domain(
+    tmp_path: Path, files: dict[str, str], expected: str
+) -> None:
+    [item] = [item for item in _distribution(tmp_path, files) if item.severity is Severity.WARNING]
+    assert item.path.name in {"signer.py", "results.py", "engine.py"}
+    assert item.severity is Severity.WARNING
+    assert expected in item.message
+
+
+@pytest.mark.parametrize(
+    "copy",
+    [
+        "from app.regions import PayoutRegion\n\ntype SignerRegion = PayoutRegion\n",
+        'from typing import Literal\n\nfrom app.regions import PayoutRegion\n\ntype SignerRegion = Literal["eu-west"]\n',
+        (
+            "from typing import Literal\n\nfrom app.regions import PayoutRegion\n\n"
+            'type SignerRegion = Literal["eu-west", "us-east", "ap-south"]\n'
+        ),
+        'from typing import Literal\n\nfrom app.other import Unrelated\n\ntype SignerRegion = Literal["us-east", "eu-west"]\n',
+    ],
+    ids=["reuses-alias", "subset", "superset", "no-import-edge"],
+)
+def test_accepts_reuse_and_unrelated_small_aliases(tmp_path: Path, copy: str) -> None:
+    files = {
+        "src/app/regions.py": _REGIONS,
+        "src/app/other.py": "class Unrelated:\n    pass\n",
+        "src/app/signer.py": copy,
+    }
+    assert _distribution(tmp_path, files) == []
+
+
+def test_reports_an_alias_copied_from_a_dependency_model_field(tmp_path: Path) -> None:
+    (tmp_path / ".git").mkdir()
+    paths = _write(
+        tmp_path,
+        {
+            "common/pyproject.toml": '[project]\nname = "common"\n',
+            "app/pyproject.toml": '[project]\nname = "app"\ndependencies = ["common"]\n',
+            "common/src/shared/rules.py": "from typing import Literal\n\nfrom pydantic import BaseModel\n\n\n"
+            'class ReplyRule(BaseModel):\n    match_mode: Literal["whole", "contains"] = "whole"\n',
+            "app/src/app/engine.py": "from typing import Literal\n\nfrom shared.rules import ReplyRule\n\n"
+            'type MatchMode = Literal["whole", "contains"]\n',
+        },
+    )
+    [item] = analyze([PreferNamedLiteralAlias.id], paths[-2:])
+    assert "`ReplyRule.match_mode` from `shared.rules`" in item.message

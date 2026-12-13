@@ -131,3 +131,49 @@ def test_test_modules_are_ignored(tmp_path: Path) -> None:
     test_file.parent.mkdir(parents=True)
     test_file.write_text(mirror, encoding="utf-8")
     assert list(analyze([NoMirrorModel.id], [test_file, root / "app" / "vendor.py"])) == []
+
+
+_DIRECTED = """\
+import pydantic
+
+from app.enums import Channel
+
+
+class ChannelDirected[Payload](pydantic.BaseModel):
+    channel: Channel
+    data: Payload
+
+
+class ResendParams(pydantic.BaseModel):
+    channel: Channel
+"""
+_DIRECTED_HEAD = "import pydantic\n\nfrom app.enums import Channel\nfrom app.vendor import ResendParams\n\n\n"
+
+
+@pytest.mark.parametrize(
+    "mirror",
+    [
+        _DIRECTED_HEAD
+        + "class ChannelDirected[Payload](pydantic.BaseModel):\n    channel: Channel\n    data: Payload\n",
+        _DIRECTED_HEAD.replace("import ResendParams", "import ChannelDirected")
+        + "class ResendParams(pydantic.BaseModel):\n    channel: Channel\n",
+    ],
+    ids=["generic-namesake", "single-field-namesake"],
+)
+def test_reports_a_namesake_copy_from_an_imported_module(tmp_path: Path, mirror: str) -> None:
+    assert _project(tmp_path, mirror, _DIRECTED) == [("app/models.py", 7)]
+
+
+@pytest.mark.parametrize(
+    "mirror",
+    [
+        _DIRECTED_HEAD + "class ChannelDirected[Body](pydantic.BaseModel):\n    channel: Channel\n    data: Body\n",
+        _DIRECTED_HEAD + "class ChannelDirected[Payload](pydantic.BaseModel):\n    channel: str\n    data: Payload\n",
+        _DIRECTED_HEAD + "class ResendRequest(pydantic.BaseModel):\n    channel: Channel\n",
+        _DIRECTED_HEAD.replace("from app.vendor import ResendParams\n", "")
+        + "class ResendParams(pydantic.BaseModel):\n    channel: Channel\n",
+    ],
+    ids=["renamed-type-parameter", "different-field-type", "different-name", "module-not-imported"],
+)
+def test_accepts_a_namesake_that_differs_or_is_not_imported_from(tmp_path: Path, mirror: str) -> None:
+    assert _project(tmp_path, mirror, _DIRECTED) == []

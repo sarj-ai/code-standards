@@ -326,6 +326,7 @@ class NominalProjectFacts:
             _importable_domains(scope, (index.aliases for index in indexes)),
             _importable_domains(scope, (index.enums for index in indexes)),
             _summed_counts(index.inline for index in indexes),
+            _importable_domains(scope, (index.fields for index in indexes)),
         )
 
     def _manifest(self, root: Path) -> _Distribution | None:
