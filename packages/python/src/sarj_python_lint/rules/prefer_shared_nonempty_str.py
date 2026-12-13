@@ -20,15 +20,20 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._alias_structures import AliasDefinition, project_aliases, structure
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._declared_contracts import MODEL_BASES, SETTINGS_BASES, DeclaredContracts
+from sarj_python_lint.rules._first_party import distribution_root
 from sarj_python_lint.rules._imports import ImportIndex
+from sarj_python_lint.rules._paths import is_test_support_path
 from sarj_python_lint.rules._scalar_aliases import scalar_members
 from sarj_python_lint.rules._scalar_rewrites import ConstraintRewrite, constraint_fix
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._first_party import FirstPartyFacts
+    from sarj_python_lint.rules._nominal_project import NominalScope
     from sarj_python_lint.rules._project_index import ProjectIndexSet
 
 
@@ -92,7 +97,7 @@ class PreferSharedNonemptyStr(ProjectRule):
         limitations=(
             "Checks source-proven Pydantic model and settings fields annotated str (Optional and Annotated included) whose only string constraint is min_length=1, given by Field or StringConstraints in the annotation or the default. Field metadata such as default, alias and description is allowed beside it.",
             "Fields with another string constraint (max_length, pattern, strip_whitespace, strict), other Annotated metadata such as a BeforeValidator, a named alias annotation, or a field_validator for the same field are left alone, since they need a different alias or already check blank text. Identifier names (an id token), credential names that prefer-secret-field-type reports (token, secret, password), and names that match a project type alias or NewType in snake case (phone_number for PhoneNumber) are left to the nominal-type rules.",
-            "The shared alias is found by structure, not by name or import path: a public module-level alias equal to Annotated[str, StringConstraints(min_length=1)] or Annotated[str, Field(min_length=1)] anywhere in the project is named in the message.",
+            "The shared alias is found by structure, not by name: the message names a public module-level alias equal to Annotated[str, StringConstraints(min_length=1)] or Annotated[str, Field(min_length=1)] that the reporting file may import, from its own distribution or one it declares as a dependency, preferring a dependency. Aliases in scripts, tests, test support or __main__ modules are never named; with none eligible, the message asks to declare one.",
             "Function parameters and module-level aliases are not checked; duplicate alias definitions are no-duplicate-type-alias's concern.",
             "The safe autofix annotates with the named alias and removes only min_length=1, which keeps validation and the JSON schema. It is offered only when the module already binds that alias: imported from its defining module, or defined earlier in the same module. Otherwise the finding has no fix.",
         ),
@@ -142,6 +147,7 @@ class PreferSharedNonemptyStr(ProjectRule):
             return []
         contracts = DeclaredContracts(context)
         facts = AnnotationOrigins(context)
+        alias = _shared_alias(context, contracts.project)
         findings: list[Diagnostic] = []
         for model in context.tree.body:
             if not isinstance(model, ast.ClassDef):
@@ -150,7 +156,6 @@ class PreferSharedNonemptyStr(ProjectRule):
             if resolved is None or not contracts.inherits(resolved, MODEL_BASES | SETTINGS_BASES):
                 continue
             validated = _validated_fields(model, facts)
-            alias = _shared_alias(contracts.project)
             findings.extend(
                 Diagnostic(
                     context.path,
@@ -241,13 +246,34 @@ def _validated_fields(model: ast.ClassDef, facts: AnnotationOrigins) -> frozense
     )
 
 
-def _shared_alias(project: ProjectIndexSet) -> AliasDefinition | None:
+def _shared_alias(context: PythonFileContext, project: ProjectIndexSet) -> AliasDefinition | None:
+    facts = context.session.first_party
+    scope = context.session.nominal_project.scope(context.path, facts, project=context.session.project)
+    own = distribution_root(context.path, facts=facts)
     definitions = project_aliases(project)
     shared = sorted(
-        (item for key in _SHARED_STRUCTURES for item in definitions.get(key, ()) if not item.name.startswith("_")),
-        key=lambda item: (item.module, item.name),
+        (
+            item
+            for key in _SHARED_STRUCTURES
+            for item in definitions.get(key, ())
+            if not item.name.startswith("_") and _importable(item, context.path, own, scope, facts)
+        ),
+        key=lambda item: (distribution_root(item.path, facts=facts) == own, item.module, item.name),
     )
     return shared[0] if shared else None
+
+
+def _importable(
+    alias: AliasDefinition, path: Path, own: Path | None, scope: NominalScope, facts: FirstPartyFacts
+) -> bool:
+    if alias.path == path:
+        return True
+    if is_test_support_path(alias.path) or "scripts" in alias.path.parts or alias.path.name == "__main__.py":
+        return False
+    if own is not None and distribution_root(alias.path, facts=facts) == own:
+        return True
+    source = scope.get(alias.module)
+    return source is not None and source.path == alias.path.resolve()
 
 
 def _message(alias: AliasDefinition | None) -> str:
