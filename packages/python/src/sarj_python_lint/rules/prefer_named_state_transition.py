@@ -37,6 +37,7 @@ _ENUM_BASES = frozenset({"Enum", "StrEnum", "IntEnum"})
 _PAIR = 2
 _EXECUTIONS = frozenset({"execute", "executemany"})
 _FORMAT_HOLE = re.compile(r"(?<!\{)\{(?:[A-Za-z_]\w*|\d*)\}(?!\})")
+_STATE_ENUM_NAME = re.compile(r"(?:Status|State|Phase|Stage)$")
 _HOLE = "__sarj_sql_hole__"
 
 _MATCH = """\
@@ -104,6 +105,54 @@ class LicenseStore:
             return cur.rowcount > 0
 """
 
+_SWITCHED_MATCH = """\
+from datetime import datetime
+from enum import StrEnum
+
+
+class LicenseStatus(StrEnum):
+    ACTIVE = "active"
+    SUSPENDED = "suspended"
+
+
+class LicenseStore:
+    async def record_check(
+        self, license_id: str, *, status: LicenseStatus, active_since: datetime | None, error: str | None
+    ) -> None: ...
+
+
+async def record(store: LicenseStore, license_id: str, error: str | None, now: datetime) -> None:
+    await store.record_check(
+        license_id,
+        status=LicenseStatus.ACTIVE if error is None else LicenseStatus.SUSPENDED,
+        active_since=now if error is None else None,
+        error=error,
+    )
+"""
+
+_SWITCHED_NO_MATCH = """\
+from datetime import datetime
+from enum import StrEnum
+
+
+class LicenseStatus(StrEnum):
+    ACTIVE = "active"
+    SUSPENDED = "suspended"
+
+
+class LicenseStore:
+    async def record_active(self, license_id: str, *, at: datetime) -> None: ...
+
+    async def record_suspended(self, license_id: str, *, error: str) -> None: ...
+
+
+async def record(store: LicenseStore, license_id: str, error: str | None, now: datetime) -> None:
+    if error is None:
+        await store.record_active(license_id, at=now)
+    else:
+        await store.record_suspended(license_id, error=error)
+"""
+
 
 class _StateParameter(NamedTuple):
     name: str
@@ -115,6 +164,24 @@ class _Update(NamedTuple):
     function: Function
     statement: exp.Update
     execution: ast.Call
+
+
+class _Argument(NamedTuple):
+    label: str
+    value: ast.expr
+
+
+class _Candidate(NamedTuple):
+    label: str
+    state: ast.IfExp
+    partner: str
+
+
+class _SwitchedCall(NamedTuple):
+    call: ast.Call
+    enum: str
+    state: str
+    payload: str
 
 
 class _OpenTransition(NamedTuple):
@@ -130,16 +197,24 @@ class PreferNamedStateTransition(ProjectRule):
     code = "SARJ602"
     documentation = RuleDocumentation(
         default_level=Severity.WARNING,
-        summary="Name each state transition instead of taking its source and target as parameters of one state enum.",
+        summary=(
+            "Name each state transition instead of choosing it by parameters: a source and target of one state "
+            "enum, or a state and its payload switched on one condition."
+        ),
         rationale=(
             "A writer that takes a target state and an expected source state of the same enum, and binds both into "
             "one `UPDATE` that sets a column and guards that column, accepts every pair of members. Callers can "
             "request transitions the machine never makes, such as reviving a terminal row or skipping a side "
-            "effect another writer performs for that target, and only review notices."
+            "effect another writer performs for that target, and only review notices. A call that switches a "
+            "state argument and a nullable payload argument on the same condition shows the same open writer from "
+            "the caller's side: the callee accepts every state with every payload, such as a success state that "
+            "carries an error."
         ),
         remediation=(
             "Give each transition its own method with its source in the SQL, or type the target and source as "
-            "`Literal` subsets (or one transition enum) so only legal pairs type-check."
+            "`Literal` subsets (or one transition enum) so only legal pairs type-check. At a switched call, branch "
+            "on the condition and call one named transition per outcome, or pass one variant value (a union of "
+            "frozen models) that carries only its own payload."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
@@ -153,6 +228,11 @@ class PreferNamedStateTransition(ProjectRule):
                 "Reports only when a psycopg execution in the function runs an `UPDATE` that sets a column from a "
                 "placeholder and compares the same column with a placeholder in `WHERE`, and its parameters "
                 "reference two of those enum parameters."
+            ),
+            (
+                "A switched call is reported when one argument is `A.X if test else A.Y` over a first-party closed "
+                "enum named `*Status`, `*State`, `*Phase` or `*Stage`, and another argument of the same call is a "
+                "conditional expression on the same `test` with a `None` branch."
             ),
             (
                 "Observers (analytics events, assertion records) and in-memory state assignments are not inspected; "
@@ -178,6 +258,24 @@ class PreferNamedStateTransition(ProjectRule):
                 expected_count=0,
                 public=True,
             ),
+            "switched-transition-call": RuleExample(
+                scenario="switched-transition-call",
+                title="A call picks the status and its nullable payload from one condition",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/license_check.py": _SWITCHED_MATCH},
+                focus_path="app/license_check.py",
+                expected_count=1,
+                public=True,
+            ),
+            "branch-per-transition": RuleExample(
+                scenario="switched-transition-call",
+                title="Each outcome calls its own transition with only its payload",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/license_check.py": _SWITCHED_NO_MATCH},
+                focus_path="app/license_check.py",
+                expected_count=0,
+                public=True,
+            ),
         },
     )
     description = documentation.summary
@@ -187,10 +285,11 @@ class PreferNamedStateTransition(ProjectRule):
         if context.tree is None or context.generated or is_test_path(context.path):
             return []
         queries = tuple(_updates(context))
-        if not queries:
+        switched = tuple(call for call in context.nodes(ast.Call) if _switch_candidates(call))
+        if not queries and not switched:
             return []
         contracts = DeclaredContracts(context)
-        diagnostics: list[Diagnostic] = []
+        diagnostics = self._switched_call_diagnostics(context, contracts, switched)
         reported: set[int] = set()
         for query in queries:
             transition = _open_transition(query, contracts)
@@ -215,6 +314,94 @@ class PreferNamedStateTransition(ProjectRule):
                 )
             )
         return diagnostics
+
+    def _switched_call_diagnostics(
+        self, context: PythonFileContext, contracts: DeclaredContracts, calls: tuple[ast.Call, ...]
+    ) -> list[Diagnostic]:
+        diagnostics: list[Diagnostic] = []
+        for call in calls:
+            switched = _switched_call(call, contracts)
+            if switched is None or context.suppressions.is_suppressed(call.lineno, self.code):
+                continue
+            match call.func:
+                case ast.Attribute(attr=callee):
+                    pass
+                case _:
+                    callee = ast.unparse(call.func)
+            diagnostics.append(
+                Diagnostic(
+                    context.path,
+                    call.lineno,
+                    call.col_offset + 1,
+                    self.code,
+                    f"`{callee}` gets `{switched.state}` and `{switched.payload}` from one condition, so the call "
+                    f"chooses a `{switched.enum}` transition by argument and the callee accepts every other "
+                    "combination too. Call one named transition per outcome, or pass one variant value that carries only "
+                    "its own payload.",
+                    severity=Severity.WARNING,
+                )
+            )
+        return diagnostics
+
+
+def _switch_candidates(call: ast.Call) -> list[_Candidate]:
+    switches = [argument for argument in _arguments(call) if isinstance(argument.value, ast.IfExp)]
+    if len(switches) < _PAIR:
+        return []
+    candidates: list[_Candidate] = []
+    for state in switches:
+        if not isinstance(state.value, ast.IfExp) or _switch_owner(state.value) is None:
+            continue
+        test = ast.dump(state.value.test)
+        partner = next(
+            (
+                other.label
+                for other in switches
+                if other is not state
+                and isinstance(other.value, ast.IfExp)
+                and ast.dump(other.value.test) == test
+                and _has_none_branch(other.value)
+            ),
+            None,
+        )
+        if partner is not None:
+            candidates.append(_Candidate(state.label, state.value, partner))
+    return candidates
+
+
+def _arguments(call: ast.Call) -> list[_Argument]:
+    positional = [_Argument(f"argument {index + 1}", argument) for index, argument in enumerate(call.args)]
+    return positional + [_Argument(keyword.arg, keyword.value) for keyword in call.keywords if keyword.arg is not None]
+
+
+def _switched_call(call: ast.Call, contracts: DeclaredContracts) -> _SwitchedCall | None:
+    for candidate in _switch_candidates(call):
+        if (enum := _state_switch(candidate.state, contracts)) is not None:
+            return _SwitchedCall(call, enum, candidate.label, candidate.partner)
+    return None
+
+
+def _switch_owner(switch: ast.IfExp) -> ast.Name | ast.Attribute | None:
+    match switch.body, switch.orelse:
+        case ast.Attribute(value=ast.Name() | ast.Attribute() as owner, attr=first), ast.Attribute(
+            value=other, attr=second
+        ) if first != second and ast.dump(owner) == ast.dump(other):
+            return owner
+        case _:
+            return None
+
+
+def _state_switch(switch: ast.IfExp, contracts: DeclaredContracts) -> str | None:
+    if (owner := _switch_owner(switch)) is None or (enum := _closed_enum(owner, contracts)) is None:
+        return None
+    members = {branch.attr for branch in (switch.body, switch.orelse) if isinstance(branch, ast.Attribute)}
+    if not _STATE_ENUM_NAME.search(enum.name) or not members <= class_enum_members(enum):
+        return None
+    return enum.name
+
+
+def _has_none_branch(switch: ast.IfExp) -> bool:
+    return any(isinstance(branch, ast.Constant) and branch.value is None for branch in (switch.body, switch.orelse))
 
 
 def _open_transition(query: _Update, contracts: DeclaredContracts) -> _OpenTransition | None:
@@ -299,9 +486,14 @@ def _state_parameter(argument: ast.arg, contracts: DeclaredContracts) -> _StateP
             pass
     match annotation:
         case ast.Name() | ast.Attribute():
-            declared = contracts.class_type(annotation)
+            enum = _closed_enum(annotation, contracts)
         case _:
             return None
+    return _StateParameter(argument.arg, enum, collection) if enum is not None else None
+
+
+def _closed_enum(expression: ast.Name | ast.Attribute, contracts: DeclaredContracts) -> ast.ClassDef | None:
+    declared = contracts.class_type(expression)
     if declared is None or len(declared.declaration.bases) != 1:
         return None
     enum = declared.declaration
@@ -309,7 +501,7 @@ def _state_parameter(argument: ast.arg, contracts: DeclaredContracts) -> _StateP
         enum.bases[0], contracts.imports_for(declared.unit)
     ) not in _ENUM_BASES or not class_enum_members(enum):
         return None
-    return _StateParameter(argument.arg, enum, collection)
+    return enum
 
 
 def _guarded_set_column(statement: exp.Expr) -> str | None:
