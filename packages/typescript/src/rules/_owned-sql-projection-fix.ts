@@ -257,6 +257,7 @@ function ownedBindings(
 ): boolean {
   const imported = findVariable(sourceCode.getScope(owner.constructor), "Client");
   const binding = sourceCode.getDeclaredVariables(owner.declaration)[0];
+  const receivers = new Set(owner.receivers);
   return (
     imported?.defs.length === 1 &&
     imported.defs[0]?.node === owner.imported &&
@@ -265,8 +266,7 @@ function ownedBindings(
     binding.defs.length === 1 &&
     binding.defs[0]?.node === owner.variable &&
     binding.references.every(
-      (reference) => reference.identifier === owner.variable.id ||
-        owner.receivers.some((receiver) => receiver === reference.identifier),
+      (reference) => reference.identifier === owner.variable.id || receivers.has(reference.identifier),
     ) &&
     owner.receivers.every(
       (receiver) => findVariable(sourceCode.getScope(receiver), receiver.name) === binding,

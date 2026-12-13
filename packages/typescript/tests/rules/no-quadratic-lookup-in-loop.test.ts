@@ -50,6 +50,10 @@ TYPED_TESTER.run("no-quadratic-lookup-in-loop", rule, typed({
       code: "export function countMatches(lines: string[], needle: string): number { let n = 0; for (const line of lines) { if (line.includes(needle)) n += 1; } return n; }",
     },
     {
+      name: "string.indexOf and lastIndexOf inside loop are NOT arrays",
+      code: "export function findPositions(text: string, tokens: string[]): number[] { return tokens.map((token) => text.indexOf(token) + text.lastIndexOf(token)); }",
+    },
+    {
       name: "outer string.includes inside loop is NOT an array",
       code: "export function hasAll(html: string, routes: string[]): boolean { for (const route of routes) { if (!html.includes(route)) return false; } return true; }",
     },
@@ -60,6 +64,30 @@ TYPED_TESTER.run("no-quadratic-lookup-in-loop", rule, typed({
     {
       name: "tiny constant array literal receiver",
       code: "const ALLOWED = ['a', 'b', 'c'] as const; export function check(items: string[]): string[] { return items.filter((item) => ALLOWED.includes(item)); }",
+    },
+    {
+      name: "small fixed-length tuple receiver type",
+      code: "export function check(items: string[], allowed: readonly ['a', 'b', 'c']): string[] { return items.filter((item) => allowed.includes(item)); }",
+    },
+    {
+      name: "small fixed-length tuple outer iterable",
+      code: "export function pickLocales(locales: readonly ['en', 'ar', 'ur'], available: readonly string[]): string[] { return locales.filter((locale) => available.includes(locale)); }",
+    },
+    {
+      name: "two-element nullable tuple outer iterable",
+      code: "export function matchPair(pair: [string | null, string | null], rows: { index: number }[]): ({ index: number } | undefined)[] { return pair.map((_, idx) => rows.find((row) => row.index === idx)); }",
+    },
+    {
+      name: "non-expanding transform over small fixed-length tuple outer iterable",
+      code: "export function pickActive(locales: readonly ['en', 'ar', 'ur'], available: readonly string[]): boolean[] { return locales.filter((l) => l !== 'ur').map((l) => available.includes(l)); }",
+    },
+    {
+      name: "small static Set and Map outer iterables",
+      code: "export function checkStaticCollections(allowed: string[]): boolean { for (const key of new Set(['a', 'b'])) { if (allowed.includes(key)) return true; } for (const [key] of new Map([['a', 1], ['b', 2]])) { if (allowed.includes(key)) return true; } return false; }",
+    },
+    {
+      name: "small static Object.entries and Object.keys outer iterables",
+      code: "const CONFIG = Object.freeze({ a: 1, b: 2 }); export function checkStaticObject(allowed: string[]): boolean { for (const [key] of Object.entries(CONFIG)) { if (allowed.includes(key)) return true; } for (const key of Object.keys({ x: 1, y: 2 })) { if (allowed.includes(key)) return true; } return false; }",
     },
     {
       name: "spread of tiny constant arrays",
@@ -74,8 +102,40 @@ TYPED_TESTER.run("no-quadratic-lookup-in-loop", rule, typed({
       code: "export function check(allowed: string[]): boolean { for (const key of ['a', 'b']) { if (allowed.includes(key)) return true; } return false; }",
     },
     {
+      name: "unconditional return right after lookup in statement loop",
+      code: "export function firstMatch(blocks: { title: string; ok: boolean }[], records: { title: string }[]): { title: string } | null { for (const block of blocks) { if (!block.ok) continue; const hit = records.find((r) => r.title === block.title); return hit ?? null; } return null; }",
+    },
+    {
+      name: "multi-branch unconditional return after lookup in statement loop",
+      code: "export function nearest(list: string[], seen: Set<string>, other: string[]): string | null { for (let i = list.length - 1; i >= 0; i -= 1) { const item = list[i]; if (item === undefined || !seen.has(item)) continue; const pos = other.indexOf(item); if (pos > 4) return null; return item; } return null; }",
+    },
+    {
+      name: "unconditional break or throw after lookup in statement loop",
+      code: "export function findFirstOrThrow(items: string[], records: { id: string }[]): { id: string } | undefined { let found: { id: string } | undefined; for (const item of items) { if (item === '') continue; found = records.find((r) => r.id === item); if (found === undefined) throw new Error('missing'); break; } return found; }",
+    },
+    {
+      name: "try-catch where both try and catch exit unconditionally",
+      code: "export function findSafe(items: string[], records: { id: string }[]): { id: string } | null { for (const item of items) { try { const hit = records.find((r) => r.id === item); return hit ?? null; } catch { return null; } } return null; }",
+    },
+    {
+      name: "switch case that returns unconditionally exits the loop",
+      code: "export function dispatchFirst(items: { kind: string; id: string }[], records: { id: string }[]): { id: string } | undefined { for (const item of items) { switch (item.kind) { case 'a': { const hit = records.find((r) => r.id === item.id); return hit; } default: continue; } } return undefined; }",
+    },
+    {
+      name: "non-array union receiver excluded",
+      code: "export function checkUnion(items: string[], allowed: string | string[]): boolean[] { return items.map((item) => allowed.includes(item)); }",
+    },
+    {
       name: "predicate find without key equality",
       code: "export function dispatch(events: string[], handlers: { matches(e: string): boolean }[]): void { for (const event of events) { handlers.find((handler) => handler.matches(event)); } }",
+    },
+    {
+      name: "predicate with dynamic computed key excluded",
+      code: "export function lookup(items: string[], records: Record<string, string>[], field: string): (Record<string, string> | undefined)[] { return items.map((item) => records.find((row) => row[field] === item)); }",
+    },
+    {
+      name: "predicate with defaulted destructured parameter excluded",
+      code: "export function lookup(items: string[], records: { id?: string }[]): ({ id?: string } | undefined)[] { return items.map((item) => records.find(({ id = 'none' }) => id === item)); }",
     },
     {
       name: "test file excluded",
@@ -100,6 +160,16 @@ TYPED_TESTER.run("no-quadratic-lookup-in-loop", rule, typed({
       errors: [{ messageId: "quadraticIncludes" }],
     },
     {
+      name: "array indexOf inside for-of loop",
+      code: "export function positions(items: string[], ordered: string[]): number[] { const out: number[] = []; for (const item of items) { out.push(ordered.indexOf(item)); } return out; }",
+      errors: [{ messageId: "quadraticIndexOf" }],
+    },
+    {
+      name: "array lastIndexOf inside map callback",
+      code: "export function lastPositions(items: string[], ordered: string[]): number[] { return items.map((item) => ordered.lastIndexOf(item)); }",
+      errors: [{ messageId: "quadraticIndexOf" }],
+    },
+    {
       name: "array find key lookup inside for-of loop",
       code: "export function reasons(uploaded: { id: string }[], held: { id: string; reason: string }[]): (string | undefined)[] { const out: (string | undefined)[] = []; for (const prior of uploaded) { const match = held.find((row) => row.id === prior.id); out.push(match?.reason); } return out; }",
       errors: [{ messageId: "quadraticFind" }],
@@ -108,6 +178,116 @@ TYPED_TESTER.run("no-quadratic-lookup-in-loop", rule, typed({
       name: "array find inside map callback",
       code: "export function join(ids: string[], records: { id: string; name: string }[]): (string | undefined)[] { return ids.map((id) => records.find((record) => record.id === id)?.name); }",
       errors: [{ messageId: "quadraticFind" }],
+    },
+    {
+      name: "array findIndex inside map callback",
+      code: "export function indices(emails: string[], ordered: { email: string }[]): number[] { return emails.map((email) => ordered.findIndex((entry) => entry.email === email)); }",
+      errors: [{ messageId: "quadraticFindIndex" }],
+    },
+    {
+      name: "array findLast and findLastIndex inside map callback",
+      code: "export function latest(ids: string[], records: { id: string }[]): number[] { return ids.map((id) => (records.findLast((r) => r.id === id) ? records.findLastIndex((r) => r.id === id) : -1)); }",
+      errors: [{ messageId: "quadraticFind" }, { messageId: "quadraticFindIndex" }],
+    },
+    {
+      name: "array some key lookup inside filter callback",
+      code: "export function missing(items: { id: string }[], other: { id: string }[]): { id: string }[] { return items.filter((item) => !other.some((candidate) => candidate.id === item.id)); }",
+      errors: [{ messageId: "quadraticSome" }],
+    },
+    {
+      name: "array filter key lookup inside map callback",
+      code: "export function buckets(groups: { id: string }[], records: { groupId: string }[]): { groupId: string }[][] { return groups.map((group) => records.filter((record) => record.groupId === group.id)); }",
+      errors: [{ messageId: "quadraticFilter" }],
+    },
+    {
+      name: "optional chaining on receiver and outer iterable",
+      code: "export function optionalJoin(items: string[] | undefined, allowed: string[] | undefined): (boolean | undefined)[] | undefined { return items?.map((item) => allowed?.includes(item)); }",
+      errors: [{ messageId: "quadraticIncludes" }],
+    },
+    {
+      name: "findLast as outer iteration callback",
+      code: "export function lastAllowed(items: { name: string }[], names: readonly string[]): { name: string } | undefined { return items.findLast((item) => names.includes(item.name)); }",
+      errors: [{ messageId: "quadraticIncludes" }],
+    },
+    {
+      name: "findLastIndex as outer iteration callback",
+      code: "export function lastAllowedIndex(items: { name: string }[], names: readonly string[]): number { return items.findLastIndex((item) => names.includes(item.name)); }",
+      errors: [{ messageId: "quadraticIncludes" }],
+    },
+    {
+      name: "destructured and nested destructured predicate parameters",
+      code: "export function lookup(ids: string[], records: { id: string; meta: { key: string } }[]): boolean[] { return ids.map((target) => records.some(({ id }) => id === target) && records.some(({ meta: { key } }) => key === target)); }",
+      errors: [{ messageId: "quadraticSome" }, { messageId: "quadraticSome" }],
+    },
+    {
+      name: "static computed string property access on predicate parameter",
+      code: "export function lookupByKey(ids: string[], records: { user_id: string }[]): ({ user_id: string } | undefined)[] { return ids.map((id) => records.find((row) => row['user_id'] === id)); }",
+      errors: [{ messageId: "quadraticFind" }],
+    },
+    {
+      name: "this.prop receiver in class method",
+      code: "export class Directory { private items: { id: string; parentId: string }[] = []; resolve(): ({ id: string; parentId: string } | undefined)[] { return this.items.map((item) => this.items.find((entry) => entry.id === item.parentId)); } }",
+      errors: [{ messageId: "quadraticFind" }],
+    },
+    {
+      name: "open tuple receiver flagged",
+      code: "export function checkOpenTuple(items: string[], allowed: [string, ...string[]]): string[] { return items.filter((item) => allowed.includes(item)); }",
+      errors: [{ messageId: "quadraticIncludes" }],
+    },
+    {
+      name: "large fixed-length tuple receiver over limit flagged",
+      code: "export function checkLargeTuple(items: string[], allowed: readonly ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i']): string[] { return items.filter((item) => allowed.includes(item)); }",
+      errors: [{ messageId: "quadraticIncludes" }],
+    },
+    {
+      name: "non-computed member property sharing parameter name is still flagged",
+      code: "export function lookupContext(contexts: { row: string }[], records: { id: string }[]): ({ id: string } | undefined)[] { return contexts.map((context) => records.find((row) => row.id === context.row)); }",
+      errors: [{ messageId: "quadraticFind" }],
+    },
+    {
+      name: "loop-invariant literal and outer identifier keys emit invariant message",
+      code: "export function renderRows(rows: string[], columns: { id: string }[], flags: string[], mode: string): boolean[] { return rows.map(() => columns.find((col) => col.id === 'actions') !== undefined && flags.includes(mode)); }",
+      errors: [{ messageId: "quadraticInvariantLookup" }, { messageId: "quadraticInvariantLookup" }],
+    },
+    {
+      name: "loop-varying fromIndex keeps quadraticIncludes instead of invariant message",
+      code: "export function scanFrom(items: string[], flags: string[]): boolean[] { const out: boolean[] = []; for (let i = 0; i < items.length; i += 1) { out.push(flags.includes('mode', i)); } return out; }",
+      errors: [{ messageId: "quadraticIncludes" }],
+    },
+    {
+      name: "if test returning on match still iterates on non-match",
+      code: "export function hasAny(items: string[], allowed: string[]): boolean { for (const item of items) { if (allowed.includes(item)) return true; } return false; }",
+      errors: [{ messageId: "quadraticIncludes" }],
+    },
+    {
+      name: "continue path between lookup and return still iterates",
+      code: "export function findFirstValid(items: string[], records: { id: string }[]): { id: string } | null { for (const item of items) { const hit = records.find((r) => r.id === item); if (!hit) continue; return hit; } return null; }",
+      errors: [{ messageId: "quadraticFind" }],
+    },
+    {
+      name: "if test continuing on match before return still iterates",
+      code: "export function findFirstMissing(items: string[], allowed: string[]): string | null { for (const item of items) { if (allowed.includes(item)) { continue; } return item; } return null; }",
+      errors: [{ messageId: "quadraticIncludes" }],
+    },
+    {
+      name: "unlabeled break inside switch only exits switch, not enclosing loop",
+      code: "export function collectCases(items: { kind: string; id: string }[], records: { id: string }[]): ({ id: string } | undefined)[] { const out: ({ id: string } | undefined)[] = []; for (const item of items) { switch (item.kind) { case 'a': { out.push(records.find((r) => r.id === item.id)); break; } } } return out; }",
+      errors: [{ messageId: "quadraticFind" }],
+    },
+    {
+      name: "try-catch where catch does not exit loop still iterates",
+      code: "export function tryFind(items: string[], records: { id: string }[]): { id: string } | null { for (const item of items) { try { const hit = records.find((r) => r.id === item); if (hit === undefined) throw new Error('miss'); return hit; } catch { /* retry next item */ } } return null; }",
+      errors: [{ messageId: "quadraticFind" }],
+    },
+    {
+      name: "reported on the lookup call line so next-line suppression targets it (Oxlint RuleTester ignores disable directives)",
+      code: [
+        "export function filterAllowed(items: readonly string[], allowed: readonly string[]): string[] {",
+        "  // eslint-disable-next-line @sarj/no-quadratic-lookup-in-loop -- bounded in caller",
+        "  return items.filter((item) => allowed.includes(item));",
+        "}",
+      ].join("\n"),
+      errors: [{ messageId: "quadraticIncludes", line: 3 }],
     },
   ],
 }));

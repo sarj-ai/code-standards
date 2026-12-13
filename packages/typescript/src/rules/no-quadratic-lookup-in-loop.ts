@@ -1,36 +1,164 @@
 /**
- * @fileoverview no-quadratic-lookup-in-loop — Hoist repeated Array includes() or find() lookups out of loops into a Set or Map.
+ * @fileoverview no-quadratic-lookup-in-loop — Hoist repeated Array lookups out of loops into a Set or Map.
  */
 
-import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
-import { forEachAstChild, parentOf, unwrapExpression } from "../utils/ast.js";
+import { defineRule, type ESTree, type Identifier, type Node, type SourceCode, type TsVariable } from "../types.js";
+import { forEachAstChild, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { stableConstInitializer } from "../utils/stable-value-binding.js";
-import { findVariable, getPropertyName } from "../utils/static-string.js";
-import { type TsrsFile, tsrsServices, type TsrsServices } from "../utils/tsrs-services.js";
+import { stableConstInitializer, writtenMember } from "../utils/stable-value-binding.js";
+import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
+import {
+  type TsrsFile,
+  type TsrsRequest,
+  tsrsServices,
+  type TsrsServices,
+  type TsrsTupleType,
+  type TsrsType,
+} from "../utils/tsrs-services.js";
 
 const NAME = "no-quadratic-lookup-in-loop";
-const SUMMARY = "Hoist repeated Array includes() or find() lookups out of loops into a Set or Map.";
+const SUMMARY = "Hoist repeated Array lookups out of loops into a Set or Map.";
 const SMALL_LITERAL_LIMIT = 8;
-const LOOKUP_METHODS: ReadonlySet<string> = new Set(["includes", "find"]);
+const VALUE_LOOKUP_METHODS: ReadonlySet<string> = new Set(["includes", "indexOf", "lastIndexOf"]);
+const PREDICATE_LOOKUP_METHODS: ReadonlySet<string> = new Set([
+  "find", "findIndex", "findLast", "findLastIndex", "some", "filter",
+]);
+const LOOKUP_TEXT_RE = /\.(?:includes|indexOf|lastIndexOf|find|findIndex|findLast|findLastIndex|some|filter)\s*\(/;
 const LOOP_TYPES: ReadonlySet<string> = new Set([
   "DoWhileStatement", "ForInStatement", "ForOfStatement", "ForStatement", "WhileStatement",
 ]);
 const ITERATION_CALLBACK_METHODS: ReadonlySet<string> = new Set([
-  "every", "filter", "find", "findIndex", "flatMap", "forEach", "map", "reduce", "reduceRight", "some",
+  "every", "filter", "find", "findIndex", "findLast", "findLastIndex", "flatMap", "forEach", "map", "reduce", "reduceRight", "some",
 ]);
+const NON_EXPANDING_ARRAY_METHODS: ReadonlySet<string> = new Set([
+  "filter", "map", "slice", "toSorted", "toReversed", "sort", "reverse",
+]);
+const OBJECT_COLLECTION_METHODS: ReadonlySet<string> = new Set(["keys", "values", "entries"]);
+
+type LookupMethod =
+  | "includes"
+  | "indexOf"
+  | "lastIndexOf"
+  | "find"
+  | "findIndex"
+  | "findLast"
+  | "findLastIndex"
+  | "some"
+  | "filter";
+
+type MessageId =
+  | "quadraticIncludes"
+  | "quadraticIndexOf"
+  | "quadraticFind"
+  | "quadraticFindIndex"
+  | "quadraticSome"
+  | "quadraticFilter"
+  | "quadraticInvariantLookup";
 
 interface IterationContext {
   readonly node: Node;
   readonly iterable: Node | null;
+  readonly isLoopStatement: boolean;
+}
+
+interface LookupCallMatch {
+  readonly receiver: Node;
+  readonly method: LookupMethod;
+  readonly isValueLookup: boolean;
+  readonly predicateKeyExpr: Node | null;
 }
 
 interface LookupCandidate {
   readonly call: ESTree.CallExpression;
   readonly receiver: Node;
-  readonly method: "includes" | "find";
-  readonly name: string;
+  readonly iterable: Node | null;
+  readonly method: LookupMethod;
+  readonly invariantKey: boolean;
+}
+
+type RootBinding =
+  | { readonly kind: "identifier"; readonly id: Identifier }
+  | { readonly kind: "this" };
+
+type ExitScanResult = "exited" | "continue" | "fallthrough";
+
+interface ExitStepState {
+  readonly inSwitch: boolean;
+  readonly exited: boolean;
+}
+
+interface StatementScanMode {
+  readonly inSwitch: boolean;
+  readonly stopOnBreak: boolean;
+}
+
+interface CandidateTypes {
+  readonly receiverTypes: readonly (TsrsType | undefined)[];
+  readonly iterableTypes: readonly (TsrsType | undefined)[];
+  readonly allTypes: readonly (TsrsType | undefined)[];
+}
+
+interface ConstituentKinds {
+  readonly isArrayMap: ReadonlyMap<number, boolean>;
+  readonly tupleKindMap: ReadonlyMap<number, "small" | "large">;
+}
+
+function unwrapChain(node: Node): Node {
+  let current = unwrapExpression(node);
+  while (current.type === "ChainExpression") {
+    current = unwrapExpression(current.expression);
+  }
+  return current;
+}
+
+function unwrapNonExpandingIterable(node: Node): Node {
+  let current = unwrapChain(node);
+  for (let steps = 0; steps < 4; steps += 1) {
+    if (current.type !== "CallExpression" || current.optional) break;
+    const callee = unwrapChain(current.callee);
+    if (callee.type !== "MemberExpression" || callee.computed) break;
+    const method = getPropertyName(callee);
+    if (method === null || !NON_EXPANDING_ARRAY_METHODS.has(method)) break;
+    current = unwrapChain(callee.object);
+  }
+  return current;
+}
+
+function isUnshadowedGlobal(node: Node, name: string, sourceCode: Readonly<SourceCode>): boolean {
+  const value = unwrapChain(node);
+  if (value.type !== "Identifier" || value.name !== name) return false;
+  const variable = findVariable(sourceCode.getScope(value), name);
+  return variable === null || variable.defs.length === 0;
+}
+
+function isInsideNode(child: Node, container: Node | null | undefined): boolean {
+  return (
+    container !== null &&
+    container !== undefined &&
+    container.range[0] <= child.range[0] &&
+    child.range[1] <= container.range[1]
+  );
+}
+
+function isFunctionOrLoop(node: Node): boolean {
+  return (
+    node.type === "ArrowFunctionExpression" ||
+    node.type === "FunctionExpression" ||
+    node.type === "FunctionDeclaration" ||
+    LOOP_TYPES.has(node.type)
+  );
+}
+
+function rootBinding(node: Node): RootBinding | null {
+  let current = unwrapChain(node);
+  while (current.type === "MemberExpression") {
+    if (current.computed) return null;
+    current = unwrapChain(current.object);
+  }
+  if (current.type === "Identifier") return { kind: "identifier", id: current };
+  if (current.type === "ThisExpression") return { kind: "this" };
+  return null;
 }
 
 function isSmallStaticArray(node: Node, sourceCode: Readonly<SourceCode>, depth = 0): boolean {
@@ -39,26 +167,89 @@ function isSmallStaticArray(node: Node, sourceCode: Readonly<SourceCode>, depth 
 
 function staticNodeArrayLength(node: Node, sourceCode: Readonly<SourceCode>, depth: number): number | null {
   if (depth > 3) return null;
-  const value = unwrapExpression(node);
-  if (value.type === "ArrayExpression") return staticArrayLength(value, sourceCode, depth);
+  const value = unwrapNonExpandingIterable(node);
+  switch (value.type) {
+    case "ArrayExpression":
+      return staticArrayLength(value, sourceCode, depth);
+    case "Identifier": {
+      const local = stableConstInitializer(sourceCode, value);
+      return local !== null ? staticNodeArrayLength(local.value, sourceCode, depth + 1) : null;
+    }
+    case "NewExpression":
+      return staticCollectionConstructorLength(value, sourceCode, depth);
+    case "CallExpression":
+      return staticObjectCallLength(value, sourceCode, depth);
+    default:
+      return null;
+  }
+}
+
+function staticCollectionConstructorLength(
+  node: ESTree.NewExpression,
+  sourceCode: Readonly<SourceCode>,
+  depth: number,
+): number | null {
+  const [first, extra] = node.arguments;
+  if (first === undefined || extra !== undefined || first.type === "SpreadElement") return null;
+  const isSetOrMap =
+    isUnshadowedGlobal(node.callee, "Set", sourceCode) ||
+    isUnshadowedGlobal(node.callee, "Map", sourceCode);
+  return isSetOrMap ? staticNodeArrayLength(first, sourceCode, depth + 1) : null;
+}
+
+function staticObjectCallLength(
+  node: ESTree.CallExpression,
+  sourceCode: Readonly<SourceCode>,
+  depth: number,
+): number | null {
+  if (node.optional) return null;
+  const [first, extra] = node.arguments;
+  const callee = unwrapChain(node.callee);
+  if (
+    first === undefined ||
+    extra !== undefined ||
+    first.type === "SpreadElement" ||
+    callee.type !== "MemberExpression" ||
+    callee.optional ||
+    !isUnshadowedGlobal(callee.object, "Object", sourceCode)
+  ) {
+    return null;
+  }
+  const method = getPropertyName(callee);
+  if (method === "freeze") return staticNodeArrayLength(first, sourceCode, depth + 1);
+  if (method !== null && OBJECT_COLLECTION_METHODS.has(method)) {
+    return staticObjectPropertyCount(first, sourceCode, depth + 1);
+  }
+  return null;
+}
+
+function staticObjectPropertyCount(node: Node, sourceCode: Readonly<SourceCode>, depth: number): number | null {
+  if (depth > 3) return null;
+  const value = unwrapChain(node);
+  if (value.type === "ObjectExpression") {
+    if (value.properties.length > SMALL_LITERAL_LIMIT) return null;
+    for (const prop of value.properties) {
+      if (prop.type === "SpreadElement") return null;
+    }
+    return value.properties.length;
+  }
   if (value.type === "Identifier") {
     const local = stableConstInitializer(sourceCode, value);
-    return local !== null ? staticNodeArrayLength(local.value, sourceCode, depth + 1) : null;
+    return local !== null ? staticObjectPropertyCount(local.value, sourceCode, depth + 1) : null;
   }
   if (value.type === "CallExpression" && !value.optional) {
     const [first, extra] = value.arguments;
-    const callee = unwrapExpression(value.callee);
+    const callee = unwrapChain(value.callee);
     if (
       first !== undefined &&
       extra === undefined &&
+      first.type !== "SpreadElement" &&
       callee.type === "MemberExpression" &&
       !callee.optional &&
       getPropertyName(callee) === "freeze" &&
-      unwrapExpression(callee.object).type === "Identifier" &&
-      (unwrapExpression(callee.object) as Identifier).name === "Object" &&
-      first.type !== "SpreadElement"
+      isUnshadowedGlobal(callee.object, "Object", sourceCode)
     ) {
-      return staticNodeArrayLength(first, sourceCode, depth + 1);
+      return staticObjectPropertyCount(first, sourceCode, depth + 1);
     }
   }
   return null;
@@ -83,15 +274,6 @@ function staticArrayLength(
   return total;
 }
 
-function isInsideNode(child: Node, container: Node | null | undefined): boolean {
-  return (
-    container !== null &&
-    container !== undefined &&
-    container.range[0] <= child.range[0] &&
-    child.range[1] <= container.range[1]
-  );
-}
-
 function enclosingIteration(node: Node): IterationContext | null {
   for (let current = parentOf(node); current !== null; current = parentOf(current)) {
     if (LOOP_TYPES.has(current.type)) return loopIteration(node, current);
@@ -107,79 +289,513 @@ function loopIteration(node: Node, loop: Node): IterationContext | null {
   const body = (loop as { body?: Node }).body;
   if (!isInsideNode(node, body)) return null;
   const iterable = loop.type === "ForOfStatement" ? loop.right : null;
-  return { node: loop, iterable };
+  return { node: loop, iterable, isLoopStatement: true };
 }
 
 function callbackIteration(fn: Node): IterationContext | null {
   const outer = parentOf(fn);
   if (outer?.type !== "CallExpression" || outer.arguments[0] !== fn) return null;
-  const callee = unwrapExpression(outer.callee);
-  if (callee.type !== "MemberExpression" || callee.optional) return null;
+  const callee = unwrapChain(outer.callee);
+  if (callee.type !== "MemberExpression") return null;
   const method = getPropertyName(callee);
-  return method !== null && ITERATION_CALLBACK_METHODS.has(method) ? { node: fn, iterable: callee.object } : null;
+  return method !== null && ITERATION_CALLBACK_METHODS.has(method)
+    ? { node: fn, iterable: callee.object, isLoopStatement: false }
+    : null;
 }
 
-function rootIdentifier(node: Node): Identifier | null {
-  let current = unwrapExpression(node);
-  while (current.type === "MemberExpression") {
-    if (current.computed) return null;
-    current = unwrapExpression(current.object);
+function isUnconditionalLoopExitAfter(call: Node, loop: Node, sourceCode: Readonly<SourceCode>): boolean {
+  const ancestors = collectLoopAncestors(call, loop);
+  if (ancestors === null) return false;
+  const highestSwitchIndex = findHighestSwitchIndex(ancestors);
+  let exited = false;
+  for (let i = 0; i < ancestors.length; i += 1) {
+    const current = ancestors[i];
+    const child = i === 0 ? call : ancestors[i - 1];
+    if (current === undefined || child === undefined) break;
+    const step = evaluateAncestorExit(current, child, { inSwitch: i < highestSwitchIndex, exited }, sourceCode);
+    if (step === "continue") return false;
+    exited = step === "exited";
   }
-  return current.type === "Identifier" ? current : null;
+  return exited;
 }
 
-function isEqualityFindPredicate(argument: Node, sourceCode: Readonly<SourceCode>): boolean {
-  const fn = unwrapExpression(argument);
+function collectLoopAncestors(call: Node, loop: Node): Node[] | null {
+  const ancestors: Node[] = [];
+  for (let current = parentOf(call); current !== null && current !== loop; current = parentOf(current)) {
+    if (isFunctionOrLoop(current)) return null;
+    ancestors.push(current);
+  }
+  return ancestors;
+}
+
+function findHighestSwitchIndex(ancestors: readonly Node[]): number {
+  for (let i = ancestors.length - 1; i >= 0; i -= 1) {
+    if (ancestors[i]?.type === "SwitchStatement") return i;
+  }
+  return -1;
+}
+
+function evaluateAncestorExit(
+  current: Node,
+  child: Node,
+  state: ExitStepState,
+  sourceCode: Readonly<SourceCode>,
+): ExitScanResult {
+  if (current.type === "TryStatement") {
+    return evaluateTryExit(current, child, state, sourceCode);
+  }
+  if (state.exited) return "exited";
+  switch (current.type) {
+    case "ReturnStatement":
+    case "ThrowStatement":
+      return "exited";
+    case "IfStatement":
+      return evaluateIfTestExit(current, child, state.inSwitch, sourceCode);
+    case "SwitchStatement":
+      return child === current.discriminant && switchCasesMayContinue(current, sourceCode) ? "continue" : "fallthrough";
+    case "SwitchCase":
+      return evaluateSwitchCaseExit(current, child, sourceCode);
+    case "BlockStatement":
+      return scanTrailingStatements(current.body, child, { inSwitch: state.inSwitch, stopOnBreak: false }, sourceCode);
+    default:
+      return "fallthrough";
+  }
+}
+
+function evaluateTryExit(
+  stmt: ESTree.TryStatement,
+  child: Node,
+  state: ExitStepState,
+  sourceCode: Readonly<SourceCode>,
+): ExitScanResult {
+  if (stmt.finalizer !== null) {
+    if (alwaysExitsLoop(stmt.finalizer, state.inSwitch, sourceCode)) return "exited";
+    if (!state.exited && mayContinueLoop(stmt.finalizer, sourceCode)) return "continue";
+  }
+  if (child === stmt.block && stmt.handler !== null) {
+    if (mayContinueLoop(stmt.handler.body, sourceCode)) return "continue";
+    if (state.exited && !alwaysExitsLoop(stmt.handler.body, state.inSwitch, sourceCode)) return "fallthrough";
+  }
+  return state.exited ? "exited" : "fallthrough";
+}
+
+function evaluateIfTestExit(
+  stmt: ESTree.IfStatement,
+  child: Node,
+  inSwitch: boolean,
+  sourceCode: Readonly<SourceCode>,
+): ExitScanResult {
+  if (child !== stmt.test) return "fallthrough";
+  if (alwaysExitsLoop(stmt, inSwitch, sourceCode)) return "exited";
+  const branchContinues =
+    mayContinueLoop(stmt.consequent, sourceCode) ||
+    (stmt.alternate !== null && mayContinueLoop(stmt.alternate, sourceCode));
+  return branchContinues ? "continue" : "fallthrough";
+}
+
+function switchCasesMayContinue(stmt: ESTree.SwitchStatement, sourceCode: Readonly<SourceCode>): boolean {
+  return stmt.cases.some((switchCase) =>
+    switchCase.consequent.some((statement) => mayContinueLoop(statement, sourceCode)),
+  );
+}
+
+function evaluateSwitchCaseExit(
+  switchCase: ESTree.SwitchCase,
+  child: Node,
+  sourceCode: Readonly<SourceCode>,
+): ExitScanResult {
+  if (child === switchCase.test) return "continue";
+  return scanTrailingStatements(switchCase.consequent, child, { inSwitch: true, stopOnBreak: true }, sourceCode);
+}
+
+function scanTrailingStatements(
+  statements: readonly ESTree.Statement[],
+  child: Node,
+  mode: StatementScanMode,
+  sourceCode: Readonly<SourceCode>,
+): ExitScanResult {
+  const idx = statements.indexOf(child as ESTree.Statement);
+  if (idx === -1) return "fallthrough";
+  for (let j = idx + 1; j < statements.length; j += 1) {
+    const next = statements[j];
+    if (next === undefined) continue;
+    if (alwaysExitsLoop(next, mode.inSwitch, sourceCode)) return "exited";
+    if (mayContinueLoop(next, sourceCode)) return "continue";
+    if (mode.stopOnBreak && containsUnlabeledBreak(next, sourceCode)) break;
+  }
+  return "fallthrough";
+}
+
+function alwaysExitsLoop(stmt: Node, insideSwitch: boolean, sourceCode: Readonly<SourceCode>): boolean {
+  switch (stmt.type) {
+    case "ReturnStatement":
+    case "ThrowStatement":
+      return true;
+    case "BreakStatement":
+      return !insideSwitch && stmt.label === null;
+    case "BlockStatement":
+      return blockAlwaysExitsLoop(stmt.body, insideSwitch, sourceCode);
+    case "IfStatement":
+      return (
+        alwaysExitsLoop(stmt.consequent, insideSwitch, sourceCode) &&
+        stmt.alternate !== null &&
+        alwaysExitsLoop(stmt.alternate, insideSwitch, sourceCode)
+      );
+    case "TryStatement":
+      return tryAlwaysExitsLoop(stmt, insideSwitch, sourceCode);
+    default:
+      return false;
+  }
+}
+
+function blockAlwaysExitsLoop(
+  body: readonly ESTree.Statement[],
+  insideSwitch: boolean,
+  sourceCode: Readonly<SourceCode>,
+): boolean {
+  for (const child of body) {
+    if (alwaysExitsLoop(child, insideSwitch, sourceCode)) return true;
+    if (mayContinueLoop(child, sourceCode)) return false;
+  }
+  return false;
+}
+
+function tryAlwaysExitsLoop(
+  stmt: ESTree.TryStatement,
+  insideSwitch: boolean,
+  sourceCode: Readonly<SourceCode>,
+): boolean {
+  if (stmt.finalizer !== null) {
+    if (alwaysExitsLoop(stmt.finalizer, insideSwitch, sourceCode)) return true;
+    if (mayContinueLoop(stmt.finalizer, sourceCode)) return false;
+  }
+  return (
+    alwaysExitsLoop(stmt.block, insideSwitch, sourceCode) &&
+    (stmt.handler === null || alwaysExitsLoop(stmt.handler.body, insideSwitch, sourceCode))
+  );
+}
+
+function mayContinueLoop(node: Node, sourceCode: Readonly<SourceCode>): boolean {
+  if (node.type === "ContinueStatement") return true;
+  if (isFunctionOrLoop(node)) return false;
+  return forEachAstChild(node, sourceCode.visitorKeys, (child) => mayContinueLoop(child, sourceCode));
+}
+
+function containsUnlabeledBreak(node: Node, sourceCode: Readonly<SourceCode>): boolean {
+  if (node.type === "BreakStatement") return node.label === null;
+  if (isFunctionOrLoop(node) || node.type === "SwitchStatement") return false;
+  return forEachAstChild(node, sourceCode.visitorKeys, (child) => containsUnlabeledBreak(child, sourceCode));
+}
+
+function resolveLookupCall(node: ESTree.CallExpression, sourceCode: Readonly<SourceCode>): LookupCallMatch | null {
+  if (node.optional || node.arguments.length === 0) return null;
+  const callee = unwrapChain(node.callee);
+  if (callee.type !== "MemberExpression" || callee.computed) return null;
+  const method = getPropertyName(callee);
+  if (method === null) return null;
+  const isValueLookup = VALUE_LOOKUP_METHODS.has(method);
+  const isPredicateLookup = !isValueLookup && PREDICATE_LOOKUP_METHODS.has(method);
+  if (!isValueLookup && !isPredicateLookup) return null;
+  const [firstArg] = node.arguments;
+  if (firstArg === undefined || firstArg.type === "SpreadElement") return null;
+  const predicateMatch = isPredicateLookup ? equalityPredicate(firstArg, sourceCode) : null;
+  if (isPredicateLookup && predicateMatch === null) return null;
+  return {
+    receiver: unwrapChain(callee.object),
+    method: method as LookupMethod,
+    isValueLookup,
+    predicateKeyExpr: predicateMatch?.keyExpr ?? null,
+  };
+}
+
+function equalityPredicate(argument: Node, sourceCode: Readonly<SourceCode>): { readonly keyExpr: Node } | null {
+  const fn = unwrapChain(argument);
   if (
     (fn.type !== "ArrowFunctionExpression" && fn.type !== "FunctionExpression") ||
     fn.async ||
     fn.generator ||
     fn.params.length !== 1 ||
-    fn.params[0]?.type !== "Identifier"
+    fn.params[0] === undefined
   ) {
-    return false;
+    return null;
   }
-  const paramName = fn.params[0].name;
+  const paramNames = extractParamNames(fn.params[0]);
+  if (paramNames === null) return null;
   let body: Node | null = fn.body;
   if (body?.type === "BlockStatement") {
     if (body.body.length !== 1 || body.body[0]?.type !== "ReturnStatement" || body.body[0].argument === null) {
-      return false;
+      return null;
     }
     body = body.body[0].argument;
   }
-  if (body === null) return false;
-  const expr = unwrapExpression(body);
-  if (expr.type !== "BinaryExpression" || (expr.operator !== "===" && expr.operator !== "==")) return false;
-  const leftIsKey = isParamKeyAccess(expr.left, paramName) && !referencesParam(expr.right, paramName, sourceCode);
-  const rightIsKey = isParamKeyAccess(expr.right, paramName) && !referencesParam(expr.left, paramName, sourceCode);
-  return leftIsKey || rightIsKey;
-}
-
-function isParamKeyAccess(node: Node, paramName: string): boolean {
-  let current = unwrapExpression(node);
-  if (current.type === "Identifier") return current.name === paramName;
-  while (current.type === "MemberExpression" && !current.computed) {
-    current = unwrapExpression(current.object);
+  if (body === null) return null;
+  const expr = unwrapChain(body);
+  if (expr.type !== "BinaryExpression" || (expr.operator !== "===" && expr.operator !== "==")) return null;
+  if (isParamKeyAccess(expr.left, paramNames) && !referencesAnyParam(expr.right, paramNames, sourceCode)) {
+    return { keyExpr: expr.right };
   }
-  return current.type === "Identifier" && current.name === paramName;
+  if (isParamKeyAccess(expr.right, paramNames) && !referencesAnyParam(expr.left, paramNames, sourceCode)) {
+    return { keyExpr: expr.left };
+  }
+  return null;
 }
 
-function referencesParam(node: Node, paramName: string, sourceCode: Readonly<SourceCode>): boolean {
-  if (node.type === "Identifier" && node.name === paramName) return true;
-  return forEachAstChild(node, sourceCode.visitorKeys, (child) => {
-    if (child.type === "MemberExpression" && !child.computed) {
-      return referencesParam(child.object, paramName, sourceCode);
+function extractParamNames(param: ESTree.ArrowFunctionExpression["params"][number]): ReadonlySet<string> | null {
+  if (param.type === "Identifier") return new Set([param.name]);
+  if (param.type === "ObjectPattern") {
+    const names = new Set<string>();
+    return extractObjectPatternNames(param, names) ? names : null;
+  }
+  return null;
+}
+
+function extractObjectPatternNames(pattern: ESTree.ObjectPattern, out: Set<string>): boolean {
+  if (pattern.properties.length === 0) return false;
+  for (const prop of pattern.properties) {
+    if (prop.type === "RestElement") return false;
+    switch (prop.value.type) {
+      case "Identifier":
+        out.add(prop.value.name);
+        break;
+      case "ObjectPattern":
+        if (!extractObjectPatternNames(prop.value, out)) return false;
+        break;
+      case "ArrayPattern":
+      case "AssignmentPattern":
+        return false;
     }
-    return referencesParam(child, paramName, sourceCode);
+  }
+  return true;
+}
+
+function isParamKeyAccess(node: Node, paramNames: ReadonlySet<string>): boolean {
+  let current = unwrapChain(node);
+  if (current.type === "Identifier") return paramNames.has(current.name);
+  while (current.type === "MemberExpression") {
+    if (current.computed && staticString(current.property) === null) return false;
+    current = unwrapChain(current.object);
+  }
+  return current.type === "Identifier" && paramNames.has(current.name);
+}
+
+function referencesAnyParam(node: Node, paramNames: ReadonlySet<string>, sourceCode: Readonly<SourceCode>): boolean {
+  if (node.type === "Identifier") return paramNames.has(node.name);
+  if (node.type === "MemberExpression" && !node.computed) {
+    return referencesAnyParam(node.object, paramNames, sourceCode);
+  }
+  if (node.type === "Property" && !node.computed && !node.shorthand) {
+    return referencesAnyParam(node.value, paramNames, sourceCode);
+  }
+  return forEachAstChild(node, sourceCode.visitorKeys, (child) =>
+    referencesAnyParam(child, paramNames, sourceCode),
+  );
+}
+
+function isStableOuterReceiver(receiver: Node, iterationNode: Node, sourceCode: Readonly<SourceCode>): boolean {
+  const root = rootBinding(receiver);
+  if (root === null) return false;
+  if (root.kind === "this") return true;
+  const binding = findVariable(sourceCode.getScope(root.id), root.id.name);
+  const defNode = binding?.defs[0]?.node;
+  return !(
+    (defNode !== undefined && isInsideNode(defNode, iterationNode)) ||
+    binding?.references.some((reference) => reference.isWrite() && isInsideNode(reference.identifier, iterationNode)) === true
+  );
+}
+
+function isPureLoopInvariant(expr: Node, iterationNode: Node, sourceCode: Readonly<SourceCode>): boolean {
+  const value = unwrapChain(expr);
+  if (value.type === "Literal" || (value.type === "TemplateLiteral" && value.expressions.length === 0)) return true;
+  const root = rootBinding(value);
+  if (root === null) return false;
+  if (root.kind === "this") return !hasWrittenThisMember(iterationNode, sourceCode);
+  const binding = findVariable(sourceCode.getScope(root.id), root.id.name);
+  if (binding === null) return false;
+  const defNode = binding.defs[0]?.node;
+  if (defNode !== undefined && isInsideNode(defNode, iterationNode)) return false;
+  return !hasWrittenReferenceIn(binding, iterationNode);
+}
+
+function hasWrittenReferenceIn(variable: TsVariable, container: Node): boolean {
+  return variable.references.some((reference) => {
+    if (!isInsideNode(reference.identifier, container)) return false;
+    if (reference.isWrite()) return true;
+    const outer = outerExpression(reference.identifier);
+    const parent = parentOf(outer);
+    return parent?.type === "MemberExpression" && parent.object === outer && writtenMember(parent);
   });
 }
 
-function areArrays(file: TsrsFile, nodes: readonly Node[]): boolean[] {
-  const types = file.typesOf(nodes);
-  const present = types.filter((type) => type !== undefined);
-  const arrays = file.batch(present.map((type) => file.checker.isArrayType.gen(type)));
-  let next = 0;
-  return types.map((type) => type !== undefined && arrays[next++] === true);
+function hasWrittenThisMember(container: Node, sourceCode: Readonly<SourceCode>): boolean {
+  return forEachAstChild(container, sourceCode.visitorKeys, (child) => {
+    if (
+      child.type === "FunctionDeclaration" ||
+      child.type === "FunctionExpression" ||
+      child.type === "ArrowFunctionExpression"
+    ) {
+      return false;
+    }
+    if (child.type === "ThisExpression") {
+      const outer = outerExpression(child);
+      const parent = parentOf(outer);
+      return parent?.type === "MemberExpression" && parent.object === outer && writtenMember(parent);
+    }
+    return hasWrittenThisMember(child, sourceCode);
+  });
+}
+
+function classifyTypes(file: TsrsFile, candidates: readonly LookupCandidate[]): boolean[] {
+  const { receiverTypes, iterableTypes, allTypes } = fetchCandidateTypes(file, candidates);
+  const unionMembers = expandUniqueUnions(file, allTypes);
+  const nullishFlags = file.flags.Null | file.flags.Undefined;
+  const primitiveFlags =
+    file.flags.StringLike |
+    file.flags.NumberLike |
+    file.flags.BooleanLike |
+    file.flags.BigIntLike |
+    file.flags.ESSymbolLike |
+    file.flags.VoidLike |
+    nullishFlags |
+    file.flags.Never |
+    file.flags.Any |
+    file.flags.Unknown;
+
+  const constituentsOf = (type: TsrsType | undefined): readonly TsrsType[] => {
+    if (type === undefined) return [];
+    const members = type.isUnionType() ? (unionMembers.get(type.id) ?? []) : [type];
+    return members.filter((member) => (member.flags & nullishFlags) === 0);
+  };
+
+  const { isArrayMap, tupleKindMap } = queryConstituentKinds(
+    file,
+    receiverTypes,
+    iterableTypes,
+    primitiveFlags,
+    constituentsOf,
+  );
+
+  return candidates.map((_, index) => {
+    const iterConstituents = constituentsOf(iterableTypes[index]);
+    if (
+      iterConstituents.length > 0 &&
+      iterConstituents.every((member) => tupleKindMap.get(member.id) === "small")
+    ) {
+      return false;
+    }
+    const recvConstituents = constituentsOf(receiverTypes[index]);
+    return (
+      recvConstituents.length > 0 &&
+      recvConstituents.every((member) => isArrayMap.get(member.id) === true || tupleKindMap.get(member.id) === "large")
+    );
+  });
+}
+
+function fetchCandidateTypes(file: TsrsFile, candidates: readonly LookupCandidate[]): CandidateTypes {
+  const allNodes: Node[] = candidates.map((candidate) => candidate.receiver);
+  const iterableSlots: number[] = [];
+  for (const candidate of candidates) {
+    if (candidate.iterable !== null) {
+      iterableSlots.push(allNodes.length);
+      allNodes.push(candidate.iterable);
+    } else {
+      iterableSlots.push(-1);
+    }
+  }
+  const allTypes = file.typesOf(allNodes);
+  return {
+    receiverTypes: allTypes.slice(0, candidates.length),
+    iterableTypes: iterableSlots.map((slot) => (slot >= 0 ? allTypes[slot] : undefined)),
+    allTypes,
+  };
+}
+
+function expandUniqueUnions(
+  file: TsrsFile,
+  types: readonly (TsrsType | undefined)[],
+): ReadonlyMap<number, readonly TsrsType[]> {
+  const uniqueUnions = new Map<number, TsrsType>();
+  for (const type of types) {
+    if (type !== undefined && type.isUnionType() && !uniqueUnions.has(type.id)) {
+      uniqueUnions.set(type.id, type);
+    }
+  }
+  const unionList = [...uniqueUnions.values()];
+  const unionResults = file.batch(unionList.map((type) => type.getTypes.gen()));
+  return new Map(unionList.map((type, index) => [type.id, unionResults[index] ?? []]));
+}
+
+function queryConstituentKinds(
+  file: TsrsFile,
+  receiverTypes: readonly (TsrsType | undefined)[],
+  iterableTypes: readonly (TsrsType | undefined)[],
+  primitiveFlags: number,
+  constituentsOf: (type: TsrsType | undefined) => readonly TsrsType[],
+): ConstituentKinds {
+  const arrayCheckTypes = new Map<number, TsrsType>();
+  const tupleTargetTypes = new Map<number, TsrsType>();
+  collectConstituents(receiverTypes, primitiveFlags, constituentsOf, tupleTargetTypes, arrayCheckTypes);
+  collectConstituents(iterableTypes, primitiveFlags, constituentsOf, tupleTargetTypes, null);
+
+  const arrayList = [...arrayCheckTypes.values()];
+  const tupleList = [...tupleTargetTypes.values()];
+  const requests: TsrsRequest<boolean | TsrsTupleType | undefined>[] = [
+    ...arrayList.map((type) => file.checker.isArrayType.gen(type)),
+    ...tupleList.map((type) => type.getTarget.gen()),
+  ];
+  const responses = file.batch(requests);
+
+  const isArrayMap = new Map(arrayList.map((type, index) => [type.id, responses[index] === true]));
+  const tupleKindMap = new Map<number, "small" | "large">();
+  const variableFlag = file.sync.ElementFlags.Variable;
+  for (const [index, type] of tupleList.entries()) {
+    const target = responses[arrayList.length + index] as TsrsTupleType | undefined;
+    if (target === undefined) continue;
+    const isSmall =
+      target.elementFlags.length <= SMALL_LITERAL_LIMIT &&
+      target.elementFlags.every((flag) => (flag & variableFlag) === 0);
+    tupleKindMap.set(type.id, isSmall ? "small" : "large");
+  }
+  return { isArrayMap, tupleKindMap };
+}
+
+function collectConstituents(
+  types: readonly (TsrsType | undefined)[],
+  primitiveFlags: number,
+  constituentsOf: (type: TsrsType | undefined) => readonly TsrsType[],
+  tupleTargetTypes: Map<number, TsrsType>,
+  arrayCheckTypes: Map<number, TsrsType> | null,
+): void {
+  for (const type of types) {
+    for (const member of constituentsOf(type)) {
+      if ((member.flags & primitiveFlags) !== 0) continue;
+      if (member.isTupleType()) {
+        tupleTargetTypes.set(member.id, member);
+      } else if (arrayCheckTypes !== null) {
+        arrayCheckTypes.set(member.id, member);
+      }
+    }
+  }
+}
+
+function messageFor(candidate: LookupCandidate): MessageId {
+  if (candidate.invariantKey) return "quadraticInvariantLookup";
+  switch (candidate.method) {
+    case "includes":
+      return "quadraticIncludes";
+    case "indexOf":
+    case "lastIndexOf":
+      return "quadraticIndexOf";
+    case "find":
+    case "findLast":
+      return "quadraticFind";
+    case "findIndex":
+    case "findLastIndex":
+      return "quadraticFindIndex";
+    case "some":
+      return "quadraticSome";
+    case "filter":
+      return "quadraticFilter";
+  }
 }
 
 export default defineRule({
@@ -190,8 +806,18 @@ export default defineRule({
     messages: {
       quadraticIncludes:
         "Linear `.includes()` lookup on array `{{name}}` inside an iteration is O(n*m). Hoist `new Set({{name}})` before the loop for O(1) membership checks.",
+      quadraticIndexOf:
+        "Linear `.{{method}}()` lookup on array `{{name}}` inside an iteration is O(n*m). Index `{{name}}` into a `Set` or `Map` before the loop for O(1) lookups.",
       quadraticFind:
-        "Linear `.find()` key lookup on array `{{name}}` inside an iteration is O(n*m). Index `{{name}}` into a `Map` before the loop for O(1) lookups.",
+        "Linear `.{{method}}()` key lookup on array `{{name}}` inside an iteration is O(n*m). Index `{{name}}` into a `Map` before the loop for O(1) lookups.",
+      quadraticFindIndex:
+        "Linear `.{{method}}()` key lookup on array `{{name}}` inside an iteration is O(n*m). Index `{{name}}` keys to indices in a `Map` before the loop for O(1) lookups.",
+      quadraticSome:
+        "Linear `.some()` key lookup on array `{{name}}` inside an iteration is O(n*m). Hoist a `Set` of keys from `{{name}}` before the loop for O(1) membership checks.",
+      quadraticFilter:
+        "Linear `.filter()` key lookup on array `{{name}}` inside an iteration is O(n*m). Pre-group `{{name}}` with `Map.groupBy()` before the loop for O(1) bucket lookups.",
+      quadraticInvariantLookup:
+        "Loop-invariant `.{{method}}()` lookup on array `{{name}}` repeats an O(m) scan on every iteration. Hoist the lookup result before the loop.",
     },
   },
   createOnce(context) {
@@ -200,66 +826,63 @@ export default defineRule({
     let candidates: LookupCandidate[] = [];
 
     function checkCall(node: ESTree.CallExpression): void {
-      if (node.optional || node.arguments.length === 0) return;
-      const callee = unwrapExpression(node.callee);
-      if (callee.type !== "MemberExpression" || callee.optional || callee.computed) return;
-      const method = getPropertyName(callee);
-      if (method === null || !LOOKUP_METHODS.has(method)) return;
-      const [firstArg] = node.arguments;
-      if (
-        firstArg === undefined ||
-        firstArg.type === "SpreadElement" ||
-        (method === "find" && !isEqualityFindPredicate(firstArg, sourceCode))
-      ) {
-        return;
-      }
+      const lookup = resolveLookupCall(node, sourceCode);
+      if (lookup === null) return;
       const iteration = enclosingIteration(node);
-      if (iteration === null) return;
-      const receiver = unwrapExpression(callee.object);
       if (
-        isSmallStaticArray(receiver, sourceCode) ||
-        (iteration.iterable !== null && isSmallStaticArray(iteration.iterable, sourceCode))
+        iteration === null ||
+        (iteration.isLoopStatement && isUnconditionalLoopExitAfter(node, iteration.node, sourceCode))
       ) {
         return;
       }
-      const root = rootIdentifier(receiver);
-      if (root === null) return;
-      const binding = findVariable(sourceCode.getScope(root), root.name);
-      const defNode = binding?.defs[0]?.node;
+      const outerIterable = iteration.iterable !== null ? unwrapNonExpandingIterable(iteration.iterable) : null;
       if (
-        (defNode !== undefined && isInsideNode(defNode, iteration.node)) ||
-        binding?.references.some((reference) => reference.isWrite() && isInsideNode(reference.identifier, iteration.node)) === true
+        isSmallStaticArray(lookup.receiver, sourceCode) ||
+        (outerIterable !== null && isSmallStaticArray(outerIterable, sourceCode)) ||
+        !isStableOuterReceiver(lookup.receiver, iteration.node, sourceCode)
       ) {
         return;
       }
+      const invariantKey = lookup.isValueLookup
+        ? node.arguments.every((arg) => arg.type !== "SpreadElement" && isPureLoopInvariant(arg, iteration.node, sourceCode))
+        : lookup.predicateKeyExpr !== null && isPureLoopInvariant(lookup.predicateKeyExpr, iteration.node, sourceCode);
+
       candidates.push({
         call: node,
-        receiver,
-        method: method as "includes" | "find",
-        name: sourceCode.getText(receiver),
+        receiver: lookup.receiver,
+        iterable: outerIterable,
+        method: lookup.method,
+        invariantKey,
       });
     }
 
     return {
       before(): boolean {
         candidates = [];
-        tsrs = tsrsServices(context);
-        if (tsrs === null) return false;
         sourceCode = context.sourceCode;
         const file = { filename: context.filename, cwd: context.cwd };
-        return !isTestFile(file) && !isGeneratedFile(file, sourceCode.text);
+        if (isTestFile(file) || isGeneratedFile(file, sourceCode.text) || !LOOKUP_TEXT_RE.test(sourceCode.text)) {
+          return false;
+        }
+        tsrs = tsrsServices(context);
+        return tsrs !== null;
       },
       CallExpression: checkCall,
       "Program:exit"() {
-        if (tsrs === null || candidates.length === 0) return;
-        const results = tsrs.run((file) => areArrays(file, candidates.map((candidate) => candidate.receiver)));
+        const list = candidates;
+        candidates = [];
+        if (tsrs === null || list.length === 0) return;
+        const results = tsrs.run((file) => classifyTypes(file, list));
         if (results === null) return;
-        for (const [index, candidate] of candidates.entries()) {
+        for (const [index, candidate] of list.entries()) {
           if (results[index] !== true) continue;
           context.report({
             node: candidate.call,
-            messageId: candidate.method === "includes" ? "quadraticIncludes" : "quadraticFind",
-            data: { name: candidate.name },
+            messageId: messageFor(candidate),
+            data: {
+              method: candidate.method,
+              name: sourceCode.getText(candidate.receiver),
+            },
           });
         }
       },

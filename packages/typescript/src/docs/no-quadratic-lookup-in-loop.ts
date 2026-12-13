@@ -4,16 +4,16 @@ import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_QUADRATIC_LOOKUP_IN_LOOP_DOCUMENTATION = {
   defaultLevel: "warning",
-  summary: "Hoist repeated Array includes() or find() lookups out of loops into a Set or Map.",
+  summary: "Hoist repeated Array lookups out of loops into a Set or Map.",
   rationale:
-    "Calling `Array.prototype.includes()` or key-equality `Array.prototype.find()` inside a loop or outer array callback performs a linear scan on every iteration, turning simple joins and membership checks into O(n*m) work.",
+    "Calling `Array.prototype.includes()`, `.indexOf()`, `.lastIndexOf()`, or key-equality `.find()`, `.findIndex()`, `.findLast()`, `.findLastIndex()`, `.some()`, or `.filter()` inside a loop or outer array callback performs a linear scan on every iteration, turning simple joins, grouping, and membership checks into O(n*m) work. Loop-invariant lookups inside an iteration repeat an O(m) scan on every iteration unnecessarily.",
   remediation:
-    "Build `new Set(items)` before the loop for membership checks or `new Map(items.map((item) => [item.id, item]))` for keyed lookups.",
+    "Build `new Set(items)` before the loop for membership checks, index `items` into a `Map` for keyed or index lookups, pre-group `items` with `Map.groupBy()` for keyed `.filter()` buckets, or hoist loop-invariant lookup results before the loop.",
   category: "performance",
   limitations: [
-    "Requires type-aware linting (`tsrs`) to prove the lookup receiver is an `Array` or `ReadonlyArray`, so `string.includes()` and custom collections are never reported.",
-    "For `.find()`, flags direct key-equality predicates (`(row) => row.id === target`) rather than arbitrary predicate searches.",
-    "Small static constant arrays (8 elements or fewer), arrays created inside the loop body, test files, and generated files are excluded.",
+    "Requires type-aware linting (`tsrs`) to prove the lookup receiver is an unbounded `Array`, `ReadonlyArray`, open tuple, or large tuple (including nullable unions via optional chaining), so `string.includes()`, `string.indexOf()`, and custom collections are never reported.",
+    "For predicate methods (`.find()`, `.findIndex()`, `.findLast()`, `.findLastIndex()`, `.some()`, `.filter()`), flags direct key-equality predicates (`(row) => row.id === target`, destructured parameters, and static computed keys) rather than arbitrary predicate searches.",
+    "Small static arrays, fixed-length tuples, `Set`/`Map` literals, and `Object.keys`/`values`/`entries` objects (8 elements or fewer, including non-expanding transforms), arrays created or reassigned inside the loop body, lookups followed unconditionally by loop exit, test files, and generated files are excluded.",
   ],
   examples: [
     {

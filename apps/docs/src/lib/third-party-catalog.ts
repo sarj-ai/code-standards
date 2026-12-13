@@ -85,8 +85,9 @@ export function parseCatalog(value: unknown): z.output<typeof CatalogSchema> {
     validateRuleProfiles(rule);
     providerRuleCounts.set(rule.provider, (providerRuleCounts.get(rule.provider) ?? 0) + 1);
   }
+  const providersById = new Map(providers.map((provider) => [provider.id, provider]));
   for (const [providerId, ruleCount] of providerRuleCounts) {
-    const provider = providers.find(({ id }) => id === providerId);
+    const provider = providersById.get(providerId);
     if (ruleCount === 0 && provider?.projectionScope !== "provider-only")
       throw new TypeError(`third-party provider ${providerId} has no enabled rules.`);
   }

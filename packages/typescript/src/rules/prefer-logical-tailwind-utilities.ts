@@ -123,9 +123,10 @@ export default defineRule({
       const utilities: string[] = [];
       const replacements: string[] = [];
       const checkInsets = options?.checkInsets ?? false;
+      const allowed = options?.allowUtilities ? new Set(options.allowUtilities) : null;
       for (const utility of new Set(classTokens(fragment.value))) {
         const base = utility.slice(tailwindVariantPrefix(utility).length);
-        if (options?.allowUtilities?.includes(base)) continue;
+        if (allowed?.has(base)) continue;
         const replacement = replacementFor(utility, checkInsets);
         if (replacement !== null) {
           utilities.push(utility);
