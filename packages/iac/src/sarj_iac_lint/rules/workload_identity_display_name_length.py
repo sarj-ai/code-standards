@@ -94,7 +94,6 @@ class WorkloadIdentityDisplayNameLength(Rule):
                         self.code,
                         f"display_name has {len(name)} characters; the IAM API rejects workload identity pool and "
                         f"provider display names longer than {_MAX_DISPLAY_NAME} at apply.",
-                        severity=DefaultLevel.WARNING,
                     )
                 )
         return findings

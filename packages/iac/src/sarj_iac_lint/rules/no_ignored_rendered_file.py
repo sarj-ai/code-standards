@@ -113,7 +113,6 @@ class NoIgnoredRenderedFile(Rule):
                         f"ignore_changes hides edits to {rendered}, which is rendered from a repository file, so a "
                         "merged change to that file never reaches the resource. Render it into an attribute that "
                         "updates in place and stop ignoring it.",
-                        severity=DefaultLevel.WARNING,
                     )
                 )
         return findings

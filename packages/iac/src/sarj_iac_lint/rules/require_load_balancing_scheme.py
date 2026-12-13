@@ -96,7 +96,6 @@ class RequireLoadBalancingScheme(Rule):
                 self.code,
                 f"{block.labels[0]}.{block.labels[1]} leaves load_balancing_scheme to the provider default, which "
                 "changed from EXTERNAL to EXTERNAL_MANAGED in google provider 8. Set the scheme the live load balancer uses.",
-                severity=DefaultLevel.WARNING,
             )
             for block in blocks
             if block.type == "resource"
