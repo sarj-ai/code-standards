@@ -20,6 +20,7 @@ from sarj_standards.libs.staged_git import isolated_environment, staged_environm
 from sarj_standards.libs.typed_containers import is_object_mapping
 
 from . import initial_import
+from .models import Severity
 
 
 _DIFF_HEADER_PREFIX_CHARS = 4
@@ -328,7 +329,7 @@ def is_baselineable(diagnostic: Diagnostic) -> bool:
     if (
         diagnostic.source in {"shfmt", "oxfmt"}
         and diagnostic.rule_id == "format"
-        and diagnostic.severity.value == "error"
+        and diagnostic.severity is Severity.ERROR
     ):
         return False
     if diagnostic.rule_id == "tsc/tsconfig-error":

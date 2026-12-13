@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "provenance": {
-    "bundleVersion": "9.528.0",
+    "bundleVersion": "9.529.0",
     "consumerBaseSha": "f7c8d4d66a5fc3726ff0c4b01a369911421d8b3b",
-    "catalogDigest": "430e6df503c79ebf5eac00b7de9f7db165831b8da1931a92bc344cde001d12e2"
+    "catalogDigest": "a793106d5f84ca6f53df855e032ebf5a5fa464d695fd0beb18d114eede3fc394"
   },
   "diagnostics": [
     {
@@ -1845,41 +1845,6 @@
       "source": "sarj-python-lint",
       "ruleId": "no-empty-string-absence-default",
       "path": "packages/standards/src/sarj_standards/libs/release/rollout.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "8c141ac28da881fbd8d4e39efcedfc538623bda53fd7b05df01b33fe6f1550b8",
-      "source": "sarj-python-lint",
-      "ruleId": "no-enum-literal-comparison",
-      "path": "packages/standards/src/sarj_standards/libs/corpus/snapshot.py",
-      "count": 3
-    },
-    {
-      "fingerprint": "da0ec57c3aeee87c31025333f6563256eb2890a4a7a9f98fe719775ee91f80ce",
-      "source": "sarj-python-lint",
-      "ruleId": "no-enum-literal-comparison",
-      "path": "packages/standards/src/sarj_standards/libs/diagnostics/baseline.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "205d54e8d9340c166b26658959457cea7f8065908a18e3a402f25dcfb860827f",
-      "source": "sarj-python-lint",
-      "ruleId": "no-enum-literal-comparison",
-      "path": "packages/standards/src/sarj_standards/libs/diagnostics/serialize.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "3a4962d46ad60c0fc2b873f330e7936108e075feda709774d298908f1ab544a8",
-      "source": "sarj-python-lint",
-      "ruleId": "no-enum-literal-comparison",
-      "path": "packages/standards/src/sarj_standards/libs/repository/rule_catalog_artifact.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "97319077efb0dc7f9681b5062cee65f75d1fce7fab1fbc95854468ac7e4ad8a0",
-      "source": "sarj-python-lint",
-      "ruleId": "no-enum-literal-comparison",
-      "path": "packages/standards/tests/release/test_rollout_cli.py",
       "count": 1
     },
     {

@@ -12,7 +12,7 @@ from typing import Final, NamedTuple
 
 from sarj_standards.libs.filesystem import is_link_like
 
-from .manifest import CorpusKind, CorpusSource
+from .manifest import CorpusKind, CorpusSource, CorpusVisibility
 
 
 _KIB_FACTOR = 1024
@@ -104,7 +104,9 @@ def snapshot_inventory(source: CorpusSource, files: tuple[Path, ...]) -> CorpusS
             before.st_size,
             before.st_mtime_ns,
         ):
-            relative_name = "<private-file>" if source.visibility.value == "private" else path.relative_to(source.root)
+            relative_name = (
+                "<private-file>" if source.visibility is CorpusVisibility.PRIVATE else path.relative_to(source.root)
+            )
             msg = f"corpus file changed while hashing: {relative_name}"
             raise ValueError(msg)
         total += read
@@ -118,13 +120,13 @@ def snapshot_inventory(source: CorpusSource, files: tuple[Path, ...]) -> CorpusS
         len(files),
         total,
         revision,
-        private=source.visibility.value == "private",
+        private=source.visibility is CorpusVisibility.PRIVATE,
     )
 
 
 def selected_files(source: CorpusSource) -> tuple[Path, ...]:
     if not source.root.is_dir():
-        root = "<private-corpus-root>" if source.visibility.value == "private" else source.root
+        root = "<private-corpus-root>" if source.visibility is CorpusVisibility.PRIVATE else source.root
         msg = f"corpus root is not a directory: {root}"
         raise ValueError(msg)
     candidates = _git_tracked_files(source) if source.kind is CorpusKind.GIT else source.root.rglob("*")

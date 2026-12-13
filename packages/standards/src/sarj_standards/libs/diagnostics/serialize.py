@@ -6,7 +6,17 @@ import os
 from typing import TYPE_CHECKING, NamedTuple
 from urllib.parse import quote, quote_from_bytes
 
-from .models import AnalysisReport, Diagnostic, Fix, FixSafety, Location, RuleExecutionState, Severity, TextEdit
+from .models import (
+    AnalysisReport,
+    Completion,
+    Diagnostic,
+    Fix,
+    FixSafety,
+    Location,
+    RuleExecutionState,
+    Severity,
+    TextEdit,
+)
 
 
 if TYPE_CHECKING:
@@ -67,7 +77,7 @@ def to_sarif(report: AnalysisReport) -> str:
         "columnKind": "utf16CodeUnits",
         "invocations": [
             {
-                "executionSuccessful": report.completion.value == "complete",
+                "executionSuccessful": report.completion is Completion.COMPLETE,
                 "toolExecutionNotifications": notifications,
             }
         ],
