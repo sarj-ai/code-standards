@@ -4,7 +4,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_raw_connection_in_tests import NoRawConnectionInTests
 
 
@@ -62,6 +61,10 @@ def test_allows_raw_connection_inside_shared_test_support(path: str) -> None:
 )
 def test_allows_migration_tests_to_manipulate_pre_store_state(path: str) -> None:
     assert _check("def seed_legacy_row(pool: ConnectionPool):\n    return pool.connection()\n", path) == []
+    assert (
+        _check("async def test_backfill(conn):\n    await conn.execute('INSERT INTO jobs (id) VALUES (1)')\n", path)
+        == []
+    )
 
 
 def test_still_reports_collected_tests_outside_migration_trees() -> None:
@@ -144,9 +147,7 @@ def test_proven_connection_catches_dynamic_queries(statement: str) -> None:
         "client.execute('UPDATE jobs SET state = %s', (state,))",
         "client.fetch('SELECT id FROM jobs')",
         "client.exec_driver_sql('DELETE FROM jobs')",
-        "client.command('TRUNCATE TABLE jobs')",
-        "Probe(client).execute_test_query('INSERT INTO jobs DEFAULT VALUES')",
-        "client.execute_test_query(query='SELECT id FROM jobs')",
+        "client.command('LOCK TABLE jobs')",
         "client.execute(query='SELECT 1')",
         "client.execute('SELECT ' + 'id FROM jobs')",
         "client.execute(f'SELECT id FROM jobs WHERE id = {job_id}')",
@@ -166,8 +167,7 @@ def test_sql_shaped_execution_is_independent_of_driver(statement: str) -> None:
         "example = \"conn.execute('SELECT id FROM jobs')\"\n",
         "assert compiler.render() == 'SELECT id FROM jobs'\n",
         "client.execute(query)\n",
-        "client.execute_test_query(query)\n",
-        "client.execute_test_query('send notification')\n",
+        "probe.execute_test_query('SELECT 1 FROM jobs FOR UPDATE')\n",
         "# conn.execute('SELECT id FROM jobs')\n",
     ],
 )
@@ -175,45 +175,45 @@ def test_near_misses_do_not_infer_database_execution(source: str) -> None:
     assert _check(source) == []
 
 
-def test_probe_sql_keeps_production_and_exact_exception_boundaries() -> None:
-    source = "async def seed(probe):\n    await probe.execute_test_query('INSERT INTO jobs DEFAULT VALUES')\n"
-    assert _check(source, "app/store.py") == []
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "TRUNCATE orders, items CASCADE",
+        "CREATE TABLE replica_jobs (id int)",
+        "/* isolate */ drop table if exists replica_jobs",
+        "ALTER TABLE jobs ADD COLUMN note text",
+        "GRANT SELECT ON jobs TO reader",
+        "SET ROLE reader",
+        "SET LOCAL ROLE reader",
+    ],
+)
+def test_schema_isolation_and_privilege_statements_have_no_store_api(statement: str) -> None:
+    source = f"""
+from psycopg_pool import AsyncConnectionPool
+async def test_rows(pool: AsyncConnectionPool):
+    async with pool.connection() as conn:
+        await conn.execute("{statement}")
+"""
+    assert _check(source) == []
+    assert _check(f'async def reset(conn):\n    await conn.execute("{statement}")\n', "tests/conftest.py") == []
     assert (
         _check(
-            source.replace(
-                "DEFAULT VALUES')", "DEFAULT VALUES')  # sarj-noqa: SARJ429 -- deliberate transaction fault probe"
-            )
+            f'RESET = f"{statement}"\nasync def reset(conn: AsyncConnection):\n    await conn.execute(RESET)\n',
+            "tests/conftest.py",
         )
         == []
     )
-    assert len(_check(source, "tests/fixtures/probe.py")) == 1
 
 
-@pytest.mark.parametrize(("method", "level"), [("execute", Severity.ERROR), ("execute_test_query", Severity.WARNING)])
-def test_custom_executor_starts_as_advice_without_lowering_native_errors(method: str, level: Severity) -> None:
-    findings = _check(f"await probe.{method}('SELECT 1')\n")
-    assert len(findings) == 1
-    assert findings[0].severity is level
-
-
-@pytest.mark.parametrize("suppressed", ["neither", "connection", "probe"])
-def test_new_advice_preserves_existing_connection_errors_and_exact_exceptions(suppressed: str) -> None:
-    source = "from psycopg_pool import AsyncConnectionPool\nasync def test_rows(pool: AsyncConnectionPool):\n    async with pool.connection() as conn:\n        await probe.execute_test_query('SELECT 1')\n"
-    marker = "  # sarj-noqa: SARJ429 -- deliberate database regression boundary"
-    if suppressed == "connection":
-        source = source.replace("as conn:", f"as conn:{marker}")
-    elif suppressed == "probe":
-        source = source.replace("('SELECT 1')", f"('SELECT 1'){marker}")
-    findings = _check(source)
-    assert len(findings) == 1
-    assert (findings[0].line, findings[0].severity) == (
-        (4, Severity.WARNING) if suppressed == "connection" else (3, Severity.ERROR)
-    )
-
-
-def test_nested_probe_advice_is_independent_of_an_outer_connection_error() -> None:
-    source = "from psycopg_pool import AsyncConnectionPool\nasync def test_rows(pool: AsyncConnectionPool):\n    async with pool.connection():\n        pass\n    async def seed():\n        await probe.execute_test_query('SELECT 1')\n"
-    assert [(item.line, item.severity) for item in _check(source)] == [(3, Severity.ERROR), (6, Severity.WARNING)]
+def test_psycopg_sql_module_composes_schema_statements() -> None:
+    source = """
+from psycopg import Connection, sql
+def create_database(name):
+    with Connection.connect(dsn) as connection:
+        connection.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+        connection.execute(sql.SQL("SELECT id FROM {}").format(sql.Identifier(name)))
+"""
+    assert [finding.line for finding in _check(source, "tests/database_isolation.py")] == [6]
 
 
 def test_sql_execution_supersedes_connection_acquisition() -> None:

@@ -33,7 +33,6 @@ _SQL_METHODS = frozenset(
         "executemany",
         "executescript",
         "exec_driver_sql",
-        "execute_test_query",
         "fetch",
         "fetchrow",
         "fetchval",
@@ -44,10 +43,11 @@ _SQL_METHODS = frozenset(
 _QUERY_KEYWORDS = frozenset({"query", "sql", "statement", "command", "operation"})
 _SQL_START = re.compile(
     r"\A\s*(?:SELECT\b|WITH\s+\S+[\s\S]*?\bAS\s*\(|INSERT\s+INTO\b|"
-    r"UPDATE\s+\S+[\s\S]*?\bSET\b|DELETE\s+FROM\b|TRUNCATE\b|"
-    r"(?:CREATE|ALTER|DROP)\s+(?:TABLE|INDEX|SCHEMA|VIEW|FUNCTION|TRIGGER)\b|"
-    r"LOCK\s+TABLE\b|SET\s+(?:LOCAL|TRANSACTION)\b)",
+    r"UPDATE\s+\S+[\s\S]*?\bSET\b|DELETE\s+FROM\b|LOCK\s+TABLE\b|SET\s+(?:LOCAL|TRANSACTION)\b)",
     re.IGNORECASE,
+)
+_UNOWNED_STATEMENT = re.compile(
+    r"\A\s*(?:CREATE|ALTER|DROP|TRUNCATE|GRANT|REVOKE|SET\s+(?:LOCAL\s+|SESSION\s+)?ROLE)\b", re.IGNORECASE
 )
 
 
@@ -64,16 +64,16 @@ class NoRawConnectionInTests(Rule):
         ),
         remediation=(
             "Exercise the owning store/service API. Do not move SQL into a test-only probe to hide it. Use an exact "
-            "SARJ429 suppression for deliberate database bootstrap, migration or transaction fault testing."
+            "SARJ429 suppression for deliberate database bootstrap or transaction fault testing."
         ),
         category=RuleCategory.TESTING,
         autofix=AutofixPolicy.NONE,
         aliases=("no-raw-sql-in-tests",),
         limitations=(
-            "New literal execute_test_query call-site coverage is advisory WARNING pending boundary review: syntax proves SQL execution but cannot distinguish routine setup from necessary historical-state and concurrency proofs. Existing native execution and connection findings remain ERROR. Do not inherit a probe's internal exception at every caller.",
-            "An existing unsuppressed connection error takes precedence over new custom-executor advice in that function scope. This conservative advisory abstention can omit a separate injected probe in the same scope; nested functions remain independent.",
-            "Raw SQL execution is checked in tests, conftest.py, shared test-support helpers and migration tests; generated code is excluded. Standalone SQL examples and store/service calls are not execution.",
-            "Import-proven Psycopg connection/pool flows, including constructor-injected members, aliases and dynamic query arguments, are followed. SQL-shaped literals in execute/query/fetch-like calls and execute_test_query probes are also checked across drivers, including concatenation, f-strings and import-proven SQL/text constructors.",
+            "Migration tests are not checked: their raw SQL and pre-migration rows are the subject under test.",
+            "Schema, isolation and privilege statements (CREATE, ALTER, DROP, TRUNCATE, GRANT, REVOKE, SET [LOCAL|SESSION] ROLE) have no store API and are not reported. A probe's own SQL is checked where it executes, not at execute_test_query call sites.",
+            "Raw SQL execution is checked in tests, conftest.py and shared test-support helpers; generated code is excluded. Standalone SQL examples and store/service calls are not execution.",
+            "Import-proven Psycopg connection/pool flows, including constructor-injected members, aliases and dynamic query arguments, are followed. SQL-shaped literals in execute/query/fetch-like calls are also checked across drivers, including concatenation, f-strings and import-proven SQL/text constructors. Schema statements are also recognised through single-assignment module constants.",
             "Opaque non-Psycopg builders and interprocedural receiver flows are not inferred. Raw connection acquisition keeps its existing fixture/support exclusions when no SQL execution is found in that scope.",
         ),
         examples={
@@ -103,7 +103,7 @@ class NoRawConnectionInTests(Rule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
-        if context.generated or context.tree is None:
+        if context.generated or context.tree is None or _is_migration_test(context.path):
             return []
         calls = _test_sql_calls(context)
         diagnostics = _sql_diagnostics(context, calls, self.code)
@@ -114,26 +114,12 @@ class NoRawConnectionInTests(Rule):
                 path.name == "conftest.py",
                 is_test_support_path(path),
                 _is_non_collected_test_support(path),
-                _is_migration_test(path),
             )
         ):
-            return sorted(diagnostics, key=lambda item: (item.line, item.col))
-        native_scopes = {_containing_scope(context, call) for call in calls if not _custom_executor(call)}
-        connections = _connection_diagnostics(context, native_scopes, self.code)
-        shadowed = {
-            (call.lineno, call.col_offset + 1)
-            for call in calls
-            if _custom_executor(call) and _containing_scope(context, call) in connections
-        }
-        native_errors = [finding for findings in connections.values() for finding in findings]
-        return sorted(
-            [*(item for item in diagnostics if (item.line, item.col) not in shadowed), *native_errors],
-            key=lambda item: (item.line, item.col),
-        )
-
-
-def _custom_executor(call: ast.Call) -> bool:
-    return isinstance(call.func, ast.Attribute) and call.func.attr == "execute_test_query"
+            return diagnostics
+        sql_scopes = {_containing_scope(context, call) for call in calls}
+        connections = _connection_diagnostics(context, sql_scopes, self.code)
+        return sorted([*diagnostics, *connections], key=lambda item: (item.line, item.col))
 
 
 def _sql_diagnostics(context: PythonFileContext, calls: list[ast.Call], code: str) -> list[Diagnostic]:
@@ -144,32 +130,32 @@ def _sql_diagnostics(context: PythonFileContext, calls: list[ast.Call], code: st
             col=call.col_offset + 1,
             code=code,
             message="test code executes raw SQL; use the owning store/service API or an exact SARJ429 exception for deliberate database-level testing",
-            severity=Severity.WARNING if _custom_executor(call) else Severity.ERROR,
         )
         for call in calls
-        if not context.suppressions.is_suppressed(call.lineno, code)
+        if not context.suppressions.is_suppressed(call.lineno, code) and not _unowned_statement(call, context)
     ]
 
 
-def _connection_diagnostics(
-    context: PythonFileContext, native_sql_scopes: set[ast.AST], code: str
-) -> dict[ast.AST, list[Diagnostic]]:
+def _unowned_statement(call: ast.Call, context: PythonFileContext) -> bool:
+    sql = _literal_sql(_module_constant(_query_argument(call), context), context)
+    return sql is not None and _UNOWNED_STATEMENT.search(strip_sql_noise(sql)) is not None
+
+
+def _connection_diagnostics(context: PythonFileContext, sql_scopes: set[ast.AST], code: str) -> list[Diagnostic]:
     tree = context.tree
     if tree is None:
-        return {}
-    errors: dict[ast.AST, list[Diagnostic]] = {}
+        return []
+    diagnostics: list[Diagnostic] = []
     scopes: list[ast.Module | ast.FunctionDef | ast.AsyncFunctionDef] = [
         tree,
         *context.nodes(ast.FunctionDef),
         *context.nodes(ast.AsyncFunctionDef),
     ]
     for scope in scopes:
-        if scope in native_sql_scopes:
+        if scope in sql_scopes:
             continue
         nodes = _scope_nodes(scope)
-        names = _proven_pool_names(scope, nodes)
-        diagnostics: list[Diagnostic] = []
-        for call in _raw_connections(scope, nodes, names):
+        for call in _raw_connections(scope, nodes, _proven_pool_names(scope, nodes)):
             if context.suppressions.is_suppressed(call.lineno, code):
                 continue
             diagnostics.append(
@@ -181,9 +167,7 @@ def _connection_diagnostics(
                     message="test acquires a raw database connection; use the owning store/service or an explicit test-support boundary",
                 )
             )
-        if diagnostics:
-            errors[scope] = diagnostics
-    return errors
+    return diagnostics
 
 
 def _raw_connections(
@@ -227,26 +211,53 @@ def _test_sql_calls(context: PythonFileContext) -> list[ast.Call]:
 
 
 def _execution_sql(call: ast.Call, context: PythonFileContext) -> str | None:
+    return _literal_sql(_query_argument(call), context)
+
+
+def _query_argument(call: ast.Call) -> ast.expr | None:
     if call.args:
-        return _literal_sql(call.args[0], context)
-    for keyword in call.keywords:
-        if keyword.arg in _QUERY_KEYWORDS:
-            return _literal_sql(keyword.value, context)
-    return None
+        return call.args[0]
+    return next((keyword.value for keyword in call.keywords if keyword.arg in _QUERY_KEYWORDS), None)
 
 
 def _literal_sql(node: ast.expr | None, context: PythonFileContext) -> str | None:
-    if node is None:
-        return None
-    if isinstance(node, ast.Call):
-        if isinstance(node.func, ast.Attribute) and node.func.attr == "format":
-            return _literal_sql(node.func.value, context)
-        if node.args and (
-            context.imports.resolves(node.func, sources=frozenset({"psycopg.sql"}), symbol="SQL")
-            or context.imports.resolves(node.func, sources=frozenset({"sqlalchemy"}), symbol="text")
-        ):
-            return sql_string_value(node.args[0])
-    return sql_string_value(node)
+    match node:
+        case ast.Call(func=ast.Attribute(attr="format", value=template)):
+            return _literal_sql(template, context)
+        case ast.Call(func=func, args=[query, *_]) if _is_sql_constructor(func, context):
+            return sql_string_value(query)
+        case None:
+            return None
+        case _:
+            return sql_string_value(node)
+
+
+def _module_constant(node: ast.expr | None, context: PythonFileContext) -> ast.expr | None:
+    if not isinstance(node, ast.Name) or context.tree is None:
+        return node
+    values = [
+        statement.value
+        for statement in context.tree.body
+        if isinstance(statement, ast.Assign | ast.AnnAssign)
+        and any(isinstance(target, ast.Name) and target.id == node.id for target in _targets(statement))
+    ]
+    return values[0] if len(values) == 1 else None
+
+
+def _is_sql_constructor(func: ast.expr, context: PythonFileContext) -> bool:
+    return (
+        context.imports.resolves(func, sources=frozenset({"psycopg.sql"}), symbol="SQL")
+        or context.imports.resolves(func, sources=frozenset({"sqlalchemy"}), symbol="text")
+        or (
+            isinstance(func, ast.Attribute)
+            and func.attr == "SQL"
+            and context.imports.resolves(func.value, sources=frozenset({"psycopg"}), symbol="sql")
+        )
+    )
+
+
+def _targets(statement: ast.Assign | ast.AnnAssign) -> list[ast.expr]:
+    return statement.targets if isinstance(statement, ast.Assign) else [statement.target]
 
 
 def _containing_scope(context: PythonFileContext, node: ast.AST) -> ast.AST:
