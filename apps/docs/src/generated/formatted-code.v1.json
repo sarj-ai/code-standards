@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "0a7f3621e09e5410bca684a2afe537e0f1711720cf9cab97088e64316b4b4f5f",
-  "cliSha256": "c8a0a44dc75274015093253e1350aa4b20f4037d5682bf24e907d5d988709321",
+  "catalogSha256": "bbc5a996ed26816ff18eeda0f4df49920ab8aee89ef36f938576e6917f98186c",
+  "cliSha256": "dcbf9ec78d780bcfdcb5e58edcc667aad14f7f4b8d73ee45d460156c214660a0",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -27277,6 +27277,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "The collection root is registered as a slash"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-sql-absence-sentinel": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/draft_store.py",
+              "source": "from psycopg import AsyncConnection\n\n_AUTHOR_SQL = \"\"\"\n    SELECT draft.content, COALESCE(author.email, '') AS author_email\n    FROM draft\n    LEFT JOIN account author ON author.id = draft.author_id\n    WHERE draft.id = %s\n\"\"\"\n\n\nasync def author_email(conn: AsyncConnection, draft_id: str) -> str:\n    cursor = await conn.execute(_AUTHOR_SQL, (draft_id,))\n    row = await cursor.fetchone()\n    return row[1]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/draft_store.py",
+          "id": "folded-null",
+          "outcome": "reject",
+          "scenarioId": "sql-absence-sentinel",
+          "title": "A LEFT JOIN column is folded into an empty string"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/draft_store.py",
+              "source": "from psycopg import AsyncConnection\n\n_AUTHOR_SQL = \"\"\"\n    SELECT draft.content, author.email AS author_email\n    FROM draft\n    LEFT JOIN account author ON author.id = draft.author_id\n    WHERE draft.id = %s\n\"\"\"\n\n\nasync def author_email(conn: AsyncConnection, draft_id: str) -> str | None:\n    cursor = await conn.execute(_AUTHOR_SQL, (draft_id,))\n    row = await cursor.fetchone()\n    return row[1]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/draft_store.py",
+          "id": "nullable-column",
+          "outcome": "accept",
+          "scenarioId": "sql-absence-sentinel",
+          "title": "The column stays NULL and the row field is optional"
         }
       ],
       "optionsSchemaSource": null

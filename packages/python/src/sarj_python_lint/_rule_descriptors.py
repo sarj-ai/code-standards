@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-sql-absence-sentinel"),
+        module="sarj_python_lint.rules.no_sql_absence_sentinel",
+        class_name="NoSqlAbsenceSentinel",
+        code="SARJ735",
+        description="Return NULL from a Postgres result column instead of folding it into '' or -1 with COALESCE.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-erased-nominal-argument"),
         module="sarj_python_lint.rules.no_erased_nominal_argument",
         class_name="NoErasedNominalArgument",
