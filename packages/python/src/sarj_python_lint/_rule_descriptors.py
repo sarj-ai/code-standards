@@ -120,7 +120,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.no_impure_value_model_or_property",
         class_name="NoImpureValueModelOrProperty",
         code="SARJ732",
-        description="Keep value-model properties, validators, and dunders pure and avoid naive datetime.now().",
+        description="Keep value-model properties, computed fields, validators, and value dunders pure.",
         aliases=(),
         enabled_by_default=True,
     ),

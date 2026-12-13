@@ -1,5 +1,7 @@
 import ast
+from dataclasses import dataclass
 from enum import StrEnum
+from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, Final, final, override
 
 from sarj_python_lint.rule_base import (
@@ -12,34 +14,15 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_names import argument_names
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
     from sarj_python_lint._file_context import PythonFileContext
-
-
-_PURE_DUNDERS: Final = frozenset({"__eq__", "__hash__", "__repr__"})
-_CACHED_PROPERTY_SOURCES: Final = frozenset({"functools"})
-_COMPUTED_FIELD_SOURCES: Final = frozenset({"pydantic", "pydantic.fields"})
-_VALIDATOR_SOURCES: Final = frozenset({"pydantic", "pydantic.functional_validators"})
-_VALIDATOR_SYMBOLS: Final = frozenset({"field_validator", "model_validator"})
-_DATETIME_SOURCES: Final = frozenset({"datetime"})
-_CLOCK_DATETIME_METHODS: Final = frozenset({"now", "utcnow", "today"})
-_CLOCK_TIME_FUNCTIONS: Final = frozenset(
-    {
-        "time.time",
-        "time.time_ns",
-        "time.monotonic",
-        "time.monotonic_ns",
-        "time.perf_counter",
-        "time.perf_counter_ns",
-    }
-)
-_ENV_CALLS: Final = frozenset({"os.getenv", "os.putenv", "os.unsetenv"})
-_PATH_IO_METHODS: Final = frozenset({"read_text", "read_bytes", "write_text", "write_bytes"})
+    from sarj_python_lint.rules._imports import ImportIndex
 
 
 class _HookKind(StrEnum):
@@ -47,6 +30,159 @@ class _HookKind(StrEnum):
     COMPUTED_FIELD = "computed_field"
     VALIDATOR = "validator"
     DUNDER = "dunder"
+
+
+type _Function = ast.FunctionDef | ast.AsyncFunctionDef
+
+_PURE_DUNDERS: Final = frozenset({"__eq__", "__hash__", "__repr__"})
+_CACHED_PROPERTY: Final = "functools.cached_property"
+_DECORATOR_KINDS: Final[Mapping[str, _HookKind]] = MappingProxyType(
+    {
+        "builtins.property": _HookKind.PROPERTY,
+        "pydantic.computed_field": _HookKind.COMPUTED_FIELD,
+        "pydantic.fields.computed_field": _HookKind.COMPUTED_FIELD,
+        "pydantic.field_validator": _HookKind.VALIDATOR,
+        "pydantic.model_validator": _HookKind.VALIDATOR,
+        "pydantic.functional_validators.field_validator": _HookKind.VALIDATOR,
+        "pydantic.functional_validators.model_validator": _HookKind.VALIDATOR,
+    }
+)
+_EFFECT_MODULES: Final = frozenset(
+    {"builtins", "datetime", "io", "os", "pathlib", "random", "secrets", "shutil", "subprocess", "time", "uuid"}
+)
+_WALL_CLOCK: Final = "wall-clock read"
+_AMBIENT_CLOCK: Final = "ambient clock read"
+_ENVIRONMENT: Final = "environment access"
+_FILESYSTEM: Final = "filesystem I/O"
+_PRNG: Final = "ambient PRNG read"
+_CLOCK_OWNERS: Final = frozenset({"datetime.datetime", "datetime.date"})
+_CLOCK_DATETIME_METHODS: Final = frozenset({"now", "utcnow", "today"})
+_PATH_CLASSES: Final = frozenset({"pathlib.Path", "pathlib.PosixPath", "pathlib.WindowsPath"})
+_PATH_IO_METHODS: Final = frozenset({"read_text", "read_bytes", "write_text", "write_bytes"})
+_PATH_INSTANCE_METHODS: Final = _PATH_IO_METHODS | frozenset(
+    {
+        "exists",
+        "glob",
+        "is_dir",
+        "is_file",
+        "is_symlink",
+        "iterdir",
+        "lstat",
+        "mkdir",
+        "open",
+        "rename",
+        "replace",
+        "resolve",
+        "rglob",
+        "rmdir",
+        "stat",
+        "touch",
+        "unlink",
+    }
+)
+_ENVIRON_NAMES: Final = frozenset({"os.environ", "os.environb"})
+_ENVIRON_ATTRS: Final = frozenset({"environ", "environb"})
+_EFFECTS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        **dict.fromkeys(
+            (
+                "time.time",
+                "time.time_ns",
+                "time.monotonic",
+                "time.monotonic_ns",
+                "time.perf_counter",
+                "time.perf_counter_ns",
+                "time.process_time",
+                "time.process_time_ns",
+                "time.thread_time",
+                "time.thread_time_ns",
+                "time.localtime",
+                "time.gmtime",
+                "time.ctime",
+                "time.asctime",
+            ),
+            _AMBIENT_CLOCK,
+        ),
+        "time.sleep": "blocking sleep",
+        **dict.fromkeys(("os.getenv", "os.putenv", "os.unsetenv"), _ENVIRONMENT),
+        **dict.fromkeys(
+            (
+                "builtins.open",
+                "io.open",
+                "os.chdir",
+                "os.getcwd",
+                "os.listdir",
+                "os.lstat",
+                "os.makedirs",
+                "os.mkdir",
+                "os.open",
+                "os.remove",
+                "os.rename",
+                "os.replace",
+                "os.rmdir",
+                "os.scandir",
+                "os.stat",
+                "os.unlink",
+                "os.walk",
+                *(f"{owner}.{method}" for owner in sorted(_PATH_CLASSES) for method in ("cwd", "home")),
+            ),
+            _FILESYSTEM,
+        ),
+        **dict.fromkeys(
+            ("uuid.uuid1", "uuid.uuid4", "uuid.uuid6", "uuid.uuid7", "uuid.uuid8"), "non-deterministic ID generation"
+        ),
+    }
+)
+_PREFIX_EFFECTS: Final = (
+    ("shutil.", _FILESYSTEM),
+    ("subprocess.", "subprocess execution"),
+    ("random.", _PRNG),
+    ("secrets.", _PRNG),
+)
+_NESTING_STATEMENTS: Final[frozenset[type[ast.stmt]]] = frozenset(
+    {
+        ast.AsyncFor,
+        ast.AsyncFunctionDef,
+        ast.AsyncWith,
+        ast.ClassDef,
+        ast.For,
+        ast.FunctionDef,
+        ast.If,
+        ast.Match,
+        ast.Try,
+        ast.TryStar,
+        ast.While,
+        ast.With,
+    }
+)
+_MUTATING_CONTAINER_METHODS: Final = frozenset(
+    {
+        "__delitem__",
+        "__setitem__",
+        "add",
+        "append",
+        "appendleft",
+        "clear",
+        "difference_update",
+        "discard",
+        "extend",
+        "extendleft",
+        "insert",
+        "intersection_update",
+        "move_to_end",
+        "pop",
+        "popitem",
+        "popleft",
+        "remove",
+        "reverse",
+        "rotate",
+        "setdefault",
+        "sort",
+        "subtract",
+        "symmetric_difference_update",
+        "update",
+    }
+)
 
 
 _BAD_PROPERTY = """\
@@ -76,20 +212,33 @@ class AccessToken:
         return now >= self.expires_at
 """
 
-_BAD_NAIVE_NOW = """\
-from datetime import datetime
+_BAD_MUTATING_PROPERTY = """\
+class Counter:
+    def __init__(self) -> None:
+        self.count = 0
 
-
-def stamp() -> datetime:
-    return datetime.now()
+    @property
+    def next_value(self) -> int:
+        self.count += 1
+        return self.count
 """
 
-_GOOD_AWARE_NOW = """\
-from datetime import UTC, datetime
+_GOOD_MUTATING_PROPERTY = """\
+from functools import cached_property
 
 
-def stamp() -> datetime:
-    return datetime.now(UTC)
+class Counter:
+    def __init__(self, values: tuple[int, ...]) -> None:
+        self.values = values
+        self.count = 0
+
+    def advance(self) -> int:
+        self.count += 1
+        return self.count
+
+    @cached_property
+    def total(self) -> int:
+        return sum(self.values)
 """
 
 
@@ -99,35 +248,44 @@ class NoImpureValueModelOrProperty(Rule):
     code = "SARJ732"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
         default_level=Severity.ERROR,
-        summary="Keep value-model properties, validators, and dunders pure and avoid naive datetime.now().",
+        summary="Keep value-model properties, computed fields, validators, and value dunders pure.",
         rationale=(
-            "Properties, computed fields, validators, and value dunders (`__eq__`, `__hash__`, `__repr__`) are "
-            "expected to be pure, deterministic projections of their inputs. Reading the ambient wall clock, "
-            "environment variables, filesystem, or PRNG—or mutating `self` inside a property—couples value "
-            "semantics to I/O and makes behavior time- and order-dependent. Naive `datetime.now()` and "
-            "`datetime.utcnow()` produce offset-less timestamps that fail or drift across time zones."
+            "`@property`, `@computed_field`, `@field_validator`, `@model_validator`, and value dunders "
+            "(`__eq__`, `__hash__`, `__repr__`) are expected to be pure, deterministic projections of their "
+            "inputs. Reading the wall or ambient clock, sleeping, reading or writing the process environment, "
+            "performing filesystem or subprocess I/O, drawing from the ambient PRNG or non-deterministic UUID "
+            "generators, or mutating `self` inside properties, computed fields, and dunders couples value "
+            "semantics to I/O and makes behavior time- and order-dependent."
         ),
         remediation=(
-            "Pass timestamps, configuration values, and loaded file contents as explicit arguments or fields "
-            "computed at the I/O boundary. Use `datetime.now(UTC)` instead of naive `datetime.now()` or "
-            "`datetime.utcnow()`, and move stateful mutations out of properties into explicit methods."
+            "Pass timestamps, IDs, configuration values, and loaded file contents as explicit arguments or fields "
+            "computed at the I/O boundary. Move stateful mutations out of properties and value dunders into "
+            "explicit methods, or use `@functools.cached_property` for memoization."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
-                "Checks `@property`, `@computed_field`, `@field_validator`, `@model_validator`, and class dunders "
-                "`__eq__`, `__hash__`, and `__repr__` for import-resolved clock reads (`datetime.now`, `utcnow`, "
-                "`date.today`, `time.time`, `time.monotonic`, `time.perf_counter`), `os.environ`/`os.getenv`, "
-                "filesystem reads/writes (`open`, `read_text`, `read_bytes`, `write_text`, `write_bytes`), and "
-                "`random.*` calls."
+                "Checks `@property`, `@builtins.property`, `@computed_field`, `@field_validator`, "
+                "`@model_validator`, and class dunders `__eq__`, `__hash__`, and `__repr__` for import-resolved "
+                "`datetime`/`date`/`time` clock reads and `time.sleep`; `os.environ`, `os.environb`, `os.getenv`, "
+                "`os.putenv`, and `os.unsetenv`; filesystem I/O via `open`, `io.open`, `builtins.open`, "
+                "`read_text`, `read_bytes`, `write_text`, `write_bytes`, I/O methods on `Path(...)` constructor "
+                "calls, `Path.cwd()`, `Path.home()`, `os` filesystem calls, and `shutil.*`; `subprocess.*`; "
+                "`random.*` and `secrets.*`; and `uuid.uuid1`, `uuid4`, `uuid6`, `uuid7`, and `uuid8`, including "
+                "imports local to the hook body."
             ),
             (
-                "Checks `self.<attr>` writes in `@property`, `@computed_field`, `__eq__`, `__hash__`, and `__repr__`, "
-                "exempting `@cached_property` and lazy slot-backed memoization (`if self._attr is None: self._attr = ...`). "
+                "Checks direct, chained, unpacked, subscript, delete, and mutating container method writes to "
+                "`self.<attr>` in `@property`, `@computed_field`, `__eq__`, `__hash__`, and `__repr__`, exempting "
+                "`@functools.cached_property` and lazy memoization (`if self._attr is None: self._attr = ...`). "
                 "Field normalization writes in `@model_validator` are left to `SARJ401` on frozen models."
             ),
-            "Also reports naive `datetime.now()` (no positional argument and no `tz=` keyword) and `datetime.utcnow()` anywhere in non-test production code.",
+            (
+                "Ruff DTZ003, DTZ005, and TID251 own general naive datetime.now() and datetime.utcnow() checks "
+                "outside value-model hooks; this rule focuses on hook purity and still flags any clock read "
+                "(aware or naive) inside checked hooks."
+            ),
             "Effects hidden inside helper functions called from hooks are not followed. Tests, test support, and generated files are excluded.",
         ),
         examples={
@@ -149,21 +307,21 @@ class NoImpureValueModelOrProperty(Rule):
                 expected_count=0,
                 public=True,
             ),
-            "naive-datetime-now": RuleExample(
-                scenario="naive-now",
-                title="Naive datetime.now() drops timezone awareness",
+            "mutating-property": RuleExample(
+                scenario="mutating-property",
+                title="A property mutates its receiver on every read",
                 outcome=ExampleOutcome.MATCH,
-                files={"app/clock.py": _BAD_NAIVE_NOW},
-                focus_path="app/clock.py",
+                files={"app/counter.py": _BAD_MUTATING_PROPERTY},
+                focus_path="app/counter.py",
                 expected_count=1,
                 public=True,
             ),
-            "aware-datetime-now": RuleExample(
-                scenario="naive-now",
-                title="Explicit UTC timezone keeps timestamps aware",
+            "pure-method-or-cached-property": RuleExample(
+                scenario="mutating-property",
+                title="An explicit method mutates state and a cached property memoizes",
                 outcome=ExampleOutcome.NO_MATCH,
-                files={"app/clock.py": _GOOD_AWARE_NOW},
-                focus_path="app/clock.py",
+                files={"app/counter.py": _GOOD_MUTATING_PROPERTY},
+                focus_path="app/counter.py",
                 expected_count=0,
                 public=True,
             ),
@@ -173,214 +331,366 @@ class NoImpureValueModelOrProperty(Rule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
-        if (
-            context.tree is None
-            or context.generated
-            or is_test_path(context.path)
-            or is_test_support_path(context.path)
-        ):
+        if is_test_path(context.path) or is_test_support_path(context.path) or not _has_hook_token(context.source):
             return []
-        diagnostics: list[Diagnostic] = []
-        reported: set[tuple[int, int]] = set()
-        self._collect_hook_findings(context, diagnostics, reported)
-        self._collect_naive_datetime_findings(context, diagnostics, reported)
-        return sorted(diagnostics, key=lambda item: (item.line, item.col))
-
-    def _collect_hook_findings(
-        self, context: PythonFileContext, diagnostics: list[Diagnostic], reported: set[tuple[int, int]]
-    ) -> None:
-        for fn in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
-            if (hook_kind := _pure_hook_kind(fn, context)) is None:
-                continue
-            for node, reason in _hook_impurities(fn, hook_kind, context):
-                self._record(context, node, reason, diagnostics, reported)
-
-    def _collect_naive_datetime_findings(
-        self, context: PythonFileContext, diagnostics: list[Diagnostic], reported: set[tuple[int, int]]
-    ) -> None:
-        if "now" not in context.symbol_source and "utcnow" not in context.symbol_source:
-            return
-        for call in context.nodes(ast.Call):
-            if (reason := _naive_datetime_reason(call, context)) is not None:
-                self._record(context, call, reason, diagnostics, reported)
-
-    def _record(
-        self,
-        context: PythonFileContext,
-        node: ast.expr,
-        reason: str,
-        diagnostics: list[Diagnostic],
-        reported: set[tuple[int, int]],
-    ) -> None:
-        key = (node.lineno, node.col_offset)
-        if key in reported or context.suppressions.is_suppressed(node.lineno, self.code):
-            return
-        reported.add(key)
-        diagnostics.append(
+        tree = context.tree
+        if tree is None:
+            return []
+        imports = context.module_imports
+        hooks: list[_Hook] = []
+        _collect_hooks(
+            tree.body, hooks, imports, in_class=False, prop_unshadowed=imports.builtin_is_unshadowed("property")
+        )
+        if not hooks or context.generated:
+            return []
+        file_scope = _FileScope(
+            bindings={
+                name: target.module if target.symbol is None else f"{target.module}.{target.symbol}"
+                for name, target in imports.bindings.items()
+                if target.module.partition(".")[0] in _EFFECT_MODULES
+            },
+            open_unshadowed=imports.builtin_is_unshadowed("open"),
+        )
+        diagnostics = [
             Diagnostic(
                 path=context.path,
-                line=node.lineno,
-                col=node.col_offset + 1,
+                line=finding.node.lineno,
+                col=finding.node.col_offset + 1,
                 code=self.code,
                 severity=Severity.ERROR,
-                message=reason,
+                message=finding.message,
             )
-        )
+            for hook in hooks
+            for finding in _HookChecker(hook, file_scope).findings()
+            if not context.suppressions.is_suppressed(finding.node.lineno, self.code)
+        ]
+        return sorted(diagnostics, key=lambda item: (item.line, item.col))
 
 
-def _pure_hook_kind(fn: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext) -> _HookKind | None:
-    if any(
-        context.module_imports.resolves(
-            decorator.func if isinstance(decorator, ast.Call) else decorator,
-            sources=_CACHED_PROPERTY_SOURCES,
-            symbol="cached_property",
-        )
-        for decorator in fn.decorator_list
+@dataclass(frozen=True, slots=True)
+class _Hook:
+    fn: _Function
+    kind: _HookKind
+
+
+@dataclass(frozen=True, slots=True)
+class _Finding:
+    node: ast.expr
+    message: str
+
+
+@dataclass(frozen=True, slots=True)
+class _FileScope:
+    bindings: Mapping[str, str]
+    open_unshadowed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _HookScope:
+    module_bindings: Mapping[str, str]
+    local_bound: frozenset[str]
+    local_imports: Mapping[str, str | None]
+    open_unshadowed: bool
+
+    def target(self, name: str) -> str | None:
+        if name in self.local_imports:
+            return None if name in self.local_bound else self.local_imports[name]
+        if name in self.local_bound:
+            return None
+        return self.module_bindings.get(name)
+
+    def qualified_name(self, node: ast.expr) -> str | None:
+        parts: list[str] = []
+        current = node
+        while isinstance(current, ast.Attribute):
+            parts.append(current.attr)
+            current = current.value
+        if not isinstance(current, ast.Name) or (target := self.target(current.id)) is None:
+            return None
+        parts.append(target)
+        return ".".join(reversed(parts))
+
+    def builtin_open(self) -> bool:
+        return self.open_unshadowed and "open" not in self.local_bound and "open" not in self.local_imports
+
+
+def _has_hook_token(source: str) -> bool:
+    if "@" in source and (
+        "property" in source or "computed_field" in source or "field_validator" in source or "model_validator" in source
     ):
-        return None
-    for decorator in fn.decorator_list:
-        target = decorator.func if isinstance(decorator, ast.Call) else decorator
-        if (
-            isinstance(target, ast.Name)
-            and target.id == "property"
-            and context.imports.builtin_is_unshadowed("property")
-        ):
-            return _HookKind.PROPERTY
-        if context.module_imports.resolves(target, sources=_COMPUTED_FIELD_SOURCES, symbol="computed_field"):
-            return _HookKind.COMPUTED_FIELD
-        if context.module_imports.resolved_symbol(target, sources=_VALIDATOR_SOURCES) in _VALIDATOR_SYMBOLS:
-            return _HookKind.VALIDATOR
-    if fn.name in _PURE_DUNDERS and isinstance(context.parents.get(fn), ast.ClassDef):
-        return _HookKind.DUNDER
-    return None
+        return True
+    return "__eq__" in source or "__hash__" in source or "__repr__" in source
 
 
-def _hook_impurities(
-    fn: ast.FunctionDef | ast.AsyncFunctionDef, hook_kind: _HookKind, context: PythonFileContext
-) -> Iterator[tuple[ast.expr, str]]:
-    label = {
-        _HookKind.PROPERTY: f"@property `{fn.name}`",
-        _HookKind.COMPUTED_FIELD: f"@computed_field `{fn.name}`",
-        _HookKind.VALIDATOR: f"validator `{fn.name}`",
-        _HookKind.DUNDER: f"`{fn.name}`",
-    }[hook_kind]
-    check_self_mutation = hook_kind is not _HookKind.VALIDATOR
-    for node in _walk_function_body(fn):
-        if isinstance(node, ast.Call):
-            effect = _impure_call_effect(node, context)
-            if effect is not None:
-                yield (
-                    node,
-                    (
-                        f"{label} performs impure {effect} (`{ast.unparse(node.func)}`); "
-                        "pass the value explicitly from the I/O boundary instead."
-                    ),
-                )
-        elif isinstance(node, ast.Attribute) and context.module_imports.resolved_qualified_name(node) == "os.environ":
-            yield (
-                node,
-                (
-                    f"{label} accesses ambient process environment (`os.environ`); "
-                    "inject configuration explicitly instead."
-                ),
-            )
-        elif check_self_mutation:
-            mutated = _self_mutation_target(node, fn, context)
-            if mutated is not None:
-                yield (
-                    mutated,
-                    (
-                        f"{label} mutates `self.{mutated.attr}`; keep properties and value dunders side-effect free "
-                        "(or use `@functools.cached_property` for memoization)."
-                    ),
-                )
-
-
-def _walk_function_body(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[ast.AST]:
-    pending: list[ast.AST] = list(reversed(fn.body))
-    while pending:
-        node = pending.pop()
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+def _collect_hooks(
+    statements: list[ast.stmt], hooks: list[_Hook], imports: ImportIndex, *, in_class: bool, prop_unshadowed: bool
+) -> None:
+    for statement in statements:
+        if type(statement) not in _NESTING_STATEMENTS:
             continue
-        yield node
-        pending.extend(reversed(tuple(ast.iter_child_nodes(node))))
+        match statement:
+            case ast.FunctionDef() | ast.AsyncFunctionDef():
+                kind = _pure_hook_kind(statement, imports, in_class=in_class, prop_unshadowed=prop_unshadowed)
+                if kind is not None:
+                    hooks.append(_Hook(statement, kind))
+                _collect_hooks(statement.body, hooks, imports, in_class=False, prop_unshadowed=prop_unshadowed)
+            case ast.ClassDef():
+                _collect_hooks(statement.body, hooks, imports, in_class=True, prop_unshadowed=prop_unshadowed)
+            case _:
+                for block in _nested_blocks(statement):
+                    _collect_hooks(block, hooks, imports, in_class=in_class, prop_unshadowed=prop_unshadowed)
 
 
-def _impure_call_effect(call: ast.Call, context: PythonFileContext) -> str | None:
-    func = call.func
-    if isinstance(func, ast.Attribute):
-        if func.attr in _CLOCK_DATETIME_METHODS and context.module_imports.resolved_qualified_name(func.value) in {
-            "datetime.datetime",
-            "datetime.date",
-        }:
-            return "wall-clock read"
-        if func.attr in _PATH_IO_METHODS:
-            return "filesystem I/O"
-    qualified = context.module_imports.resolved_qualified_name(func)
-    if qualified in _CLOCK_TIME_FUNCTIONS:
-        return "ambient clock read"
-    if qualified in _ENV_CALLS:
-        return "environment access"
-    if qualified is not None and qualified.startswith("random."):
-        return "ambient PRNG read"
-    if isinstance(func, ast.Name) and func.id == "open" and context.imports.builtin_is_unshadowed("open"):
-        return "filesystem I/O"
-    return None
+def _nested_blocks(statement: ast.stmt) -> list[list[ast.stmt]]:
+    match statement:
+        case (
+            ast.If(body=body, orelse=orelse)
+            | ast.For(body=body, orelse=orelse)
+            | ast.AsyncFor(body=body, orelse=orelse)
+            | ast.While(body=body, orelse=orelse)
+        ):
+            return [body, orelse]
+        case ast.With(body=body) | ast.AsyncWith(body=body):
+            return [body]
+        case (
+            ast.Try(body=body, handlers=handlers, orelse=orelse, finalbody=finalbody)
+            | ast.TryStar(body=body, handlers=handlers, orelse=orelse, finalbody=finalbody)
+        ):
+            return [body, orelse, finalbody, *(handler.body for handler in handlers)]
+        case ast.Match(cases=cases):
+            return [case.body for case in cases]
+        case _:
+            return []
 
 
-def _self_mutation_target(
-    node: ast.AST, fn: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext
-) -> ast.Attribute | None:
-    targets: list[ast.expr]
+def _pure_hook_kind(fn: _Function, imports: ImportIndex, *, in_class: bool, prop_unshadowed: bool) -> _HookKind | None:
+    kind: _HookKind | None = None
+    for decorator in fn.decorator_list:
+        match decorator:
+            case ast.Call(func=ast.Name(id="property")) | ast.Name(id="property") if prop_unshadowed:
+                decorator_kind: _HookKind | None = _HookKind.PROPERTY
+            case ast.Call(func=target) | target:
+                qualified = imports.resolved_qualified_name(target)
+                if qualified is None:
+                    continue
+                if qualified == _CACHED_PROPERTY:
+                    return None
+                decorator_kind = _DECORATOR_KINDS.get(qualified)
+        if kind is None:
+            kind = decorator_kind
+    if kind is None and in_class and fn.name in _PURE_DUNDERS:
+        return _HookKind.DUNDER
+    return kind
+
+
+@final
+class _HookChecker:
+    def __init__(self, hook: _Hook, file_scope: _FileScope) -> None:
+        fn = hook.fn
+        self._fn = fn
+        self._file_scope = file_scope
+        self._label = {
+            _HookKind.PROPERTY: f"@property `{fn.name}`",
+            _HookKind.COMPUTED_FIELD: f"@computed_field `{fn.name}`",
+            _HookKind.VALIDATOR: f"validator `{fn.name}`",
+            _HookKind.DUNDER: f"`{fn.name}`",
+        }[hook.kind]
+        positional = [*fn.args.posonlyargs, *fn.args.args]
+        self._receiver = positional[0].arg if positional else "self"
+        self._check_mutation = hook.kind is not _HookKind.VALIDATOR
+        self._findings: list[_Finding] = []
+        self._calls: list[ast.Call] = []
+        self._references: list[ast.Name | ast.Attribute] = []
+        self._local_bound = argument_names(fn.args)
+        self._local_imports: dict[str, str | None] = {}
+        self._memo_attrs: dict[int, str] = {}
+
+    def findings(self) -> list[_Finding]:
+        stack: list[ast.AST] = list(self._fn.body)
+        while stack:
+            node = stack.pop()
+            if self._visit(node):
+                stack.extend(ast.iter_child_nodes(node))
+        scope = _HookScope(
+            self._file_scope.bindings,
+            frozenset(self._local_bound),
+            self._local_imports,
+            self._file_scope.open_unshadowed,
+        )
+        self._findings.extend(
+            _Finding(
+                call,
+                f"{self._label} performs impure {effect} (`{ast.unparse(call.func)}`); "
+                "pass the value explicitly from the I/O boundary instead.",
+            )
+            for call in self._calls
+            if (effect := _call_effect(call, scope)) is not None
+        )
+        self._findings.extend(
+            _Finding(
+                reference,
+                f"{self._label} accesses ambient process environment (`{qualified}`); "
+                "inject configuration explicitly instead.",
+            )
+            for reference in self._references
+            if (qualified := scope.qualified_name(reference)) in _ENVIRON_NAMES
+        )
+        return self._findings
+
+    def _visit(self, node: ast.AST) -> bool:
+        match node:
+            case ast.Name(ctx=ast.Load()):
+                self._references.append(node)
+                return False
+            case (
+                ast.Name(id=name)
+                | ast.FunctionDef(name=name)
+                | ast.AsyncFunctionDef(name=name)
+                | ast.ClassDef(name=name)
+            ):
+                self._local_bound.add(name)
+                return False
+            case ast.Call():
+                self._calls.append(node)
+                if self._check_mutation and (mutated := _mutated_container(node, self._receiver)) is not None:
+                    self._report_mutation(mutated)
+            case ast.Attribute(attr=attr) if attr in _ENVIRON_ATTRS:
+                self._references.append(node)
+            case ast.Import() | ast.ImportFrom():
+                _bind_local_imports(node, self._local_imports)
+            case (
+                ast.arg(arg=name)
+                | ast.ExceptHandler(name=str() as name)
+                | ast.MatchAs(name=str() as name)
+                | ast.MatchStar(name=str() as name)
+                | ast.MatchMapping(rest=str() as name)
+            ):
+                self._local_bound.add(name)
+            case ast.If(test=test, body=body) if self._check_mutation:
+                if (memo_attr := _lazy_memo_attr(test, self._receiver)) is not None:
+                    self._memo_attrs.update(dict.fromkeys(map(id, body), memo_attr))
+            case ast.Assign() if self._check_mutation:
+                self._check_store(node, self._memo_attrs.get(id(node)))
+            case ast.stmt() if self._check_mutation:
+                self._check_store(node, None)
+            case _:
+                pass
+        return True
+
+    def _check_store(self, statement: ast.stmt, memo_attr: str | None) -> None:
+        for target in _store_targets(statement):
+            for attribute in _mutated_attributes(target, self._receiver, memo_attr):
+                self._report_mutation(attribute)
+
+    def _report_mutation(self, attribute: ast.Attribute) -> None:
+        self._findings.append(
+            _Finding(
+                attribute,
+                f"{self._label} mutates `{self._receiver}.{attribute.attr}`; keep properties and value dunders "
+                "side-effect free (or use `@functools.cached_property` for memoization).",
+            )
+        )
+
+
+def _bind_local_imports(node: ast.Import | ast.ImportFrom, local_imports: dict[str, str | None]) -> None:
     match node:
-        case ast.Assign(targets=assigned):
-            targets = assigned
+        case ast.Import(names=names):
+            for alias in names:
+                root = alias.name.partition(".")[0]
+                _bind_local_import(local_imports, alias.asname or root, alias.name if alias.asname else root)
+        case ast.ImportFrom(module=str(module), level=0, names=names):
+            for alias in names:
+                if alias.name != "*":
+                    _bind_local_import(local_imports, alias.asname or alias.name, f"{module}.{alias.name}")
+        case ast.ImportFrom(names=names):
+            for alias in names:
+                if alias.name != "*":
+                    _bind_local_import(local_imports, alias.asname or alias.name, None)
+
+
+def _bind_local_import(local_imports: dict[str, str | None], local: str, target: str | None) -> None:
+    local_imports[local] = target if local_imports.get(local, target) == target else None
+
+
+def _call_effect(call: ast.Call, scope: _HookScope) -> str | None:
+    match call.func:
+        case ast.Name(id="open") if scope.builtin_open():
+            return _FILESYSTEM
+        case ast.Attribute(attr=attr) if attr in _PATH_IO_METHODS:
+            return _FILESYSTEM
+        case ast.Attribute(attr=attr, value=ast.Call(func=constructor)) if (
+            attr in _PATH_INSTANCE_METHODS and scope.qualified_name(constructor) in _PATH_CLASSES
+        ):
+            return _FILESYSTEM
+        case _:
+            pass
+    if (qualified := scope.qualified_name(call.func)) is None:
+        return None
+    if (effect := _EFFECTS.get(qualified)) is not None:
+        return effect
+    owner, _, attr = qualified.rpartition(".")
+    if owner in _CLOCK_OWNERS and attr in _CLOCK_DATETIME_METHODS:
+        return _WALL_CLOCK
+    return next((effect for prefix, effect in _PREFIX_EFFECTS if qualified.startswith(prefix)), None)
+
+
+def _store_targets(node: ast.stmt) -> list[ast.expr]:
+    match node:
+        case ast.Assign(targets=targets):
+            return targets
+        case ast.Delete(targets=targets):
+            return targets
         case ast.AnnAssign(target=target, value=ast.expr()):
-            targets = [target]
+            return [target]
         case ast.AugAssign(target=target):
-            targets = [target]
-        case ast.Delete(targets=deleted):
-            targets = deleted
+            return [target]
+        case _:
+            return []
+
+
+def _receiver_attribute(node: ast.expr, receiver: str) -> ast.Attribute | None:
+    match node:
+        case ast.Attribute(value=ast.Name(id=name)) if name == receiver:
+            return node
         case _:
             return None
-    positional = [*fn.args.posonlyargs, *fn.args.args]
-    receiver = positional[0].arg if positional else "self"
-    for target in targets:
-        if (
-            isinstance(target, ast.Attribute)
-            and isinstance(target.value, ast.Name)
-            and target.value.id == receiver
-            and not _is_lazy_memoization(node, target, receiver, context)
-        ):
-            return target
-    return None
 
 
-def _is_lazy_memoization(statement: ast.AST, target: ast.Attribute, receiver: str, context: PythonFileContext) -> bool:
-    if not isinstance(statement, ast.Assign) or not target.attr.startswith("_"):
-        return False
-    parent = context.parents.get(statement)
-    if not isinstance(parent, ast.If) or statement not in parent.body:
-        return False
-    match parent.test:
+def _mutated_attributes(target: ast.expr, receiver: str, memo_attr: str | None) -> Iterator[ast.Attribute]:
+    match target:
+        case ast.Tuple(elts=elements) | ast.List(elts=elements):
+            for element in elements:
+                yield from _mutated_attributes(element, receiver, memo_attr)
+        case ast.Starred(value=value):
+            yield from _mutated_attributes(value, receiver, memo_attr)
+        case ast.Subscript():
+            base = target.value
+            while isinstance(base, ast.Subscript):
+                base = base.value
+            if (attribute := _receiver_attribute(base, receiver)) is not None:
+                yield attribute
+        case ast.Attribute(attr=attr):
+            if attr != memo_attr and _receiver_attribute(target, receiver) is not None:
+                yield target
+        case _:
+            pass
+
+
+def _mutated_container(call: ast.Call, receiver: str) -> ast.Attribute | None:
+    match call.func:
+        case ast.Attribute(attr=attr, value=value) if attr in _MUTATING_CONTAINER_METHODS:
+            return _receiver_attribute(value, receiver)
+        case _:
+            return None
+
+
+def _lazy_memo_attr(test: ast.expr, receiver: str) -> str | None:
+    match test:
         case ast.Compare(
-            left=ast.Attribute(value=ast.Name(id=lhs_receiver), attr=lhs_attr),
+            left=ast.Attribute(value=ast.Name(id=name), attr=attr),
             ops=[ast.Is()],
             comparators=[ast.Constant(value=None)],
-        ):
-            return lhs_receiver == receiver and lhs_attr == target.attr
+        ) if name == receiver and attr.startswith("_"):
+            return attr
         case _:
-            return False
-
-
-def _naive_datetime_reason(call: ast.Call, context: PythonFileContext) -> str | None:
-    func = call.func
-    if not isinstance(func, ast.Attribute):
-        return None
-    if not context.module_imports.resolves(func.value, sources=_DATETIME_SOURCES, symbol="datetime"):
-        return None
-    if func.attr == "utcnow":
-        return "`datetime.utcnow()` returns a deprecated naive timestamp; use `datetime.now(UTC)` instead."
-    if func.attr == "now" and not call.args and not any(kw.arg in {"tz", None} for kw in call.keywords):
-        return "`datetime.now()` without a timezone returns a naive timestamp; pass `UTC` (e.g. `datetime.now(UTC)`)."
-    return None
+            return None
