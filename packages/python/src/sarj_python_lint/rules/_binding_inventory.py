@@ -51,7 +51,7 @@ class BindingInventory:
                 wildcard |= name == "*"
             if isinstance(node, ast.Global | ast.Nonlocal):
                 external_bindings.update(node.names)
-            if (name := _mutated_namespace(node)) is not None:
+            if (name := mutated_namespace(node)) is not None:
                 mutated.add(name)
         return cls(
             parents=parents,
@@ -71,7 +71,7 @@ class BindingInventory:
         return enclosing_scope(self.parents, node)
 
 
-def _mutated_namespace(node: ast.AST) -> str | None:
+def mutated_namespace(node: ast.AST) -> str | None:
     if not isinstance(node, ast.Attribute) or not isinstance(node.ctx, ast.Store | ast.Del):
         return None
     root = node.value
