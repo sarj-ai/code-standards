@@ -1,7 +1,6 @@
-from __future__ import annotations
-
 import ast
-from typing import TYPE_CHECKING, Final, final, override
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Final, Self, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -17,25 +16,22 @@ from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_su
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
+    from types import UnionType
 
     from sarj_python_lint._file_context import PythonFileContext
 
 
-_PATH = "app/batch_router.py"
-_IMPORTS = "from app.models import ActiveBatchSettings, Batch\n\n\n"
+_PATH = "app/evidence.py"
+_IMPORTS = "from app.models import Evidence, TaskStatus\n\n\n"
 _BAD = _IMPORTS + (
-    "def updated_settings(batch: Batch, updates: dict[str, object]) -> ActiveBatchSettings:\n"
-    "    return ActiveBatchSettings.model_validate(\n"
-    "        {\n"
-    "            **batch.settings.model_dump(),\n"
-    "            **updates,\n"
-    "        }\n"
-    "    )\n"
+    "def with_status(evidence: Evidence, status: TaskStatus) -> Evidence:\n"
+    "    return Evidence.model_validate({**evidence.model_dump(), 'status': status})\n"
 )
 _GOOD = _IMPORTS + (
-    "def updated_settings(batch: Batch, max_concurrency: int) -> ActiveBatchSettings:\n"
-    "    return batch.settings.model_copy(update={'max_concurrency': max_concurrency})\n"
+    "def with_status(evidence: Evidence, status: TaskStatus) -> Evidence:\n"
+    "    return evidence.model_copy(update={'status': status})\n"
 )
 _JSON = (
     "from app.models import JsonObject, Proof\n\n\n"
@@ -43,6 +39,11 @@ _JSON = (
     "    return JsonObject.model_validate(proof.model_dump(mode='json'))\n"
 )
 _DUMPS: Final[dict[str, str]] = {"model_validate": "model_dump", "model_validate_json": "model_dump_json"}
+_SERIALIZER_OPTIONS: Final = frozenset(
+    {"by_alias", "exclude_unset", "exclude_defaults", "exclude_none", "round_trip", "context", "serialize_as_any"}
+)
+_VALIDATION_ERRORS: Final = frozenset({"pydantic", "pydantic_core"})
+_SCOPES: Final = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 
 
 @final
@@ -58,29 +59,31 @@ class NoModelDumpRevalidate(Rule):
             "was already valid."
         ),
         remediation=(
-            "Use `source.model_copy(update=...)` when the result has the source's type, "
-            "`Target.model_validate(source, from_attributes=True)` to project one model onto another, or embed "
-            "the source model in the target instead of copying its fields."
+            "Use `source.model_copy(update=...)` when the result has the source's type and the added values are "
+            "already typed, `Target.model_validate(source, from_attributes=True)` to project one model onto another, "
+            "or embed the source model in the target instead of copying its fields."
         ),
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
-                "Reports a `.model_validate(...)` call whose argument is a `.model_dump(...)` call, a dict display "
-                "that unpacks one with `**`, or a `|` merge with one, and a `.model_validate_json(...)` call whose "
-                "argument is a `.model_dump_json(...)` call. Calls are matched by method name; the receiver's type "
-                "is not resolved."
+                "Reports a `.model_validate(...)` call whose argument is a `.model_dump(...)` call, and a "
+                "`.model_validate_json(...)` call whose argument is a `.model_dump_json(...)` call. A dict display or "
+                "`|` merge that adds literal keys to one dump is reported only when the target is the source's own "
+                "class: `type(source)`, `self` inside that class, or a local annotated or constructed as it."
             ),
             (
-                "A `model_dump(mode='json')` argument is skipped, because its target is usually a JSON container "
-                "rather than a domain model. A dump assigned to a variable first, or nested as one field's value, "
-                "is not reported."
+                "Skipped, because neither remedy is equivalent: dumps with serializer options (`by_alias`, "
+                "`exclude_unset`, `exclude_defaults`, `exclude_none`, `round_trip`, `context`, `serialize_as_any`, "
+                "`mode='json'`), a dump of a `model_copy(...)`, a merge with another non-literal mapping or an "
+                "`include` dump, and a same-type copy inside a `try` that catches Pydantic's `ValidationError`."
             ),
+            "A dump assigned to a variable first, or nested as one field's value, is not reported. Calls are matched by method name; the receiver's type is not resolved.",
             "Tests and test support are skipped: a serialization round trip is what many tests assert. There is no automatic fix: whether the result keeps the source's type decides between model_copy and from_attributes.",
         ),
         examples={
-            "patch-merged-through-dict": RuleExample(
-                title="Settings are merged through model_dump() and validated again",
+            "typed-update-merged-through-dict": RuleExample(
+                title="A typed update is merged through model_dump() and validated again",
                 outcome=ExampleOutcome.MATCH,
                 files={_PATH: _BAD},
                 focus_path=_PATH,
@@ -117,48 +120,193 @@ class NoModelDumpRevalidate(Rule):
                 case ast.Attribute(value=receiver, attr="model_validate" | "model_validate_json" as method) if (
                     node.args
                 ):
-                    source = _dump_source(node.args[0], _DUMPS[method])
+                    trip = _round_trip(node.args[0], _DUMPS[method])
                 case _:
                     continue
-            if source is None or context.suppressions.is_suppressed(node.lineno, self.code):
+            if trip is None or context.suppressions.is_suppressed(node.lineno, self.code):
                 continue
-            target, origin = ast.unparse(receiver), ast.unparse(source)
-            findings.append(
-                Diagnostic(
-                    path=context.path,
-                    line=node.lineno,
-                    col=node.col_offset + 1,
-                    code=self.code,
-                    severity=Severity.ERROR,
-                    message=(
-                        f"`{target}.{method}` re-validates `{origin}.{_DUMPS[method]}()`; use "
-                        f"`{origin}.model_copy(update=...)` for the same type, or "
-                        f"`{target}.model_validate({origin}, from_attributes=True)` to project it."
-                    ),
+            head = f"`{ast.unparse(receiver)}.{method}` re-validates `{ast.unparse(trip.source)}.{_DUMPS[method]}()`"
+            message = _message(node, receiver, trip, head, context)
+            if message is not None:
+                findings.append(
+                    Diagnostic(
+                        path=context.path,
+                        line=node.lineno,
+                        col=node.col_offset + 1,
+                        code=self.code,
+                        severity=Severity.ERROR,
+                        message=message,
+                    )
                 )
-            )
         return findings
+
+
+@dataclass(frozen=True, slots=True)
+class _RoundTrip:
+    source: ast.expr
+    merged: bool
 
 
 def _production(path: Path, source: str) -> bool:
     return not (path.suffix == ".pyi" or is_test_path(path) or is_test_support_path(path) or is_generated(path, source))
 
 
-def _dump_source(expression: ast.expr, dump: str) -> ast.expr | None:
+def _message(call: ast.Call, receiver: ast.expr, trip: _RoundTrip, head: str, context: PythonFileContext) -> str | None:
+    target, origin = ast.unparse(receiver), ast.unparse(trip.source)
+    if not _same_type(receiver, trip.source, call, context):
+        return None if trip.merged else f"{head}; use `{target}.model_validate({origin}, from_attributes=True)`."
+    if _guards_validation(call, context):
+        return None
+    if trip.merged:
+        return (
+            f"{head} with added keys; use `{origin}.model_copy(update=...)`, which skips validation, "
+            "so validate any value that is not already typed first."
+        )
+    return f"{head}; use `{origin}.model_copy(deep=True)`."
+
+
+def _round_trip(expression: ast.expr, dump: str) -> _RoundTrip | None:
     match expression:
         case ast.Call(func=ast.Attribute(value=source, attr=attr), keywords=keywords) if attr == dump:
-            return None if any(_json_mode(keyword) for keyword in keywords) else source
-        case ast.Dict(keys=keys, values=values) if dump == "model_dump":
-            return _first_dump([value for key, value in zip(keys, values, strict=True) if key is None])
-        case ast.BinOp(left=left, op=ast.BitOr(), right=right) if dump == "model_dump":
-            return _first_dump([left, right])
+            return None if _serializes(source, keywords) else _RoundTrip(source, merged=False)
+        case ast.Dict() | ast.BinOp(op=ast.BitOr()) if dump == "model_dump":
+            return _merge(expression)
         case _:
             return None
 
 
-def _first_dump(candidates: list[ast.expr]) -> ast.expr | None:
-    sources = (_dump_source(candidate, "model_dump") for candidate in candidates)
-    return next((source for source in sources if source is not None), None)
+def _serializes(source: ast.expr, keywords: list[ast.keyword]) -> bool:
+    match source:
+        case ast.Call(func=ast.Attribute(attr="model_copy")):
+            return True
+        case _:
+            return any(
+                keyword.arg is None or keyword.arg in _SERIALIZER_OPTIONS or _json_mode(keyword) for keyword in keywords
+            )
+
+
+def _merge(expression: ast.expr) -> _RoundTrip | None:
+    parts = list(_parts(expression))
+    match [part for part in parts if part is not None]:
+        case [ast.Call(keywords=keywords) as dump]:
+            trip = _round_trip(dump, "model_dump")
+        case _:
+            return None
+    if trip is None or len(parts) == 1:
+        return trip
+    return None if any(keyword.arg == "include" for keyword in keywords) else _RoundTrip(trip.source, merged=True)
+
+
+def _parts(expression: ast.expr) -> Iterator[ast.expr | None]:
+    match expression:
+        case ast.Dict(keys=keys, values=values):
+            for key, value in zip(keys, values, strict=True):
+                yield from (None,) if key is not None else _parts(value)
+        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+            yield from _parts(left)
+            yield from _parts(right)
+        case _:
+            yield expression
+
+
+def _same_type(receiver: ast.expr, source: ast.expr, call: ast.Call, context: PythonFileContext) -> bool:
+    match receiver, source:
+        case ast.Call(func=ast.Name(id="type"), args=[subject]) | ast.Attribute(value=subject, attr="__class__"), _:
+            return ast.dump(subject) == ast.dump(source)
+        case ast.Name(id=target), ast.Name(id="self"):
+            match _enclosing(call, context, ast.ClassDef):
+                case ast.ClassDef(name=owner):
+                    return owner == target
+                case _:
+                    return False
+        case ast.Name(id=target), ast.Name(id=name):
+            scope = _enclosing(call, context, ast.FunctionDef | ast.AsyncFunctionDef) or context.tree
+            producers = _Producers.of(context, target)
+            return scope is not None and any(producers.declares(node, name, call) for node in ast.walk(scope))
+        case ast.Name(id=target), ast.Attribute(attr=field):
+            return field in _Producers.of(context, target).fields
+        case _:
+            return False
+
+
+@dataclass(frozen=True, slots=True)
+class _Producers:
+    target: str
+    factories: frozenset[str]
+    fields: frozenset[str]
+
+    @classmethod
+    def of(cls, context: PythonFileContext, target: str) -> Self:
+        functions = context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)
+        annotations: dict[str, set[str]] = {}
+        for owner in context.nodes(ast.ClassDef):
+            for statement in owner.body:
+                match statement:
+                    case ast.AnnAssign(target=ast.Name(id=field), annotation=annotation):
+                        annotations.setdefault(field, set()).add(ast.unparse(annotation))
+                    case _:
+                        pass
+        return cls(
+            target,
+            frozenset(
+                function.name for function in functions if function.returns and ast.unparse(function.returns) == target
+            ),
+            frozenset(field for field, declared in annotations.items() if declared == {target}),
+        )
+
+    def declares(self, node: ast.AST, name: str, call: ast.Call) -> bool:
+        match node:
+            case (
+                ast.arg(arg=bound, annotation=ast.Name(id=declared))
+                | ast.AnnAssign(target=ast.Name(id=bound), annotation=ast.Name(id=declared))
+            ):
+                return (bound, declared) == (name, self.target)
+            case ast.Assign(targets=[ast.Name(id=bound)], value=value) if value is not call and bound == name:
+                return self._makes(value)
+            case _:
+                return False
+
+    def _makes(self, value: ast.expr) -> bool:
+        match value:
+            case ast.Call(func=ast.Name(id=maker)):
+                return maker == self.target or maker in self.factories
+            case ast.Call(func=ast.Attribute(value=ast.Name(id=owner), attr=maker)):
+                return owner == self.target or (owner in {"self", "cls"} and maker in self.factories)
+            case ast.Attribute(attr=field):
+                return field in self.fields
+            case _:
+                return False
+
+
+def _enclosing(node: ast.AST, context: PythonFileContext, kind: type[ast.AST] | UnionType) -> ast.AST | None:
+    current = context.parents.get(node)
+    while current is not None and not isinstance(current, kind):
+        current = context.parents.get(current)
+    return current
+
+
+def _guards_validation(call: ast.Call, context: PythonFileContext) -> bool:
+    child: ast.AST = call
+    while (parent := context.parents.get(child)) is not None and not isinstance(parent, _SCOPES):
+        match parent:
+            case ast.Try(body=body, handlers=handlers) | ast.TryStar(body=body, handlers=handlers) if (
+                child in body and any(_catches_validation_error(handler, context) for handler in handlers)
+            ):
+                return True
+            case _:
+                child = parent
+    return False
+
+
+def _catches_validation_error(handler: ast.ExceptHandler, context: PythonFileContext) -> bool:
+    match handler.type:
+        case ast.Tuple(elts=caught):
+            pass
+        case None:
+            return False
+        case single:
+            caught = [single]
+    return any(context.imports.resolves(node, sources=_VALIDATION_ERRORS, symbol="ValidationError") for node in caught)
 
 
 def _json_mode(keyword: ast.keyword) -> bool:
