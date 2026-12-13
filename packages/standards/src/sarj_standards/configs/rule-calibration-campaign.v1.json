@@ -6012,6 +6012,12 @@
       "family": "python",
       "ruleId": "no-sql-absence-sentinel",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/prefer-read-only-mapping-constant",
+      "family": "python",
+      "ruleId": "prefer-read-only-mapping-constant",
+      "state": "pending"
     }
   ]
 }

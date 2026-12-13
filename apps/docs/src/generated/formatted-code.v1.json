@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "ba45a7ac6e6eacaa3059fff24e4461ce931264d982c5005f0d12c76644b67ca6",
-  "cliSha256": "7a8907de6fd9c8440c9130fac69bd486417fa72cec14d3746a32cd55a588cfd3",
+  "catalogSha256": "b21a39054be6b4f8a1b48aed429fee140048084758f17deb7247ee4014343e80",
+  "cliSha256": "7e2275ed463722792772da280fbfd997db548b75f1364dd7190cbba17d154c15",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -33155,6 +33155,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A test calls shared generic pool setup"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-read-only-mapping-constant": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "pricing.py",
+              "source": "from collections.abc import Mapping\nfrom typing import Final\n\n_PRICE_PER_MILLION: Final[Mapping[str, float]] = {\"small\": 0.15, \"large\": 2.5}\n\n\ndef price(model: str, tokens: int) -> float | None:\n    rate = _PRICE_PER_MILLION.get(model)\n    return None if rate is None else rate * tokens / 1_000_000\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "pricing.py",
+          "id": "read-only-mapping-price-table",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The price table is declared as a read-only Mapping"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "pricing.py",
+              "source": "from typing import Final\n\n_PRICE_PER_MILLION: Final[dict[str, float]] = {\"small\": 0.15, \"large\": 2.5}\n\n\ndef price(model: str, tokens: int) -> float | None:\n    rate = _PRICE_PER_MILLION.get(model)\n    return None if rate is None else rate * tokens / 1_000_000\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "pricing.py",
+          "id": "read-only-price-table",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A price table is declared as a dict but only read"
         }
       ],
       "optionsSchemaSource": null
