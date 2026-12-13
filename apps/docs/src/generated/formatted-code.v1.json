@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "146cdec229701fde3b86f390fab64f584bf5eb5a267d0cbb0023ba16baa0091f",
-  "cliSha256": "d8ec555ac8e3192b9b6f78f864905e7d8f5980b749fa5c1cf8eb1abd4214e307",
+  "catalogSha256": "d82540c5f16cc06f4ad0681a2eb1e8aa5bb9bc451c6c237da0a25ecd78f6de6f",
+  "cliSha256": "5997ca32a3f5fd7dc3ee9393a65d24bce91eb7175455cdad21742aa7c9e8b800",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -31442,6 +31442,36 @@
           "outcome": "accept",
           "scenarioId": "switched-transition-call",
           "title": "Each outcome calls its own transition with only its payload"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/license_store.py",
+              "source": "from enum import StrEnum\n\nfrom psycopg_pool import AsyncConnectionPool\n\n\nclass LicenseStatus(StrEnum):\n    ACTIVE = \"active\"\n    EXPIRED = \"expired\"\n    REVOKED = \"revoked\"\n\n\nclass LicenseStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self.pool = pool\n\n    async def close_license(\n        self, license_id: str, status: LicenseStatus, *, reason: str | None = None\n    ) -> bool:\n        async with self.pool.connection() as conn, conn.cursor() as cur:\n            await cur.execute(\n                \"UPDATE license SET status = %s, revoke_reason = %s WHERE id = %s AND status = 'active'\",\n                (status, reason, license_id),\n            )\n            closed = cur.rowcount > 0\n        if closed and status is LicenseStatus.REVOKED:\n            await self.notify_revoked(license_id, reason)\n        return closed\n\n    async def notify_revoked(self, license_id: str, reason: str | None) -> None: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/license_store.py",
+          "id": "callee-chosen-transition",
+          "outcome": "reject",
+          "scenarioId": "callee-chosen-transition",
+          "title": "A writer takes any status and a nullable payload, then special-cases one status"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/license_store.py",
+              "source": "from psycopg_pool import AsyncConnectionPool\n\n\nclass LicenseStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self.pool = pool\n\n    async def revoke(self, license_id: str, *, reason: str) -> bool:\n        async with self.pool.connection() as conn, conn.cursor() as cur:\n            await cur.execute(\n                \"UPDATE license SET status = 'revoked', revoke_reason = %s WHERE id = %s AND status = 'active'\",\n                (reason, license_id),\n            )\n            revoked = cur.rowcount > 0\n        if revoked:\n            await self.notify_revoked(license_id, reason)\n        return revoked\n\n    async def notify_revoked(self, license_id: str, reason: str) -> None: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/license_store.py",
+          "id": "named-gated-transition",
+          "outcome": "accept",
+          "scenarioId": "callee-chosen-transition",
+          "title": "The special-cased status is its own method with a required payload"
         },
         {
           "expectedCount": 0,

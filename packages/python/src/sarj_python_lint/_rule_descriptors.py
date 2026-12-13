@@ -1263,7 +1263,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.prefer_named_state_transition",
         class_name="PreferNamedStateTransition",
         code="SARJ602",
-        description="Name each state transition instead of choosing it by parameters: a source and target of one state enum, or a state and its payload switched on one condition.",
+        description="Name each state transition instead of choosing it by parameters: a source and target of one state enum, or a state with its payload.",
         aliases=(),
         enabled_by_default=True,
     ),

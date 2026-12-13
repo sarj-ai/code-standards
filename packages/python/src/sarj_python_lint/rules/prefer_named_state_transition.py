@@ -130,6 +130,58 @@ async def record(store: LicenseStore, license_id: str, error: str | None, now: d
     )
 """
 
+_GATED_MATCH = """\
+from enum import StrEnum
+
+from psycopg_pool import AsyncConnectionPool
+
+
+class LicenseStatus(StrEnum):
+    ACTIVE = "active"
+    EXPIRED = "expired"
+    REVOKED = "revoked"
+
+
+class LicenseStore:
+    def __init__(self, pool: AsyncConnectionPool) -> None:
+        self.pool = pool
+
+    async def close_license(self, license_id: str, status: LicenseStatus, *, reason: str | None = None) -> bool:
+        async with self.pool.connection() as conn, conn.cursor() as cur:
+            await cur.execute(
+                "UPDATE license SET status = %s, revoke_reason = %s WHERE id = %s AND status = 'active'",
+                (status, reason, license_id),
+            )
+            closed = cur.rowcount > 0
+        if closed and status is LicenseStatus.REVOKED:
+            await self.notify_revoked(license_id, reason)
+        return closed
+
+    async def notify_revoked(self, license_id: str, reason: str | None) -> None: ...
+"""
+
+_GATED_NO_MATCH = """\
+from psycopg_pool import AsyncConnectionPool
+
+
+class LicenseStore:
+    def __init__(self, pool: AsyncConnectionPool) -> None:
+        self.pool = pool
+
+    async def revoke(self, license_id: str, *, reason: str) -> bool:
+        async with self.pool.connection() as conn, conn.cursor() as cur:
+            await cur.execute(
+                "UPDATE license SET status = 'revoked', revoke_reason = %s WHERE id = %s AND status = 'active'",
+                (reason, license_id),
+            )
+            revoked = cur.rowcount > 0
+        if revoked:
+            await self.notify_revoked(license_id, reason)
+        return revoked
+
+    async def notify_revoked(self, license_id: str, reason: str) -> None: ...
+"""
+
 _SWITCHED_NO_MATCH = """\
 from datetime import datetime
 from enum import StrEnum
@@ -191,6 +243,13 @@ class _OpenTransition(NamedTuple):
     column: str
 
 
+class _GatedTarget(NamedTuple):
+    function: Function
+    state: str
+    member: str
+    payload: str
+
+
 @final
 class PreferNamedStateTransition(ProjectRule):
     id = "prefer-named-state-transition"
@@ -199,7 +258,7 @@ class PreferNamedStateTransition(ProjectRule):
         default_level=Severity.WARNING,
         summary=(
             "Name each state transition instead of choosing it by parameters: a source and target of one state "
-            "enum, or a state and its payload switched on one condition."
+            "enum, or a state with its payload."
         ),
         rationale=(
             "A writer that takes a target state and an expected source state of the same enum, and binds both into "
@@ -208,7 +267,8 @@ class PreferNamedStateTransition(ProjectRule):
             "effect another writer performs for that target, and only review notices. A call that switches a "
             "state argument and a nullable payload argument on the same condition shows the same open writer from "
             "the caller's side: the callee accepts every state with every payload, such as a success state that "
-            "carries an error."
+            "carries an error. A writer that takes any state with an optional payload and then special-cases one "
+            "member inside its body has the same hole: only that member needs the payload or the side effect."
         ),
         remediation=(
             "Give each transition its own method with its source in the SQL, or type the target and source as "
@@ -233,6 +293,12 @@ class PreferNamedStateTransition(ProjectRule):
                 "A switched call is reported when one argument is `A.X if test else A.Y` over a first-party closed "
                 "enum named `*Status`, `*State`, `*Phase` or `*Stage`, and another argument of the same call is a "
                 "conditional expression on the same `test` with a `None` branch."
+            ),
+            (
+                "A writer is also reported when it binds one `*Status`/`*State`/`*Phase`/`*Stage` enum parameter "
+                "and a `T | None` parameter into an `UPDATE` that sets a column from a placeholder, and its body "
+                "compares that enum parameter with one member (`is`, `==` or a `match` case): the callee "
+                "picks a transition from its argument."
             ),
             (
                 "Observers (analytics events, assertion records) and in-memory state assignments are not inspected; "
@@ -267,6 +333,24 @@ class PreferNamedStateTransition(ProjectRule):
                 expected_count=1,
                 public=True,
             ),
+            "callee-chosen-transition": RuleExample(
+                scenario="callee-chosen-transition",
+                title="A writer takes any status and a nullable payload, then special-cases one status",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/license_store.py": _GATED_MATCH},
+                focus_path="app/license_store.py",
+                expected_count=1,
+                public=True,
+            ),
+            "named-gated-transition": RuleExample(
+                scenario="callee-chosen-transition",
+                title="The special-cased status is its own method with a required payload",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/license_store.py": _GATED_NO_MATCH},
+                focus_path="app/license_store.py",
+                expected_count=0,
+                public=True,
+            ),
             "branch-per-transition": RuleExample(
                 scenario="switched-transition-call",
                 title="Each outcome calls its own transition with only its payload",
@@ -293,7 +377,13 @@ class PreferNamedStateTransition(ProjectRule):
         reported: set[int] = set()
         for query in queries:
             transition = _open_transition(query, contracts)
-            if transition is None or id(transition.function) in reported:
+            if transition is None:
+                gated = _gated_target(query, contracts)
+                if gated is not None and id(gated.function) not in reported:
+                    reported.add(id(gated.function))
+                    diagnostics.extend(self._gated_diagnostic(context, gated))
+                continue
+            if id(transition.function) in reported:
                 continue
             reported.add(id(transition.function))
             function = transition.function
@@ -314,6 +404,24 @@ class PreferNamedStateTransition(ProjectRule):
                 )
             )
         return diagnostics
+
+    def _gated_diagnostic(self, context: PythonFileContext, gated: _GatedTarget) -> list[Diagnostic]:
+        function = gated.function
+        if context.suppressions.is_suppressed(function.lineno, self.code):
+            return []
+        return [
+            Diagnostic(
+                context.path,
+                function.lineno,
+                function.col_offset + 1,
+                self.code,
+                f"`{function.name}` writes any `{gated.state}` with an optional `{gated.payload}` in one `UPDATE`, "
+                f"then special-cases `{gated.member}`, so the caller picks the transition and every other "
+                "status-payload pair is a legal call too. Give that transition its own method with a required "
+                "payload, or type the target as a `Literal` subset.",
+                severity=Severity.WARNING,
+            )
+        ]
 
     def _switched_call_diagnostics(
         self, context: PythonFileContext, contracts: DeclaredContracts, calls: tuple[ast.Call, ...]
@@ -414,6 +522,64 @@ def _open_transition(query: _Update, contracts: DeclaredContracts) -> _OpenTrans
         if len(used) >= _PAIR and any(not parameter.collection for parameter in used):
             return _OpenTransition(function, used[0].enum.name, tuple(item.name for item in used), column)
     return None
+
+
+def _gated_target(query: _Update, contracts: DeclaredContracts) -> _GatedTarget | None:
+    function = query.function
+    if not _sets_placeholder(query.statement):
+        return None
+    bound = _bound_names(query.execution)
+    states: list[_StateParameter] = []
+    payloads: list[str] = []
+    for argument in (*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs):
+        if argument.arg in _RECEIVERS or argument.arg not in bound or argument.annotation is None:
+            continue
+        match argument.annotation:
+            case ast.BinOp(op=ast.BitOr(), right=ast.Constant(value=None)):
+                payloads.append(argument.arg)
+            case ast.Name() | ast.Attribute():
+                parameter = _state_parameter(argument, contracts)
+                if parameter is not None and _STATE_ENUM_NAME.search(parameter.enum.name):
+                    states.append(parameter)
+            case _:
+                pass
+    if len(states) != 1 or not payloads:
+        return None
+    state = states[0]
+    member = _compared_member(function, state)
+    return None if member is None else _GatedTarget(function, state.name, member, payloads[0])
+
+
+def _compared_member(function: Function, state: _StateParameter) -> str | None:
+    members = class_enum_members(state.enum)
+    for node in ast.walk(function):
+        for value in _compared_values(node, state.name):
+            match value:
+                case ast.Attribute(value=ast.Name(id=owner), attr=member) if (
+                    owner == state.enum.name and member in members
+                ):
+                    return f"{owner}.{member}"
+                case _:
+                    pass
+    return None
+
+
+def _compared_values(node: ast.AST, name: str) -> list[ast.expr]:
+    match node:
+        case ast.Compare(left=ast.Name(id=left), ops=[ast.Is() | ast.Eq()], comparators=[value]) if left == name:
+            return [value]
+        case ast.Match(subject=ast.Name(id=subject), cases=cases) if subject == name:
+            return [case.pattern.value for case in cases if isinstance(case.pattern, ast.MatchValue)]
+        case _:
+            return []
+
+
+def _sets_placeholder(statement: exp.Expr) -> bool:
+    return any(
+        isinstance(sql_child(assignment, "this"), exp.Column)
+        and isinstance(sql_child(assignment, "expression"), exp.Placeholder)
+        for assignment in sql_children(statement, "expressions")
+    )
 
 
 def _updates(context: PythonFileContext) -> Iterator[_Update]:
