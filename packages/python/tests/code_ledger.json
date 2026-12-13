@@ -523,5 +523,6 @@
   "SARJ776": "no-erased-enum-argument",
   "SARJ778": "no-correlated-conditional-arguments",
   "SARJ774": "no-field-write-after-construction",
-  "SARJ789": "no-erased-nominal-argument"
+  "SARJ789": "no-erased-nominal-argument",
+  "SARJ735": "no-sql-absence-sentinel"
 }
