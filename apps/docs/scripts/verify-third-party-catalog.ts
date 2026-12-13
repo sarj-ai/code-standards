@@ -196,8 +196,9 @@ function verifySource() {
     [...ruleKeys].sort(),
     "rules must use canonical key order",
   );
+  const providersById = new Map(catalog.providers.map((provider) => [provider.id, provider]));
   for (const [providerId, count] of ruleCounts) {
-    const provider = catalog.providers.find(({ id }) => id === providerId);
+    const provider = providersById.get(providerId);
     if (provider?.projectionScope !== "provider-only")
       assert.ok(count > 0, `${providerId} must own at least one rule`);
   }
@@ -502,9 +503,13 @@ async function verifyProviderPages(
         `${rule.key} must render its summary`,
       );
     }
+    const hrefCounts = new Map<string, number>();
+    for (const href of hrefs) {
+      hrefCounts.set(href, (hrefCounts.get(href) ?? 0) + 1);
+    }
     for (const [docsUrl, expectedCount] of expectedDocsUrlCounts) {
       assert.equal(
-        hrefs.filter((href) => href === docsUrl).length,
+        hrefCounts.get(docsUrl) ?? 0,
         expectedCount,
         `${provider.id} page ${String(pageNumber)} must link once per rule to its official explanation`,
       );

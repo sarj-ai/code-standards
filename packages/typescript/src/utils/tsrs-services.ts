@@ -77,6 +77,11 @@ export interface TsrsSymbol {
   readonly declarations: readonly TsrsNodeHandle[];
 }
 
+export interface TsrsTupleType {
+  readonly elementFlags: readonly number[];
+  readonly fixedLength: number;
+}
+
 export interface TsrsType {
   readonly id: number;
   readonly flags: number;
@@ -89,7 +94,9 @@ export interface TsrsType {
   isNumberLiteralType(): boolean;
   isBigIntLiteralType(): boolean;
   isBooleanLiteralType(): boolean;
+  isTupleType(): boolean;
   readonly getTypes: Batched<[], readonly TsrsType[] | undefined>;
+  readonly getTarget: Batched<[], TsrsTupleType | undefined>;
   readonly getProperty: Batched<[name: string], TsrsSymbol | undefined>;
 }
 

@@ -25,10 +25,11 @@ export function effectiveAttribute(
   node: ESTree.JSXOpeningElement,
   names: readonly string[],
 ): ESTree.JSXAttribute | ESTree.JSXSpreadAttribute | undefined {
+  const wanted = new Set(names);
   return node.attributes.findLast(
     (attribute) =>
       attribute.type === "JSXSpreadAttribute" ||
-      (attribute.name.type === "JSXIdentifier" && names.includes(attribute.name.name)),
+      (attribute.name.type === "JSXIdentifier" && wanted.has(attribute.name.name)),
   );
 }
 

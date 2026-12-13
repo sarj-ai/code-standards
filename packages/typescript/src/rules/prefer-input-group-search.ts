@@ -102,10 +102,14 @@ function hasInteraction(node: ESTree.JSXOpeningElement): boolean {
 }
 
 function mutuallyExclusive(left: Occurrence, right: Occurrence): boolean {
+  const rightIndices = new Map<Node, number>();
+  for (const [index, ancestor] of right.ancestors.entries()) {
+    if (!rightIndices.has(ancestor)) rightIndices.set(ancestor, index);
+  }
   return left.ancestors.some((ancestor, index) => {
     if (ancestor.type !== "ConditionalExpression") return false;
-    const otherIndex = right.ancestors.indexOf(ancestor);
-    if (otherIndex < 0) return false;
+    const otherIndex = rightIndices.get(ancestor);
+    if (otherIndex === undefined) return false;
     const leftBranch = left.ancestors[index + 1];
     const rightBranch = right.ancestors[otherIndex + 1];
     return (leftBranch === ancestor.consequent && rightBranch === ancestor.alternate) ||

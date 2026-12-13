@@ -82,9 +82,8 @@ export function validateCatalog(value: unknown): Catalog {
 }
 
 function validateScenarioPairs(examples: readonly RuleExample[], context: string): void {
-  const scenarios = new Set(examples.map((example) => example.scenarioId));
-  for (const scenario of scenarios) {
-    const pair = examples.filter((example) => example.scenarioId === scenario);
+  const byScenario = Map.groupBy(examples, (example) => example.scenarioId);
+  for (const [scenario, pair] of byScenario) {
     const outcomes = new Set(pair.map((example) => example.outcome));
     if (pair.length !== 2 || !outcomes.has("reject") || !outcomes.has("accept")) {
       throw new TypeError(
