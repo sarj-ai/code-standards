@@ -5970,6 +5970,12 @@
       "family": "python",
       "ruleId": "no-nominal-wrap-of-raw-field",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-erased-enum-argument",
+      "family": "python",
+      "ruleId": "no-erased-enum-argument",
+      "state": "pending"
     }
   ]
 }

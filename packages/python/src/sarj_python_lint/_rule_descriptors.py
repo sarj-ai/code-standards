@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-erased-enum-argument"),
+        module="sarj_python_lint.rules.no_erased_enum_argument",
+        class_name="NoErasedEnumArgument",
+        code="SARJ776",
+        description="Type a `str` field or parameter with the enum it receives instead of erasing the enum to text.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-nominal-wrap-of-raw-field"),
         module="sarj_python_lint.rules.no_nominal_wrap_of_raw_field",
         class_name="NoNominalWrapOfRawField",
