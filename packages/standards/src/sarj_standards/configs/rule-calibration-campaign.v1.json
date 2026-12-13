@@ -6026,6 +6026,12 @@
       "family": "python",
       "ruleId": "prefer-read-only-mapping-constant",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-duplicate-protocol",
+      "family": "python",
+      "ruleId": "no-duplicate-protocol",
+      "state": "pending"
     }
   ]
 }

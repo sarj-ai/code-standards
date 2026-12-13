@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-duplicate-protocol"),
+        module="sarj_python_lint.rules.no_duplicate_protocol",
+        class_name="NoDuplicateProtocol",
+        code="SARJ737",
+        description="Import one shared Protocol instead of redeclaring the same interface in another module.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("prefer-read-only-mapping-constant"),
         module="sarj_python_lint.rules.prefer_read_only_mapping_constant",
         class_name="PreferReadOnlyMappingConstant",

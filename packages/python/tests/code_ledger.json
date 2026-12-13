@@ -525,5 +525,6 @@
   "SARJ774": "no-field-write-after-construction",
   "SARJ789": "no-erased-nominal-argument",
   "SARJ735": "no-sql-absence-sentinel",
-  "SARJ736": "prefer-read-only-mapping-constant"
+  "SARJ736": "prefer-read-only-mapping-constant",
+  "SARJ737": "no-duplicate-protocol"
 }
