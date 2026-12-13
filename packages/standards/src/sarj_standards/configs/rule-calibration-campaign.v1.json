@@ -5982,6 +5982,12 @@
       "family": "python",
       "ruleId": "no-correlated-conditional-arguments",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-field-write-after-construction",
+      "family": "python",
+      "ruleId": "no-field-write-after-construction",
+      "state": "pending"
     }
   ]
 }

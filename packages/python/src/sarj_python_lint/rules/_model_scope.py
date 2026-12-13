@@ -169,6 +169,10 @@ def config_entries(model: ast.ClassDef, models: dict[str, ModelClass]) -> dict[s
     return entries
 
 
+def declared_config_keys(model: ast.ClassDef) -> frozenset[str]:
+    return frozenset(key for key, _ in _own_config(model))
+
+
 def _own_config(model: ast.ClassDef) -> Iterator[tuple[str, ast.expr]]:
     for keyword in model.keywords:
         if keyword.arg is not None:

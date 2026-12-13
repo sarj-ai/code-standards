@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-field-write-after-construction"),
+        module="sarj_python_lint.rules.no_field_write_after_construction",
+        class_name="NoFieldWriteAfterConstruction",
+        code="SARJ774",
+        description="Build a Pydantic model with its final values instead of patching it after construction.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-correlated-conditional-arguments"),
         module="sarj_python_lint.rules.no_correlated_conditional_arguments",
         class_name="NoCorrelatedConditionalArguments",
