@@ -6,6 +6,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_fixed_sleep_in_loop import NoFixedSleepInLoop
 
@@ -251,6 +252,14 @@ def test_leaves_blocking_sleep_in_async_functions_to_ruff() -> None:
     source = "import time\n\nasync def poll(job):\n    while True:\n        time.sleep(1)\n"
 
     assert _check(source) == []
+
+
+def test_unrelated_method_calls_leave_import_bindings_unloaded() -> None:
+    source = _polling("await job.schedule_sleep(1)")
+    context = PythonFileContext(Path("app/poller.py"), source)
+
+    assert NoFixedSleepInLoop().check_context(context) == []
+    assert "imports" not in vars(context)
 
 
 def test_ignores_unawaited_async_sleeps() -> None:

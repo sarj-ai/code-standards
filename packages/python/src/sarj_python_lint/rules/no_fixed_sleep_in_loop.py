@@ -168,9 +168,12 @@ class _Sleep(NamedTuple):
 
 
 def _sleep(context: PythonFileContext, call: ast.Call) -> _Sleep | None:
-    name = context.imports.resolved_qualified_name(call.func)
-    parent = context.parents.get(call)
-    if name in _ASYNC_SLEEPS and isinstance(parent, ast.Await):
+    match call.func:
+        case ast.Name() | ast.Attribute(attr="sleep"):
+            name = context.imports.resolved_qualified_name(call.func)
+        case _:
+            return None
+    if name in _ASYNC_SLEEPS and isinstance(parent := context.parents.get(call), ast.Await):
         return _Sleep(parent, _duration(call))
     if name == _BLOCKING_SLEEP and isinstance(_owner(context, call), ast.FunctionDef):
         return _Sleep(call, _duration(call))
@@ -183,7 +186,7 @@ def _duration(call: ast.Call) -> ast.expr | None:
     return next((keyword.value for keyword in call.keywords if keyword.arg in _DURATION_KEYWORDS), None)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _ModuleConstants:
     seconds: dict[str, float]
     schedules: set[str]
