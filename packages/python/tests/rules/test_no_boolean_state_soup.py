@@ -204,3 +204,163 @@ def test_flags_mutable_dataclass_boolean_state_soup(tmp_path: Path) -> None:
         "        self.cancelled = True\n"
     )
     assert _lines(tmp_path, body) == [4]
+
+
+_LATCHED_UPLOAD = (
+    "from dataclasses import dataclass\n\n"
+    "@dataclass(slots=True)\n"
+    "class _UploadProgress:\n"
+    "    sink: object\n"
+    "    opened: bool = False\n"
+    "    finished: bool = False\n"
+    "    def __call__(self, chunk: dict[str, object]) -> None:\n"
+    "        if chunk['kind'] == 'open':\n"
+    "            self.opened = True\n"
+    "        if chunk['kind'] == 'last':\n"
+    "            self.finished = True\n\n"
+    "def upload(sink: object) -> str:\n"
+    "    progress = _UploadProgress(sink)\n"
+    "    if progress.finished:\n"
+    "        return 'done'\n"
+    "    return 'partial' if progress.opened else 'retry'\n"
+)
+
+
+def test_reports_event_latches_read_through_an_instance_at_warning(tmp_path: Path) -> None:
+    path = tmp_path / "app/upload.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(_LATCHED_UPLOAD, encoding="utf-8")
+    [diagnostic] = analyze([NoBooleanStateSoup.id], [path])
+    assert (diagnostic.line, diagnostic.severity) == (4, "warning")
+    assert "`self.finished`, `self.opened`" in diagnostic.message
+    assert "`upload`" in diagnostic.message
+
+
+def test_reports_event_latches_guarded_inside_the_class(tmp_path: Path) -> None:
+    body = (
+        "class Handshake:\n"
+        "    def __init__(self) -> None:\n"
+        "        self._greeted = False\n"
+        "        self._acked = False\n"
+        "    def on_message(self, kind: str) -> None:\n"
+        "        match kind:\n"
+        "            case 'hello':\n"
+        "                self._greeted = True\n"
+        "            case _:\n"
+        "                self._acked = True\n"
+        "    def ready(self) -> bool:\n"
+        "        return self._greeted and not self._acked\n"
+    )
+    assert _lines(tmp_path, body) == [1]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        (
+            "from dataclasses import dataclass\n"
+            "from typing import Literal\n\n"
+            "@dataclass(slots=True)\n"
+            "class _UploadProgress:\n"
+            "    sink: object\n"
+            "    phase: Literal['waiting', 'opened', 'finished'] = 'waiting'\n"
+            "    def __call__(self, chunk: dict[str, object]) -> None:\n"
+            "        if chunk['kind'] == 'open':\n"
+            "            self.phase = 'opened'\n"
+            "        if chunk['kind'] == 'last':\n"
+            "            self.phase = 'finished'\n\n"
+            "def upload(sink: object) -> str:\n"
+            "    progress = _UploadProgress(sink)\n"
+            "    match progress.phase:\n"
+            "        case 'finished':\n"
+            "            return 'done'\n"
+            "        case 'opened':\n"
+            "            return 'partial'\n"
+            "        case 'waiting':\n"
+            "            return 'retry'\n"
+        ),
+        (
+            "class Cursor:\n"
+            "    def __init__(self) -> None:\n"
+            "        self.dirty = False\n"
+            "        self.seen = False\n"
+            "    def write(self, flush: bool) -> None:\n"
+            "        if flush:\n"
+            "            self.dirty = False\n"
+            "        else:\n"
+            "            self.dirty = True\n"
+            "        if not flush:\n"
+            "            self.seen = True\n"
+            "    def pending(self) -> bool:\n"
+            "        return self.dirty and self.seen\n"
+        ),
+        (
+            "from dataclasses import dataclass\n\n"
+            "@dataclass\n"
+            "class Probe:\n"
+            "    opened: bool = False\n"
+            "    finished: bool = False\n"
+            "    def __call__(self, kind: str) -> None:\n"
+            "        if kind == 'open':\n"
+            "            self.opened = True\n"
+            "        if kind == 'last':\n"
+            "            self.finished = True\n\n"
+            "def opened(kind: str) -> bool:\n"
+            "    probe = Probe()\n"
+            "    probe(kind)\n"
+            "    return probe.opened\n\n"
+            "def finished(kind: str) -> str:\n"
+            "    probe = Probe()\n"
+            "    probe(kind)\n"
+            "    return 'yes' if probe.finished else 'no'\n"
+        ),
+        (
+            "from pydantic import BaseModel\n\n"
+            "class Session(BaseModel):\n"
+            "    mfa_required: bool = False\n"
+            "    second_factor_verified: bool = False\n"
+            "    def blocked(self) -> bool:\n"
+            "        return self.mfa_required and not self.second_factor_verified\n"
+        ),
+        (
+            "import ast\n\n"
+            "class _Calls(ast.NodeVisitor):\n"
+            "    def __init__(self) -> None:\n"
+            "        self.found = False\n"
+            "        self.rebound = False\n"
+            "    def visit_Name(self, node: ast.Name) -> None:\n"
+            "        if isinstance(node.ctx, ast.Store):\n"
+            "            self.rebound = True\n"
+            "    def visit_Call(self, node: ast.Call) -> None:\n"
+            "        if isinstance(node.func, ast.Attribute):\n"
+            "            self.found = True\n\n"
+            "def reaches(body: list[ast.stmt]) -> bool:\n"
+            "    calls = _Calls()\n"
+            "    for statement in body:\n"
+            "        calls.visit(statement)\n"
+            "    return calls.found and not calls.rebound\n"
+        ),
+        (
+            "class Gate:\n"
+            "    def __init__(self) -> None:\n"
+            "        self._opened = False\n"
+            "        self._used = False\n"
+            "    def open(self) -> None:\n"
+            "        if not self._opened:\n"
+            "            self._opened = True\n"
+            "    def use(self) -> None:\n"
+            "        if not self._used:\n"
+            "            self._used = True\n"
+        ),
+    ],
+    ids=[
+        "single-phase-field",
+        "flag-reset-to-false",
+        "latches-read-in-separate-functions",
+        "pydantic-model-skipped",
+        "ast-visitor-facts",
+        "latches-never-read-together",
+    ],
+)
+def test_skips_independent_or_explicit_progress(tmp_path: Path, body: str) -> None:
+    assert _lines(tmp_path, body) == []
