@@ -67,7 +67,6 @@ export function effectiveRules(config: OxlintConfig, path: string): Map<string, 
 
 export function jsPlugins(config: OxlintConfig): { readonly name: string; readonly specifier: string }[] {
   return (config.jsPlugins ?? []).map((plugin) => {
-    // eslint-disable-next-line @sarj/no-runtime-typeof -- Oxlint's ExternalPluginEntry is a bare specifier string or a named entry.
     if (typeof plugin === "string") throw new Error(`unnamed JS plugin ${plugin}`);
     return plugin;
   });
@@ -75,7 +74,6 @@ export function jsPlugins(config: OxlintConfig): { readonly name: string; readon
 
 export function oxlintIds(entry: MapEntry): readonly string[] {
   if (entry.oxlintId === null) return [];
-  // eslint-disable-next-line @sarj/no-runtime-typeof -- the rule map stores one Oxlint ID as a string and several as an array.
   return typeof entry.oxlintId === "string" ? [entry.oxlintId] : entry.oxlintId;
 }
 

@@ -33,7 +33,6 @@ const TYPED_TESTER = new RuleTester({
 const TYPE_AWARE = { sarj: { typeAware: true } };
 function typed(cases: RuleTester.TestCases): RuleTester.TestCases {
   return {
-    // eslint-disable-next-line @sarj/no-runtime-typeof -- Oxlint's RuleTester takes a valid case as a bare code string or an untagged case object.
     valid: cases.valid.map((test) => ({ ...(typeof test === "string" ? { code: test } : test), settings: TYPE_AWARE })),
     invalid: cases.invalid.map((test) => ({ ...test, settings: TYPE_AWARE })),
   };
