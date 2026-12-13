@@ -239,6 +239,7 @@ from sarj_python_lint.rules.require_pydantic_ordinal_lower_bound import (
     RequirePydanticOrdinalLowerBound,
 )
 from sarj_python_lint.rules.restated_test_docstring import RestatedTestDocstring
+from sarj_python_lint.rules.route_nominal_parameter import PreferNominalRouteParameter
 from sarj_python_lint.rules.shared_mutable_pydantic_factory import SharedMutablePydanticFactory
 from sarj_python_lint.rules.stepdown import Stepdown
 from sarj_python_lint.rules.store_get_delegates_to_bulk_read import StoreGetDelegatesToBulkRead
@@ -451,6 +452,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        PreferNominalRouteParameter.id: PreferNominalRouteParameter,
         PreferAwareDatetimeInput.id: PreferAwareDatetimeInput,
         NoDuplicateProtocol.id: NoDuplicateProtocol,
         PreferReadOnlyMappingConstant.id: PreferReadOnlyMappingConstant,

@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("prefer-nominal-route-parameter"),
+        module="sarj_python_lint.rules.route_nominal_parameter",
+        class_name="PreferNominalRouteParameter",
+        code="SARJ743",
+        description="Declare a route parameter with the NewType ID its handler wraps it in instead of the bare carrier.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("prefer-aware-datetime-input"),
         module="sarj_python_lint.rules.prefer_aware_datetime_input",
         class_name="PreferAwareDatetimeInput",
