@@ -144,3 +144,25 @@ def render(mode: str, ready: bool) -> str:
     return "invalid"
 """
     assert PreferResultOverCaughtBuiltinError().check(Path("app/operation.py"), source) == []
+
+
+def test_counts_only_distinct_rejections_the_caller_catches() -> None:
+    source = """def parse(value: str, supported: bool, ready: bool) -> str:
+    if not value:
+        message = "missing value"
+        raise ValueError(message)
+    if not supported:
+        reason = "missing value"
+        raise ValueError(reason)
+    if not ready:
+        raise RuntimeError("unavailable")
+    return value
+
+def load(value: str, supported: bool, ready: bool) -> str:
+    try:
+        return parse(value, supported, ready)
+    except ValueError:
+        return "fallback"
+"""
+    (finding,) = PreferResultOverCaughtBuiltinError().check(Path("app/operation.py"), source)
+    assert "`parse` raises ValueError for one rejection" in finding.message

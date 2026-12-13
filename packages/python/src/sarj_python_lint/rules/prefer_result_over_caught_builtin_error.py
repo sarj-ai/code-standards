@@ -216,7 +216,7 @@ class PreferResultOverCaughtBuiltinError(ProjectRule):
                 function.lineno,
                 function.col_offset + 1,
                 self.code,
-                _message(function, matches, messages),
+                _message(function, matches, messages, facts),
                 severity=Severity.ERROR,
             )
             for function, messages in raised.items()
@@ -226,8 +226,8 @@ class PreferResultOverCaughtBuiltinError(ProjectRule):
         ]
 
 
-def _raised_outcomes(facts: AnnotationOrigins) -> dict[Function, dict[str, set[str]]]:
-    found: dict[Function, dict[str, set[str]]] = {}
+def _raised_outcomes(facts: AnnotationOrigins) -> dict[Function, dict[str, list[ast.Raise]]]:
+    found: dict[Function, dict[str, list[ast.Raise]]] = {}
     eligible: dict[Function, bool] = {}
     for statement in facts.context.nodes(ast.Raise):
         scope = facts.provenance.scope(statement)
@@ -239,7 +239,7 @@ def _raised_outcomes(facts: AnnotationOrigins) -> dict[Function, dict[str, set[s
         if scope not in eligible:
             eligible[scope] = _eligible(scope, facts)
         if eligible[scope]:
-            found.setdefault(scope, {}).setdefault(name, set()).add(_raise_template(statement, facts))
+            found.setdefault(scope, {}).setdefault(name, []).append(statement)
     return found
 
 
@@ -268,6 +268,18 @@ def _routine_decorator(decorator: ast.expr, facts: AnnotationOrigins) -> bool:
     )
 
 
+def _message(
+    function: Function, matches: set[str], raises: dict[str, list[ast.Raise]], facts: AnnotationOrigins
+) -> str:
+    count = sum(len({_raise_template(statement, facts) for statement in raises[error]}) for error in matches)
+    exceptions = " or ".join(sorted(matches))
+    exits = "one rejection" if count == 1 else f"{count} distinct rejections"
+    return (
+        f"`{function.name}` raises {exceptions} for {exits} handled by a first-party caller. "
+        "Return Success[T] | Failure[Reason] with a Literal or record reason, then match and format it at the caller."
+    )
+
+
 def _raise_template(statement: ast.Raise, facts: AnnotationOrigins) -> str:
     if not isinstance(statement.exc, ast.Call):
         return ""
@@ -285,13 +297,3 @@ def _raise_template(statement: ast.Raise, facts: AnnotationOrigins) -> str:
             case _:
                 pass
     return ast.dump(argument, include_attributes=False)
-
-
-def _message(function: Function, matches: set[str], all_messages: dict[str, set[str]]) -> str:
-    count = sum(len(all_messages[error]) for error in matches)
-    exceptions = " or ".join(sorted(matches))
-    exits = "one rejection" if count == 1 else f"{count} distinct rejections"
-    return (
-        f"`{function.name}` raises {exceptions} for {exits} handled by a first-party caller. "
-        "Return Success[T] | Failure[Reason] with a Literal or record reason, then match and format it at the caller."
-    )
