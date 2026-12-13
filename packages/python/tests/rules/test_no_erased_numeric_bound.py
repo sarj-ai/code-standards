@@ -23,7 +23,7 @@ def _analyze(tmp_path: Path, files: dict[str, str]) -> list[str]:
         path.write_text(source)
         paths.append(path)
     diagnostics = analyze([NoErasedNumericBound.id], paths)
-    assert all(diagnostic.severity is Severity.ERROR for diagnostic in diagnostics)
+    assert all(diagnostic.severity is Severity.WARNING for diagnostic in diagnostics)
     return [diagnostic.message for diagnostic in diagnostics]
 
 
@@ -82,6 +82,33 @@ def test_documented_examples() -> None:
             + "    return Booking(seats=listener.port) if listener else None\n",
             id="alias-over-pydantic-type",
         ),
+        pytest.param(
+            _IMPORTS
+            + "type Port = Annotated[NonNegativeInt, Field(le=65_535)]\n"
+            + "class Listener(BaseModel):\n    port: Port = 0\n"
+            + "class Booking(NamedTuple):\n    seats: int\n"
+            + "def book(listeners: list[Listener]) -> list[Booking]:\n"
+            + "    return [Booking(seats=listener.port) for listener in listeners]\n",
+            id="comprehension-over-list-parameter",
+        ),
+        pytest.param(
+            _IMPORTS
+            + "class Plan(BaseModel):\n    seats: PositiveInt\n"
+            + "@dataclass\nclass Booking:\n    seats: int\n"
+            + "def book(by_name: dict[str, Plan]) -> list[Booking]:\n"
+            + "    plans: list[Plan] = list(by_name.values())\n"
+            + "    return [Booking(seats=plan.seats) for plan in plans]\n",
+            id="comprehension-over-annotated-local",
+        ),
+        pytest.param(
+            _IMPORTS
+            + "class Plan(BaseModel):\n    seats: PositiveInt\n"
+            + "@dataclass\nclass Booking:\n    seats: int\n"
+            + "async def load() -> Plan:\n    return Plan(seats=1)\n"
+            + "def grow(plan: Booking) -> None:\n    plan.seats += 1\n"
+            + "async def book() -> Booking:\n    plan = await load()\n    return Booking(seats=plan.seats)\n",
+            id="name-stored-only-in-another-scope",
+        ),
     ],
 )
 def test_reports_erased_bound(tmp_path: Path, source: str) -> None:
@@ -98,6 +125,24 @@ def test_resolves_models_across_modules(tmp_path: Path) -> None:
         "app/service.py": (
             "from app.plans import Plan\nfrom app.records import Booking\n"
             "def book(plan: Plan) -> Booking:\n    return Booking(seats=plan.seats)\n"
+        ),
+    }
+    messages = _analyze(tmp_path, files)
+    assert len(messages) == 1
+    assert "`Plan.seats`" in messages[0]
+
+
+def test_resolves_imported_function_results(tmp_path: Path) -> None:
+    files = {
+        "app/__init__.py": "",
+        "app/plans.py": _IMPORTS
+        + "class Plan(BaseModel):\n    seats: NonNegativeInt\n"
+        + "class Desk(BaseModel):\n    plan: Plan\n"
+        + "async def load_desk() -> Desk:\n    return Desk(plan=Plan(seats=0))\n",
+        "app/service.py": (
+            "from dataclasses import dataclass\nfrom app.plans import load_desk\n"
+            "@dataclass\nclass Booking:\n    seats: int\n"
+            "async def book() -> Booking:\n    desk = await load_desk()\n    return Booking(seats=desk.plan.seats)\n"
         ),
     }
     messages = _analyze(tmp_path, files)
@@ -157,6 +202,23 @@ def test_resolves_models_across_modules(tmp_path: Path) -> None:
             + "def book(plan: Plan) -> Booking:\n"
             + "    return Booking(seats=plan.seats)  # sarj-noqa: SARJ604\n",
             id="suppressed",
+        ),
+        pytest.param(
+            _IMPORTS
+            + "class Plan(BaseModel):\n    seats: PositiveInt\n"
+            + "@dataclass\nclass Booking:\n    seats: int\n"
+            + "async def load() -> Plan:\n    return Plan(seats=1)\n"
+            + "async def book() -> Booking:\n    plan = await load()\n    plan.seats = 0\n"
+            + "    return Booking(seats=plan.seats)\n",
+            id="receiver-stored-in-same-scope",
+        ),
+        pytest.param(
+            _IMPORTS
+            + "class Plan(BaseModel):\n    seats: PositiveInt\n"
+            + "@dataclass\nclass Booking:\n    seats: int\n"
+            + "def book(raw: object) -> list[Booking]:\n    plans = raw\n"
+            + "    return [Booking(seats=plan.seats) for plan in plans]\n",
+            id="unannotated-local-container",
         ),
     ],
 )

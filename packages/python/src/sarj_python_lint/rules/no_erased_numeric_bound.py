@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, bit_or_members
 from sarj_python_lint.rules._ast_names import is_none
+from sarj_python_lint.rules._binding_inventory import enclosing_scope, mutated_namespace
 from sarj_python_lint.rules._declared_contracts import DeclaredAnnotation, DeclaredClass, DeclaredContracts
 from sarj_python_lint.rules._imports import TYPING_SOURCES
 from sarj_python_lint.rules._paths import is_test_path
@@ -118,7 +119,7 @@ class NoErasedNumericBound(ProjectRule):
     id = "no-erased-numeric-bound"
     code = "SARJ604"
     documentation = RuleDocumentation(
-        default_level=Severity.ERROR,
+        default_level=Severity.WARNING,
         summary="Keep a numeric field's bounds when its value is copied from a bounded field of another model.",
         rationale=(
             "When a parsed model declares `NonNegativeInt`, `Field(ge=0, le=1)` or a bounded alias and its value is "
@@ -135,7 +136,7 @@ class NoErasedNumericBound(ProjectRule):
         limitations=(
             "Checks keyword arguments of calls that construct an import-proven dataclass, Pydantic model, NamedTuple or TypedDict whose field is a bare `int` or `float` (optionally `| None`) without bound metadata, when the argument reads the same-typed field of a bounded source.",
             "A source is bounded when its field uses a Pydantic `PositiveInt`/`NonNegativeInt`/`PositiveFloat`/`NonNegativeFloat` family type, `conint`/`confloat`, `Annotated` bound metadata (`Field(ge=...)`, `annotated_types.Ge`, ...), a local or imported alias of those, or a `Field(...)` default with bound keywords.",
-            "The source object's class is resolved from parameter annotations, `self`, local assignments, constructor and `model_validate` calls, annotated method results, and element reads (`.get()`, subscripts, `for` loops, `.values()`) of a resolved field typed as a mapping or sequence of models. Other receivers, positional arguments, string bounds and tests are out of scope.",
+            "The source object's class is resolved from parameter annotations, `self`, local assignments whose name has no attribute store in the same scope, constructor and `model_validate` calls, annotated results of methods and of local or imported functions, and element reads (`.get()`, subscripts, `for` loops, `.values()`) of a resolved field, annotated parameter or annotated local typed as a mapping or sequence of models. Other receivers, positional arguments, string bounds and tests are out of scope.",
         ),
         examples={
             "bounded-reading-copied": RuleExample(
@@ -213,7 +214,7 @@ class _Checker:
             f"`{target.declaration.name}.{name}` is a bare number but receives the bounded "
             f"`{source.declaration.name}.{value.attr}`; declare it with the same bounded type "
             "(ideally one shared alias) so the domain survives the copy.",
-            severity=Severity.ERROR,
+            severity=Severity.WARNING,
         )
 
 
@@ -345,7 +346,11 @@ class _Receivers:
             case ast.Call(func=ast.Attribute(value=owner, attr=method)):
                 return self._method(owner, method, at, depth)
             case ast.Call(func=function):
-                return self.declared(function, unit, at) or self.contracts.value(node)
+                return (
+                    self.declared(function, unit, at)
+                    or self.contracts.value(node)
+                    or self._imported_result(function, unit, at)
+                )
             case _:
                 return None
 
@@ -383,17 +388,20 @@ class _Receivers:
                 return False
 
     def _name(self, node: ast.Name, unit: SourceUnit, at: ast.AST, depth: int) -> DeclaredClass | None:
-        provenance = self.context.static_resource_provenance
-        binding = provenance.binding(node.id, at)
+        binding = self.context.static_resource_provenance.binding(node.id, at)
         match binding:
             case ast.arg(annotation=ast.expr() as annotation):
                 return self.annotation(annotation, unit, at)
             case ast.arg():
                 return self._self_class(binding, unit)
-            case ast.Name() if node.id not in provenance.mutated:
+            case ast.Name() if not self._attribute_stored(binding, node.id):
                 return self._assigned(binding, unit, at, depth)
             case _:
                 return None
+
+    def _attribute_stored(self, binding: ast.Name, name: str) -> bool:
+        scope = enclosing_scope(self.context.parents, binding) or self.context.tree
+        return scope is None or any(mutated_namespace(node) == name for node in ast.walk(scope))
 
     def _assigned(self, binding: ast.Name, unit: SourceUnit, at: ast.AST, depth: int) -> DeclaredClass | None:
         statement = self.context.parents.get(binding)
@@ -433,12 +441,54 @@ class _Receivers:
             case _:
                 return None
 
+    def _imported_result(self, function: ast.expr, unit: SourceUnit, at: ast.AST) -> DeclaredClass | None:
+        symbol = self.contracts.project.resolve(unit, function)
+        source = self.contracts.project.source_unit(symbol.module) if symbol is not None else None
+        if symbol is None or source is None or source is unit or source.tree is None:
+            return None
+        found = [
+            node
+            for node in source.tree.body
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name == symbol.name
+        ]
+        match found:
+            case [ast.FunctionDef(returns=ast.expr() as returns, decorator_list=[])] | [
+                ast.AsyncFunctionDef(returns=ast.expr() as returns, decorator_list=[])
+            ]:
+                return self.annotation(returns, source, at)
+            case _:
+                return None
+
     def _element(self, container: ast.expr, at: ast.AST, depth: int) -> DeclaredClass | None:
         match container:
             case ast.Call(func=ast.Attribute(value=inner, attr=view), args=[]) if view in _VIEWS:
                 return self._element(inner, at, depth + 1)
             case ast.Attribute(value=owner, attr=attribute):
                 return self._element_model(owner, attribute, at, depth)
+            case ast.Name():
+                return self._declared_element(container, at)
+            case _:
+                return None
+
+    def _declared_element(self, container: ast.Name, at: ast.AST) -> DeclaredClass | None:
+        unit = self.contracts.unit
+        annotation = self._declared_annotation(container, at)
+        if unit is None or annotation is None:
+            return None
+        element = _element_annotation(annotation, self.contracts.imports_for(unit))
+        return self.annotation(element, unit, at) if element is not None else None
+
+    def _declared_annotation(self, name: ast.Name, at: ast.AST) -> ast.expr | None:
+        binding = self.context.static_resource_provenance.binding(name.id, at)
+        match binding:
+            case ast.arg(annotation=ast.expr() as annotation):
+                return annotation
+            case ast.Name():
+                match self.context.parents.get(binding):
+                    case ast.AnnAssign(annotation=annotation):
+                        return annotation
+                    case _:
+                        return None
             case _:
                 return None
 
