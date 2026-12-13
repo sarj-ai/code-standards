@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "d82540c5f16cc06f4ad0681a2eb1e8aa5bb9bc451c6c237da0a25ecd78f6de6f",
-  "cliSha256": "5997ca32a3f5fd7dc3ee9393a65d24bce91eb7175455cdad21742aa7c9e8b800",
+  "catalogSha256": "78e8bc99913eeadcc7e142493eaafba9594ca54b2d56d3bf46b1d791d7a0ba00",
+  "cliSha256": "c7ffc59ad84d2e2ca941e264182c5f018aa6f00992dbf951835f4e9d0228ba0d",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -22476,6 +22476,57 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A snapshot copies every field of a twin model"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-field-write-after-construction": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/models.py",
+              "source": "from datetime import datetime\n\nfrom pydantic import BaseModel\n\n\nclass RetryUpdate(BaseModel):\n    status: str | None = None\n    retry_at: datetime | None = None\n"
+            },
+            {
+              "path": "app/retry.py",
+              "source": "from datetime import datetime\n\nfrom app.models import RetryUpdate\n\n\ndef plan_retry(\n    status: str, attempts: int, limit: int, next_retry_at: datetime\n) -> RetryUpdate:\n    if attempts < limit:\n        return RetryUpdate(status=\"queued\", retry_at=next_retry_at)\n    return RetryUpdate(status=status, retry_at=None)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/retry.py",
+          "id": "built-once-per-branch",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Each branch builds the update with its final values"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/models.py",
+              "source": "from datetime import datetime\n\nfrom pydantic import BaseModel\n\n\nclass RetryUpdate(BaseModel):\n    status: str | None = None\n    retry_at: datetime | None = None\n"
+            },
+            {
+              "path": "app/retry.py",
+              "source": "from datetime import datetime\n\nfrom app.models import RetryUpdate\n\n\ndef plan_retry(\n    status: str, attempts: int, limit: int, next_retry_at: datetime\n) -> RetryUpdate:\n    update = RetryUpdate(status=status)\n    if attempts < limit:\n        update.retry_at = next_retry_at\n        update.status = \"queued\"\n    else:\n        update.retry_at = None\n    return update\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/retry.py",
+          "id": "patched-after-construction",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A retry update is built and then patched field by field"
         }
       ],
       "optionsSchemaSource": null

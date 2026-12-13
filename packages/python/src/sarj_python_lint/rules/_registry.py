@@ -61,6 +61,7 @@ from sarj_python_lint.rules.no_erased_numeric_bound import NoErasedNumericBound
 from sarj_python_lint.rules.no_excessive_cognitive_complexity import NoExcessiveCognitiveComplexity
 from sarj_python_lint.rules.no_fail_open_settings import NoFailOpenSettings
 from sarj_python_lint.rules.no_fastapi_on_event import NoFastapiOnEvent
+from sarj_python_lint.rules.no_field_write_after_construction import NoFieldWriteAfterConstruction
 from sarj_python_lint.rules.no_file_level_escape_hatch_suppression import (
     NoFileLevelEscapeHatchSuppression,
 )
@@ -444,6 +445,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoFieldWriteAfterConstruction.id: NoFieldWriteAfterConstruction,
         NoCorrelatedConditionalArguments.id: NoCorrelatedConditionalArguments,
         NoErasedEnumArgument.id: NoErasedEnumArgument,
         NoNominalWrapOfRawField.id: NoNominalWrapOfRawField,
