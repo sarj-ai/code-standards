@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("prefer-read-only-mapping-constant"),
+        module="sarj_python_lint.rules.prefer_read_only_mapping_constant",
+        class_name="PreferReadOnlyMappingConstant",
+        code="SARJ736",
+        description="Annotate a module dict constant that the project only reads as Final[Mapping[K, V]].",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-sql-absence-sentinel"),
         module="sarj_python_lint.rules.no_sql_absence_sentinel",
         class_name="NoSqlAbsenceSentinel",
