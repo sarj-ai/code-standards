@@ -29,6 +29,16 @@ const GENERATED = [
   "    score: z.number(),",
   "    peer: z.string(),",
   "});",
+  "export const zInvoice = z.object({",
+  "  invoiceId: z.string(),",
+  "  minorAmount: z.int32(),",
+  "  currency: z.string(),",
+  "});",
+  "export const zExplicit = z.object({",
+  "  ledgerId: z.string(),",
+  "  ledgerAmount: z.int().gte(-2_147_483_648).lte(2_147_483_647),",
+  "  ledgerUnit: z.string(),",
+  "});",
   "",
 ].join("\n");
 
@@ -51,6 +61,7 @@ ruleTester({ cwd: root }).run("no-erased-zod-number-domain", rule, {
     { filename: at, code: `${head}const StatsSchema = z.object({ queue: z.string(), waiting: z.number(), score: z.number() });\n` },
     { filename: at, code: `${head}const StatsSchema = z.object({ ...BaseSchema.shape, queue: z.string(), waiting: z.number(), score: z.number() });\n` },
     { filename: join(root, "app/src/lines.test.ts"), code: `${head}const LineSchema = z.object({ lineId: z.string(), seatCount: z.number(), label: z.string() });\n` },
+    { filename: at, code: `${head}const LedgerSchema = z.object({ ledgerId: z.string(), ledgerAmount: z.int32(), ledgerUnit: z.string() });\n` },
   ],
   invalid: [
     {
@@ -67,6 +78,11 @@ ruleTester({ cwd: root }).run("no-erased-zod-number-domain", rule, {
       filename: at,
       code: `${head}const StatsSchema = z.object({ queue: z.string(), served: z.number().nullable(), score: z.number() });\n`,
       errors: [{ messageId: "erasedDomain", data: { field: "served", missing: "integer", schema: "zPeerStats" } }],
+    },
+    {
+      filename: at,
+      code: `${head}const InvoiceSchema = z.object({ invoiceId: z.string(), minorAmount: z.int(), currency: z.string() });\n`,
+      errors: [{ messageId: "erasedDomain", data: { field: "minorAmount", missing: "lower bound and upper bound", schema: "zInvoice" } }],
     },
   ],
 });

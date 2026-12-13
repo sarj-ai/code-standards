@@ -55,9 +55,10 @@ const indexes = new Map<string, GeneratedIndex>();
 /** Numeric domain of a schema chain, or null when the chain is not a plain numeric schema. */
 function chainDomain(factory: string, methods: readonly string[]): Domain | null {
   if (!NUMBER_FACTORIES.has(factory)) return null;
+  const hasImplicitBounds = factory === "int32" || factory === "uint32";
   let integer = INTEGER_FACTORIES.has(factory);
-  let lower = factory === "uint32";
-  let upper = factory === "uint32";
+  let lower = hasImplicitBounds;
+  let upper = hasImplicitBounds;
   for (const method of methods) {
     if (method === "int") integer = true;
     else if (LOWER.has(method)) lower = true;
@@ -227,7 +228,14 @@ function generatedIndex(filename: string): GeneratedIndex {
   if (cached !== undefined) return cached;
   const objectsByKey = new Map<string, GeneratedObject[]>();
   for (const object of files.flatMap(generatedObjects)) {
-    for (const field of object.fields.keys()) objectsByKey.set(field, [...(objectsByKey.get(field) ?? []), object]);
+    for (const field of object.fields.keys()) {
+      let bucket = objectsByKey.get(field);
+      if (bucket === undefined) {
+        bucket = [];
+        objectsByKey.set(field, bucket);
+      }
+      bucket.push(object);
+    }
   }
   const index = { objectsByKey };
   indexes.set(key, index);
