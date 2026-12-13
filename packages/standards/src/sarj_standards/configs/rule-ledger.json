@@ -543,6 +543,7 @@
       "no-duplicate-test-case",
       "no-dynamic-sql",
       "no-enum",
+      "no-erased-zod-literal-union",
       "no-error-message-dispatch",
       "no-exception-text-in-5xx-response",
       "no-excess-jsx-props",

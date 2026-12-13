@@ -57,6 +57,7 @@ import noDuplicateLifecycleRefreshListeners from "./rules/no-duplicate-lifecycle
 import noDuplicateTestCase from "./rules/no-duplicate-test-case.js";
 import noDynamicSql from "./rules/no-dynamic-sql.js";
 import noEnum from "./rules/no-enum.js";
+import noErasedZodLiteralUnion from "./rules/no-erased-zod-literal-union.js";
 import noErrorMessageDispatch from "./rules/no-error-message-dispatch.js";
 import noExceptionTextIn5xxResponse from "./rules/no-exception-text-in-5xx-response.js";
 import noExcessJsxProps from "./rules/no-excess-jsx-props.js";
@@ -349,6 +350,7 @@ const RULES = {
   "no-duplicate-test-case": noDuplicateTestCase,
   "no-dynamic-sql": noDynamicSql,
   "no-enum": noEnum,
+  "no-erased-zod-literal-union": noErasedZodLiteralUnion,
   "no-error-message-dispatch": noErrorMessageDispatch,
   "no-exception-text-in-5xx-response": noExceptionTextIn5xxResponse,
   "no-excess-jsx-props": noExcessJsxProps,
