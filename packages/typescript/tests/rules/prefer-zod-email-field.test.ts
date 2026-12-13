@@ -13,6 +13,13 @@ ruleTester().run("prefer-zod-email-field", rule, {
     { name: "regex or branded email", code: "import { z } from 'zod'; const S = z.object({ email: z.string().regex(/@/u), contactEmail: z.string().brand<'Email'>() });" },
     { name: "shadowed z binding", code: "import { z } from 'zod'; function build(z) { return z.object({ email: z.string() }); }" },
     { name: "test file", filename: "tests/schema.test.ts", code: "import { z } from 'zod'; const S = z.object({ email: z.string() });" },
+    { name: "validated email list", code: "import { z } from 'zod'; const S = z.object({ emails: z.array(z.email()).max(50), teamEmails: z.array(EmailSchema), recipientEmails: z.email().array() });" },
+    { name: "plural plain string is a delimited value, not a list", code: "import { z } from 'zod'; const S = z.object({ HOST_EMAILS: z.string().optional() });" },
+    { name: "uppercase word ending in EMAIL without separator", code: "import { z } from 'zod'; const S = z.object({ VOICEMAIL: z.string() });" },
+    { name: "email address object wrapper", code: "import { z } from 'zod'; const S = z.object({ primaryEmailAddress: z.object({ value: z.string() }) });" },
+    { name: "extension with validated email", code: "import { z } from 'zod'; const S = Base.extend({ email: z.email().optional() });" },
+    { name: "refined list elements", code: "import { z } from 'zod'; const S = z.object({ emails: z.array(z.string().regex(/@/u)) });" },
+    { name: "no zod import", code: "const S = v.object({ emails: v.array(v.string()) });" },
   ],
   invalid: [
     {
@@ -34,5 +41,9 @@ ruleTester().run("prefer-zod-email-field", rule, {
       code: "import { strictObject, string as text } from 'zod'; const S = strictObject({ 'contact_email': text().nullable() });",
       errors: [{ messageId: "preferZodEmailField" }],
     },
+    { name: "plain email list", code: "import { z } from 'zod'; const S = z.object({ emails: z.array(z.string()).min(1).max(50) });", errors: [{ messageId: "preferZodEmailList" }] },
+    { name: "camel and snake email lists", code: "import { z } from 'zod'; const S = z.object({ excludedEmails: z.array(z.string().min(1)).optional(), cc_emails: z.string().array() });", errors: [{ messageId: "preferZodEmailList" }, { messageId: "preferZodEmailList" }] },
+    { name: "email address suffix", code: "import { z } from 'zod'; const S = z.object({ email_address: z.string().nullish(), contactEmailAddress: z.string(), BILLING_EMAIL_ADDRESS: z.string() });", errors: [{ messageId: "preferZodEmailField" }, { messageId: "preferZodEmailField" }, { messageId: "preferZodEmailField" }] },
+    { name: "extend shape", code: "import { z } from 'zod'; const S = Base.extend({ email: z.string().optional() });", errors: [{ messageId: "preferZodEmailField" }] },
   ],
 });
