@@ -47,7 +47,7 @@ def test_reports_lazy_annotations(body: str, line: int) -> None:
     source = _HEAD + _LAZY + body
     assert _check(source) == [line]
     issue = NoTypeCheckingOnlyModelAnnotation().check(_PATH, source)[0]
-    assert issue.severity is Severity.WARNING
+    assert issue.severity is Severity.ERROR
     assert not issue.fixes
 
 
