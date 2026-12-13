@@ -312,8 +312,8 @@
       "family": "python",
       "ruleId": "no-per-call-client",
       "state": "pending",
-      "evidence": "Platform has 24 with items that enter an imported non-stdlib class; all 24 are clients, sessions or pools and 10 are in methods. Excluding HTTPX, the rule reports 3: two in the reviewed canary runner and one deliberate per-request generated client. Matching by class name found 109 sites, 43 of them factories, and was not adopted. 2026-12-06 promotion sample on platform dev 132ee927: all 3 warnings inspected as true positives (a per-request generated embedder client and the canary runner's generated client and LiveKit API).",
-      "outcome": "Promote SARJ634 to ERROR without autofix. Report an imported non-stdlib class constructed and entered by with inside a non-generator method; generators and module-level functions are composition roots and SARJ620 keeps HTTPX."
+      "evidence": "2026-12-13 blind label of all 10 findings on five consumer heads: 6 true (generated and LiveKit clients built from instance settings, three static-option downloaders), 4 false (an anyio cancel scope, two per-run LLM agents, a downloader with a per-call temporary directory); requiring a client-like name or keyword was rejected because it would drop three of the true findings.",
+      "outcome": "Keep SARJ634 at ERROR and exclude anyio and trio primitives like the standard library and abstain when an endpoint argument reads a method parameter; this removes only the cancel scope, leaving 6 of 9 findings labelled true, so the level and the per-run agent shape are for the owner."
     },
     {
       "task": "rule-audit/python/no-permissive-pydantic-input-config",
