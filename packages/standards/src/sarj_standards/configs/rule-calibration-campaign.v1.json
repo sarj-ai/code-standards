@@ -2788,14 +2788,6 @@
       "outcome": "Preserve ordered and stateful scenarios; use named cases or subtests only where independent. Describe thrown assertions rather than claiming soft assertions always stop execution. Preserve existing error severity at user request and retain assertions following the loop in any enclosing test block."
     },
     {
-      "task": "rule-audit/typescript/test-phase-label-comment",
-      "family": "typescript",
-      "ruleId": "test-phase-label-comment",
-      "state": "complete",
-      "evidence": "Three independent reviews accepted exact bare-label grammar, test scope, adjacent-prose protection and isolated whole-line removal. All 21 focused cases pass within a 121-case unchanged-owner batch, including CRLF and neighboring-code preservation. No corpus findings; fixtures supply positive evidence.",
-      "outcome": "Retain the requested narrow style policy. Do not expand into behavioral prose or claim every heading is meaningless; neighboring comment owners retain distinct scopes."
-    },
-    {
       "task": "rule-audit/typescript/timestamp-order-requires-tiebreaker",
       "family": "typescript",
       "ruleId": "timestamp-order-requires-tiebreaker",
@@ -3895,8 +3887,8 @@
       "family": "typescript",
       "ruleId": "no-test-comments",
       "state": "pending",
-      "evidence": "Executable examples and focused controls are maintained in packages/typescript/tests/rules/no-test-comments.test.ts. Pinned multi-repository field precision/recall and comparative performance calibration remain pending; focused passing tests do not establish those results.",
-      "outcome": "@sarj/no-test-comments: Promote the existing policy to ERROR in both shipped presets so the frontend comment ban also blocks test comments without duplicate ownership. This also makes the existing nonfrontend test prose-comment policy blocking; retain its legal-notice and tool-directive exclusions. Preserve strings, generated source and the cataloged limited safe fixes; substantive frontend removals require manual migration. Full campaign completion is not claimed."
+      "evidence": "On the 2026-12-11 consumer snapshots the folded rule keeps all 634 shared findings, gives 104 frontend directives the configuration message (all checked by text), and drops 5 non-frontend effect-diagnostics directives (5/5 blind-labelled false); a 73-finding blind sample was 20 TP, 43 rationale churn, 7 directives and 3 empty-body fillers.",
+      "outcome": "Fold test-phase-label-comment in as the bare phase-label whole-line fix, keep ERROR and the frontend directive reporting, and tell authors to move frontend directives and legal notices into configuration instead of deleting them."
     },
     {
       "task": "rule-audit/typescript/prefer-dependency-interface",

@@ -298,7 +298,6 @@ import stepdown from "./rules/stepdown.js";
 import storeInsertRequiresOnConflict from "./rules/store-insert-requires-on-conflict.js";
 import storeMethodRepeatsEntity from "./rules/store-method-repeats-entity.js";
 import testLoopsOverLiteralCases from "./rules/test-loops-over-literal-cases.js";
-import testPhaseLabelComment from "./rules/test-phase-label-comment.js";
 import timestampOrderRequiresTiebreaker from "./rules/timestamp-order-requires-tiebreaker.js";
 
 const RULES = {
@@ -592,7 +591,6 @@ const RULES = {
   "store-insert-requires-on-conflict": storeInsertRequiresOnConflict,
   "store-method-repeats-entity": storeMethodRepeatsEntity,
   "test-loops-over-literal-cases": testLoopsOverLiteralCases,
-  "test-phase-label-comment": testPhaseLabelComment,
   "timestamp-order-requires-tiebreaker": timestampOrderRequiresTiebreaker,
 };
 

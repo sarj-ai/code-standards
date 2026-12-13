@@ -136,7 +136,7 @@ TESTER.run("no-frontend-comments", rule, {
 TESTER.run("no-test-comments", noTestComments, {
   valid: [],
   invalid: [
-    { name: "delegates frontend test comments once", filename: "src/view.test.tsx", code: "// @ts-expect-error -- invalid fixture\nconst ready: number = 'bad';", output: null, errors: [{ messageId: "testComment" }] },
+    { name: "delegates frontend test comments once", filename: "src/view.test.tsx", code: "// @ts-expect-error -- invalid fixture\nconst ready: number = 'bad';", output: null, errors: [{ messageId: "toolDirective" }] },
   ],
 });
 

@@ -10,6 +10,8 @@
 import type { Comment } from "@oxlint/plugins";
 
 import { defineRule, type SourceCode } from "../types.js";
+import { parentOf } from "../utils/ast.js";
+import { commentLineEndings, wholeLineRemovalRange, type CommentRemoval } from "../utils/comment-edits.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isFrontendSource } from "../utils/is-frontend-source.js";
 import { isGeneratedFile, isTestFile, scopedFilename } from "../utils/paths.js";
@@ -17,7 +19,7 @@ import { emptyCommentFix } from "./_empty-comment-fix.js";
 
 interface Options { readonly allFiles?: boolean }
 
-const DIRECTIVE = /^(?:eslint(?:-\S+)?\b|(?:biome|oxlint|jshint|jslint|c8|v8|istanbul|vitest|prettier|dprint)\b|@(?:ts-(?:check|nocheck|expect-error|ignore)|vitest-environment|jest-environment|jsx\w*|license|preserve)\b|[#!]\s*__(?:PURE|NO_SIDE_EFFECTS)__|\/\s*<(?:reference|amd-module|amd-dependency)\b)/u;
+const DIRECTIVE = /^(?:eslint(?:-\S+)?\b|@effect-diagnostics(?:-next-line)?\b|(?:biome|oxlint|jshint|jslint|c8|v8|istanbul|vitest|prettier|dprint)\b|@(?:ts-(?:check|nocheck|expect-error|ignore)|vitest-environment|jest-environment|jsx\w*|license|preserve)\b|[#!]\s*__(?:PURE|NO_SIDE_EFFECTS)__|\/\s*<(?:reference|amd-module|amd-dependency)\b)/u;
 const BEHAVIORAL_DIRECTIVE = /(?:[@#]__(?:PURE|NO_SIDE_EFFECTS)__|@vite-ignore\b|\bwebpack(?:ChunkName|Mode|Exports|FetchPriority|Include|Exclude|Prefetch|Preload|Ignore|EntryOptions)\s*:)/u;
 const LEGAL = /(?:^|\n)\s*\*?\s*(?:Copyright\b|SPDX-(?:License-Identifier|FileCopyrightText|FileContributor):|Licensed under\b|@license\b|@preserve\b)/iu;
 const TYPE_CONTRACT = /@(?:type|typedef|template|param|returns?|satisfies|callback|overload|implements|extends|augments|enum|this|import)\b/u;
@@ -36,6 +38,11 @@ const DETECT_SECRETS_PRAGMAS = DETECT_SECRETS_COMMENT_MARKERS.flatMap(({ start, 
 ]);
 const PYTHON_WHITESPACE = /\p{White_Space}/u;
 const PYTHON_EXTRA_WHITESPACE: ReadonlySet<string> = new Set(["\u001c", "\u001d", "\u001e", "\u001f"]);
+const PHASE_WORD = String.raw`arrange|act|assert(?:ion)?s?|given|when|then|exercise|execute|verif(?:y|ication)|cleanup|prepare|sanity(?:\s+check)?`;
+const PHASE_RE = new RegExp(
+  String.raw`^[-=~*_#.\s]{0,40}(?:${PHASE_WORD})(?:\s*(?:[/&+,|]|->|and)\s*(?:${PHASE_WORD}))*[-=~*_#.\s:;!–—]{0,40}$`,
+  "iu",
+);
 const TEST_FRAMEWORKS: readonly string[] = ["vitest", "@jest/globals", "@playwright/test", "bun:test", "node:test"];
 
 export interface TestCommentFile {
@@ -114,6 +121,40 @@ function stripPythonTrailingWhitespace(value: string): string {
   return value.slice(0, end);
 }
 
+/** The whole-line removal of a bare Arrange/Act/Assert-style label, or null when the comment is anything else. */
+function phaseLabelRemoval(sourceCode: Readonly<SourceCode>, comments: readonly Comment[], index: number): CommentRemoval | null {
+  const comment = comments[index];
+  if (comment?.type !== "Line" || !PHASE_RE.test(comment.value.trim())) return null;
+  const removal = wholeLineRemovalRange(sourceCode.text, comment);
+  return removal === null || insideExpression(sourceCode, comment) || continuesProseRun(comments, index) ? null : removal;
+}
+
+function insideExpression(sourceCode: Readonly<SourceCode>, comment: Comment): boolean {
+  const token = sourceCode.getTokenAfter(comment, { includeComments: false });
+  if (token === null) return false;
+  for (let node = sourceCode.getNodeByRangeIndex(token.range[0]); node !== null && node.type !== "Program"; node = parentOf(node)) {
+    if (
+      node.type === "ArrayExpression" ||
+      node.type === "ObjectExpression" ||
+      node.type === "CallExpression" ||
+      node.type === "NewExpression"
+    ) return node.loc.start.line < comment.loc.start.line;
+    if (/Statement$/u.test(node.type) || /Declaration$/u.test(node.type)) return false;
+  }
+  return false;
+}
+
+function continuesProseRun(comments: readonly Comment[], index: number): boolean {
+  const comment = comments[index];
+  if (comment?.type !== "Line") return false;
+  return [comments[index - 1], comments[index + 1]].some(
+    (neighbor) =>
+      neighbor?.type === "Line" &&
+      Math.abs(neighbor.loc.start.line - comment.loc.start.line) === 1 &&
+      !PHASE_RE.test(neighbor.value.trim()),
+  );
+}
+
 export default defineRule({
   meta: {
     defaultOptions: [{}],
@@ -124,32 +165,46 @@ export default defineRule({
       url: docsUrl("no-test-comments"),
     },
     schema: [{ type: "object", properties: { allFiles: { description: "Check every eligible test file without requiring frontend framework ownership.", type: "boolean" } }, additionalProperties: false }],
-    messages: { testComment: "Express this explanation in the test name, fixture or assertion, then remove the comment." },
+    messages: {
+      testComment: "Express this explanation in the test name, fixture or assertion, then remove the comment.",
+      toolDirective: "Move this tool directive or legal notice into configuration (test environment, secret-scan baseline, lint override, license file) instead of deleting it.",
+      phaseLabel: "Bare test phase label — delete it and let the test names and helpers carry the structure.",
+    },
   },
   createOnce(context) {
     let sourceCode: SourceCode;
+    let owns = false;
     let frontend = false;
     return {
       before() {
         sourceCode = context.sourceCode;
         const file = { filename: context.filename, cwd: context.cwd, sourceCode };
-        if (!ownsTestComments(file) || isGeneratedFile(file, sourceCode.text)) return false;
+        if (!isTestFile(file) || isGeneratedFile(file, sourceCode.text)) return false;
         const [options] = context.options as unknown as readonly [Options?];
-        frontend = options?.allFiles === true || isFrontendSource(file);
+        owns = ownsTestComments(file);
+        frontend = owns && (options?.allFiles === true || isFrontendSource(file));
         return undefined;
       },
       Program(): void {
+        const text = sourceCode.text;
         const comments = sourceCode.getAllComments();
-        const legal = frontend ? null : legalNoticeComments(comments);
+        const legal = owns ? legalNoticeComments(comments) : new Set<Comment>();
         for (const [index, comment] of comments.entries()) {
-          if (legal !== null && (isDirectiveOrLegalComment(comment, sourceCode.text, legal) || TYPE_CONTRACT.test(comment.value))) continue;
-          context.report({
-            node: comment,
-            messageId: "testComment",
-            fix: () => frontend
-              ? null
-              : emptyCommentFix(sourceCode.text, comment, comments[index - 1], comments[index + 1]),
-          });
+          const removal = phaseLabelRemoval(sourceCode, comments, index);
+          if (removal !== null) {
+            context.report({ node: comment, messageId: "phaseLabel", fix: (fixer) => {
+              const endings = commentLineEndings(text, removal);
+              return endings === null ? null : fixer.replaceTextRange([...removal.range], endings);
+            } });
+          } else if (owns && isDirectiveOrLegalComment(comment, text, legal)) {
+            if (frontend) context.report({ node: comment, messageId: "toolDirective" });
+          } else if (owns && (frontend || !TYPE_CONTRACT.test(comment.value))) {
+            context.report({
+              node: comment,
+              messageId: "testComment",
+              fix: () => frontend ? null : emptyCommentFix(text, comment, comments[index - 1], comments[index + 1]),
+            });
+          }
         }
       },
     };

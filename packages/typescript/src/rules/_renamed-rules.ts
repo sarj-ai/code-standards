@@ -17,6 +17,7 @@ export const RENAMED_RULES = {
   "strict-test-assertions": "prefer-whole-object-assertion",
   "trailing-value-narration": "no-trailing-value-narration",
   "no-unvalidated-json-response-cast": "prefer-schema-for-api-payload",
+  "test-phase-label-comment": "no-test-comments",
 } as const;
 
 export type RenamedFrom = keyof typeof RENAMED_RULES;

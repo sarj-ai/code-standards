@@ -1172,7 +1172,6 @@ const RULES = {
   "@sarj/store-insert-requires-on-conflict": "error",
   "@sarj/store-method-repeats-entity": "error",
   "@sarj/test-loops-over-literal-cases": "error",
-  "@sarj/test-phase-label-comment": "error",
   "@sarj/timestamp-order-requires-tiebreaker": "warn",
   "@sarj/no-boolean-state-soup": "warn",
   "@sarj/no-manual-async-state-triplet": "warn",

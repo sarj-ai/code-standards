@@ -294,7 +294,6 @@ import { STEPDOWN_DOCUMENTATION } from "./stepdown.js";
 import { STORE_INSERT_REQUIRES_ON_CONFLICT_DOCUMENTATION } from "./store-insert-requires-on-conflict.js";
 import { STORE_METHOD_REPEATS_ENTITY_DOCUMENTATION } from "./store-method-repeats-entity.js";
 import { TEST_LOOPS_OVER_LITERAL_CASES_DOCUMENTATION } from "./test-loops-over-literal-cases.js";
-import { TEST_PHASE_LABEL_COMMENT_DOCUMENTATION } from "./test-phase-label-comment.js";
 import { TIMESTAMP_ORDER_REQUIRES_TIEBREAKER_DOCUMENTATION } from "./timestamp-order-requires-tiebreaker.js";
 
 export const RULE_DOCUMENTATION = {
@@ -588,6 +587,5 @@ export const RULE_DOCUMENTATION = {
   "store-insert-requires-on-conflict": STORE_INSERT_REQUIRES_ON_CONFLICT_DOCUMENTATION,
   "store-method-repeats-entity": STORE_METHOD_REPEATS_ENTITY_DOCUMENTATION,
   "test-loops-over-literal-cases": TEST_LOOPS_OVER_LITERAL_CASES_DOCUMENTATION,
-  "test-phase-label-comment": TEST_PHASE_LABEL_COMMENT_DOCUMENTATION,
   "timestamp-order-requires-tiebreaker": TIMESTAMP_ORDER_REQUIRES_TIEBREAKER_DOCUMENTATION,
 } as const;
