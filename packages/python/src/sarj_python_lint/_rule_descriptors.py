@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-correlated-conditional-arguments"),
+        module="sarj_python_lint.rules.no_correlated_conditional_arguments",
+        class_name="NoCorrelatedConditionalArguments",
+        code="SARJ778",
+        description="Pass the value two arguments come from instead of choosing each of them on the same condition with a placeholder in the other branch.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-erased-enum-argument"),
         module="sarj_python_lint.rules.no_erased_enum_argument",
         class_name="NoErasedEnumArgument",

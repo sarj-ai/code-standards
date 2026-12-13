@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "bff06c0e9fa9a6f79f6dddb39f4d61c6017ce86d7d9d2f15a399ebaa0aaac782",
-  "cliSha256": "255579dde207284b50345c019a5d97241244c0963301d5c1bb78a85dbbf401ff",
+  "catalogSha256": "146cdec229701fde3b86f390fab64f584bf5eb5a267d0cbb0023ba16baa0091f",
+  "cliSha256": "d8ec555ac8e3192b9b6f78f864905e7d8f5980b749fa5c1cf8eb1abd4214e307",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -20488,6 +20488,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Override documents its implementation-specific behavior"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-correlated-conditional-arguments": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/ledger.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass RefundRequest:\n    order_id: str\n    reason: str | None\n    notify_customer: bool\n\n\n@dataclass(frozen=True)\nclass ReceiptRequest:\n    order_id: str\n\n\n@dataclass(frozen=True)\nclass LedgerJob:\n    order_id: str\n    refund: RefundRequest | None = None\n\n\ndef plan(request: RefundRequest | ReceiptRequest) -> LedgerJob:\n    return LedgerJob(\n        order_id=request.order_id,\n        refund=request if isinstance(request, RefundRequest) else None,\n    )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ledger.py",
+          "id": "pass-the-variant",
+          "outcome": "accept",
+          "scenarioId": "correlated-conditional-arguments",
+          "title": "The call passes the variant as one optional value"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/ledger.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass RefundRequest:\n    order_id: str\n    reason: str | None\n    notify_customer: bool\n\n\n@dataclass(frozen=True)\nclass ReceiptRequest:\n    order_id: str\n\n\n@dataclass(frozen=True)\nclass LedgerJob:\n    order_id: str\n    reason: str | None = None\n    notify_customer: bool = True\n\n\ndef plan(request: RefundRequest | ReceiptRequest) -> LedgerJob:\n    return LedgerJob(\n        order_id=request.order_id,\n        reason=request.reason if isinstance(request, RefundRequest) else None,\n        notify_customer=request.notify_customer\n        if isinstance(request, RefundRequest)\n        else True,\n    )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ledger.py",
+          "id": "spread-variant",
+          "outcome": "reject",
+          "scenarioId": "correlated-conditional-arguments",
+          "title": "A call spreads one variant's fields across arguments with placeholders"
         }
       ],
       "optionsSchemaSource": null
