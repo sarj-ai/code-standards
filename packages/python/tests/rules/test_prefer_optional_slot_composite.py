@@ -155,3 +155,108 @@ def test_ignores_tests_and_suppressions() -> None:
         "self._registry is not None:\n", "self._registry is not None:  # sarj-noqa: SARJ626 -- one owner sets both\n"
     )
     assert _lines(suppressed) == []
+
+
+_BUFFER = (
+    "class Buffer:\n"
+    "    def __init__(self) -> None:\n"
+    "        self._items: list[str] = []\n"
+    "        self._spilled = False\n"
+    "        self._spilled_count = 0\n\n"
+    "    def spill(self) -> None:\n"
+    "{spill}"
+    "    def reset(self) -> None:\n"
+    "{reset}"
+    "    def size(self) -> int:\n"
+    "{size}"
+)
+_SPILL = "        self._spilled_count = len(self._items)\n        self._items.clear()\n        self._spilled = True\n\n"
+_RESET = "        self._spilled = False\n        self._spilled_count = 0\n\n"
+_GUARDED_SIZE = "        return self._spilled_count if self._spilled else len(self._items)\n"
+
+
+def test_reports_a_flag_set_and_cleared_with_its_payload() -> None:
+    assert _lines(_BUFFER.format(spill=_SPILL, reset=_RESET, size=_GUARDED_SIZE)) == [17]
+
+
+@pytest.mark.parametrize(
+    "size",
+    [
+        pytest.param("        if self._spilled:\n            return self._spilled_count\n        return 0\n", id="if"),
+        pytest.param("        return int(not self._spilled or self._spilled_count > 0)\n", id="bool-chain"),
+    ],
+)
+def test_reports_other_guarded_reads(size: str) -> None:
+    assert _lines(_BUFFER.format(spill=_SPILL, reset=_RESET, size=size)) == [17]
+
+
+def test_reports_a_flag_beside_an_optional_dependency_with_augmented_updates() -> None:
+    source = (
+        "class Denoiser:\n"
+        "    def __init__(self) -> None:\n"
+        "        self._engine: Engine | None = None\n"
+        "        self._ready = False\n"
+        "        self._frames = 0\n\n"
+        "    def start(self) -> None:\n"
+        "        self._engine = Engine()\n"
+        "        self._ready = True\n\n"
+        "    def push(self, frame: bytes) -> bytes:\n"
+        "        self._frames += 1\n"
+        "        if not self._ready or self._engine is None:\n"
+        "            return frame\n"
+        "        return self._engine.run(frame)\n\n"
+        "    def stop(self) -> None:\n"
+        "        self._engine = None\n"
+        "        self._ready = False\n"
+    )
+    assert _lines(source) == [13]
+
+
+@pytest.mark.parametrize(
+    ("spill", "reset", "size"),
+    [
+        pytest.param(_SPILL, "        self._spilled = False\n\n", _GUARDED_SIZE, id="flag-cleared-alone"),
+        pytest.param(
+            _SPILL + "    def note(self) -> None:\n        self._spilled = True\n\n",
+            _RESET,
+            _GUARDED_SIZE,
+            id="flag-set-alone",
+        ),
+        pytest.param(
+            "        self._spilled_count = len(self._items)\n        self._spilled = len(self._items) > 9\n\n",
+            _RESET,
+            _GUARDED_SIZE,
+            id="flag-computed",
+        ),
+        pytest.param(
+            "        self._spilled_count = 0\n        self._spilled = True\n\n",
+            _RESET,
+            _GUARDED_SIZE,
+            id="set-to-placeholder",
+        ),
+        pytest.param(_SPILL, _RESET, "        return len(self._items)\n", id="no-guarded-read"),
+    ],
+)
+def test_ignores_a_flag_that_is_not_its_payload_presence(spill: str, reset: str, size: str) -> None:
+    assert _lines(_BUFFER.format(spill=spill, reset=reset, size=size)) == []
+
+
+def test_ignores_a_queued_flag_reset_before_its_handle() -> None:
+    source = (
+        "class Player:\n"
+        "    def __init__(self) -> None:\n"
+        "        self._handle: Handle | None = None\n"
+        "        self._queued = False\n\n"
+        "    def play(self, handle: Handle) -> None:\n"
+        "        self._queued = False\n"
+        "        if handle.ready:\n"
+        "            self._handle = handle\n"
+        "            self._queued = True\n\n"
+        "    def done(self, handle: Handle) -> None:\n"
+        "        if self._handle is handle:\n"
+        "            self._handle = None\n\n"
+        "    def stop(self) -> None:\n"
+        "        if self._queued and self._handle is not None:\n"
+        "            self._handle.interrupt()\n"
+    )
+    assert _lines(source) == []
