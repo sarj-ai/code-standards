@@ -113,6 +113,28 @@ def level(reading: _Reading) -> Level:
     return Level(gauge=reading.gauge, level=reading.level, skipped_rows=reading.skipped_rows, offset=reading.offset)
 """
 
+_BARE_SOURCE = """\
+from dataclasses import dataclass
+from typing import Annotated
+
+from pydantic import BaseModel, Field
+
+type Share = Annotated[float, Field(ge=0, le=1)]
+
+
+@dataclass(frozen=True)
+class Tally:
+    share: float
+
+
+class Report(BaseModel):
+    share: Share
+
+
+def report(tally: Tally) -> Report:
+    return Report(share=tally.share)
+"""
+
 
 @final
 class NoErasedNumericBound(ProjectRule):
@@ -120,15 +142,17 @@ class NoErasedNumericBound(ProjectRule):
     code = "SARJ604"
     documentation = RuleDocumentation(
         default_level=Severity.ERROR,
-        summary="Keep a numeric field's bounds when its value is copied from a bounded field of another model or a `len()` count.",
+        summary="Keep a numeric field's bounds when its value is copied between models or filled from a `len()` count.",
         rationale=(
             "When a parsed model declares `NonNegativeInt`, `Field(ge=0, le=1)` or a bounded alias and its value is "
             "copied into a record whose field is a bare `int` or `float`, or the field is filled from `len()`, the record "
             "forgets a domain the code already proved. Readers of the record re-check the range or trust a comment, other producers can store values the "
-            "source would reject, and the JSON schema or annotation no longer documents the unit interval or count."
+            "source would reject, and the JSON schema or annotation no longer documents the unit interval or count. "
+            "In the other direction, a bare field copied into a bounded one lets its producer build values the "
+            "receiver rejects, so the bound belongs on the source too."
         ),
         remediation=(
-            "Declare the receiving field with the same bounded type, preferably one named alias shared by both "
+            "Declare both fields with the same bounded type, preferably one named alias shared by both "
             "models, so the bound is written once and travels with the value."
         ),
         category=RuleCategory.CORRECTNESS,
@@ -137,6 +161,7 @@ class NoErasedNumericBound(ProjectRule):
             "Checks keyword arguments of calls that construct an import-proven dataclass, Pydantic model, NamedTuple or TypedDict whose field is a bare `int` or `float` (optionally `| None`) without bound metadata, when the argument reads the same-typed field of a bounded source or is a call to the builtin `len()`. Differences such as `len(a) - len(b)` are not proven non-negative and are ignored.",
             "A source is bounded when its field uses a Pydantic `PositiveInt`/`NonNegativeInt`/`PositiveFloat`/`NonNegativeFloat` family type, `conint`/`confloat`, `Annotated` bound metadata (`Field(ge=...)`, `annotated_types.Ge`, ...), a local or imported alias of those, or a `Field(...)` default with bound keywords.",
             "The source object's class is resolved from parameter annotations, `self`, local assignments whose name has no attribute store in the same scope, constructor and `model_validate` calls, annotated results of methods and of local or imported functions, and element reads (`.get()`, subscripts, `for` loops, `.values()`) of a resolved field, annotated parameter or annotated local typed as a mapping or sequence of models. Other receivers, positional arguments, string bounds and tests are out of scope.",
+            "The reverse copy, an unchanged read of a bare `int` or `float` field of a resolved first-party dataclass, Pydantic model, NamedTuple or TypedDict passed into a bounded field, is reported at warning level. Transformed values such as `min(...)` or arithmetic, plain classes and third-party sources are ignored.",
         ),
         examples={
             "bounded-reading-copied": RuleExample(
@@ -146,6 +171,14 @@ class NoErasedNumericBound(ProjectRule):
                 focus_path="app/levels.py",
                 expected_count=2,
                 public=True,
+            ),
+            "bare-source-copied": RuleExample(
+                title="A bare measurement is copied into a bounded report field",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/report.py": _BARE_SOURCE},
+                focus_path="app/report.py",
+                expected_count=1,
+                public=False,
             ),
             "bounded-reading-kept": RuleExample(
                 title="The record reuses the reading's bounded types; an unbounded source stays int",
@@ -195,9 +228,17 @@ class _Checker:
             for keyword in call.keywords
             if keyword.arg is not None
             and (field := fields.get(keyword.arg)) is not None
-            and _bare_number(field, target, self.contracts, self.facts)
-            and (finding := self._finding(target, keyword.arg, keyword.value)) is not None
+            and (finding := self._keyword_finding(target, field, keyword.arg, keyword.value)) is not None
         ]
+
+    def _keyword_finding(
+        self, target: DeclaredClass, field: ast.AnnAssign, name: str, value: ast.expr
+    ) -> Diagnostic | None:
+        if _bare_number(field, target, self.contracts, self.facts):
+            return self._finding(target, name, value)
+        if isinstance(value, ast.Attribute) and _bounded_field(field, target.unit, self.contracts):
+            return self._unbacked(target, name, value)
+        return None
 
     def _finding(self, target: DeclaredClass, name: str, value: ast.expr) -> Diagnostic | None:
         if isinstance(value, ast.Attribute):
@@ -213,6 +254,26 @@ class _Checker:
                 severity=Severity.ERROR,
             )
         return None
+
+    def _unbacked(self, target: DeclaredClass, name: str, value: ast.Attribute) -> Diagnostic | None:
+        source = self.receivers.resolve(value.value, value)
+        if source is None or not value_model(
+            source, self.contracts, include_settings=True, include_typing_records=True
+        ):
+            return None
+        origin = self.contracts.model_fields(source, inherited=True).get(value.attr)
+        if origin is None or not _bare_number(origin, source, self.contracts, self.facts):
+            return None
+        return Diagnostic(
+            self.context.path,
+            value.lineno,
+            value.col_offset + 1,
+            self.code,
+            f"`{source.declaration.name}.{value.attr}` is a bare number but is copied into the bounded "
+            f"`{target.declaration.name}.{name}`; declare the source field with the same bounded type "
+            "(ideally one shared alias) so the record that produces the value states its domain.",
+            severity=Severity.WARNING,
+        )
 
     def _erased(self, target: DeclaredClass, name: str, value: ast.Attribute) -> Diagnostic | None:
         if (source := self.receivers.resolve(value.value, value)) is None:

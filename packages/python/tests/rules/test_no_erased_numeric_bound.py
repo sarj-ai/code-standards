@@ -265,3 +265,119 @@ def test_ignores_unproven_or_bounded_len(tmp_path: Path, source: str) -> None:
 )
 def test_ignores_kept_or_unproven_bounds(tmp_path: Path, source: str) -> None:
     assert _analyze(tmp_path, {"app/booking.py": source}) == []
+
+
+def _reverse(tmp_path: Path, files: dict[str, str]) -> list[str]:
+    paths: list[Path] = []
+    for name, source in files.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source)
+        paths.append(path)
+    diagnostics = analyze([NoErasedNumericBound.id], paths)
+    assert all(diagnostic.severity is Severity.WARNING for diagnostic in diagnostics)
+    return [diagnostic.message for diagnostic in diagnostics]
+
+
+_SHARE = "type Share = Annotated[float, Field(ge=0, le=1)]\n"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            _IMPORTS
+            + _SHARE
+            + "@dataclass(frozen=True)\nclass Tally:\n    share: float\n"
+            + "class Report(BaseModel):\n    share: Share\n"
+            + "def report(tally: Tally) -> Report:\n    return Report(share=tally.share)\n",
+            id="dataclass-into-alias",
+        ),
+        pytest.param(
+            _IMPORTS
+            + "@dataclass(frozen=True)\nclass Tally:\n    share: float\n"
+            + "class Report(BaseModel):\n    share: float = Field(ge=0, le=1)\n"
+            + "def report(hits: int, total: int) -> Report:\n"
+            + "    tally = Tally(share=hits / total)\n    return Report(share=tally.share)\n",
+            id="local-constructor-into-field-default-bound",
+        ),
+        pytest.param(
+            _IMPORTS
+            + "class Batch(NamedTuple):\n    settled: int\n"
+            + "@dataclass(frozen=True)\nclass Settlement:\n    settled: NonNegativeInt\n"
+            + "def settle(batches: list[Batch]) -> list[Settlement]:\n"
+            + "    return [Settlement(settled=batch.settled) for batch in batches]\n",
+            id="named-tuple-elements-into-dataclass",
+        ),
+    ],
+)
+def test_reports_bare_source_of_bounded_field(tmp_path: Path, source: str) -> None:
+    messages = _reverse(tmp_path, {"app/report.py": source})
+    assert len(messages) == 1
+    assert "is a bare number but is copied into the bounded" in messages[0]
+
+
+def test_reports_bare_source_across_modules(tmp_path: Path) -> None:
+    files = {
+        "app/__init__.py": "",
+        "app/tally.py": "from dataclasses import dataclass\n@dataclass(frozen=True)\nclass Tally:\n    share: float\n",
+        "app/report.py": (
+            _IMPORTS
+            + "from pydantic import NonNegativeFloat\nfrom app.tally import Tally\n"
+            + "class Report(BaseModel):\n    share: NonNegativeFloat = Field(le=1)\n"
+            + "def report(tally: Tally) -> Report:\n    return Report(share=tally.share)\n"
+        ),
+    }
+    messages = _reverse(tmp_path, files)
+    assert len(messages) == 1
+    assert "`Tally.share`" in messages[0]
+    assert "`Report.share`" in messages[0]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            _IMPORTS
+            + _SHARE
+            + "@dataclass(frozen=True)\nclass Tally:\n    share: Share\n"
+            + "class Report(BaseModel):\n    share: Share\n"
+            + "def report(tally: Tally) -> Report:\n    return Report(share=tally.share)\n",
+            id="shared-alias",
+        ),
+        pytest.param(
+            _IMPORTS
+            + _SHARE
+            + "from vendor.usage import Usage\n"
+            + "class Report(BaseModel):\n    share: Share\n"
+            + "def report(usage: Usage) -> Report:\n    return Report(share=usage.share)\n",
+            id="third-party-source",
+        ),
+        pytest.param(
+            _IMPORTS
+            + _SHARE
+            + "class Meter:\n    share: float\n    def __init__(self) -> None:\n        self.share = 0.5\n"
+            + "class Report(BaseModel):\n    share: Share\n"
+            + "def report(meter: Meter) -> Report:\n    return Report(share=meter.share)\n",
+            id="plain-class-source",
+        ),
+        pytest.param(
+            _IMPORTS
+            + _SHARE
+            + "@dataclass(frozen=True)\nclass Tally:\n    share: float\n"
+            + "class Report(BaseModel):\n    share: Share\n"
+            + "def report(tally: Tally) -> Report:\n    return Report(share=min(tally.share, 1.0))\n",
+            id="transformed-value",
+        ),
+        pytest.param(
+            _IMPORTS
+            + _SHARE
+            + "@dataclass(frozen=True)\nclass Tally:\n    share: float\n"
+            + "class Report(BaseModel):\n    share: Share\n"
+            + "def report(tally) -> Report:\n    return Report(share=tally.share)\n",
+            id="unannotated-receiver",
+        ),
+    ],
+)
+def test_ignores_backed_or_unresolved_sources(tmp_path: Path, source: str) -> None:
+    assert _reverse(tmp_path, {"app/report.py": source}) == []
