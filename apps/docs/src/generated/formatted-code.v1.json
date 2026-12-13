@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "14f8b970e3649ae3dcc990e96f4c6efa7fb75ad94d33c0e49e535140b8f97426",
-  "cliSha256": "3c39e2c0c9e3c8474ee2f668be04fecf6b701d29ec1ae8550e075d81e2e63c2e",
+  "catalogSha256": "3f1a4513c8bd1df676e93517ff7a391ee21f56730fc711aa42551b02310dcfd6",
+  "cliSha256": "8773fe360af66b35965f8a6f56e29098cfa61a098e3fba146accc4a3f89b1aa0",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -29295,6 +29295,45 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A function spec leaves invocation permissive"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-aware-datetime-input": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/clock.py",
+              "source": "def current_time() -> object: ...\n"
+            },
+            {
+              "path": "app/routes.py",
+              "source": "from typing import Annotated\n\nfrom fastapi import APIRouter, Depends, Query\nfrom pydantic import AwareDatetime, BaseModel\n\nfrom app.clock import current_time\n\nrouter = APIRouter()\n\n\nclass RescheduleRequest(BaseModel):\n    run_at: AwareDatetime\n\n\n@router.post(\"/jobs/{job_id}/reschedule\")\nasync def reschedule(job_id: str, body: RescheduleRequest) -> None: ...\n\n\n@router.get(\"/jobs\")\nasync def list_jobs(\n    cursor: Annotated[AwareDatetime | None, Query()] = None,\n    now: Annotated[object, Depends(current_time)] = None,\n) -> None: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routes.py",
+          "id": "aware-route-input",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Route instants are declared AwareDatetime"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/routes.py",
+              "source": "from datetime import datetime\nfrom typing import Annotated\n\nfrom fastapi import APIRouter, Query\nfrom pydantic import BaseModel\n\nrouter = APIRouter()\n\n\nclass RescheduleRequest(BaseModel):\n    run_at: datetime\n\n\n@router.post(\"/jobs/{job_id}/reschedule\")\nasync def reschedule(job_id: str, body: RescheduleRequest) -> None: ...\n\n\n@router.get(\"/jobs\")\nasync def list_jobs(cursor: Annotated[datetime | None, Query()] = None) -> None: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routes.py",
+          "id": "naive-route-input",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A route accepts request instants without an offset"
         }
       ],
       "optionsSchemaSource": null

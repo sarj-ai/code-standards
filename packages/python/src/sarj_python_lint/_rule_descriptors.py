@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("prefer-aware-datetime-input"),
+        module="sarj_python_lint.rules.prefer_aware_datetime_input",
+        class_name="PreferAwareDatetimeInput",
+        code="SARJ734",
+        description="Declare instants that a route parses from the client as AwareDatetime instead of datetime.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-duplicate-protocol"),
         module="sarj_python_lint.rules.no_duplicate_protocol",
         class_name="NoDuplicateProtocol",
