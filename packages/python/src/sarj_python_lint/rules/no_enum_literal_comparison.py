@@ -26,8 +26,6 @@ from sarj_python_lint.rules._resource_provenance import import_name_for_binding
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from sarj_rule_contracts import DiagnosticSeverity
-
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._project_index import ProjectIndexSet
 
@@ -82,11 +80,6 @@ class NoEnumLiteralComparison(ProjectRule):
         limitations=(
             "Resolves direct standard-library enum subclasses through declarations and explicit imports.",
             "Skips generated sources, custom enum equality, opaque operands, and types requiring inference.",
-            (
-                "Errors require a single equality or membership comparison against declared literal members "
-                "of a direct StrEnum or IntEnum. An operand's .value requires a nonnullable enum declaration."
-            ),
-            "Other reported shapes, including match arms, chains, and named member .value comparisons, are warnings.",
         ),
         examples={
             "raw-string": RuleExample(
@@ -121,8 +114,7 @@ class NoEnumLiteralComparison(ProjectRule):
                 case ast.Compare():
                     if (match := _comparison_enum(node, resolver)) is not None:
                         enum, member_value = match
-                        severity = Severity.WARNING if member_value else _comparison_severity(node, resolver)
-                        findings.append(self._finding(context, node, enum, severity, member_value=member_value))
+                        findings.append(self._finding(context, node, enum, member_value=member_value))
                 case ast.Match():
                     findings.extend(self._match_findings(context, node, resolver))
         return findings
@@ -133,14 +125,13 @@ class NoEnumLiteralComparison(ProjectRule):
         patterns = [case.pattern for case in node.cases if _literal_pattern(case.pattern)]
         if not patterns or (name := resolver.enum_operand(node.subject)) is None:
             return []
-        return [self._finding(context, pattern, name, Severity.WARNING) for pattern in patterns]
+        return [self._finding(context, pattern, name) for pattern in patterns]
 
     def _finding(
         self,
         context: PythonFileContext,
         node: ast.expr | ast.pattern,
         enum: str,
-        severity: DiagnosticSeverity,
         *,
         member_value: bool = False,
     ) -> Diagnostic:
@@ -149,7 +140,7 @@ class NoEnumLiteralComparison(ProjectRule):
             line=node.lineno,
             col=node.col_offset + 1,
             code=self.code,
-            severity=severity,
+            severity=Severity.ERROR,
             message=(
                 f"Declare the other operand as '{enum}' and compare it with the member, not its `.value`."
                 if member_value
@@ -202,56 +193,6 @@ def _literal_value(node: ast.expr) -> str | int | None:
             return None
 
 
-def _comparison_severity(node: ast.Compare, resolver: _EnumResolution) -> DiagnosticSeverity:
-    match node:
-        case ast.Compare(left=left, ops=[ast.Eq() | ast.NotEq()], comparators=[right]):
-            if _matches_enum_values(left, [right], resolver) or _matches_enum_values(right, [left], resolver):
-                return Severity.ERROR
-        case ast.Compare(
-            left=left,
-            ops=[ast.In() | ast.NotIn()],
-            comparators=[ast.Tuple(elts=items) | ast.List(elts=items) | ast.Set(elts=items)],
-        ):
-            if _matches_enum_values(left, items, resolver):
-                return Severity.ERROR
-        case _:
-            pass
-    return Severity.WARNING
-
-
-def _matches_enum_values(operand: ast.expr, literals: list[ast.expr], resolver: _EnumResolution) -> bool:
-    values = [_literal_value(literal) for literal in literals]
-    if not values or None in values:
-        return False
-    model = resolver.comparison_class(operand)
-    if model is None or (members := _declared_enum_values(model)) is None:
-        return False
-    return all(value in members for value in values)
-
-
-def _declared_enum_values(model: _Class) -> set[str | int] | None:
-    declaration = model.declaration
-    if len(declaration.bases) != 1 or declaration.decorator_list or declaration.keywords or declaration.type_params:
-        return None
-    kind = stdlib_enum_base(declaration.bases[0], model.source.imports)
-    if kind not in _VALUE_COMPATIBLE_BASES:
-        return None
-    value_type = str if kind == "StrEnum" else int
-    values: set[str | int] = set()
-    for statement in declaration.body:
-        match statement:
-            case ast.Expr(value=ast.Constant(value=str())) | ast.Pass():
-                continue
-            case ast.Assign(targets=[ast.Name(id=name)], value=value) if not name.startswith("_"):
-                member_value = _literal_value(value)
-                if not isinstance(member_value, value_type):
-                    return None
-                values.add(member_value)
-            case _:
-                return None
-    return values
-
-
 def _literal_collection(node: ast.expr) -> bool:
     if not isinstance(node, ast.Tuple | ast.List | ast.Set):
         return False
@@ -284,12 +225,6 @@ class _EnumResolution:
         if model is None and isinstance(operand, ast.Attribute) and operand.attr == "value":
             model = self._value_class(operand.value)
         return model.declaration.name if model is not None and _enum_kind(model) is not None else None
-
-    def comparison_class(self, operand: ast.expr) -> _Class | None:
-        model = self._value_class(operand)
-        if model is None and isinstance(operand, ast.Attribute) and operand.attr == "value":
-            return self._value_class(operand.value, required=True)
-        return model
 
     def member_value_owner(self, member: ast.expr) -> str | None:
         if not isinstance(member, ast.Attribute):
@@ -325,35 +260,35 @@ class _EnumResolution:
             return provenance.runtime_binding(name.id, name)
         return provenance.binding(name.id, name)
 
-    def _value_class(self, operand: ast.expr, *, depth: int = 0, required: bool = False) -> _Class | None:
+    def _value_class(self, operand: ast.expr, *, depth: int = 0) -> _Class | None:
         if depth >= _MAX_RESOLUTION_DEPTH:
             return None
         if isinstance(operand, ast.Name):
             binding = self._binding(operand)
             if isinstance(binding, ast.arg):
-                return self._parameter_class(binding, required=required)
+                return self._parameter_class(binding)
             statement = self.context.parents.get(binding) if binding is not None else None
             if isinstance(statement, ast.AnnAssign) and statement.lineno <= operand.lineno:
-                return self._annotation_class(statement.annotation, self.local, required=required)
+                return self._annotation_class(statement.annotation, self.local)
         if isinstance(operand, ast.Attribute):
-            owner = self._value_class(operand.value, depth=depth + 1, required=required)
+            owner = self._value_class(operand.value, depth=depth + 1)
             if owner is not None and (field := _field_annotation(owner.declaration, operand.attr)) is not None:
-                return self._annotation_class(field, owner.source, required=required)
+                return self._annotation_class(field, owner.source)
         return None
 
-    def _parameter_class(self, argument: ast.arg, *, required: bool) -> _Class | None:
+    def _parameter_class(self, argument: ast.arg) -> _Class | None:
         parameters = self.context.parents.get(argument)
         if not isinstance(parameters, ast.arguments) or argument in {parameters.vararg, parameters.kwarg}:
             return None
         if argument.annotation is not None:
-            return self._annotation_class(argument.annotation, self.local, required=required)
+            return self._annotation_class(argument.annotation, self.local)
         function = self.context.parents.get(parameters)
         owner = self.context.parents.get(function) if function is not None else None
         if isinstance(owner, ast.ClassDef) and function is not None and _instance_parameter(function) is argument:
             return _Class(self.local, owner)
         return None
 
-    def _annotation_class(self, annotation: ast.expr, source: NominalSource, *, required: bool) -> _Class | None:
+    def _annotation_class(self, annotation: ast.expr, source: NominalSource) -> _Class | None:
         tree = source.tree
         if tree is None:
             return None
@@ -362,8 +297,6 @@ class _EnumResolution:
                 self.context.annotation_semantics if source is self.local else AnnotationSemantics.from_tree(tree)
             )
         semantics = self._annotations[source]
-        if required and not isinstance(semantics.resolve_alias(annotation), ast.Name | ast.Attribute):
-            return None
         members = [
             member
             for member in semantics.transparent_members(annotation)

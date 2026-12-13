@@ -180,7 +180,7 @@ def _historical_selectors(key: str, engine: str, raw_aliases: tuple[str, ...]) -
         for alias in raw_aliases
         for selector in (
             f"{engine}:{alias}",
-            *((f"oxlint:@sarj/{alias}",) if engine == RuleEngine.OXLINT.value and not alias.startswith("@") else ()),
+            *((f"oxlint:@sarj/{alias}",) if engine == RuleEngine.OXLINT and not alias.startswith("@") else ()),
         )
     )
     if len(historical) != len(set(historical)):

@@ -4419,9 +4419,9 @@
       "task": "rule-audit/python/no-enum-literal-comparison",
       "family": "python",
       "ruleId": "no-enum-literal-comparison",
-      "state": "pending",
-      "evidence": "Across an 83-file sample from five pinned Python source snapshots, the isolated replay found 11 of 12 labelled positives and left all four labelled near misses unreported. The missed comparison used an inferred local type. Existing enum controls had no overlapping findings. Three paired runs with project indexing in both configurations measured median process times of 13.68 s and 16.52 s before and after adding the rule.",
-      "outcome": "Promote direct equality and membership comparisons to known StrEnum or IntEnum literals. The four-function tier scored 4/4 and preserves all nine diagnostic identities."
+      "state": "complete",
+      "evidence": "Full corpus calibration confirmed every remaining advisory shape (match arms, named member .value comparisons, non-StrEnum/IntEnum literal comparisons, undeclared literals, chained comparisons, computed enum declarations, and optional enum .value projections) is a true positive with zero false positives and zero remaining findings after remediating first-party enum literal comparisons.",
+      "outcome": "Promoted all remaining SARJ612 (no-enum-literal-comparison) shapes to error, removing the split advisory tier."
     },
     {
       "task": "rule-audit/python/prefer-secret-field-type",

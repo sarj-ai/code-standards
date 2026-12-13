@@ -134,7 +134,7 @@ def test_rollout_cli_rejects_invalid_arguments_before_execution(
 def test_reconcile_cli_preserves_optional_latest_version(monkeypatch: pytest.MonkeyPatch) -> None:
     def execute(args: rollout.RolloutArgs, _runner: rollout.CommandRunner) -> int:
         assert args.version is None
-        assert args.channel == "stable"
+        assert args.channel is rollout.RolloutChannel.STABLE
         return 0
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- test records reconcile dispatch without changing repositories
