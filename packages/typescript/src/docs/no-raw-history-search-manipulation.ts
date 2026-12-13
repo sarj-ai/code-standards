@@ -4,23 +4,24 @@ import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_RAW_HISTORY_SEARCH_MANIPULATION_DOCUMENTATION = {
   defaultLevel: "warning",
-  summary: "Update URL query state through the framework router instead of calling history.pushState or history.replaceState.",
-  rationale: "Mutating the browser URL via window.history.pushState or replaceState bypasses Next.js and TanStack Router state synchronization, breaking search-param subscriptions, back/forward restoration, and RSC navigation.",
-  remediation: "Use Next.js `useRouter().replace(...)` / `useSearchParams()` or TanStack Router `useNavigate({ search: ... })`.",
+  summary: "Update the URL through TanStack Router, React Router or the Next.js pages router instead of calling history.pushState or history.replaceState.",
+  rationale: "TanStack Router, React Router and the Next.js pages router do not observe native history writes, so window.history.pushState or replaceState leaves their location, search-param subscriptions and back/forward restoration stale. The Next.js App Router does sync native history calls into usePathname and useSearchParams, and modules without a router have nothing else to call.",
+  remediation: "Navigate through the router: `useNavigate({ search: ... })` in TanStack Router, `useNavigate` or `useSearchParams` in React Router, or `useRouter().replace(...)` from `next/router`.",
   category: "architecture",
   limitations: [
-    "Reports calls to global `history`, `window.history`, or `globalThis.history` `.pushState` / `.replaceState` that pass a non-empty third URL argument outside tests and scripts.",
-    "Allows two-argument metadata updates (`history.replaceState(state, '')`) and calls on locally shadowed `history` objects.",
+    "Reports calls to global `history`, `window.history`, or `globalThis.history` `.pushState` / `.replaceState` that pass a non-empty third URL argument, in modules that import `next/router` or whose nearest `package.json` declares `@tanstack/react-router`, `react-router` or `react-router-dom`, outside tests and scripts.",
+    "Allows two-argument metadata updates (`history.replaceState(state, '')`), calls on locally shadowed `history` objects, Next.js App Router modules, and packages without one of those routers.",
   ],
   examples: [
     {
-      id: "router-replace-search",
-      title: "Update query parameters through the framework router",
+      id: "app-router-native-history",
+      title: "The Next.js App Router syncs native history updates",
       outcome: "no-match",
       files: [
+        { path: "package.json", source: "{\"private\":true,\"dependencies\":{\"next\":\"16.0.0\"}}" },
         {
           path: "src/app/calls/call-table-wrapper.tsx",
-          source: "'use client';\nimport { usePathname, useRouter, useSearchParams } from 'next/navigation';\n\nexport function useUpdateFilter() {\n  const router = useRouter();\n  const pathname = usePathname();\n  const searchParams = useSearchParams();\n  return (status: string) => {\n    const next = new URLSearchParams(searchParams.toString());\n    next.set('status', status);\n    router.replace(`${pathname}?${next.toString()}`, { scroll: false });\n  };\n}\n",
+          source: "'use client';\nimport { useSearchParams } from 'next/navigation';\n\nexport function useUpdateFilter() {\n  const searchParams = useSearchParams();\n  return (status: string) => {\n    const params = new URLSearchParams(searchParams.toString());\n    params.set('status', status);\n    window.history.replaceState(null, '', `?${params.toString()}`);\n  };\n}\n",
         },
       ],
       focusPath: "src/app/calls/call-table-wrapper.tsx",
@@ -29,15 +30,16 @@ export const NO_RAW_HISTORY_SEARCH_MANIPULATION_DOCUMENTATION = {
     },
     {
       id: "raw-history-replace",
-      title: "Do not bypass the router with window.history.replaceState",
+      title: "Do not bypass TanStack Router with window.history.replaceState",
       outcome: "match",
       files: [
+        { path: "package.json", source: "{\"private\":true,\"dependencies\":{\"@tanstack/react-router\":\"1.0.0\"}}" },
         {
-          path: "src/app/calls/call-table-wrapper.tsx",
-          source: "'use client';\nexport function updateFilter(status: string) {\n  const params = new URLSearchParams(window.location.search);\n  params.set('status', status);\n  window.history.replaceState(null, '', `?${params.toString()}`);\n}\n",
+          path: "src/routes/calls.tsx",
+          source: "export function setFilter(status: string) {\n  const params = new URLSearchParams(window.location.search);\n  params.set('status', status);\n  window.history.replaceState(null, '', `?${params.toString()}`);\n}\n",
         },
       ],
-      focusPath: "src/app/calls/call-table-wrapper.tsx",
+      focusPath: "src/routes/calls.tsx",
       expectedCount: 1,
       public: true,
     },
