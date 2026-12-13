@@ -1,5 +1,6 @@
 import ast
 from enum import StrEnum
+import re
 from typing import TYPE_CHECKING, ClassVar, Final, final, override
 
 from sarj_python_lint.rule_base import (
@@ -12,17 +13,22 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, module_rebindings
 from sarj_python_lint.rules._ast_names import terminal_name
-from sarj_python_lint.rules._model_scope import config_entries, field_statements, is_classvar, pydantic_models
+from sarj_python_lint.rules._model_scope import field_call, field_statements, is_classvar, pydantic_models
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._model_scope import ModelClass
 
 
+_FROZEN_WORD_RE: Final = re.compile(r"\bfrozen\b")
 _DATACLASS_SOURCES: Final = frozenset({"dataclasses", "pydantic.dataclasses"})
+_ROOT_MODEL_SOURCES: Final = frozenset({"pydantic", "pydantic.main", "pydantic.root_model"})
 _CONFIG_FACTORIES: Final = frozenset({"ConfigDict", "SettingsConfigDict", "dict"})
 _NON_DATACLASS_FIELDS: Final = frozenset({"ClassVar", "InitVar", "KW_ONLY"})
 _MUTABLE_SEQUENCES: Final = frozenset(
@@ -67,12 +73,14 @@ _MUTABLE_SETS: Final = frozenset(
         "typing_extensions.Set",
     }
 )
+_MUTABLE_BYTE_SEQUENCES: Final = frozenset({"builtins.bytearray"})
 
 
 class _ContainerKind(StrEnum):
     SEQUENCE = "sequence"
     MAPPING = "mapping"
     SET = "set"
+    BYTE_SEQUENCE = "byte_sequence"
 
 
 _BAD_DATACLASS = """\
@@ -123,29 +131,36 @@ class NoMutableFieldOnFrozenModel(Rule):
         summary="Disallow mutable container fields on frozen dataclasses and Pydantic models.",
         rationale=(
             "Setting `frozen=True` on a dataclass or Pydantic model prevents attribute rebinding, "
-            "but mutable container fields (`list`, `dict`, `set`) can still be mutated in place, "
+            "but mutable container fields (`list`, `dict`, `set`, `bytearray`) can still be mutated in place, "
             "breaking value semantics, hashability, and shared-reference safety."
         ),
         remediation=(
             "Use immutable container annotations: `tuple[T, ...]` (or `Sequence[T]`) instead of `list[T]`, "
-            "`frozenset[T]` instead of `set[T]`, and `Mapping[K, V]` (or `MappingProxyType[K, V]` on dataclasses) "
-            "instead of `dict[K, V]`. In Pydantic v2, `tuple[T, ...]`, `frozenset[T]`, and `Mapping[K, V]` "
-            "validate and serialize cleanly to JSON arrays and objects."
+            "`frozenset[T]` instead of `set[T]`, `bytes` instead of `bytearray`, and `Mapping[K, V]` "
+            "(or `MappingProxyType[K, V]` on dataclasses) instead of `dict[K, V]`. In Pydantic v2, "
+            "`tuple[T, ...]`, `frozenset[T]`, `bytes`, and `Mapping[K, V]` validate and serialize cleanly."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
-                "Checks `@dataclass(..., frozen=True)`, `@pydantic.dataclasses.dataclass(..., config=ConfigDict(frozen=True))`, "
-                "and same-file Pydantic models configured with `frozen=True` via `ConfigDict`, `SettingsConfigDict`, "
-                "`model_config` dict literals, inner `class Config`, class keywords, or a same-file frozen base."
+                "Checks `@dataclass(..., frozen=True)`, `@pydantic.dataclasses.dataclass(..., config=...)`, "
+                "and same-file Pydantic models (including frozen `RootModel[...]` outer type arguments) configured "
+                "with `frozen=True` via `ConfigDict`, `SettingsConfigDict`, `model_config` dict literals, same-file "
+                "module-level config constants (including `**` unpacking), inner `class Config`, class keywords, or "
+                "a same-file frozen base."
             ),
             (
-                "Inspects outer container annotations including inside `T | None`, `Optional[T]`, `Union[...]`, "
-                "`Annotated[T, ...]`, and same-file type aliases. Nested mutable containers inside immutable outer "
-                "containers (for example `tuple[dict[str, str], ...]`) are not checked."
+                "Inspects outer mutable container annotations (`list`, `dict`, `set`, `bytearray`, and standard "
+                "mutable sequence/mapping/set equivalents) including inside `T | None`, `Optional[T]`, `Union[...]`, "
+                "`Annotated[T, ...]`, and same-file non-generic or generic PEP 695 `type` aliases "
+                "(`type Alias[T] = ...`). Nested mutable containers inside immutable outer containers "
+                "(for example `tuple[dict[str, str], ...]`) are not checked."
             ),
-            "Excludes `ClassVar`, `InitVar`, `KW_ONLY`, Pydantic private attributes, tests, test support, and generated files.",
+            (
+                "Excludes `ClassVar`, `InitVar`, `KW_ONLY`, Pydantic private attributes, private non-init "
+                "dataclass fields (`_name: ... = field(..., init=False)`), tests, test support, and generated files."
+            ),
         ),
         examples={
             "mutable-list-on-frozen-dataclass": RuleExample(
@@ -190,144 +205,434 @@ class NoMutableFieldOnFrozenModel(Rule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
-        if (
-            context.tree is None
-            or context.generated
-            or is_test_path(context.path)
-            or is_test_support_path(context.path)
-            or "frozen" not in context.symbol_source
-        ):
+        if _should_skip_file(context) or context.tree is None:
             return []
+        classes = _iter_class_defs(context.tree)
+        if not classes:
+            return []
+        module_configs = _module_config_constants(context.tree)
         models = pydantic_models(context)
-        frozen_dataclasses = _frozen_dataclasses(context)
+        frozen_dataclasses = _frozen_dataclasses(classes, context, module_configs)
+        generic_aliases: dict[str, ast.expr] | None = None
         findings: list[Diagnostic] = []
-        for cls in context.nodes(ast.ClassDef):
-            is_pydantic_frozen = _is_frozen_pydantic(cls, models)
-            is_dc_frozen = cls in frozen_dataclasses
-            if not is_pydantic_frozen and not is_dc_frozen:
+        for cls in classes:
+            is_pydantic_frozen = _is_frozen_pydantic(cls, models, module_configs)
+            if not is_pydantic_frozen and cls not in frozen_dataclasses:
                 continue
-            fields = field_statements(cls) if is_pydantic_frozen else _dataclass_fields(cls)
-            for statement in fields:
-                if not isinstance(statement.target, ast.Name):
-                    continue
-                if context.suppressions.is_suppressed(statement.lineno, self.code):
-                    continue
-                mutable_kind = _mutable_container_kind(statement.annotation, context)
-                if mutable_kind is None:
-                    continue
-                findings.append(
-                    Diagnostic(
-                        path=context.path,
-                        line=statement.lineno,
-                        col=statement.col_offset + 1,
-                        code=self.code,
-                        severity=Severity.WARNING,
-                        message=_message(
-                            cls.name,
-                            statement.target.id,
-                            mutable_kind,
-                            is_pydantic=is_pydantic_frozen,
-                        ),
-                    )
+            if generic_aliases is None:
+                generic_aliases = _generic_type_aliases(context.tree)
+            findings.extend(
+                _class_findings(
+                    cls,
+                    is_pydantic_frozen=is_pydantic_frozen,
+                    context=context,
+                    generic_aliases=generic_aliases,
+                    code=self.code,
                 )
+            )
         return sorted(findings, key=lambda item: (item.line, item.col))
 
 
-def _is_frozen_pydantic(cls: ast.ClassDef, models: dict[str, ModelClass]) -> bool:
-    if cls.name not in models:
+def _should_skip_file(context: PythonFileContext) -> bool:
+    return (
+        is_test_path(context.path)
+        or is_test_support_path(context.path)
+        or "frozen" not in context.symbol_source
+        or _FROZEN_WORD_RE.search(context.symbol_source) is None
+        or context.generated
+    )
+
+
+def _iter_class_defs(tree: ast.Module) -> list[ast.ClassDef]:
+    classes: list[ast.ClassDef] = []
+    pending: list[ast.stmt] = list(reversed(tree.body))
+    while pending:
+        statement = pending.pop()
+        match statement:
+            case ast.ClassDef():
+                classes.append(statement)
+                pending.extend(reversed(statement.body))
+            case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.With() | ast.AsyncWith():
+                pending.extend(reversed(statement.body))
+            case ast.If() | ast.For() | ast.AsyncFor() | ast.While():
+                pending.extend(reversed(statement.orelse))
+                pending.extend(reversed(statement.body))
+            case ast.Try() | ast.TryStar():
+                pending.extend(reversed(statement.finalbody))
+                pending.extend(reversed(statement.orelse))
+                for handler in reversed(statement.handlers):
+                    pending.extend(reversed(handler.body))
+                pending.extend(reversed(statement.body))
+            case ast.Match():
+                for case in reversed(statement.cases):
+                    pending.extend(reversed(case.body))
+            case _:
+                continue
+    return classes
+
+
+def _module_config_constants(tree: ast.Module) -> dict[str, ast.expr]:
+    candidates: dict[str, ast.expr] = {}
+    ambiguous: set[str] = set()
+    for statement in tree.body:
+        match statement:
+            case ast.Assign(targets=[ast.Name(id=name)], value=value):
+                pass
+            case ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value):
+                pass
+            case _:
+                continue
+        if not (
+            isinstance(value, ast.Dict | ast.Name)
+            or (isinstance(value, ast.Call) and terminal_name(value.func) in _CONFIG_FACTORIES)
+        ):
+            continue
+        if name in candidates:
+            ambiguous.add(name)
+        else:
+            candidates[name] = value
+    if not candidates:
+        return {}
+    rebound = module_rebindings(tree)
+    return {name: expr for name, expr in candidates.items() if name not in ambiguous and name not in rebound}
+
+
+def _generic_type_aliases(tree: ast.Module) -> dict[str, ast.expr]:
+    candidates: dict[str, ast.expr] = {}
+    ambiguous: set[str] = set()
+    for statement in tree.body:
+        match statement:
+            case ast.TypeAlias(name=ast.Name(id=alias), value=alias_value, type_params=params) if params:
+                if alias in candidates:
+                    ambiguous.add(alias)
+                else:
+                    candidates[alias] = alias_value
+            case _:
+                continue
+    if not candidates:
+        return {}
+    rebound = module_rebindings(tree)
+    return {name: expr for name, expr in candidates.items() if name not in ambiguous and name not in rebound}
+
+
+def _is_frozen_pydantic(
+    cls: ast.ClassDef,
+    models: Mapping[str, ModelClass],
+    module_configs: Mapping[str, ast.expr],
+) -> bool:
+    model = models.get(cls.name)
+    if model is None or model.node is not cls:
         return False
-    frozen = config_entries(cls, models).get("frozen")
-    return isinstance(frozen, ast.Constant) and frozen.value is True
+    seen: set[str] = set()
+    pending = [cls]
+    while pending:
+        current = pending.pop()
+        if current.name in seen:
+            continue
+        seen.add(current.name)
+        if (own_setting := _own_pydantic_frozen_setting(current, module_configs)) is not None:
+            return own_setting
+        for written_base in reversed(current.bases):
+            base_name = _base_name(written_base)
+            if base_name is not None and base_name in models:
+                pending.append(models[base_name].node)
+    return False
 
 
-def _frozen_dataclasses(context: PythonFileContext) -> frozenset[ast.ClassDef]:
-    if context.tree is None:
-        return frozenset()
+def _own_pydantic_frozen_setting(
+    cls: ast.ClassDef,
+    module_configs: Mapping[str, ast.expr],
+) -> bool | None:
+    for keyword in cls.keywords:
+        if keyword.arg == "frozen":
+            return _bool_literal(keyword.value)
+    for statement in cls.body:
+        match statement:
+            case (
+                ast.Assign(targets=[ast.Name(id="model_config")], value=assigned)
+                | ast.AnnAssign(target=ast.Name(id="model_config"), value=ast.expr() as assigned)
+            ):
+                if (setting := _config_frozen_setting(assigned, module_configs)) is not None:
+                    return setting
+            case ast.ClassDef(name="Config", body=config_body):
+                if (setting := _inner_config_frozen_setting(config_body)) is not None:
+                    return setting
+            case _:
+                continue
+    return None
+
+
+def _inner_config_frozen_setting(body: Sequence[ast.stmt]) -> bool | None:
+    for statement in body:
+        match statement:
+            case (
+                ast.Assign(targets=[ast.Name(id="frozen")], value=value)
+                | ast.AnnAssign(target=ast.Name(id="frozen"), value=ast.expr() as value)
+            ):
+                if (flag := _bool_literal(value)) is not None:
+                    return flag
+            case _:
+                continue
+    return None
+
+
+def _frozen_dataclasses(
+    classes: Sequence[ast.ClassDef],
+    context: PythonFileContext,
+    module_configs: Mapping[str, ast.expr],
+) -> frozenset[ast.ClassDef]:
     frozen_names: set[str] = set()
     frozen_nodes: set[ast.ClassDef] = set()
-    for node in context.nodes(ast.ClassDef):
-        explicit = _dataclass_frozen_setting(node, context)
+    for node in classes:
+        explicit = _dataclass_frozen_setting(node, context, module_configs)
         if explicit is True or (
             explicit is None
             and _is_dataclass(node, context)
-            and any(isinstance(base, ast.Name) and base.id in frozen_names for base in node.bases)
+            and any(_base_name(base) in frozen_names for base in node.bases)
         ):
             frozen_nodes.add(node)
             frozen_names.add(node.name)
     return frozenset(frozen_nodes)
 
 
+def _dataclass_frozen_setting(
+    cls: ast.ClassDef,
+    context: PythonFileContext,
+    module_configs: Mapping[str, ast.expr],
+) -> bool | None:
+    for decorator in cls.decorator_list:
+        if not isinstance(decorator, ast.Call) or not context.module_imports.resolves(
+            decorator.func, sources=_DATACLASS_SOURCES, symbol="dataclass"
+        ):
+            continue
+        for keyword in decorator.keywords:
+            if keyword.arg == "frozen" and (flag := _bool_literal(keyword.value)) is not None:
+                return flag
+            if (
+                keyword.arg == "config"
+                and (setting := _config_frozen_setting(keyword.value, module_configs)) is not None
+            ):
+                return setting
+    return None
+
+
 def _is_dataclass(cls: ast.ClassDef, context: PythonFileContext) -> bool:
     for decorator in cls.decorator_list:
-        target = decorator.func if isinstance(decorator, ast.Call) else decorator
+        match decorator:
+            case ast.Call(func=target):
+                pass
+            case target:
+                pass
         if context.module_imports.resolves(target, sources=_DATACLASS_SOURCES, symbol="dataclass"):
             return True
     return False
 
 
-def _dataclass_frozen_setting(cls: ast.ClassDef, context: PythonFileContext) -> bool | None:
-    for decorator in cls.decorator_list:
-        if not isinstance(decorator, ast.Call):
-            continue
-        if not context.module_imports.resolves(decorator.func, sources=_DATACLASS_SOURCES, symbol="dataclass"):
-            continue
-        for keyword in decorator.keywords:
-            if (
-                keyword.arg == "frozen"
-                and isinstance(keyword.value, ast.Constant)
-                and type(keyword.value.value) is bool
-            ):
-                return keyword.value.value
-            if keyword.arg == "config":
-                setting = _config_frozen_setting(keyword.value)
-                if setting is not None:
-                    return setting
-    return None
-
-
-def _config_frozen_setting(expr: ast.expr) -> bool | None:
+def _config_frozen_setting(
+    expr: ast.expr,
+    module_configs: Mapping[str, ast.expr],
+    seen: frozenset[str] = frozenset(),
+) -> bool | None:
     match expr:
+        case ast.Name(id=name):
+            if name in seen or name not in module_configs:
+                return None
+            return _config_frozen_setting(module_configs[name], module_configs, seen | {name})
         case ast.Call(func=func, keywords=keywords) if terminal_name(func) in _CONFIG_FACTORIES:
-            for keyword in keywords:
-                if (
-                    keyword.arg == "frozen"
-                    and isinstance(keyword.value, ast.Constant)
-                    and type(keyword.value.value) is bool
-                ):
-                    return keyword.value.value
+            return _call_frozen_setting(keywords, module_configs, seen)
         case ast.Dict(keys=keys, values=values):
-            for key, value in zip(keys, values, strict=True):
-                if (
-                    isinstance(key, ast.Constant)
-                    and key.value == "frozen"
-                    and isinstance(value, ast.Constant)
-                    and type(value.value) is bool
-                ):
-                    return value.value
+            return _dict_frozen_setting(keys, values, module_configs, seen)
         case _:
             return None
+
+
+def _call_frozen_setting(
+    keywords: Sequence[ast.keyword],
+    module_configs: Mapping[str, ast.expr],
+    seen: frozenset[str],
+) -> bool | None:
+    result: bool | None = None
+    for keyword in keywords:
+        if keyword.arg is None:
+            if (spread_val := _config_frozen_setting(keyword.value, module_configs, seen)) is not None:
+                result = spread_val
+        elif keyword.arg == "frozen":
+            result = _bool_literal(keyword.value)
+    return result
+
+
+def _dict_frozen_setting(
+    keys: Sequence[ast.expr | None],
+    values: Sequence[ast.expr],
+    module_configs: Mapping[str, ast.expr],
+    seen: frozenset[str],
+) -> bool | None:
+    result: bool | None = None
+    for key, value in zip(keys, values, strict=True):
+        match key:
+            case ast.Constant(value="frozen"):
+                result = _bool_literal(value)
+            case None:
+                if (spread_val := _config_frozen_setting(value, module_configs, seen)) is not None:
+                    result = spread_val
+            case _:
+                continue
+    return result
+
+
+def _bool_literal(node: ast.expr) -> bool | None:
+    match node:
+        case ast.Constant(value=bool() as flag):
+            return flag
+        case _:
+            return None
+
+
+def _base_name(written_base: ast.expr) -> str | None:
+    match written_base:
+        case ast.Subscript(value=ast.Name(id=name)) | ast.Name(id=name):
+            return name
+        case _:
+            return None
+
+
+def _class_findings(
+    cls: ast.ClassDef,
+    *,
+    is_pydantic_frozen: bool,
+    context: PythonFileContext,
+    generic_aliases: Mapping[str, ast.expr],
+    code: str,
+) -> list[Diagnostic]:
+    findings: list[Diagnostic] = []
+    if is_pydantic_frozen:
+        fields = list(field_statements(cls))
+        if (root_finding := _root_model_finding(cls, fields, context, generic_aliases, code)) is not None:
+            findings.append(root_finding)
+    else:
+        fields = _dataclass_fields(cls)
+    for statement in fields:
+        if (
+            not isinstance(statement.target, ast.Name)
+            or (mutable_kind := _mutable_container_kind(statement.annotation, context, generic_aliases)) is None
+            or context.suppressions.is_suppressed(statement.lineno, code)
+        ):
+            continue
+        findings.append(
+            Diagnostic(
+                path=context.path,
+                line=statement.lineno,
+                col=statement.col_offset + 1,
+                code=code,
+                severity=Severity.WARNING,
+                message=_message(
+                    cls.name,
+                    statement.target.id,
+                    mutable_kind,
+                    is_pydantic=is_pydantic_frozen,
+                ),
+            )
+        )
+    return findings
+
+
+def _root_model_finding(
+    cls: ast.ClassDef,
+    fields: Sequence[ast.AnnAssign],
+    context: PythonFileContext,
+    generic_aliases: Mapping[str, ast.expr],
+    code: str,
+) -> Diagnostic | None:
+    if (
+        any(isinstance(stmt.target, ast.Name) and stmt.target.id == "root" for stmt in fields)
+        or (root_arg := _root_model_arg(cls, context)) is None
+        or (mutable_kind := _mutable_container_kind(root_arg, context, generic_aliases)) is None
+        or context.suppressions.is_suppressed(cls.lineno, code)
+        or context.suppressions.is_suppressed(root_arg.lineno, code)
+    ):
+        return None
+    return Diagnostic(
+        path=context.path,
+        line=cls.lineno,
+        col=cls.col_offset + 1,
+        code=code,
+        severity=Severity.WARNING,
+        message=_message(cls.name, "root", mutable_kind, is_pydantic=True),
+    )
+
+
+def _root_model_arg(cls: ast.ClassDef, context: PythonFileContext) -> ast.expr | None:
+    for written_base in cls.bases:
+        match written_base:
+            case ast.Subscript(value=base_expr, slice=root_arg) if context.module_imports.resolves(
+                base_expr,
+                sources=_ROOT_MODEL_SOURCES,
+                symbol="RootModel",
+            ):
+                return root_arg
+            case _:
+                continue
     return None
 
 
 def _dataclass_fields(cls: ast.ClassDef) -> list[ast.AnnAssign]:
     fields: list[ast.AnnAssign] = []
     for statement in cls.body:
-        if not isinstance(statement, ast.AnnAssign) or not isinstance(statement.target, ast.Name):
+        match statement:
+            case ast.AnnAssign(target=ast.Name(id=name)):
+                pass
+            case _:
+                continue
+        if (
+            (name.startswith("__") and name.endswith("__"))
+            or is_classvar(statement.annotation)
+            or (name.startswith("_") and _is_non_init_field(statement.value))
+        ):
             continue
-        name = statement.target.id
-        if (name.startswith("__") and name.endswith("__")) or is_classvar(statement.annotation):
-            continue
-        head = statement.annotation.value if isinstance(statement.annotation, ast.Subscript) else statement.annotation
-        if terminal_name(head) in _NON_DATACLASS_FIELDS:
+        match AnnotationSemantics.parse(statement.annotation):
+            case ast.Subscript(value=head):
+                pass
+            case head:
+                pass
+        if head is not None and terminal_name(head) in _NON_DATACLASS_FIELDS:
             continue
         fields.append(statement)
     return fields
 
 
-def _mutable_container_kind(annotation: ast.expr, context: PythonFileContext) -> _ContainerKind | None:
+def _is_non_init_field(value: ast.expr | None) -> bool:
+    call = field_call(value)
+    if call is None:
+        return False
+    return any(keyword.arg == "init" and _bool_literal(keyword.value) is False for keyword in call.keywords)
+
+
+def _mutable_container_kind(
+    annotation: ast.expr,
+    context: PythonFileContext,
+    generic_aliases: Mapping[str, ast.expr],
+    *,
+    seen_generic: frozenset[str] = frozenset(),
+) -> _ContainerKind | None:
     for member in context.annotation_semantics.transparent_members(annotation):
-        if isinstance(member, ast.Constant) and member.value is None:
-            continue
+        match member:
+            case ast.Constant(value=None):
+                continue
+            case ast.Subscript(value=ast.Name(id=alias_name)) if (
+                alias_name in generic_aliases and alias_name not in seen_generic
+            ):
+                if (
+                    resolved := _mutable_container_kind(
+                        generic_aliases[alias_name],
+                        context,
+                        generic_aliases,
+                        seen_generic=seen_generic | {alias_name},
+                    )
+                ) is not None:
+                    return resolved
+                continue
+            case _:
+                pass
         qualified = _outer_qualified_name(member, context)
         if qualified in _MUTABLE_SEQUENCES:
             return _ContainerKind.SEQUENCE
@@ -335,14 +640,22 @@ def _mutable_container_kind(annotation: ast.expr, context: PythonFileContext) ->
             return _ContainerKind.MAPPING
         if qualified in _MUTABLE_SETS:
             return _ContainerKind.SET
+        if qualified in _MUTABLE_BYTE_SEQUENCES:
+            return _ContainerKind.BYTE_SEQUENCE
     return None
 
 
 def _outer_qualified_name(node: ast.expr, context: PythonFileContext) -> str | None:
-    base = node.value if isinstance(node, ast.Subscript) else node
-    if isinstance(base, ast.Name) and context.module_imports.builtin_is_unshadowed(base.id):
-        return f"builtins.{base.id}"
-    return context.module_imports.resolved_qualified_name(base)
+    match node:
+        case ast.Subscript(value=base):
+            pass
+        case base:
+            pass
+    match base:
+        case ast.Name(id=name) if context.module_imports.builtin_is_unshadowed(name):
+            return f"builtins.{name}"
+        case _:
+            return context.module_imports.resolved_qualified_name(base)
 
 
 def _message(class_name: str, field_name: str, kind: _ContainerKind, *, is_pydantic: bool) -> str:
@@ -367,6 +680,10 @@ def _message(class_name: str, field_name: str, kind: _ContainerKind, *, is_pydan
                 else ""
             )
             container = "mutable mapping"
+        case _ContainerKind.BYTE_SEQUENCE:
+            replacement = "`bytes`"
+            note = ""
+            container = "mutable byte sequence"
     return (
         f"Frozen model `{class_name}` declares {container} field `{field_name}`; "
         f"`frozen=True` only prevents attribute rebinding, not in-place mutation. Prefer {replacement}.{note}"
