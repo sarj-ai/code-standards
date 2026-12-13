@@ -23,7 +23,7 @@ def _analyze(tmp_path: Path, files: dict[str, str]) -> list[str]:
         path.write_text(source)
         paths.append(path)
     diagnostics = analyze([NoErasedNumericBound.id], paths)
-    assert all(diagnostic.severity is Severity.WARNING for diagnostic in diagnostics)
+    assert all(diagnostic.severity is Severity.ERROR for diagnostic in diagnostics)
     return [diagnostic.message for diagnostic in diagnostics]
 
 
@@ -148,6 +148,47 @@ def test_resolves_imported_function_results(tmp_path: Path) -> None:
     messages = _analyze(tmp_path, files)
     assert len(messages) == 1
     assert "`Plan.seats`" in messages[0]
+
+
+def test_reports_len_count(tmp_path: Path) -> None:
+    source = (
+        _IMPORTS
+        + "class FileSize(BaseModel):\n    byte_size: int\n    line_count: int\n"
+        + "def measure(data: bytes, text: str) -> FileSize:\n"
+        + "    return FileSize(byte_size=len(data), line_count=len(text.splitlines()))\n"
+    )
+    messages = _analyze(tmp_path, {"app/size.py": source})
+    assert len(messages) == 2
+    assert all("receives a `len()` count" in message for message in messages)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            _IMPORTS
+            + "class FileSize(BaseModel):\n    byte_size: NonNegativeInt\n"
+            + "def measure(data: bytes) -> FileSize:\n    return FileSize(byte_size=len(data))\n",
+            id="bounded-target",
+        ),
+        pytest.param(
+            _IMPORTS
+            + "@dataclass\nclass Skipped:\n    cases: int\n"
+            + "def skipped(chosen: list[str], played: list[str]) -> Skipped:\n"
+            + "    return Skipped(cases=len(chosen) - len(played))\n",
+            id="difference-not-proven",
+        ),
+        pytest.param(
+            _IMPORTS
+            + "def len(value: object) -> int:\n    return -1\n"
+            + "@dataclass\nclass Skipped:\n    cases: int\n"
+            + "def skipped(chosen: list[str]) -> Skipped:\n    return Skipped(cases=len(chosen))\n",
+            id="shadowed-len",
+        ),
+    ],
+)
+def test_ignores_unproven_or_bounded_len(tmp_path: Path, source: str) -> None:
+    assert _analyze(tmp_path, {"app/size.py": source}) == []
 
 
 @pytest.mark.parametrize(

@@ -119,12 +119,12 @@ class NoErasedNumericBound(ProjectRule):
     id = "no-erased-numeric-bound"
     code = "SARJ604"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
-        summary="Keep a numeric field's bounds when its value is copied from a bounded field of another model.",
+        default_level=Severity.ERROR,
+        summary="Keep a numeric field's bounds when its value is copied from a bounded field of another model or a `len()` count.",
         rationale=(
             "When a parsed model declares `NonNegativeInt`, `Field(ge=0, le=1)` or a bounded alias and its value is "
-            "copied into a record whose field is a bare `int` or `float`, the record forgets a domain the code already "
-            "proved. Readers of the record re-check the range or trust a comment, other producers can store values the "
+            "copied into a record whose field is a bare `int` or `float`, or the field is filled from `len()`, the record "
+            "forgets a domain the code already proved. Readers of the record re-check the range or trust a comment, other producers can store values the "
             "source would reject, and the JSON schema or annotation no longer documents the unit interval or count."
         ),
         remediation=(
@@ -134,7 +134,7 @@ class NoErasedNumericBound(ProjectRule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Checks keyword arguments of calls that construct an import-proven dataclass, Pydantic model, NamedTuple or TypedDict whose field is a bare `int` or `float` (optionally `| None`) without bound metadata, when the argument reads the same-typed field of a bounded source.",
+            "Checks keyword arguments of calls that construct an import-proven dataclass, Pydantic model, NamedTuple or TypedDict whose field is a bare `int` or `float` (optionally `| None`) without bound metadata, when the argument reads the same-typed field of a bounded source or is a call to the builtin `len()`. Differences such as `len(a) - len(b)` are not proven non-negative and are ignored.",
             "A source is bounded when its field uses a Pydantic `PositiveInt`/`NonNegativeInt`/`PositiveFloat`/`NonNegativeFloat` family type, `conint`/`confloat`, `Annotated` bound metadata (`Field(ge=...)`, `annotated_types.Ge`, ...), a local or imported alias of those, or a `Field(...)` default with bound keywords.",
             "The source object's class is resolved from parameter annotations, `self`, local assignments whose name has no attribute store in the same scope, constructor and `model_validate` calls, annotated results of methods and of local or imported functions, and element reads (`.get()`, subscripts, `for` loops, `.values()`) of a resolved field, annotated parameter or annotated local typed as a mapping or sequence of models. Other receivers, positional arguments, string bounds and tests are out of scope.",
         ),
@@ -195,10 +195,24 @@ class _Checker:
             for keyword in call.keywords
             if keyword.arg is not None
             and (field := fields.get(keyword.arg)) is not None
-            and isinstance(keyword.value, ast.Attribute)
             and _bare_number(field, target, self.contracts, self.facts)
-            and (finding := self._erased(target, keyword.arg, keyword.value)) is not None
+            and (finding := self._finding(target, keyword.arg, keyword.value)) is not None
         ]
+
+    def _finding(self, target: DeclaredClass, name: str, value: ast.expr) -> Diagnostic | None:
+        if isinstance(value, ast.Attribute):
+            return self._erased(target, name, value)
+        if isinstance(value, ast.Call) and self.facts.builtin(value.func, "len", value):
+            return Diagnostic(
+                self.context.path,
+                value.lineno,
+                value.col_offset + 1,
+                self.code,
+                f"`{target.declaration.name}.{name}` is a bare number but receives a `len()` count; declare it "
+                "`NonNegativeInt` so the record keeps the count's domain.",
+                severity=Severity.ERROR,
+            )
+        return None
 
     def _erased(self, target: DeclaredClass, name: str, value: ast.Attribute) -> Diagnostic | None:
         if (source := self.receivers.resolve(value.value, value)) is None:
@@ -214,7 +228,7 @@ class _Checker:
             f"`{target.declaration.name}.{name}` is a bare number but receives the bounded "
             f"`{source.declaration.name}.{value.attr}`; declare it with the same bounded type "
             "(ideally one shared alias) so the domain survives the copy.",
-            severity=Severity.WARNING,
+            severity=Severity.ERROR,
         )
 
 

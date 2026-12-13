@@ -24,6 +24,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
+    from pydantic import NonNegativeInt
+
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._ast_index import NodeIndex
     from sarj_python_lint.rules._imports import ImportIndex
@@ -198,7 +200,7 @@ class PreferModuleLevelConstant(Rule):
 @dataclass(frozen=True, slots=True)
 class _Candidate:
     kind: str
-    size: int
+    size: NonNegativeInt
 
 
 @dataclass(frozen=True, slots=True)
