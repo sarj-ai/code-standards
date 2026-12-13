@@ -384,8 +384,8 @@
       "family": "python",
       "ruleId": "no-magic-arithmetic",
       "state": "complete",
-      "evidence": "Promotion qualification covers 3,018 immutable Python files over six alternating rounds. All 303 numeric findings were retained; a deterministic stratified sample of 50 was inspected together with native positive/negative boundary cases. A class-field default false positive was repaired while retaining method-body arithmetic. Normal file/staged CLI and legacy-warning baseline tests establish blocking behavior. The sample does not establish universal precision or recall.",
-      "outcome": "Enforce SARJ570 at ERROR without autofix as an organization meaning-and-units policy. Name operational limits and factors or use validated configuration; retain constants, defaults, excluded trivial values, tests/generated boundaries and exact explained formula exceptions."
+      "evidence": "On five consumer snapshots the rule reported 894 findings; 187 were sequence repetition or standard unit factors whose unit a name at the use site already states, and 84 of 85 of those were blind-labelled false, while a blind sample of the remaining 707 scored 16/90 true (21 false claims, 53 churn).",
+      "outcome": "Exclude sequence repetition and named-unit conversions; ERROR is kept as the owner's naming policy because this change only removes findings, and the owner must decide whether the remaining slice, index and display-limit churn moves the rule to WARNING or needs a further fix to reach 90% blind precision."
     },
     {
       "task": "rule-audit/python/prefer-outcome-variants",

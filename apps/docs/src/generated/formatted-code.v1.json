@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "bb8bf98e69b047b282d7be4c33acde2aa451a0a12f69804d33457d719a591e13",
-  "cliSha256": "88240eb93e8428d11aaa88d454945854f33495a7214f740cf286cbaca45280a9",
+  "catalogSha256": "2a500d59e19f8025eab1ded02af9517498ec4a2011d301044f3c5784184cf822",
+  "cliSha256": "ee1d538ba7d52dcc773eb6e8766fdb6ebf392e4805bbaa9266ce49f9252c5950",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -23821,6 +23821,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "The contract is implicit"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/timing.py",
+              "source": "def budget_ms(delay: float) -> int:\n    return int(delay * 1000)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/timing.py",
+          "id": "unit-named",
+          "outcome": "accept",
+          "scenarioId": "unit-conversion",
+          "title": "The converted unit is named at the use site"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/timing.py",
+              "source": "def budget(delay: float) -> int:\n    return int(delay * 1000)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/timing.py",
+          "id": "unit-unnamed",
+          "outcome": "reject",
+          "scenarioId": "unit-conversion",
+          "title": "The converted unit is unnamed"
         }
       ],
       "optionsSchemaSource": null
