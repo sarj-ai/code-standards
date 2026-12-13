@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "47596083ef48e240aae415d7ff58a059915b87a10ef209d871579d0d45087812",
-  "cliSha256": "4ab4f75abe64886c28c83890d700739d931b473c1a5f1eabd89aefb7867360ec",
+  "catalogSha256": "f5c15ce4cb59b0f9583fbd9a531c19c27adc5c3e3404beefba5bddcc11e2d3a6",
+  "cliSha256": "fe277a3db47bad842e93c0d51123346f4b2b8c444acb783bdf41ae75a3453f3f",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -21831,6 +21831,65 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "One validator names every field that shares the rule"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-duplicate-protocol": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/logs.py",
+              "source": "from typing import Protocol\n\nfrom google.auth.transport.requests import Request\n\n\nclass _TokenSource(Protocol):\n    @property\n    def valid(self) -> bool: ...\n\n    def refresh(self, request: Request) -> None: ...\n"
+            },
+            {
+              "path": "app/models.py",
+              "source": "from typing import Protocol\n\nfrom google.auth.transport.requests import Request\n\n\nclass _TokenSource(Protocol):\n    \"\"\"Credentials that mint a bearer token.\"\"\"\n\n    @property\n    def valid(self) -> bool: ...\n\n    def refresh(self, request: Request, /) -> None: ...\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "copied-protocol",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A second module redeclares a private Protocol"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/logs.py",
+              "source": "from typing import Protocol\n\nfrom google.auth.transport.requests import Request\n\n\nclass _TokenSource(Protocol):\n    @property\n    def valid(self) -> bool: ...\n\n    def refresh(self, request: Request) -> None: ...\n"
+            },
+            {
+              "path": "app/models.py",
+              "source": "from typing import Protocol\n\nfrom google.auth.transport.requests import Request\n\n\nclass _TokenSource(Protocol):\n    \"\"\"Credentials that mint a bearer token.\"\"\"\n\n    @property\n    def valid(self) -> bool: ...\n\n    @property\n    def token(self) -> str | None: ...\n\n    def refresh(self, request: Request, /) -> None: ...\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/models.py",
+          "id": "different-protocol",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The second Protocol declares another member"
         }
       ],
       "optionsSchemaSource": null

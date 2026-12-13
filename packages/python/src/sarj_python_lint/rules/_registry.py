@@ -56,6 +56,7 @@ from sarj_python_lint.rules.no_discarded_validation_result import NoDiscardedVal
 from sarj_python_lint.rules.no_dual_shape_model_field_reader import NoDualShapeModelFieldReader
 from sarj_python_lint.rules.no_dunder_all import NoDunderAll
 from sarj_python_lint.rules.no_duplicate_dunder_all_entry import NoDuplicateDunderAllEntry
+from sarj_python_lint.rules.no_duplicate_protocol import NoDuplicateProtocol
 from sarj_python_lint.rules.no_erased_enum_argument import NoErasedEnumArgument
 from sarj_python_lint.rules.no_erased_nominal_argument import NoErasedNominalArgument
 from sarj_python_lint.rules.no_erased_numeric_bound import NoErasedNumericBound
@@ -448,6 +449,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoDuplicateProtocol.id: NoDuplicateProtocol,
         PreferReadOnlyMappingConstant.id: PreferReadOnlyMappingConstant,
         NoSqlAbsenceSentinel.id: NoSqlAbsenceSentinel,
         NoErasedNominalArgument.id: NoErasedNominalArgument,
