@@ -301,6 +301,7 @@ class ResourceProvenance:
             (isinstance(parent, ast.Attribute) and parent.value is node)
             or (isinstance(parent, ast.Call) and parent.func is node)
             or (isinstance(parent, ast.ExceptHandler) and parent.type is node)
+            or (isinstance(parent, ast.Tuple) and _except_type(self.parents.get(parent), parent))
             or (isinstance(parent, ast.ClassDef) and node in parent.bases)
             or (isinstance(parent, ast.Subscript) and parent.value is node)
             or (isinstance(parent, ast.arg | ast.AnnAssign) and parent.annotation is node)
@@ -489,6 +490,10 @@ class ResourceProvenance:
             if node is owner:
                 return True
         return False
+
+
+def _except_type(handler: ast.AST | None, node: ast.expr) -> bool:
+    return isinstance(handler, ast.ExceptHandler) and handler.type is node
 
 
 def _owner_import_targets(node: ast.Import | ast.ImportFrom, module: str) -> dict[str, str]:

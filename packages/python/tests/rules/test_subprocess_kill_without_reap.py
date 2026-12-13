@@ -179,3 +179,82 @@ def test_relative_import_is_not_a_proven_stdlib_process() -> None:
         .replace("subprocess.TimeoutExpired", "TimeoutExpired")
     )
     assert not SubprocessKillWithoutReap().check(Path("app/processes.py"), source)
+
+
+_FACTORY = (
+    "import subprocess\n"
+    "def start() -> subprocess.Popen[bytes]:\n"
+    "    return subprocess.Popen(['server'])\n"
+    "def probe(proc: subprocess.Popen[bytes]) -> None:\n"
+    "    if proc.poll() is not None:\n"
+    "        raise RuntimeError(proc.returncode)\n"
+    "def main() -> None:\n"
+    "    proc: subprocess.Popen[bytes] | None = None\n"
+    "    try:\n"
+    "        proc = start()\n"
+    "        probe(proc)\n"
+    "    finally:\n"
+    "        if proc and proc.poll() is None:\n"
+    "            proc.terminate()\n"
+    "            try:\n"
+    "                proc.wait(timeout=5)\n"
+    "            except subprocess.TimeoutExpired:\n"
+    "                proc.kill()\n"
+)
+_WORKERS = (
+    "import asyncio, subprocess\n"
+    "from typing import Final\n"
+    "WORKERS: Final[list[subprocess.Popen[bytes] | None]] = []\n"
+    "async def stop() -> None:\n"
+    "    for p in WORKERS:\n"
+    "        if p:\n"
+    "            try:\n"
+    "                await asyncio.to_thread(p.wait, timeout=70)\n"
+    "            except subprocess.TimeoutExpired:\n"
+    "                p.kill()\n"
+)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        _FACTORY,
+        _WORKERS,
+        _WORKERS
+        + "def probe() -> None:\n    try:\n        pass\n    except (subprocess.TimeoutExpired, OSError):\n        pass\n",
+    ],
+    ids=["optional-factory-handle", "listed-handles", "tuple-handler-elsewhere"],
+)
+def test_factory_optional_and_listed_handles_are_owned(source: str) -> None:
+    assert len(SubprocessKillWithoutReap().check(Path("app/processes.py"), source)) == 1
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        _FACTORY.replace("proc.kill()", "proc.kill()\n                proc.wait()"),
+        _WORKERS.replace("p.kill()", "p.kill()\n                p.wait()"),
+        _WORKERS + "    for p in WORKERS:\n        await asyncio.to_thread(p.wait)\n",
+        _FACTORY.replace("def start() -> subprocess.Popen[bytes]:", "def start():"),
+        _FACTORY.replace("    if proc.poll()", "    REGISTRY.append(proc)\n    if proc.poll()"),
+        _FACTORY.replace("    if proc.poll()", "    register(proc.wait)\n    if proc.poll()"),
+        _FACTORY.replace("proc = start()", "proc = start() or other"),
+        _WORKERS.replace("Final[list[subprocess.Popen[bytes] | None]]", "list[object]"),
+        _WORKERS.replace("async def stop() -> None:", "async def stop(WORKERS) -> None:"),
+        _BASE.replace("def run(args):\n    process = subprocess.Popen(args)", "def run(process):"),
+    ],
+    ids=[
+        "factory-reaped",
+        "listed-reaped",
+        "listed-later-reap",
+        "unannotated-factory",
+        "callee-stores-handle",
+        "callee-gets-bound-wait",
+        "mixed-source",
+        "untyped-list",
+        "borrowed-list",
+        "borrowed-parameter",
+    ],
+)
+def test_reaped_borrowed_and_unproven_handles_are_excluded(source: str) -> None:
+    assert not SubprocessKillWithoutReap().check(Path("app/processes.py"), source)
