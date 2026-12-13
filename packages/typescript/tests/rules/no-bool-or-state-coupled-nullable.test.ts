@@ -67,6 +67,56 @@ ruleTester().run(
           }
         `,
       },
+      {
+        filename: "src/non-zod-enum-ident.ts",
+        code: `
+          import { z } from "zod";
+          import { schema } from "./schema-builder";
+          const JobStatus = schema.enum(["pending", "completed", "failed"]);
+          export const JobSchema = z.object({
+            status: JobStatus,
+            completedAt: z.string().nullable(),
+            failedAt: z.string().nullable(),
+          });
+        `,
+      },
+      {
+        filename: "src/zod-optional-state-ident.ts",
+        code: `
+          import { z } from "zod";
+          const JobStatus = z.enum(["pending", "completed", "failed"]);
+          export const JobSchema = z.object({
+            status: JobStatus.optional(),
+            id: z.string(),
+            completedAt: z.string().nullable(),
+            failedAt: z.string().nullable(),
+          });
+        `,
+      },
+      {
+        filename: "src/zod-open-string-ident.ts",
+        code: `
+          import { z } from "zod";
+          const JobStatus = z.string().min(1);
+          export const JobSchema = z.object({
+            status: JobStatus,
+            completedAt: z.string().nullable(),
+            failedAt: z.string().nullable(),
+          });
+        `,
+      },
+      {
+        filename: "src/open-indexed-status.ts",
+        code: `
+          declare const NAMES: string[];
+          type RunStatus = (typeof NAMES)[number];
+          export interface RunView {
+            readonly status: RunStatus;
+            readonly startedAt: string | null;
+            readonly finishedAt: string | null;
+          }
+        `,
+      },
     ],
     invalid: [
       {
@@ -134,6 +184,55 @@ ruleTester().run(
             completedAt: z.string().nullable(),
             failedAt: z.string().nullable(),
           });
+        `,
+        errors: [{ messageId: "stateCoupledNullable" }],
+      },
+      {
+        filename: "src/zod-loose-outcome.ts",
+        code: `
+          import { z } from "zod";
+          const ProviderResponseSchema = z.looseObject({ ok: z.boolean(), error: z.string().optional() });
+        `,
+        errors: [{ messageId: "boolCoupledNullable" }],
+      },
+      {
+        filename: "src/zod-local-enum-ident.ts",
+        code: `
+          import { z } from "zod";
+          export const CredentialStatus = z.enum(["pending", "active", "revoked"]);
+          export const CredentialSchema = z
+            .object({
+              status: CredentialStatus,
+              activatedAt: z.string().nullable(),
+              revokedAt: z.string().nullable(),
+            })
+            .strict();
+        `,
+        errors: [{ messageId: "stateCoupledNullable" }],
+      },
+      {
+        filename: "src/zod-local-literal-union-ident.ts",
+        code: `
+          import { z } from "zod";
+          const RunPhase = z.union([z.literal("queued"), z.literal("running"), z.literal("finished")]);
+          export const RunSchema = z.object({
+            phase: RunPhase.default("queued"),
+            startedAt: z.string().nullable(),
+            finishedAt: z.string().nullable(),
+          });
+        `,
+        errors: [{ messageId: "stateCoupledNullable" }],
+      },
+      {
+        filename: "src/typed-indexed-status.ts",
+        code: `
+          const RUN_STATUSES = ["queued", "running", "completed", "failed"] as const;
+          type RunStatus = (typeof RUN_STATUSES)[number];
+          export interface RunView {
+            readonly status: RunStatus;
+            readonly startedAt: string | null;
+            readonly completedAt: string | null;
+          }
         `,
         errors: [{ messageId: "stateCoupledNullable" }],
       },
