@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "3ee361de89b2ca26068257a8f1883dcad4f7739762b3abbc1ba4f4b090849698",
-  "cliSha256": "463c87e887c99a358b34d5f56e2369c193d31f924d0c42f023505901c6ee8176",
+  "catalogSha256": "f871532065925b9dbd64650f209d0fd5d415c8be69911e878fc66e5032680154",
+  "cliSha256": "bdd9c2db871f0e44b8fb5d0eefdd4ec8624a831956efb03155238a49ddce6a20",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -25288,41 +25288,6 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Public function returns a positional record"
-        }
-      ],
-      "optionsSchemaSource": null
-    },
-    "python:no-production-assert-narrowing": {
-      "examples": [
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app/users.py",
-              "source": "def format_user(name: str | None) -> str:\n    assert name is not None\n    return name.upper()\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/users.py",
-          "id": "assert-is-not-none-narrowing",
-          "outcome": "reject",
-          "scenarioId": "primary",
-          "title": "Production function uses assert is not None to silence a nullable contract"
-        },
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/users.py",
-              "source": "def format_user(name: str) -> str:\n    return name.upper()\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/users.py",
-          "id": "narrowed-parameter-type",
-          "outcome": "accept",
-          "scenarioId": "primary",
-          "title": "Function accepts the narrowed non-null contract directly"
         }
       ],
       "optionsSchemaSource": null

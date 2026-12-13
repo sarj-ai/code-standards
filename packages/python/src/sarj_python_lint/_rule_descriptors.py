@@ -179,15 +179,6 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
-        rule_id=RuleId("no-production-assert-narrowing"),
-        module="sarj_python_lint.rules.no_production_assert_narrowing",
-        class_name="NoProductionAssertNarrowing",
-        code="SARJ727",
-        description="Narrow types via contracts or explicit `match` instead of `assert x is not None` or `assert isinstance(...)` in production code.",
-        aliases=(),
-        enabled_by_default=True,
-    ),
-    RuleDescriptor(
         rule_id=RuleId("prefer-nonempty-collection-contract"),
         module="sarj_python_lint.rules.prefer_nonempty_collection_contract",
         class_name="PreferNonemptyCollectionContract",
