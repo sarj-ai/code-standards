@@ -910,6 +910,9 @@
     "@sarj/no-zod-empty-string-default": {
       "level": "warn"
     },
+    "@sarj/no-zod-presence-refinement": {
+      "level": "warn"
+    },
     "@sarj/prefer-zod-email-field": {
       "level": "warn"
     },

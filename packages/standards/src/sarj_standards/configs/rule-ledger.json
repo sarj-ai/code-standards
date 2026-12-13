@@ -675,6 +675,7 @@
       "no-zod-empty-string-default",
       "no-zod-native-enum",
       "no-zod-parse-typed-object",
+      "no-zod-presence-refinement",
       "no-zustand-unselected-store",
       "prefer-await-in-async-return",
       "prefer-coded-error-result",

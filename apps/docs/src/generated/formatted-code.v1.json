@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "22b6a9bd82ec6a34babb5d86498bca1a8ea5619c54a1a3437d5137b392d23243",
-  "cliSha256": "28e07624ff3579c261e88c7414355d16eeaac04985201ab4092fdba1724b0790",
+  "catalogSha256": "22106b7a89b096309c0f65b62f550d20ae3e6dbf4992235496bd8f9a3272ef06",
+  "cliSha256": "da6a5f1ce826aec6681c017233e70f0a282753091b656f69fdbe23668ce8b9c7",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -12566,6 +12566,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Validate unknown data once"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-zod-presence-refinement": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/style.ts",
+              "source": "import { z } from \"zod\";\nexport const StyleSchema = z\n  .strictObject({\n    mood: z.enum([\"calm\", \"bright\"]).optional(),\n    voice: z.enum([\"soft\", \"loud\"]).optional(),\n  })\n  .refine((style) => !(style.mood && style.voice), {\n    message: \"Pick a mood or a voice\",\n  });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/style.ts",
+          "id": "presence-refinement",
+          "outcome": "reject",
+          "scenarioId": "exclusive-optionals",
+          "title": "A refinement keeps an excluded combination in the inferred type"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/style.ts",
+              "source": "import { z } from \"zod\";\nexport const StyleSchema = z.union(\n  [\n    z.strictObject({\n      mood: z.enum([\"calm\", \"bright\"]).optional(),\n      voice: z.undefined().optional(),\n    }),\n    z.strictObject({ mood: z.undefined().optional(), voice: z.enum([\"soft\", \"loud\"]) }),\n  ],\n  { error: \"Pick a mood or a voice\" },\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/style.ts",
+          "id": "union-of-shapes",
+          "outcome": "accept",
+          "scenarioId": "exclusive-optionals",
+          "title": "A union of the allowed shapes states the exclusion in the type"
         }
       ],
       "optionsSchemaSource": null
