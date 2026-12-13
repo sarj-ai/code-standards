@@ -5988,6 +5988,12 @@
       "family": "python",
       "ruleId": "no-field-write-after-construction",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-zod-presence-refinement",
+      "family": "typescript",
+      "ruleId": "no-zod-presence-refinement",
+      "state": "pending"
     }
   ]
 }

@@ -185,6 +185,7 @@ import { NO_ZOD_ANY_UNKNOWN_FIELD_DOCUMENTATION } from "./no-zod-any-unknown-fie
 import { NO_ZOD_EMPTY_STRING_DEFAULT_DOCUMENTATION } from "./no-zod-empty-string-default.js";
 import { NO_ZOD_NATIVE_ENUM_DOCUMENTATION } from "./no-zod-native-enum.js";
 import { NO_ZOD_PARSE_TYPED_OBJECT_DOCUMENTATION } from "./no-zod-parse-typed-object.js";
+import { NO_ZOD_PRESENCE_REFINEMENT_DOCUMENTATION } from "./no-zod-presence-refinement.js";
 import { NO_ZUSTAND_UNSELECTED_STORE_DOCUMENTATION } from "./no-zustand-unselected-store.js";
 import { PREFER_AWAIT_IN_ASYNC_RETURN_DOCUMENTATION } from "./prefer-await-in-async-return.js";
 import { PREFER_CODED_ERROR_RESULT_DOCUMENTATION } from "./prefer-coded-error-result.js";
@@ -476,6 +477,7 @@ export const RULE_DOCUMENTATION = {
   "no-zod-empty-string-default": NO_ZOD_EMPTY_STRING_DEFAULT_DOCUMENTATION,
   "no-zod-native-enum": NO_ZOD_NATIVE_ENUM_DOCUMENTATION,
   "no-zod-parse-typed-object": NO_ZOD_PARSE_TYPED_OBJECT_DOCUMENTATION,
+  "no-zod-presence-refinement": NO_ZOD_PRESENCE_REFINEMENT_DOCUMENTATION,
   "no-zustand-unselected-store": NO_ZUSTAND_UNSELECTED_STORE_DOCUMENTATION,
   "prefer-await-in-async-return": PREFER_AWAIT_IN_ASYNC_RETURN_DOCUMENTATION,
   "prefer-coded-error-result": PREFER_CODED_ERROR_RESULT_DOCUMENTATION,

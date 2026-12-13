@@ -189,6 +189,7 @@ import noZodAnyUnknownField from "./rules/no-zod-any-unknown-field.js";
 import noZodEmptyStringDefault from "./rules/no-zod-empty-string-default.js";
 import noZodNativeEnum from "./rules/no-zod-native-enum.js";
 import noZodParseTypedObject from "./rules/no-zod-parse-typed-object.js";
+import noZodPresenceRefinement from "./rules/no-zod-presence-refinement.js";
 import noZustandUnselectedStore from "./rules/no-zustand-unselected-store.js";
 import preferAwaitInAsyncReturn from "./rules/prefer-await-in-async-return.js";
 import preferCodedErrorResult from "./rules/prefer-coded-error-result.js";
@@ -480,6 +481,7 @@ const RULES = {
   "no-zod-empty-string-default": noZodEmptyStringDefault,
   "no-zod-native-enum": noZodNativeEnum,
   "no-zod-parse-typed-object": noZodParseTypedObject,
+  "no-zod-presence-refinement": noZodPresenceRefinement,
   "no-zustand-unselected-store": noZustandUnselectedStore,
   "prefer-await-in-async-return": preferAwaitInAsyncReturn,
   "prefer-coded-error-result": preferCodedErrorResult,
