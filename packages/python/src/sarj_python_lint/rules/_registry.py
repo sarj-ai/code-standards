@@ -45,6 +45,7 @@ from sarj_python_lint.rules.no_comment_cruft import NoCommentCruft
 from sarj_python_lint.rules.no_conftest_test_module_import import NoConftestTestModuleImport
 from sarj_python_lint.rules.no_copied_enum_members import NoCopiedEnumMembers
 from sarj_python_lint.rules.no_copied_inherited_docstring import NoCopiedInheritedDocstring
+from sarj_python_lint.rules.no_correlated_conditional_arguments import NoCorrelatedConditionalArguments
 from sarj_python_lint.rules.no_cors_wildcard_with_credentials import (
     NoCorsWildcardWithCredentials,
 )
@@ -443,6 +444,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoCorrelatedConditionalArguments.id: NoCorrelatedConditionalArguments,
         NoErasedEnumArgument.id: NoErasedEnumArgument,
         NoNominalWrapOfRawField.id: NoNominalWrapOfRawField,
         NoRedeclaredSharedConstant.id: NoRedeclaredSharedConstant,

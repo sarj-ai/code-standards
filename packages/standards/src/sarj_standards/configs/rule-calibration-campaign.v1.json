@@ -5976,6 +5976,12 @@
       "family": "python",
       "ruleId": "no-erased-enum-argument",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-correlated-conditional-arguments",
+      "family": "python",
+      "ruleId": "no-correlated-conditional-arguments",
+      "state": "pending"
     }
   ]
 }

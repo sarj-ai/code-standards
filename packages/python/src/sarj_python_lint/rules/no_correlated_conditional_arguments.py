@@ -1,0 +1,307 @@
+import ast
+import builtins
+import sys
+from typing import TYPE_CHECKING, Final, NamedTuple, final, override
+
+from sarj_python_lint.rule_base import (
+    AutofixPolicy,
+    Diagnostic,
+    ExampleOutcome,
+    Rule,
+    RuleCategory,
+    RuleDocumentation,
+    RuleExample,
+    Severity,
+)
+from sarj_python_lint.rules._first_party import is_first_party_module
+from sarj_python_lint.rules._paths import is_test_path
+
+
+if TYPE_CHECKING:
+    from sarj_python_lint._file_context import PythonFileContext
+
+
+_PAIR: Final = 2
+_BUILTINS: Final = frozenset(dir(builtins))
+_LOG_METHODS: Final = frozenset(
+    {"bind", "critical", "debug", "error", "exception", "info", "log", "opt", "trace", "warn", "warning"}
+)
+_NEGATED: Final[dict[type[ast.cmpop], ast.cmpop]] = {ast.IsNot: ast.Is(), ast.NotEq: ast.Eq(), ast.NotIn: ast.In()}
+
+_MATCH = """\
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class RefundRequest:
+    order_id: str
+    reason: str | None
+    notify_customer: bool
+
+
+@dataclass(frozen=True)
+class ReceiptRequest:
+    order_id: str
+
+
+@dataclass(frozen=True)
+class LedgerJob:
+    order_id: str
+    reason: str | None = None
+    notify_customer: bool = True
+
+
+def plan(request: RefundRequest | ReceiptRequest) -> LedgerJob:
+    return LedgerJob(
+        order_id=request.order_id,
+        reason=request.reason if isinstance(request, RefundRequest) else None,
+        notify_customer=request.notify_customer if isinstance(request, RefundRequest) else True,
+    )
+"""
+
+_NO_MATCH = """\
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class RefundRequest:
+    order_id: str
+    reason: str | None
+    notify_customer: bool
+
+
+@dataclass(frozen=True)
+class ReceiptRequest:
+    order_id: str
+
+
+@dataclass(frozen=True)
+class LedgerJob:
+    order_id: str
+    refund: RefundRequest | None = None
+
+
+def plan(request: RefundRequest | ReceiptRequest) -> LedgerJob:
+    return LedgerJob(
+        order_id=request.order_id,
+        refund=request if isinstance(request, RefundRequest) else None,
+    )
+"""
+
+
+class _Switch(NamedTuple):
+    test: str
+    names: tuple[str, ...]
+
+
+@final
+class NoCorrelatedConditionalArguments(Rule):
+    id = "no-correlated-conditional-arguments"
+    code = "SARJ778"
+    documentation = RuleDocumentation(
+        default_level=Severity.WARNING,
+        summary=(
+            "Pass the value two arguments come from instead of choosing each of them on the same condition with a "
+            "placeholder in the other branch."
+        ),
+        rationale=(
+            "A call such as `f(reason=r.reason if isinstance(r, Refund) else None, notify=r.notify if "
+            "isinstance(r, Refund) else True)` spreads one optional value, or one variant, across separate "
+            "parameters or fields. The callee then accepts every combination of them, including the ones this call "
+            "never makes, such as a reason without the variant that carries it, and the placeholder (`None`, "
+            "`True`, `''`) in the other branch reads like a real value. Readers repeat the condition or trust the "
+            "placeholder."
+        ),
+        remediation=(
+            "Pass the value the arguments come from as one parameter or field: the variant itself (`refund: Refund "
+            "| None`), one optional composite of the correlated values, or a call per branch that gets only its "
+            "own arguments. Read the values from that object where they are used."
+        ),
+        category=RuleCategory.CORRECTNESS,
+        autofix=AutofixPolicy.NONE,
+        limitations=(
+            (
+                "Reports a call with at least two keyword arguments that are conditional expressions on the same "
+                "test (ignoring `not`, `is not` and `!=` negation) whose other branch is a `None`, `bool` or `str` "
+                "literal; numeric fallbacks are ignored because `0` is often the real count."
+            ),
+            (
+                "Skips builtins, callees imported from the standard library or third-party packages, logging methods, "
+                "conditionals whose branches are both literals, and calls of a class declared in the same module "
+                "whose switched keywords share one underscore prefix (`prefer-optional-composite` owns those)."
+            ),
+            (
+                "A group whose placeholders are all `bool` literals is ignored: two flags that default to `False` "
+                "are usually independent facts. A method called on a parameter annotated with an imported "
+                "third-party type counts as a third-party callee."
+            ),
+            "Positional arguments are not inspected; tests and generated files are skipped.",
+        ),
+        examples={
+            "spread-variant": RuleExample(
+                scenario="correlated-conditional-arguments",
+                title="A call spreads one variant's fields across arguments with placeholders",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/ledger.py": _MATCH},
+                focus_path="app/ledger.py",
+                expected_count=1,
+                public=True,
+            ),
+            "pass-the-variant": RuleExample(
+                scenario="correlated-conditional-arguments",
+                title="The call passes the variant as one optional value",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/ledger.py": _NO_MATCH},
+                focus_path="app/ledger.py",
+                expected_count=0,
+                public=True,
+            ),
+        },
+    )
+    description = documentation.summary
+
+    @override
+    def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        if context.tree is None or context.generated or is_test_path(context.path):
+            return []
+        diagnostics: list[Diagnostic] = []
+        for call in context.nodes(ast.Call):
+            switch = _correlated_switch(call)
+            if (
+                switch is None
+                or _skipped_callee(call, switch, context)
+                or context.suppressions.is_suppressed(call.lineno, self.code)
+            ):
+                continue
+            names = ", ".join(f"`{name}`" for name in switch.names)
+            diagnostics.append(
+                Diagnostic(
+                    context.path,
+                    call.lineno,
+                    call.col_offset + 1,
+                    self.code,
+                    f"`{_callee(call)}` gets {names} from one condition (`{switch.test}`) with a placeholder in the "
+                    "other branch, so it also accepts the combinations this call never makes. Pass the value they "
+                    "come from as one argument (the variant or an optional composite) instead.",
+                    severity=Severity.WARNING,
+                )
+            )
+        return diagnostics
+
+
+def _correlated_switch(call: ast.Call) -> _Switch | None:
+    groups: dict[str, list[str]] = {}
+    flags_only: dict[str, bool] = {}
+    for keyword in call.keywords:
+        if keyword.arg is None or not isinstance(keyword.value, ast.IfExp):
+            continue
+        if (placeholder := _switch_placeholder(keyword.value)) is not None:
+            key = ast.dump(_positive(keyword.value.test))
+            groups.setdefault(key, []).append(keyword.arg)
+            flags_only[key] = flags_only.get(key, True) and isinstance(placeholder.value, bool)
+    for keyword in call.keywords:
+        if not isinstance(keyword.value, ast.IfExp):
+            continue
+        key = ast.dump(_positive(keyword.value.test))
+        names = groups.get(key, [])
+        if len(names) >= _PAIR and not flags_only[key]:
+            return _Switch(ast.unparse(keyword.value.test), tuple(names))
+    return None
+
+
+def _switch_placeholder(switch: ast.IfExp) -> ast.Constant | None:
+    match switch.body, switch.orelse:
+        case ast.Constant() as constant, other if _placeholder(constant) and not _placeholder(other):
+            return constant
+        case other, ast.Constant() as constant if _placeholder(constant) and not _placeholder(other):
+            return constant
+        case _:
+            return None
+
+
+def _placeholder(expression: ast.expr) -> bool:
+    match expression:
+        case ast.Constant(value=None | bool() | str()):
+            return True
+        case _:
+            return False
+
+
+def _positive(test: ast.expr) -> ast.expr:
+    match test:
+        case ast.UnaryOp(op=ast.Not(), operand=operand):
+            return _positive(operand)
+        case ast.Compare(left=left, ops=[operator], comparators=[right]) if type(operator) in _NEGATED:
+            return ast.Compare(left=left, ops=[_NEGATED[type(operator)]], comparators=[right])
+        case _:
+            return test
+
+
+def _skipped_callee(call: ast.Call, switch: _Switch, context: PythonFileContext) -> bool:
+    if isinstance(call.func, ast.Attribute) and call.func.attr in _LOG_METHODS:
+        return True
+    root = call.func
+    while isinstance(root, ast.Attribute):
+        root = root.value
+    if not isinstance(root, ast.Name):
+        return False
+    if root is call.func and root.id in _BUILTINS and context.imports.builtin_is_unshadowed(root.id):
+        return True
+    if (target := context.imports.bindings.get(root.id)) is not None:
+        return _foreign_module(target.module, context)
+    if (annotation := _parameter_annotation(call, root.id, context)) is not None:
+        return _foreign_annotation(annotation, context)
+    return isinstance(call.func, ast.Name) and _local_prefixed_record(call.func.id, switch.names, context)
+
+
+def _parameter_annotation(call: ast.Call, name: str, context: PythonFileContext) -> ast.expr | None:
+    node: ast.AST | None = context.parents.get(call)
+    while node is not None and not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+        node = context.parents.get(node)
+    if node is None:
+        return None
+    arguments = node.args
+    for argument in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs):
+        if argument.arg == name:
+            return argument.annotation
+    return None
+
+
+def _foreign_annotation(annotation: ast.expr, context: PythonFileContext) -> bool:
+    root = annotation
+    while isinstance(root, ast.Attribute):
+        root = root.value
+    if not isinstance(root, ast.Name) or (target := context.annotation_imports.bindings.get(root.id)) is None:
+        return False
+    return _foreign_module(target.module, context)
+
+
+def _foreign_module(module: str, context: PythonFileContext) -> bool:
+    if module.startswith("."):
+        return False
+    top = module.partition(".")[0]
+    if top in sys.stdlib_module_names:
+        return True
+    facts = context.session.first_party
+    root = facts.project_root(context.path)
+    return (
+        root is not None
+        and top not in context.path.resolve().relative_to(root).parts
+        and not is_first_party_module(module, context.path, facts=facts)
+    )
+
+
+def _local_prefixed_record(name: str, keywords: tuple[str, ...], context: PythonFileContext) -> bool:
+    tree = context.tree
+    if tree is None or not any(isinstance(node, ast.ClassDef) and node.name == name for node in tree.body):
+        return False
+    prefixes = {keyword.partition("_")[0] for keyword in keywords if "_" in keyword}
+    return len(prefixes) == 1 and all("_" in keyword for keyword in keywords)
+
+
+def _callee(call: ast.Call) -> str:
+    match call.func:
+        case ast.Attribute(attr=attribute):
+            return attribute
+        case function:
+            return ast.unparse(function)

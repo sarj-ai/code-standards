@@ -520,5 +520,6 @@
   "SARJ629": "no-copied-enum-members",
   "SARJ630": "no-redeclared-shared-constant",
   "SARJ777": "no-nominal-wrap-of-raw-field",
-  "SARJ776": "no-erased-enum-argument"
+  "SARJ776": "no-erased-enum-argument",
+  "SARJ778": "no-correlated-conditional-arguments"
 }
