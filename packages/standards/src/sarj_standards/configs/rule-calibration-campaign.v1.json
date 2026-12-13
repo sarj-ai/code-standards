@@ -6044,6 +6044,12 @@
       "family": "python",
       "ruleId": "prefer-aware-datetime-input",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-erased-zod-number-domain",
+      "family": "typescript",
+      "ruleId": "no-erased-zod-number-domain",
+      "state": "pending"
     }
   ]
 }

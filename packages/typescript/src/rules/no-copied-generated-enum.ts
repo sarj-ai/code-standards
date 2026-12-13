@@ -53,7 +53,7 @@ function generatedFilesUnder(directory: string, depth: number): string[] {
 const PACKAGE_FILES = new Map<string, readonly string[]>();
 
 /** The `*.gen.ts` files of the module's own package and of the installed packages it depends on. */
-function packageGeneratedFiles(filename: string): readonly string[] {
+export function packageGeneratedFiles(filename: string): readonly string[] {
   let root = dirname(filename);
   while (!existsSync(join(root, "package.json"))) {
     if (dirname(root) === root) return [];
