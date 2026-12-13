@@ -1,0 +1,259 @@
+import ast
+from dataclasses import dataclass
+import re
+from typing import TYPE_CHECKING, Final, final, override
+from weakref import WeakKeyDictionary
+
+from sarj_python_lint.rule_base import (
+    AutofixPolicy,
+    Diagnostic,
+    ExampleOutcome,
+    ProjectRule,
+    RuleCategory,
+    RuleDocumentation,
+    RuleExample,
+    Severity,
+)
+from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator, Mapping
+
+    from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._project_index import ProjectIndexSet
+
+
+_CONSTANT_NAME: Final = re.compile(r"_*[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*")
+_CONSTANTS_MODULE: Final = "constants"
+_UNIT_SPELLINGS: Final = {
+    "MS": "MILLISECOND",
+    "MILLISECONDS": "MILLISECOND",
+    "NS": "NANOSECOND",
+    "NANOSECONDS": "NANOSECOND",
+    "US": "MICROSECOND",
+    "MICROSECONDS": "MICROSECOND",
+    "SECONDS": "SECOND",
+}
+
+
+type _Literal = int | float | str | bytes
+
+
+@dataclass(frozen=True, slots=True)
+class _Key:
+    name: str
+    kind: type
+    value: _Literal
+
+
+@dataclass(frozen=True, slots=True)
+class _Constant:
+    name: str
+    value: _Literal
+    statement: ast.stmt
+
+    @property
+    def key(self) -> _Key:
+        return _Key(_normalized(self.name), type(self.value), self.value)
+
+
+@dataclass(frozen=True, slots=True)
+class _Shared:
+    module: str
+    package: str
+    name: str
+
+
+_PROJECT_CONSTANTS: WeakKeyDictionary[ProjectIndexSet, dict[_Key, tuple[_Shared, ...]]] = WeakKeyDictionary()
+
+_SHARED_FILES: Final = {
+    "pyproject.toml": '[project]\nname = "example"\n',
+    "app/__init__.py": '"""Application."""\n',
+    "app/constants.py": "from typing import Final\n\nMILLISECONDS_PER_SECOND: Final = 1_000\n",
+    "app/clock.py": "import time\n\n\ndef now() -> float:\n    return time.monotonic()\n",
+}
+_COPY = """\
+from app.clock import now
+
+_MS_PER_SECOND = 1000
+
+
+def elapsed_ms(seconds: float) -> int:
+    return round((now() - seconds) * _MS_PER_SECOND)
+"""
+_IMPORTED = """\
+from app.clock import now
+from app.constants import MILLISECONDS_PER_SECOND
+
+
+def elapsed_ms(seconds: float) -> int:
+    return round((now() - seconds) * MILLISECONDS_PER_SECOND)
+"""
+
+
+@final
+class NoRedeclaredSharedConstant(ProjectRule):
+    id = "no-redeclared-shared-constant"
+    code = "SARJ630"
+    documentation = RuleDocumentation(
+        default_level=Severity.WARNING,
+        summary="Import a constant from the project's constants module instead of redeclaring it.",
+        rationale=(
+            "A module that declares its own copy of a constant the project already keeps in a shared constants "
+            "module hides that the two are one fact. Readers cannot find every use, and a corrected value reaches "
+            "only some of the copies."
+        ),
+        remediation="Import the shared constant and delete the local copy.",
+        category=RuleCategory.MAINTAINABILITY,
+        autofix=AutofixPolicy.NONE,
+        limitations=(
+            (
+                "Compares module-level constants with an upper-case name and a literal value in non-test, "
+                "non-generated modules with the public constants of first-party modules named `constants`. Names "
+                "match after leading underscores are dropped and the time units are spelled one way (MS, MILLISECONDS "
+                "and MILLISECOND are one unit); values must be equal and of the same type."
+            ),
+            (
+                "The reported module must belong to the constants module's package or already import from it, so "
+                "a copy in a distribution that cannot depend on that package is not reported. Copies in other "
+                "modules, without a shared constants module, are not compared, and neither are modules the project "
+                "index skips because they hold no import, class or dotted name."
+            ),
+        ),
+        examples={
+            "local-copy": RuleExample(
+                title="A module redeclares the shared milliseconds-per-second constant",
+                outcome=ExampleOutcome.MATCH,
+                files={**_SHARED_FILES, "app/timing.py": _COPY},
+                focus_path="app/timing.py",
+                expected_count=1,
+                public=True,
+            ),
+            "imported": RuleExample(
+                title="The module imports the shared constant",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={**_SHARED_FILES, "app/timing.py": _IMPORTED},
+                focus_path="app/timing.py",
+                expected_count=0,
+                public=True,
+            ),
+        },
+    )
+    description = documentation.summary
+
+    @override
+    def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        project = self.project_indexes
+        if (
+            project is None
+            or context.tree is None
+            or not _production(context)
+            or (unit := project.unit(context.path)) is None
+            or unit.module is None
+        ):
+            return []
+        shared = _project_constants(project)
+        if not shared:
+            return []
+        imported = _imported_modules(context.tree)
+        findings: list[Diagnostic] = []
+        for constant in _module_constants(context.tree):
+            statement = constant.statement
+            if context.suppressions.is_suppressed(statement.lineno, self.code):
+                continue
+            original = next(
+                (
+                    item
+                    for item in shared.get(constant.key, ())
+                    if item.module != unit.module and _can_import(unit.module, imported, item.package)
+                ),
+                None,
+            )
+            if original is None:
+                continue
+            findings.append(
+                Diagnostic(
+                    context.path,
+                    statement.lineno,
+                    statement.col_offset + 1,
+                    self.code,
+                    f"`{constant.name}` repeats `{original.name}` from `{original.module}`; import it instead of "
+                    "redeclaring it.",
+                    severity=Severity.WARNING,
+                )
+            )
+        return findings
+
+
+def _project_constants(project: ProjectIndexSet) -> Mapping[_Key, tuple[_Shared, ...]]:
+    if (cached := _PROJECT_CONSTANTS.get(project)) is not None:
+        return cached
+    grouped: dict[_Key, list[_Shared]] = {}
+    for unit in project.source_units:
+        if (
+            unit.tree is None
+            or unit.module is None
+            or unit.module.rpartition(".")[2] != _CONSTANTS_MODULE
+            or is_test_path(unit.path)
+            or is_generated(unit.path, unit.source)
+        ):
+            continue
+        package = unit.module.rpartition(".")[0]
+        for constant in _module_constants(unit.tree):
+            if not constant.name.startswith("_"):
+                grouped.setdefault(constant.key, []).append(_Shared(unit.module, package, constant.name))
+    built = {key: tuple(items) for key, items in grouped.items()}
+    _PROJECT_CONSTANTS[project] = built
+    return built
+
+
+def _module_constants(tree: ast.Module) -> Iterator[_Constant]:
+    for statement in tree.body:
+        match statement:
+            case (
+                ast.Assign(targets=[ast.Name(id=name)], value=value)
+                | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value)
+            ) if _CONSTANT_NAME.fullmatch(name):
+                if (literal := _literal(value)) is not None:
+                    yield _Constant(name, literal, statement)
+            case _:
+                continue
+
+
+def _literal(value: ast.expr) -> _Literal | None:
+    match value:
+        case ast.Constant(value=bool()):
+            return None
+        case ast.Constant(value=int() | float() | str() | bytes() as literal):
+            return literal
+        case _:
+            return None
+
+
+def _normalized(name: str) -> str:
+    return "_".join(_UNIT_SPELLINGS.get(part, part) for part in name.lstrip("_").split("_"))
+
+
+def _imported_modules(tree: ast.Module) -> frozenset[str]:
+    modules: set[str] = set()
+    for statement in ast.walk(tree):
+        match statement:
+            case ast.ImportFrom(module=str(module), level=0):
+                modules.add(module)
+            case ast.Import(names=names):
+                modules.update(alias.name for alias in names)
+            case _:
+                continue
+    return frozenset(modules)
+
+
+def _can_import(module: str, imported: frozenset[str], package: str) -> bool:
+    if not package:
+        return True
+    prefix = f"{package}."
+    return module.startswith(prefix) or any(item == package or item.startswith(prefix) for item in imported)
+
+
+def _production(context: PythonFileContext) -> bool:
+    return not (context.generated or is_test_path(context.path) or is_test_support_path(context.path))

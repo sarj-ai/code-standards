@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "3250fe46b4db6918d9c0ec95716ba3432033be2ad237913456f5516c5111fadb",
-  "cliSha256": "00549a6e3ba33474d952e067f908323cc3ff233f2880cfacfe3e86ba24d211aa",
+  "catalogSha256": "2332703b6d3db13c9ccda9e7467c4882cb8268e7b23130afa04151895aa2001c",
+  "cliSha256": "b86d3f8f1c086678d073e78e3ec905a13419a7b7c79385ac330684ca31b7b56b",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -20368,6 +20368,65 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-copied-enum-members": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/probes.py",
+              "source": "from enum import StrEnum\n\n\nclass ProbeVerdict(StrEnum):\n    PASSED = \"passed\"\n    FAILED = \"failed\"\n    INCONCLUSIVE = \"inconclusive\"\n"
+            },
+            {
+              "path": "app/runs.py",
+              "source": "from enum import StrEnum\n\nfrom app.probes import ProbeVerdict\n\n\nclass ProbeProgress(StrEnum):\n    QUEUED = \"queued\"\n    RUNNING = \"running\"\n\n\ntype ProbeRunStatus = ProbeProgress | ProbeVerdict\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/runs.py",
+          "id": "composed",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The run status adds its own members to the imported verdicts"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/probes.py",
+              "source": "from enum import StrEnum\n\n\nclass ProbeVerdict(StrEnum):\n    PASSED = \"passed\"\n    FAILED = \"failed\"\n    INCONCLUSIVE = \"inconclusive\"\n"
+            },
+            {
+              "path": "app/runs.py",
+              "source": "from enum import StrEnum\n\nfrom app.probes import ProbeVerdict\n\n\nclass ProbeRunStatus(StrEnum):\n    QUEUED = \"queued\"\n    RUNNING = \"running\"\n    PASSED = \"passed\"\n    FAILED = \"failed\"\n    INCONCLUSIVE = \"inconclusive\"\n\n\ndef finished(verdict: ProbeVerdict) -> ProbeRunStatus:\n    return ProbeRunStatus(verdict.value)\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/runs.py",
+          "id": "copied-members",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A run status repeats every probe verdict"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-copied-inherited-docstring": {
       "examples": [
         {
@@ -25736,6 +25795,73 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A recording class replaces the PostgreSQL store"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-redeclared-shared-constant": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/clock.py",
+              "source": "import time\n\n\ndef now() -> float:\n    return time.monotonic()\n"
+            },
+            {
+              "path": "app/constants.py",
+              "source": "from typing import Final\n\nMILLISECONDS_PER_SECOND: Final = 1_000\n"
+            },
+            {
+              "path": "app/timing.py",
+              "source": "from app.clock import now\nfrom app.constants import MILLISECONDS_PER_SECOND\n\n\ndef elapsed_ms(seconds: float) -> int:\n    return round((now() - seconds) * MILLISECONDS_PER_SECOND)\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/timing.py",
+          "id": "imported",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The module imports the shared constant"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/clock.py",
+              "source": "import time\n\n\ndef now() -> float:\n    return time.monotonic()\n"
+            },
+            {
+              "path": "app/constants.py",
+              "source": "from typing import Final\n\nMILLISECONDS_PER_SECOND: Final = 1_000\n"
+            },
+            {
+              "path": "app/timing.py",
+              "source": "from app.clock import now\n\n_MS_PER_SECOND = 1000\n\n\ndef elapsed_ms(seconds: float) -> int:\n    return round((now() - seconds) * _MS_PER_SECOND)\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/timing.py",
+          "id": "local-copy",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A module redeclares the shared milliseconds-per-second constant"
         }
       ],
       "optionsSchemaSource": null

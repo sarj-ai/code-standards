@@ -516,5 +516,7 @@
   "SARJ733": "no-mutable-module-state",
   "SARJ602": "prefer-named-state-transition",
   "SARJ627": "prefer-literal-argument-domain",
-  "SARJ628": "no-mutable-shared-cache-value"
+  "SARJ628": "no-mutable-shared-cache-value",
+  "SARJ629": "no-copied-enum-members",
+  "SARJ630": "no-redeclared-shared-constant"
 }
