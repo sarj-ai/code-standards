@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "2a500d59e19f8025eab1ded02af9517498ec4a2011d301044f3c5784184cf822",
-  "cliSha256": "ee1d538ba7d52dcc773eb6e8766fdb6ebf392e4805bbaa9266ce49f9252c5950",
+  "catalogSha256": "3250fe46b4db6918d9c0ec95716ba3432033be2ad237913456f5516c5111fadb",
+  "cliSha256": "00549a6e3ba33474d952e067f908323cc3ff233f2880cfacfe3e86ba24d211aa",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -30613,6 +30613,36 @@
           "expectedCount": 0,
           "files": [
             {
+              "path": "app/authorization.py",
+              "source": "from pydantic import BaseModel\n\n\nclass Session(BaseModel):\n    allowed: bool\n\n\nclass Token(BaseModel):\n    scope: str\n\n\ndef authorize(subject):\n    match subject:\n        case Session():\n            if not subject.allowed:\n                raise PermissionError\n        case Token():\n            check(subject.scope)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/authorization.py",
+          "id": "model-class-patterns",
+          "outcome": "accept",
+          "scenarioId": "model-type-dispatch",
+          "title": "Class patterns keep the nested permission check in its body"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/authorization.py",
+              "source": "from pydantic import BaseModel\n\n\nclass Session(BaseModel):\n    allowed: bool\n\n\nclass Token(BaseModel):\n    scope: str\n\n\ndef authorize(subject):\n    if isinstance(subject, Session):\n        if not subject.allowed:\n            raise PermissionError\n    elif isinstance(subject, Token):\n        check(subject.scope)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/authorization.py",
+          "id": "model-type-branches",
+          "outcome": "reject",
+          "scenarioId": "model-type-dispatch",
+          "title": "Model branches dispatch on runtime type"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
               "path": "app/normalization.py",
               "source": "class Resource:\n    pass\n\n\ndef obtain(candidate):\n    match candidate:\n        case Resource():\n            resource = candidate\n        case _:\n            resource = Resource()\n            install(resource)\n    return resource\n"
             }
@@ -30674,7 +30704,7 @@
           "files": [
             {
               "path": "app/voices.py",
-              "source": "from voices import Adapter, Primary, Secondary\n\n\ndef unavailable(session):\n    match session.tts:\n        case Adapter(index=None):\n            return True\n        case _:\n            return False\n\n\ndef current(session, settings):\n    match session.tts:\n        case Adapter():\n            settings = session.tts.settings\n    match settings:\n        case Primary() | Secondary():\n            return settings\n        case _:\n            return None\n"
+              "source": "from voices import Adapter\n\n\ndef current(session, settings):\n    match session.tts:\n        case Adapter():\n            settings = session.tts.settings\n        case None:\n            settings = settings.default\n    return settings\n\n\ndef describe(renderer):\n    match renderer:\n        case Adapter(name=name, index=index):\n            return name, index\n        case _:\n            return None, None\n"
             }
           ],
           "fixedFiles": [],
@@ -30682,37 +30712,7 @@
           "id": "single-class-patterns",
           "outcome": "accept",
           "scenarioId": "single-type-check",
-          "title": "Class patterns absorb attribute tests and name the fallback"
-        },
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/authorization.py",
-              "source": "from pydantic import BaseModel\n\n\nclass Session(BaseModel):\n    allowed: bool\n\n\ndef authorize(subject):\n    match subject:\n        case Session():\n            if not subject.allowed:\n                raise PermissionError\n        case _:\n            return\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/authorization.py",
-          "id": "single-model-class-pattern",
-          "outcome": "accept",
-          "scenarioId": "single-model-type-dispatch",
-          "title": "A class pattern keeps the nested permission check in its body"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app/authorization.py",
-              "source": "from pydantic import BaseModel\n\n\nclass Session(BaseModel):\n    allowed: bool\n\n\ndef authorize(subject):\n    if isinstance(subject, Session):\n        if not subject.allowed:\n            raise PermissionError\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/authorization.py",
-          "id": "single-model-type-branch",
-          "outcome": "reject",
-          "scenarioId": "single-model-type-dispatch",
-          "title": "One model-specific branch still dispatches on runtime type"
+          "title": "Class patterns absorb attribute reads and name the fallback"
         },
         {
           "expectedCount": 0,
@@ -30745,11 +30745,11 @@
           "title": "One class and a present value guard a single update"
         },
         {
-          "expectedCount": 3,
+          "expectedCount": 2,
           "files": [
             {
               "path": "app/voices.py",
-              "source": "from voices import Adapter, Primary, Secondary\n\n\ndef unavailable(session):\n    renderer = session.tts\n    return isinstance(renderer, Adapter) and renderer.index is None\n\n\ndef current(session, settings):\n    if isinstance(session.tts, Adapter):\n        settings = session.tts.settings\n    return settings if isinstance(settings, (Primary, Secondary)) else None\n"
+              "source": "from voices import Adapter\n\n\ndef current(session, settings):\n    if isinstance(session.tts, Adapter):\n        settings = session.tts.settings\n    elif session.tts is None:\n        settings = settings.default\n    return settings\n\n\ndef describe(renderer):\n    name = renderer.name if isinstance(renderer, Adapter) else None\n    index = renderer.index if isinstance(renderer, Adapter) else None\n    return name, index\n"
             }
           ],
           "fixedFiles": [],
@@ -30757,7 +30757,7 @@
           "id": "single-type-checks",
           "outcome": "reject",
           "scenarioId": "single-type-check",
-          "title": "Single isinstance checks hide class patterns"
+          "title": "A class check with an alternative arm hides class patterns"
         },
         {
           "expectedCount": 1,

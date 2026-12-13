@@ -1823,16 +1823,16 @@ _SINGLE_MODEL_CASES = tuple(
         (
             "nested-authorization",
             "def authorize(subject):\n    if isinstance(subject, Session):\n        if not subject.allowed:\n            raise PermissionError\n",
-            ExpectedOutcome.MATCH,
+            ExpectedOutcome.NO_MATCH,
         ),
         (
             "fallback",
             "def authorize(subject):\n    if isinstance(subject, Session):\n        return subject.allowed\n    else:\n        return False\n",
-            ExpectedOutcome.MATCH,
+            ExpectedOutcome.NO_MATCH,
         ),
         (
             "nested-dependency",
-            "def require_scope():\n    def dependency(subject):\n        if isinstance(subject, Session):\n            check(subject.allowed)\n    return dependency\n",
+            "def require_scope():\n    def dependency(subject):\n        if isinstance(subject, Session):\n            check(subject.allowed)\n        elif isinstance(subject, str):\n            check(subject)\n    return dependency\n",
             ExpectedOutcome.MATCH,
         ),
         (
@@ -1921,6 +1921,7 @@ def test_imported_single_model_dispatch_cli(
         "def authorize(subject):\n"
         f"    if isinstance(subject, AuthenticatedSession):{suppression}\n"
         "        if not subject.allowed:\n            raise PermissionError\n"
+        "    elif isinstance(subject, str):\n        raise PermissionError\n"
     )
 
     assert main(["check", "--rule", "prefer-match-type-dispatch", str(path)]) == expected
@@ -2020,12 +2021,12 @@ _REUSE_CONSTRUCTION_CASES = tuple(
         (
             "pydantic-existing-error",
             "from pydantic import BaseModel\nclass Handler(BaseModel): pass\ndef normalize(candidate, token=None):\n    if isinstance(candidate, Handler):\n        ready = candidate\n    else:\n        ready = Handler()\n    return ready\n",
-            ExpectedOutcome.MATCH,
+            ExpectedOutcome.NO_MATCH,
         ),
         (
             "enum-existing-error",
             "from enum import Enum\nclass Handler(Enum): ITEM = 1\ndef normalize(candidate, token=None):\n    if isinstance(candidate, Handler):\n        ready = candidate\n    else:\n        ready = Handler()\n    return ready\n",
-            ExpectedOutcome.MATCH,
+            ExpectedOutcome.NO_MATCH,
         ),
         (
             "already-match",
@@ -2054,9 +2055,7 @@ _REUSE_CONSTRUCTION_CASES = tuple(
         ),
     )
 )
-_REUSE_CONSTRUCTION_ERROR_CASES = frozenset(
-    {"elif-in-established-ladder", "pydantic-existing-error", "enum-existing-error"}
-)
+_REUSE_CONSTRUCTION_ERROR_CASES = frozenset({"elif-in-established-ladder"})
 
 
 @pytest.mark.parametrize(
@@ -2352,16 +2351,13 @@ def test_warns_when_an_initial_class_test_is_guarded_or_missing(body: str) -> No
 @pytest.mark.parametrize(
     "body",
     [
-        "    renderer = session.tts\n    return isinstance(renderer, Adapter) and renderer.index is None\n",
-        "    if isinstance(session.tts, Adapter):\n        index = session.tts.index\n    return None\n",
-        "    return session if isinstance(session, (Adapter, Other)) else None\n",
-        "    value: object = 1 if not isinstance(session, Adapter) else 2\n    return value\n",
-        "    if session is None or isinstance(session, Adapter):\n        return 1\n    return 2\n",
-        "    if isinstance(session, mod.Thing) and session.ready:\n        return 1\n    return 2\n",
-        "    if not isinstance(session, Exception):\n        a = 1\n    else:\n        a = 2\n    return a\n",
+        "    ready = isinstance(session, Adapter) and session.ready\n    return isinstance(session, Adapter) and ready\n",
+        "    if isinstance(session.tts, Adapter):\n        index = session.tts.index\n    elif session.tts is None:\n        index = None\n",
+        "    a = session if isinstance(session, (Adapter, Other)) else None\n    b = 1 if isinstance(session, Other) else 2\n",
+        "    value: object = 1 if not isinstance(session, Adapter) else 2\n    other = session.x if isinstance(session, Other) else 3\n",
+        "    if session is None or isinstance(session, Adapter) or isinstance(session, Other):\n        return 1\n",
+        "    if isinstance(session, mod.Thing) and session.ready:\n        return 1\n    if isinstance(session, Adapter):\n        return 2\n",
         "    if session is None:\n        return 0\n    elif isinstance(session, Local):\n        return 1\n    return 2\n",
-        "    if isinstance(session, Adapter):\n        return 1\n    else:\n        return 2\n",
-        "    if isinstance(session, list):\n        return 1\n    if not isinstance(session, dict):\n        return 2\n",
     ],
     ids=[
         "return-conjunct",
@@ -2370,10 +2366,7 @@ def test_warns_when_an_initial_class_test_is_guarded_or_missing(body: str) -> No
         "negated-ternary",
         "none-or",
         "module-class",
-        "negated-else",
         "elif",
-        "single-else",
-        "positive-then-negated",
     ],
 )
 def test_flags_single_statement_type_check_as_warning(body: str) -> None:
@@ -2383,12 +2376,9 @@ def test_flags_single_statement_type_check_as_warning(body: str) -> None:
     assert _SINGLE_CHECK in finding.message
 
 
-def test_terminating_checks_on_different_subjects_warn_separately() -> None:
+def test_terminating_checks_on_different_subjects_are_not_dispatch() -> None:
     source = "def parse(first, second):\n    if isinstance(first, list):\n        return 1\n    if isinstance(second, dict):\n        return 2\n"
-    assert [(finding.line, finding.severity) for finding in _check_all(source)] == [
-        (2, Severity.WARNING),
-        (4, Severity.WARNING),
-    ]
+    assert _check_all(source) == []
 
 
 @pytest.mark.parametrize(
@@ -2407,6 +2397,17 @@ def test_terminating_checks_on_different_subjects_warn_separately() -> None:
         "    if isinstance(value, TYPE_GROUP):\n        return 1\n",
         "    if isinstance(value, kind):\n        return 1\n",
         "    if isinstance(value, Adapter) or value.ready:\n        return 1\n",
+        "    if isinstance(value, Adapter):\n        consume(value)\n",
+        "    if isinstance(value, Adapter) and value.ready:\n        return 1\n    return 2\n",
+        "    if value is None or isinstance(value, Adapter):\n        return 1\n",
+        "    if isinstance(value, list):\n        return 1\n    if not isinstance(value, dict):\n        return 2\n",
+        "    return value.x if isinstance(value, Adapter) else None\n",
+        "    return isinstance(value, str) and bool(PATTERN.match(value))\n",
+        "    a = value.x if isinstance(value, Adapter) else None\n    return a\n",
+        "    a = value.x if isinstance(value, Adapter) else None\n    b = kind.y if isinstance(kind, Adapter) else None\n",
+        "    if not isinstance(value, Exception):\n        a = 1\n    else:\n        a = 2\n    return a\n",
+        "    if isinstance(value, Adapter):\n        return 1\n    else:\n        return 2\n",
+        "    if isinstance(value, Adapter):\n        return 1\n    elif value.ready:\n        return 2\n",
     ],
     ids=[
         "negated-guard",
@@ -2422,6 +2423,17 @@ def test_terminating_checks_on_different_subjects_warn_separately() -> None:
         "constant-tuple",
         "variable-type",
         "foreign-disjunct",
+        "single-guard",
+        "guarded-fallthrough",
+        "none-or-single-class",
+        "positive-then-negated",
+        "single-ternary",
+        "single-conjunct",
+        "ternary-then-plain",
+        "ternaries-on-different-subjects",
+        "negated-else",
+        "single-else",
+        "elif-on-other-condition",
     ],
 )
 def test_allows_type_checks_without_clean_match_statement(body: str) -> None:
@@ -2434,9 +2446,14 @@ def test_terminating_same_subject_sequence_reports_first_check_once() -> None:
     assert [finding.line for finding in _check_all(source)] == [3]
 
 
-def test_nonterminating_same_subject_checks_report_separately() -> None:
+def test_nonterminating_same_subject_checks_are_not_dispatch() -> None:
     source = "from pkg import A, B\ndef f(value):\n    if isinstance(value, A):\n        consume(value)\n    if isinstance(value, B):\n        consume(value)\n"
-    assert [finding.line for finding in _check_all(source)] == [3, 5]
+    assert _check_all(source) == []
+
+
+def test_consecutive_same_subject_values_report_first_once() -> None:
+    source = "from pkg import A\ndef f(value):\n    a = value.x if isinstance(value, A) else None\n    b = value.y if isinstance(value, A) else None\n    c = value.z if isinstance(value, A) else None\n"
+    assert [finding.line for finding in _check_all(source)] == [3]
 
 
 _OPTIONAL_MATCH = """\
@@ -2508,8 +2525,8 @@ def test_plain_class_optional_match_without_capture() -> None:
 @pytest.mark.parametrize(
     "condition_and_body",
     [
-        "and (prompt := state.prompt):\n        use(prompt)",
-        "and (prompt := state.prompt) is not None:\n        use(prompt)\n    else:\n        fallback()",
+        "and (prompt := state.prompt):\n        use(prompt)\n    elif state.target is None:\n        fallback()",
+        "and (prompt := state.prompt) is not None:\n        use(prompt)\n    elif state.target is None:\n        fallback()",
         "and (prompt := state.prompt) is not None:\n        use(prompt)\n    elif isinstance(state.target, int):\n        fallback()",
     ],
     ids=["truthiness-drops-empty-values", "meaningful-fallback", "second-class-arm"],
