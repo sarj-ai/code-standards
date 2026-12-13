@@ -23,6 +23,14 @@ if TYPE_CHECKING:
 
 
 _CALLABLE_SOURCES = TYPING_SOURCES | {"collections.abc"}
+_CONTEXT_MANAGERS = frozenset(
+    {
+        "contextlib.AbstractAsyncContextManager",
+        "contextlib.AbstractContextManager",
+        "typing.AsyncContextManager",
+        "typing.ContextManager",
+    }
+)
 _VALUES = frozenset(
     {
         "bool",
@@ -82,7 +90,9 @@ class NoCollaboratorFactoryParameter(Rule):
                 "production code. A parameter is reported when __init__ calls it exactly once and assigns the product "
                 "to self, passing no arguments or only constants and other parameters of the same __init__, so the "
                 "caller already holds every input; or when __init__ stores it on self and another method of the class "
-                "enters `self.<attribute>()` as a with or async with item."
+                "enters `self.<attribute>()` as a with or async with item. Standard-library context managers "
+                "annotated to yield None can provide a fresh lifecycle scope without returning a collaborator, "
+                "so the second case skips those factories."
             ),
             (
                 "Injected clocks, sleeps and value producers are functions, not collaborator factories: products named "
@@ -148,21 +158,21 @@ def _factory_parameters(node: ast.ClassDef, imports: ImportIndex) -> list[tuple[
     return [
         (parameter, use)
         for parameter in (*init.args.args[1:], *init.args.kwonlyargs)
-        if parameter.annotation is not None and _is_factory(parameter.annotation, imports)
-        if (use := _use(node, init, receiver, parameter.arg)) is not None
+        if (product := _factory_product(parameter.annotation, imports)) is not None
+        if (use := _use(node, init, receiver, parameter.arg, effect_only=_effect_only(product, imports))) is not None
     ]
 
 
-def _is_factory(annotation: ast.expr, imports: ImportIndex) -> bool:
+def _factory_product(annotation: ast.expr | None, imports: ImportIndex) -> ast.expr | None:
     match annotation:
         case ast.Subscript(value=value, slice=ast.Tuple(elts=[ast.List(), product])) if imports.resolves(
             value, sources=_CALLABLE_SOURCES, symbol="Callable"
         ):
-            return _collaborator(product)
+            return product if _collaborator(product) else None
         case ast.Subscript(value=ast.Name(id="type"), slice=product) if imports.builtin_is_unshadowed("type"):
-            return _collaborator(product)
+            return product if _collaborator(product) else None
         case _:
-            return False
+            return None
 
 
 def _collaborator(product: ast.expr) -> bool:
@@ -177,7 +187,17 @@ def _collaborator(product: ast.expr) -> bool:
             return False
 
 
-def _use(cls: ast.ClassDef, init: ast.FunctionDef, receiver: str, name: str) -> str | None:
+def _effect_only(product: ast.expr, imports: ImportIndex) -> bool:
+    match product:
+        case ast.Subscript(
+            value=manager, slice=ast.Constant(value=None) | ast.Tuple(elts=[ast.Constant(value=None), _])
+        ):
+            return imports.resolved_qualified_name(manager) in _CONTEXT_MANAGERS
+        case _:
+            return False
+
+
+def _use(cls: ast.ClassDef, init: ast.FunctionDef, receiver: str, name: str, *, effect_only: bool) -> str | None:
     reads = [
         read
         for read in ast.walk(init)
@@ -193,7 +213,7 @@ def _use(cls: ast.ClassDef, init: ast.FunctionDef, receiver: str, name: str) -> 
         case (
             ast.Assign(targets=[ast.Attribute(value=ast.Name(id=owner), attr=attribute)])
             | ast.AnnAssign(target=ast.Attribute(value=ast.Name(id=owner), attr=attribute))
-        ) if owner == receiver:
+        ) if owner == receiver and not effect_only:
             method = _entering_method(cls, init, attribute)
             return None if method is None else f"zero-argument factory called for each `{method}` call"
         case _:

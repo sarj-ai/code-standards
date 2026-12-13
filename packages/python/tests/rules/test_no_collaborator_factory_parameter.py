@@ -79,3 +79,41 @@ def test_resolves_type_checking_imports() -> None:
         "class Fixture:\n    def __init__(self, *, room_factory: Callable[[], Room]) -> None:\n        self.room = room_factory()\n"
     )
     assert len(NoCollaboratorFactoryParameter().check(Path("app/fixture.py"), source)) == 1
+
+
+@pytest.mark.parametrize(
+    ("declaration", "product", "expected"),
+    [
+        ("from contextlib import AbstractAsyncContextManager as Scope", "Scope[None]", 0),
+        ("from contextlib import AbstractAsyncContextManager as Scope", "Scope[None, bool]", 0),
+        ("from contextlib import AbstractAsyncContextManager as Scope", "Scope[Client]", 1),
+        ("from provider import AbstractAsyncContextManager as Scope", "Scope[None]", 1),
+    ],
+)
+def test_context_factory_requires_a_yielded_collaborator(declaration: str, product: str, expected: int) -> None:
+    source = (
+        f"{declaration}\n"
+        + _CLASS
+        + f"    def __init__(self, scope: Callable[[], {product}]):\n        self.scope = scope\n"
+        "    async def lifespan(self):\n        async with self.scope():\n            yield\n"
+    )
+    assert len(NoCollaboratorFactoryParameter().check(Path("app/service.py"), source)) == expected
+
+
+def test_context_factory_constructed_once_is_still_reported() -> None:
+    source = (
+        "from typing import ContextManager\n"
+        + _CLASS
+        + "    def __init__(self, scope: Callable[[], ContextManager[None]]):\n        self.scope = scope()\n"
+    )
+    assert len(NoCollaboratorFactoryParameter().check(Path("app/service.py"), source)) == 1
+
+
+def test_sync_context_factory_can_provide_a_scope() -> None:
+    source = (
+        "from typing import ContextManager\n"
+        + _CLASS
+        + "    def __init__(self, scope: Callable[[], ContextManager[None]]):\n        self.scope = scope\n"
+        "    def lifespan(self):\n        with self.scope():\n            yield\n"
+    )
+    assert NoCollaboratorFactoryParameter().check(Path("app/service.py"), source) == []
