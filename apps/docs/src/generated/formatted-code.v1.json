@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "f920d82842d21f578ebf7e47ae11d5839cab8c6e0da207ddb43c76af714dd34e",
-  "cliSha256": "f1eb5ac0850a930272c051887f09a6a7dd634b98dbcc7fb86f3369d99734caf1",
+  "catalogSha256": "cec7d75deca0b36fe0ec507fd839da5fc54fc38f50cb9bc8a45594855ef8c7f0",
+  "cliSha256": "1dff25124726fa83faf4dfa91e7b4aac4027d7bc34c37af15b166a90642c4f41",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -4255,6 +4255,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Flat outcome interface permits contradictory ok and error combinations"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/credential.ts",
+              "source": "import { z } from \"zod\";\nconst CredentialStatus = z.enum([\"pending\", \"active\", \"revoked\"]);\nexport const Credential = z.object({\n  status: CredentialStatus,\n  activatedAt: z.string().nullable(),\n  revokedAt: z.string().nullable(),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/credential.ts",
+          "id": "flat-zod-lifecycle-schema",
+          "outcome": "reject",
+          "scenarioId": "zod-lifecycle",
+          "title": "Flat Zod schema lets a pending credential carry a revocation time"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/credential.ts",
+              "source": "import { z } from \"zod\";\nexport const Credential = z.discriminatedUnion(\"status\", [\n  z.object({ status: z.literal(\"pending\") }),\n  z.object({ status: z.literal(\"active\"), activatedAt: z.string() }),\n  z.object({\n    status: z.literal(\"revoked\"),\n    activatedAt: z.string(),\n    revokedAt: z.string(),\n  }),\n]);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/credential.ts",
+          "id": "zod-discriminated-lifecycle-schema",
+          "outcome": "accept",
+          "scenarioId": "zod-lifecycle",
+          "title": "Zod discriminated union gives each status only its own timestamps"
         }
       ],
       "optionsSchemaSource": null
