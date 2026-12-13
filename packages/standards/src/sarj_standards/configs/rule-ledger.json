@@ -178,7 +178,6 @@
       "no-placeholder-field-default",
       "no-positional-psycopg-row-escape",
       "no-positional-tuple-record",
-      "no-production-assert-narrowing",
       "no-provably-dead-mock-configuration",
       "no-psycopg-execution-in-loop",
       "no-psycopg-execution-outside-injected-owner",
@@ -1144,7 +1143,6 @@
       "SARJ724",
       "SARJ725",
       "SARJ726",
-      "SARJ727",
       "SARJ728",
       "SARJ729",
       "SARJ730",
@@ -1878,6 +1876,13 @@
       "note": "Remove this selector or suppression. Keep TypeError guards that validate untrusted input and express owned contracts in their annotations."
     },
     {
+      "id": "SARJ727",
+      "kind": "code",
+      "status": "removed",
+      "replacement": null,
+      "note": "Remove this selector or suppression. Ruff S101 (assert) already reports every production assert, including the `is not None` and `isinstance` narrowing asserts SARJ727 reported; narrow the contract or raise an explicit error instead."
+    },
+    {
       "id": "add-constraint-not-valid",
       "kind": "sql",
       "status": "renamed",
@@ -2212,6 +2217,13 @@
       "status": "removed",
       "replacement": null,
       "note": "Removed in sarj-python-lint 0.34.0 because syntax cannot reliably distinguish harmful patching from valid test seams. Delete the `sarj-no-patching-system-under-test` pre-commit hook."
+    },
+    {
+      "id": "no-production-assert-narrowing",
+      "kind": "python",
+      "status": "removed",
+      "replacement": null,
+      "note": "Remove this selector or suppression. Ruff S101 (assert) already reports every production assert, including the `is not None` and `isinstance` narrowing asserts SARJ727 reported; narrow the contract or raise an explicit error instead."
     },
     {
       "id": "no-query-with-many-joins",
