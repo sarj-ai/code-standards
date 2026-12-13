@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "b21a39054be6b4f8a1b48aed429fee140048084758f17deb7247ee4014343e80",
-  "cliSha256": "7e2275ed463722792772da280fbfd997db548b75f1364dd7190cbba17d154c15",
+  "catalogSha256": "dd79cdc4e4295c7448b8502fdd64ac3d3a9d016629848245bfadd41817178e27",
+  "cliSha256": "758479f24a093201e36067a3e39d2b000eaad62ff91de5525c13d54672f28127",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -3080,6 +3080,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "The scheme follows the provider pin"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:require-namespace-reference": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_namespace_v1\" \"app\" {\n  metadata {\n    name = local.app_namespace\n  }\n}\n\nresource \"kubernetes_service_v1\" \"api\" {\n  metadata {\n    name      = \"api\"\n    namespace = kubernetes_namespace_v1.app.metadata[0].name\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "referenced-namespace",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The service reads the name from the namespace resource"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_namespace_v1\" \"app\" {\n  metadata {\n    name = local.app_namespace\n  }\n}\n\nresource \"kubernetes_service_v1\" \"api\" {\n  metadata {\n    name      = \"api\"\n    namespace = local.app_namespace\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "repeated-namespace-name",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The service repeats the namespace local and has no edge to the namespace"
         }
       ],
       "optionsSchemaSource": null
