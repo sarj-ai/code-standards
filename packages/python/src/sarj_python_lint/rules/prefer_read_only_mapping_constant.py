@@ -1,4 +1,5 @@
 import ast
+from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, ClassVar, Final, final, override
 
@@ -102,6 +103,15 @@ class PreferReadOnlyMappingConstant(ProjectRule):
                 "`import ... as` alias, or an unrelated local of the same name) keeps the rule silent. Without a "
                 "project index only private constants are checked, against their own module."
             ),
+            (
+                "Also reports a class-body `NAME: ClassVar[dict[K, V]] = ...` under the same conditions, matching "
+                "every `obj.NAME` attribute use in the project; class-body redeclarations in subclasses are "
+                "declarations, and each one is reported because a `ClassVar` override must keep the base's type."
+            ),
+            (
+                "Returning the constant from a function annotated `-> Mapping[...]` counts as a read. A `ClassVar` "
+                "dict that overrides a third-party base attribute is not recognised and may need a suppression."
+            ),
             "Tests, test support and generated files are not reported. No autofix: the import must be added.",
         ),
         examples={
@@ -136,36 +146,35 @@ class PreferReadOnlyMappingConstant(ProjectRule):
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         tree = context.tree
-        if tree is None or "Final" not in context.source or not _production(context.path, context.source):
+        if tree is None or not _qualified(context.source) or not _production(context.path, context.source):
             return []
-        constants = _dict_constants(tree)
-        if not constants:
-            return []
+        declared = _declared(tree)
+        local = frozenset(constant.name for constant in declared)
         project = self.project_indexes
         if project is None:
-            written = _non_read_names([tree], frozenset(constants))
-            constants = {name: node for name, node in constants.items() if name.startswith("_")}
+            written = _non_read_names([tree], local)
+            declared = [constant for constant in declared if constant.name.startswith("_")]
         else:
-            written = self._project_written(context, project) | _non_read_names([tree], frozenset(constants))
-        findings: list[Diagnostic] = []
-        for name, node in constants.items():
-            if name in written or context.suppressions.is_suppressed(node.lineno, self.code):
-                continue
-            findings.append(
-                Diagnostic(
-                    path=context.path,
-                    line=node.lineno,
-                    col=node.col_offset + 1,
-                    code=self.code,
-                    severity=Severity.WARNING,
-                    message=(
-                        f"`{name}` is a `Final` dict constant that the project only reads; `Final` stops "
-                        "rebinding, not in-place writes. Annotate it `Final[Mapping[K, V]]` so the type checker "
-                        "rejects writes."
-                    ),
-                )
-            )
-        return findings
+            written = self._project_written(context, project) | _non_read_names([tree], local)
+        return [
+            self._diagnostic(context, constant)
+            for constant in declared
+            if constant.name not in written and not context.suppressions.is_suppressed(constant.node.lineno, self.code)
+        ]
+
+    def _diagnostic(self, context: PythonFileContext, constant: _Constant) -> Diagnostic:
+        return Diagnostic(
+            path=context.path,
+            line=constant.node.lineno,
+            col=constant.node.col_offset + 1,
+            code=self.code,
+            severity=Severity.WARNING,
+            message=(
+                f"`{constant.label}` is a `{constant.wrapper}` dict constant that the project only reads; "
+                f"`{constant.wrapper}` stops rebinding, not in-place writes. Annotate it "
+                f"`{constant.wrapper}[Mapping[K, V]]` so the type checker rejects writes."
+            ),
+        )
 
     def _project_written(self, context: PythonFileContext, project: ProjectIndexSet) -> frozenset[str]:
         root = context.session.first_party.project_root(context.path)
@@ -177,10 +186,14 @@ class PreferReadOnlyMappingConstant(ProjectRule):
         return self._written[root]
 
 
-def _unit_constants(unit: SourceUnit) -> dict[str, ast.AnnAssign]:
-    if unit.tree is None or "Final" not in unit.source or not _production(unit.path, unit.source):
-        return {}
-    return _dict_constants(unit.tree)
+def _unit_constants(unit: SourceUnit) -> frozenset[str]:
+    if unit.tree is None or not _qualified(unit.source) or not _production(unit.path, unit.source):
+        return frozenset()
+    return frozenset(constant.name for constant in _declared(unit.tree))
+
+
+def _qualified(source: str) -> bool:
+    return "Final" in source or "ClassVar" in source
 
 
 def _mentions(source: str, names: frozenset[str]) -> bool:
@@ -192,33 +205,57 @@ def _production(path: Path, source: str) -> bool:
 
 
 def _dict_constants(tree: ast.Module) -> dict[str, ast.AnnAssign]:
-    final_names = _final_names(tree)
+    final_names = _typing_names(tree, "Final")
     return {
         node.target.id: node
         for node in tree.body
         if isinstance(node, ast.AnnAssign)
         and isinstance(node.target, ast.Name)
         and node.value is not None
-        and _final_dict(node.annotation, final_names)
+        and _wrapped_dict(node.annotation, "Final", final_names)
     }
 
 
-def _final_names(tree: ast.Module) -> frozenset[str]:
+@dataclass(frozen=True, slots=True)
+class _Constant:
+    node: ast.AnnAssign
+    name: str
+    label: str
+    wrapper: str
+
+
+def _declared(tree: ast.Module) -> list[_Constant]:
+    constants = [_Constant(node, name, name, "Final") for name, node in _dict_constants(tree).items()]
+    class_var_names = _typing_names(tree, "ClassVar")
+    constants.extend(
+        _Constant(node, node.target.id, f"{owner.name}.{node.target.id}", "ClassVar")
+        for owner in ast.walk(tree)
+        if isinstance(owner, ast.ClassDef)
+        for node in owner.body
+        if isinstance(node, ast.AnnAssign)
+        and isinstance(node.target, ast.Name)
+        and node.value is not None
+        and _wrapped_dict(node.annotation, "ClassVar", class_var_names)
+    )
+    return constants
+
+
+def _typing_names(tree: ast.Module, qualifier: str) -> frozenset[str]:
     return frozenset(
         alias.asname or alias.name
         for node in tree.body
         if isinstance(node, ast.ImportFrom) and node.module in _TYPING_MODULES
         for alias in node.names
-        if alias.name == "Final"
+        if alias.name == qualifier
     )
 
 
-def _final_dict(annotation: ast.expr, final_names: frozenset[str]) -> bool:
+def _wrapped_dict(annotation: ast.expr, qualifier: str, local_names: frozenset[str]) -> bool:
     match annotation:
-        case ast.Subscript(value=ast.Name(id=final), slice=inner) if final in final_names:
+        case ast.Subscript(value=ast.Name(id=wrapper), slice=inner) if wrapper in local_names:
             pass
-        case ast.Subscript(value=ast.Attribute(value=ast.Name(id=module), attr="Final"), slice=inner) if (
-            module in _TYPING_MODULES
+        case ast.Subscript(value=ast.Attribute(value=ast.Name(id=module), attr=wrapper), slice=inner) if (
+            module in _TYPING_MODULES and wrapper == qualifier
         ):
             pass
         case _:
@@ -264,7 +301,8 @@ def _unread_names(
 
 
 def _bare_names(tree: ast.Module, candidates: frozenset[str]) -> frozenset[str]:
-    visible = {name for name in candidates if not name.startswith("_")} | set(_dict_constants(tree))
+    visible = {name for name in candidates if not name.startswith("_")}
+    visible.update(constant.name for constant in _declared(tree))
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
             visible.update(
@@ -274,8 +312,13 @@ def _bare_names(tree: ast.Module, candidates: frozenset[str]) -> frozenset[str]:
 
 
 def _declaration(node: ast.expr, parents: Mapping[ast.AST, ast.AST]) -> bool:
-    parent = parents.get(node)
-    return isinstance(parent, ast.AnnAssign) and parent.target is node and isinstance(parents.get(parent), ast.Module)
+    match parents.get(node):
+        case ast.AnnAssign(target=target) as statement if target is node:
+            return isinstance(parents.get(statement), ast.Module | ast.ClassDef)
+        case ast.Assign(targets=targets) as statement if any(target is node for target in targets):
+            return isinstance(parents.get(statement), ast.ClassDef)
+        case _:
+            return False
 
 
 def _read(node: ast.expr, parents: Mapping[ast.AST, ast.AST]) -> bool:
@@ -296,5 +339,22 @@ def _read(node: ast.expr, parents: Mapping[ast.AST, ast.AST]) -> bool:
             return True
         case ast.Dict(keys=keys, values=values):
             return any(key is None and value is node for key, value in zip(keys, values, strict=True))
+        case ast.Return():
+            return _returns_mapping(parent, parents)
+        case _:
+            return False
+
+
+def _returns_mapping(statement: ast.Return, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    scope = parents.get(statement)
+    while scope is not None and not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+        scope = parents.get(scope)
+    if not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef):
+        return False
+    match scope.returns:
+        case ast.Subscript(value=ast.Name(id="Mapping") | ast.Attribute(attr="Mapping")) | (
+            ast.Name(id="Mapping") | ast.Attribute(attr="Mapping")
+        ):
+            return True
         case _:
             return False

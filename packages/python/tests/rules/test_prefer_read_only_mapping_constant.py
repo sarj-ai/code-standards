@@ -83,6 +83,57 @@ def test_module_dict_constants(project: Path, body: str, count: int) -> None:
     assert len(_check(project, _HEADER + body)) == count
 
 
+_CLASS_HEADER = "from collections.abc import Mapping\nfrom typing import ClassVar\n\nimport typing\n\n\n"
+_GROUPS = "class Grouped:\n    _groups: ClassVar[dict[str, dict[str, str]]] = {}\n\n"
+_READER = "    @classmethod\n    def groups(cls) -> Mapping[str, Mapping[str, str]]:\n        return cls._groups\n\n\n"
+_TYPING_GROUPS = (
+    "class Grouped:\n    _groups: typing.ClassVar[typing.Dict[str, str]] = {}\n\n"
+    "    def first(self) -> str:\n        return self._groups['a']\n"
+)
+_CHILD = "class Billing(Grouped):\n    _groups: ClassVar[dict[str, dict[str, str]]] = {'billing': {'plan': 'tier'}}\n"
+
+
+@pytest.mark.parametrize(
+    ("body", "count"),
+    [
+        (_GROUPS + _READER + _CHILD, 2),
+        (_GROUPS + "    def has(self, name: str) -> bool:\n        return name in self._groups\n", 1),
+        (_TYPING_GROUPS, 1),
+        (_GROUPS + _READER + _CHILD + "\n\ndef register(name: str) -> None:\n    Billing._groups[name] = {}\n", 0),
+        (_GROUPS + _READER + "def reset() -> None:\n    Grouped._groups = {}\n", 0),
+        (_GROUPS + "    def load(self) -> None:\n        self._groups.update({'a': {}})\n", 0),
+        (_GROUPS + "    def table(self) -> dict[str, dict[str, str]]:\n        return self._groups\n", 0),
+        (_GROUPS + "    def render(self, sink) -> None:\n        sink(self._groups)\n", 0),
+        ("class Grouped:\n    _groups: ClassVar[Mapping[str, str]] = {}\n", 0),
+        ("class Grouped:\n    _names: ClassVar[set[str]] = set()\n", 0),
+        ("class Grouped:\n    _groups: dict[str, str] = {}\n", 0),
+    ],
+)
+def test_class_dict_constants(project: Path, body: str, count: int) -> None:
+    assert len(_check(project, _CLASS_HEADER + body)) == count
+
+
+def test_constant_returned_as_mapping_is_read(project: Path) -> None:
+    body = _HEADER + "from collections.abc import Mapping\n\n" + _LABELS
+    body += "def table() -> Mapping[Kind, str]:\n    return _LABELS\n"
+    assert len(_check(project, body)) == 1
+
+
+def test_class_constant_written_by_another_module_is_silent(project: Path) -> None:
+    body = _CLASS_HEADER + "class Grouped:\n    GROUPS: ClassVar[dict[str, str]] = {}\n"
+    writer = "from app.table import Grouped\n\n\ndef register() -> None:\n    Grouped.GROUPS['a'] = 'b'\n"
+    assert _check(project, body, {"app/writer.py": writer}) == []
+
+
+def test_class_constant_message_names_the_owner(project: Path) -> None:
+    body = _CLASS_HEADER + _GROUPS + _READER
+    message = (
+        "`Grouped._groups` is a `ClassVar` dict constant that the project only reads; `ClassVar` stops rebinding, "
+        "not in-place writes. Annotate it `ClassVar[Mapping[K, V]]` so the type checker rejects writes."
+    )
+    assert _check(project, body) == [message]
+
+
 def test_public_constant_written_by_another_module_is_silent(project: Path) -> None:
     body = _HEADER + "LABELS: Final[dict[Kind, str]] = {}\n"
     writer = "from app.kinds import Kind\nfrom app.table import LABELS\n\n\ndef rename() -> None:\n    LABELS[Kind.ONE] = 'Uno'\n"
