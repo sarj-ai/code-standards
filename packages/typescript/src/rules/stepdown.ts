@@ -172,9 +172,9 @@ function declarationOrderFix(
   if (statements === null || definitions.length !== statements.length) return null;
   const nodes = new Set<Node>(statements.map((entry) => entry.node));
   if (definitions.some((definition) => !nodes.has(definition.node))) return null;
-  const entries = statements.filter((entry) => entry.exported);
-  if (entries.length !== 1 || entries[0] === undefined) return null;
-  const ordered = callerFirstStatements(statements, calls, entries[0].name);
+  const [entry, extra] = statements.filter((item) => item.exported);
+  if (entry === undefined || extra !== undefined) return null;
+  const ordered = callerFirstStatements(statements, calls, entry.name);
   if (ordered === null) return null;
   const first = sourceCode.ast.body[0];
   const last = sourceCode.ast.body.at(-1);

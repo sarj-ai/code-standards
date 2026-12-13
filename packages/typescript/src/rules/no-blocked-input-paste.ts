@@ -61,10 +61,10 @@ function onlyCancelsPaste(expression: Node): boolean {
   if (event?.type !== "Identifier") return false;
   let body: Node = callback.body;
   if (body.type === "BlockStatement") {
-    if (body.body.length !== 1) return false;
-    const statement = body.body[0];
-    if (statement?.type === "ExpressionStatement") body = statement.expression;
-    else if (statement?.type === "ReturnStatement" && statement.argument !== null)
+    const [statement, extra] = body.body;
+    if (statement === undefined || extra !== undefined) return false;
+    if (statement.type === "ExpressionStatement") body = statement.expression;
+    else if (statement.type === "ReturnStatement" && statement.argument !== null)
       body = statement.argument;
     else return false;
   }

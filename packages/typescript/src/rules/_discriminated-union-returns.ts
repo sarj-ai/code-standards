@@ -371,11 +371,11 @@ function reachableSwitchLabels(statement: ESTree.SwitchStatement, kind: "string"
 
 /** Nested conditions can contradict their switch label; do not invent another witness. */
 function switchArmPaths(statements: readonly ESTree.Statement[], budget: PathBudget, depth: number): ReturnPaths | undefined {
-  if (!budget.within(depth) || statements.length !== 1) return undefined;
-  const statement = statements[0];
-  if (statement?.type === "BlockStatement") return switchArmPaths(statement.body, budget, depth + 1);
-  if (statement?.type === "ThrowStatement") return { objects: [], fallsThrough: false };
-  if (statement?.type !== "ReturnStatement" || statement.argument?.type !== "ObjectExpression") return undefined;
+  const [statement, extra] = statements;
+  if (!budget.within(depth) || statement === undefined || extra !== undefined) return undefined;
+  if (statement.type === "BlockStatement") return switchArmPaths(statement.body, budget, depth + 1);
+  if (statement.type === "ThrowStatement") return { objects: [], fallsThrough: false };
+  if (statement.type !== "ReturnStatement" || statement.argument?.type !== "ObjectExpression") return undefined;
   const objects = returnedObjects(statement.argument, budget, depth + 1);
   return objects === undefined ? undefined : { objects, fallsThrough: false };
 }

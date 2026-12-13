@@ -153,8 +153,8 @@ function conflict(own: Declaration, index: BrandIndex): Declaration | null {
 /** `Imported.brand<"X">()` over an exported schema that already carries brand X is that schema; compare its base instead. */
 function resolvedBase(declaration: Declaration, index: BrandIndex): string {
   if (!IDENTIFIER.test(declaration.base)) return declaration.base;
-  const sources = (index.byExport.get(declaration.base) ?? []).filter((source) => source.name === declaration.name);
-  return sources.length === 1 && sources[0] !== undefined ? sources[0].base : declaration.base;
+  const [source, extra] = (index.byExport.get(declaration.base) ?? []).filter((item) => item.name === declaration.name);
+  return source !== undefined && extra === undefined ? source.base : declaration.base;
 }
 
 export default defineRule({

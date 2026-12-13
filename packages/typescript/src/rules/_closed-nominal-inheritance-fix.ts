@@ -50,8 +50,8 @@ export function closedNominalInheritanceFix(
     const statementsOf = source.statements;
     if (source.text !== sourceCode.text || statementsOf.length !== 5 || sourceCode.getAllComments().length > 0 ||
       [consumer, implementation, contract].some((node) => sourceOf(node).fileName !== source.fileName)) return false;
-    const markers = statementsOf.filter((node) => is("isExportDeclaration")(node));
-    if (markers.length !== 1 || markers[0] === undefined || !emptyModuleMarker(markers[0])) return false;
+    const [marker, extraMarker] = statementsOf.filter((node) => is("isExportDeclaration")(node));
+    if (marker === undefined || extraMarker !== undefined || !emptyModuleMarker(marker)) return false;
     const statements = statementsOf.filter((node) => !is("isExportDeclaration")(node));
     const construction = statements[3];
     return same(statements[0], contract) && same(statements[1], consumer) && same(statements[2], implementation) &&
