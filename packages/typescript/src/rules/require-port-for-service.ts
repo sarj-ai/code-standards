@@ -250,11 +250,7 @@ function isFluentConstructionObject(node: ClassNode, sourceCode: SourceCode): bo
 }
 
 function hasServicePort(node: ClassNode, methods: readonly string[], file: ServiceFile): boolean {
-  if (node.superClass !== null) {
-    if (node.superClass.type !== "Identifier") return true;
-    const localAbstract = localAbstractness(node.superClass.name, file.classes);
-    if (localAbstract === undefined || localAbstract) return true;
-  }
+  if (extendsBaseContract(node, file.classes)) return true;
   if (implementsOf(node).length === 0) return false;
   return implementedSurfaceCovers(node, methods, file);
 }
@@ -273,6 +269,12 @@ function implementedSurfaceCovers(node: ClassNode, methods: readonly string[], f
     for (const method of surface) combined.add(method);
   }
   return methods.every((method) => combined.has(method));
+}
+
+/** An extended base is a declared contract unless it is a local concrete class. */
+function extendsBaseContract(node: ClassNode, classes: ReadonlyMap<string, ClassNode>): boolean {
+  if (node.superClass === null) return false;
+  return node.superClass.type !== "Identifier" || localAbstractness(node.superClass.name, classes) !== false;
 }
 
 /** Whether a top-level class is abstract, itself or through a local ancestor; undefined when it is not local. */
@@ -344,21 +346,17 @@ export default defineRule({
       "Program:exit"(program): void {
         if (!contractApplies) return;
         const classes = new Map<string, ClassLike>();
-        const abstractBases = new Set<string>();
         for (const statement of program.body) {
           for (const binding of classBindings(statement)) {
             classes.set(binding.name, binding.declaration);
-            if (binding.declaration.abstract) abstractBases.add(binding.name);
           }
         }
 
         for (const [declaration, exportedName] of exportedClasses(program, classes)) {
-          const extendsLocalAbstractBase =
-            declaration.superClass?.type === "Identifier" && abstractBases.has(declaration.superClass.name);
           if (
             declaration.abstract ||
             (declaration.implements?.length ?? 0) > 0 ||
-            extendsLocalAbstractBase ||
+            extendsBaseContract(declaration, classes) ||
             !hasPublicInstanceBehavior(declaration)
           )
             continue;

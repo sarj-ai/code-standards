@@ -15,10 +15,10 @@ export const REQUIRE_PORT_FOR_SERVICE_DOCUMENTATION = {
   limitations: [
     "Automatic fixes only add the exact existing closed type alias named by an already-authored direct factory return annotation. A complete comment-free four-declaration module must contain one exported closed object type alias containing one zero-argument void method, one local matching worker interface, one ordinary nonabstract nongeneric class with an empty constructor retaining a private readonly worker parameter and one matching public forwarding method, and one exported ordinary required-worker-parameter factory returning that exact new class as the port. Unique lexical bindings, no heritage/decorators/defaults/imports/merges/other members or authority, and exact existing types/calls are required. Mergeable public interfaces are refused because downstream declaration augmentation can introduce a private-field compatibility error. No contract, method, field, import or name is invented; emitted JavaScript remains identical. Other shapes remain manual.",
     "Retained injection requires an untouched parameter property or a single direct, unconditional constructor assignment. Conditional, repeated, replaced, updated, or deleted stores are unresolved rather than proof of retained injection.",
-    "JavaScript files are excluded from the exported-class contract check only because implements is TypeScript syntax; imported framework base contracts still require manual policy review.",
+    "JavaScript files are excluded from the exported-class contract check only because implements is TypeScript syntax.",
     "An exported injected service may also receive require-port-for-service: the two diagnostics intentionally enforce distinct service-boundary and general exported-contract policy scopes.",
     "The rule checks module-level class declarations and direct class-expression values exported directly, through local export specifiers, or through a default identifier; re-exports and expressions wrapped in other calls require review.",
-    "An extends clause satisfies the contract only when its target is a locally declared abstract class; imported base-class contracts require an explicit implements clause.",
+    "An extended base class is a declared contract when it is imported, global, built by an expression, or a local class that is abstract itself or through a local ancestor; a local concrete base is not.",
     "Static factories and data-only classes without public instance methods are outside the contract requirement.",
   ],
   examples: [

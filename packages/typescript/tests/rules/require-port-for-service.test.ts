@@ -287,8 +287,49 @@ RULE_TESTER.run("require-port-for-service", rule, {
         }
       `,
     },
+    {
+      name: "recognizes a transitively inherited local abstract port",
+      filename: SRC,
+      code: `
+        abstract class BasePort { abstract handle(): void; }
+        class SpecializedPort extends BasePort { handle(): void {} }
+        export class RequestHandler extends SpecializedPort {
+          constructor(private readonly store: TaskStore) { super(); }
+          handle(): void {}
+        }
+      `,
+    },
+    {
+      filename: SRC,
+      code: `
+        export class SyncWorkflow extends WorkflowEntrypoint {
+          private readonly store: TaskStore;
+          constructor(store: TaskStore) { super(); this.store = store; }
+          async run(): Promise<void> {}
+        }
+      `,
+    },
+    {
+      filename: SRC,
+      code: `
+        export class ApiError extends Error {
+          private readonly cause2: HttpResponse;
+          constructor(cause2: HttpResponse) { super("boom"); this.cause2 = cause2; }
+          describe(): string { return "err"; }
+        }
+      `,
+    },
+    {
+      filename: "/repo/src/components/boundary.tsx",
+      code: `
+        export default class WidgetErrorBoundary extends React.Component<Props, State> {
+          private readonly reporter: ErrorReporter;
+          constructor(reporter: ErrorReporter) { super(reporter); this.reporter = reporter; }
+          render(): JSX.Element { return null as never; }
+        }
+      `,
+    },
   ],
-
   invalid: [
     {
       filename: "/repo/src/domain/service.ts",
@@ -425,20 +466,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      name: "recognizes a transitively inherited local abstract port",
-      filename: SRC,
-      code: `
-        abstract class BasePort { abstract handle(): void; }
-        class SpecializedPort extends BasePort { handle(): void {} }
-        export class RequestHandler extends SpecializedPort {
-          constructor(private readonly store: TaskStore) { super(); }
-          handle(): void {}
-        }
-      `,
-      errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
-    },
-
-    {
       name: "keeps arbitrary framework-decorated classes conservative",
       filename: SRC,
       code: `
@@ -476,30 +503,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
-      code: `
-        export class SyncWorkflow extends WorkflowEntrypoint {
-          private readonly store: TaskStore;
-          constructor(store: TaskStore) { super(); this.store = store; }
-          async run(): Promise<void> {}
-        }
-      `,
-      errors: [{ messageId: "requireContract", data: { name: "SyncWorkflow" } }],
-    },
-
-    {
-      filename: SRC,
-      code: `
-        export class ApiError extends Error {
-          private readonly cause2: HttpResponse;
-          constructor(cause2: HttpResponse) { super("boom"); this.cause2 = cause2; }
-          describe(): string { return "err"; }
-        }
-      `,
-      errors: [{ messageId: "requireContract", data: { name: "ApiError" } }],
-    },
-
-    {
       name: "ignores error-value classes that do not extend the built-in Error",
       filename: SRC,
       code: `
@@ -522,18 +525,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
         }
       `,
       errors: [{ messageId: "requireContract", data: { name: "Transformation" } }],
-    },
-
-    {
-      filename: "/repo/src/components/boundary.tsx",
-      code: `
-        export default class WidgetErrorBoundary extends React.Component<Props, State> {
-          private readonly reporter: ErrorReporter;
-          constructor(reporter: ErrorReporter) { super(reporter); this.reporter = reporter; }
-          render(): JSX.Element { return null as never; }
-        }
-      `,
-      errors: [{ messageId: "requireContract", data: { name: "WidgetErrorBoundary" } }],
     },
 
     {
@@ -2280,6 +2271,8 @@ RULE_TESTER.run("require-port-for-service (require-interface-for-exported-class)
     "export abstract class ArtifactStore { abstract read(id: string): Promise<Uint8Array>; }",
     "abstract class BaseStore { abstract read(): void; } export class ArtifactStore extends BaseStore { read() {} }",
     "abstract class BaseStore { abstract read(): void; } export const ArtifactStore = class extends BaseStore { read() {} };",
+    'import { DurableObject } from "worker-runtime"; export class Room extends DurableObject { fetch(request: Request) { return new Response(); } }',
+    'export class NotFound extends Schema.TaggedError<NotFound>()("NotFound", {}) { get message() { return "x"; } }',
     "interface Storage { read(): void; } export const ArtifactStore = class implements Storage { read() {} };",
     "export class ArtifactRecord { constructor(readonly id: string) {} }",
     {
