@@ -6000,6 +6000,12 @@
       "family": "typescript",
       "ruleId": "no-erased-zod-literal-union",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-erased-nominal-argument",
+      "family": "python",
+      "ruleId": "no-erased-nominal-argument",
+      "state": "pending"
     }
   ]
 }

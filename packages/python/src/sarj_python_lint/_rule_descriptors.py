@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-erased-nominal-argument"),
+        module="sarj_python_lint.rules.no_erased_nominal_argument",
+        class_name="NoErasedNominalArgument",
+        code="SARJ789",
+        description="Type an `id` parameter or field with the NewType ID its callers pass instead of the bare carrier.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-field-write-after-construction"),
         module="sarj_python_lint.rules.no_field_write_after_construction",
         class_name="NoFieldWriteAfterConstruction",

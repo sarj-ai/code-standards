@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "5828d4919c600e890c317f9cfb290a8c73d26ba6f1c9581646fc84160a4d177a",
-  "cliSha256": "45169b06db7d2d74d9bdd9afcbdacedab0a172809c97cb09b7392772760714e9",
+  "catalogSha256": "95cabb2978517402ab00560b00ac961963b76bfbea7ff60dee2e185826c52d72",
+  "cliSha256": "43f51aab732456d9c277fef003ceb4c9f68c3d849b67cf9b7e104c16b61853b9",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -22132,6 +22132,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The receivers declare the job kind enum; the title stays text"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-erased-nominal-argument": {
+      "examples": [
+        {
+          "expectedCount": 3,
+          "files": [
+            {
+              "path": "app/shipments.py",
+              "source": "from typing import NewType\n\nfrom pydantic import BaseModel\n\nCarrierId = NewType(\"CarrierId\", str)\n\n\nclass Shipment(BaseModel):\n    carrier_id: CarrierId | None = None\n\n\nclass Label(BaseModel):\n    carrier_id: str\n\n\ndef book(carrier_id: str) -> None: ...\n\n\nclass Dispatcher:\n    def send(self, shipment: Shipment) -> Label | None:\n        if shipment.carrier_id is not None:\n            self._check(shipment.carrier_id)\n            book(shipment.carrier_id)\n            return Label(carrier_id=shipment.carrier_id)\n        return None\n\n    @staticmethod\n    def _check(carrier_id: str) -> None: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/shipments.py",
+          "id": "erased-carrier-id",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A carrier ID is passed to `str` slots unchanged"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/shipments.py",
+              "source": "from typing import NewType\n\nfrom pydantic import BaseModel\n\nCarrierId = NewType(\"CarrierId\", str)\n\n\nclass Shipment(BaseModel):\n    carrier_id: CarrierId | None = None\n\n\nclass Label(BaseModel):\n    carrier_id: CarrierId\n\n\ndef book(carrier_id: CarrierId) -> None: ...\n\n\nclass Dispatcher:\n    def send(self, shipment: Shipment) -> Label | None:\n        if shipment.carrier_id is not None:\n            self._check(shipment.carrier_id)\n            book(shipment.carrier_id)\n            return Label(carrier_id=shipment.carrier_id)\n        return None\n\n    @staticmethod\n    def _check(carrier_id: CarrierId) -> None: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/shipments.py",
+          "id": "typed-carrier-id",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The receivers declare the NewType"
         }
       ],
       "optionsSchemaSource": null
