@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "42b6ccd3160d7ed0b8a91ea54d338141d978bc44c55b6842f3d05b8fafde9d6b",
-  "cliSha256": "01f6e8f49a88b02a99081a21eb125accff7d4595ad5a80a80a52be04ff5386cf",
+  "catalogSha256": "ee9f96b47fb7336f43376c5ec0ea4496d368804e050840f1df8bbc9174218afe",
+  "cliSha256": "50c11798b5aad35025529f41bd0d3cf9fec6563e61664dbb9f2572090c40b392",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -24132,36 +24132,6 @@
     "python:no-mutable-module-state": {
       "examples": [
         {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app/client.py",
-              "source": "_active_client: object | None = None\n\n\ndef configure(client: object) -> None:\n    global _active_client\n    _active_client = client\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/client.py",
-          "id": "global-statement",
-          "outcome": "reject",
-          "scenarioId": "global-statement",
-          "title": "A function rebinds module-level state via global"
-        },
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/client.py",
-              "source": "class ClientRegistry:\n    def __init__(self, client: object) -> None:\n        self._client = client\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/client.py",
-          "id": "injected-state-owner",
-          "outcome": "accept",
-          "scenarioId": "global-statement",
-          "title": "A dedicated collaborator owns the state explicitly"
-        },
-        {
           "expectedCount": 0,
           "files": [
             {
@@ -24180,6 +24150,21 @@
           "expectedCount": 1,
           "files": [
             {
+              "path": "app/config.py",
+              "source": "_overrides: dict[str, str] = {\"mode\": \"default\"}\n\n\ndef set_mode(mode: str) -> None:\n    _overrides[\"mode\"] = mode\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/config.py",
+          "id": "mutated-initialized-dict",
+          "outcome": "reject",
+          "scenarioId": "initialized-container",
+          "title": "A pre-populated module dictionary is mutated from a function"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
               "path": "app/cache.py",
               "source": "_cache: dict[str, str] = {}\n\n\ndef remember(key: str, value: str) -> None:\n    _cache[key] = value\n"
             }
@@ -24190,6 +24175,21 @@
           "outcome": "reject",
           "scenarioId": "module-container",
           "title": "A module-level dictionary is mutated from a function"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/config.py",
+              "source": "from typing import Final\n\n_DEFAULTS: Final[dict[str, str]] = {\"mode\": \"default\"}\n\n\ndef current_mode(key: str) -> str:\n    return _DEFAULTS.get(key, \"default\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/config.py",
+          "id": "readonly-module-dict",
+          "outcome": "accept",
+          "scenarioId": "initialized-container",
+          "title": "A module-level dictionary is only read from a function"
         }
       ],
       "optionsSchemaSource": null
