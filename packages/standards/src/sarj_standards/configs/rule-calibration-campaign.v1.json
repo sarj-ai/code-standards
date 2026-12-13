@@ -5758,7 +5758,8 @@
       "task": "rule-audit/python/no-impure-value-model-or-property",
       "family": "python",
       "ruleId": "no-impure-value-model-or-property",
-      "state": "pending"
+      "state": "complete",
+      "result": "Promoted SARJ732 (no-impure-value-model-or-property) to ERROR after corpus calibration (10/10 true positives, 0 false positives across internal Python codebases)."
     },
     {
       "task": "rule-audit/python/no-mutable-module-state",

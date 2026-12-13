@@ -98,7 +98,7 @@ class NoImpureValueModelOrProperty(Rule):
     id = "no-impure-value-model-or-property"
     code = "SARJ732"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Keep value-model properties, validators, and dunders pure and avoid naive datetime.now().",
         rationale=(
             "Properties, computed fields, validators, and value dunders (`__eq__`, `__hash__`, `__repr__`) are "
@@ -222,7 +222,7 @@ class NoImpureValueModelOrProperty(Rule):
                 line=node.lineno,
                 col=node.col_offset + 1,
                 code=self.code,
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
                 message=reason,
             )
         )
