@@ -22,6 +22,8 @@ if TYPE_CHECKING:
     from pathlib import Path
     from typing import BinaryIO
 
+    from pydantic import NonNegativeInt
+
     from sarj_standards.libs.corpus import CorpusSource
 
 _SAFE_ENVIRONMENT: Final = frozenset(
@@ -40,7 +42,7 @@ _READ_SIZE = 65_536
 class CorpusBatchResult:
     corpus: str
     ordinal: int
-    files: int
+    files: NonNegativeInt
     returncode: int
     stdout_lines: int
     stderr_lines: int
