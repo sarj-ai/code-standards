@@ -6032,6 +6032,12 @@
       "family": "python",
       "ruleId": "no-duplicate-protocol",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-duplicate-record-class",
+      "family": "python",
+      "ruleId": "no-duplicate-record-class",
+      "state": "pending"
     }
   ]
 }

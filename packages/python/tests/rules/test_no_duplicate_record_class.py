@@ -1,0 +1,119 @@
+from pathlib import Path
+
+import pytest
+from sarj_rule_contracts.examples import verify_native_rule
+
+from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rules.no_duplicate_record_class import NoDuplicateRecordClass
+
+
+_ORIGINAL = """\
+import typing
+
+import pydantic
+
+
+class _RedactedIssue(pydantic.BaseModel):
+    \"\"\"An issue without the submitted secret.\"\"\"
+
+    model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="ignore")
+
+    kind: str
+    location: tuple[str | int, ...]
+    text: str
+"""
+_LEAD = """\
+from typing import NamedTuple
+
+from app.ids import LeadId, RunId
+
+
+class _Lead(NamedTuple):
+    id: LeadId
+    expected_run: RunId | None
+"""
+_PROBE = """\
+from typing import Protocol, runtime_checkable
+
+
+@runtime_checkable
+class _SessionOptions(Protocol):
+    intra_threads: int
+    inter_threads: int
+
+    def add_entry(self, key: str, value: str, /) -> None: ...
+"""
+_IMPORTED = (
+    "from app.auth_routes import _RedactedIssue as RedactedIssue\n\n\ndef issues() -> list[RedactedIssue]:\n"
+    "    return []\n"
+)
+
+
+def test_documented_examples() -> None:
+    verify_native_rule(NoDuplicateRecordClass, analyze)
+
+
+def _project(root: Path, copy: str, original: str = _ORIGINAL) -> list[str]:
+    files = {
+        "pyproject.toml": '[project]\nname = "example"\n',
+        "app/__init__.py": '"""Application."""\n',
+        "app/ids.py": "from typing import NewType\nLeadId = NewType('LeadId', str)\nRunId = NewType('RunId', str)\n",
+        "app/auth_routes.py": original,
+        "app/connector_routes.py": copy,
+    }
+    paths: list[Path] = []
+    for name, source in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source, encoding="utf-8")
+        paths.append(path)
+    return sorted(item.path.relative_to(root).as_posix() for item in analyze([NoDuplicateRecordClass.id], paths))
+
+
+@pytest.mark.parametrize(
+    ("original", "copy"),
+    [
+        (_ORIGINAL, _ORIGINAL.replace("An issue without the submitted secret.", "Issue minus input.")),
+        (_ORIGINAL, _ORIGINAL.replace("import pydantic\n", "import pydantic\nfrom pydantic import BaseModel\n")),
+        (_LEAD, _LEAD),
+        (_PROBE, _PROBE),
+    ],
+    ids=["docstring-differs", "same-model", "named-tuple", "protocol"],
+)
+def test_reports_a_class_repeated_in_another_module(tmp_path: Path, original: str, copy: str) -> None:
+    assert _project(tmp_path, copy, original) == ["app/connector_routes.py"]
+
+
+@pytest.mark.parametrize(
+    "copy",
+    [
+        _ORIGINAL.replace("    text: str\n", "    text: str\n    hint: str | None = None\n"),
+        _ORIGINAL.replace("text: str", "text: bytes"),
+        _ORIGINAL.replace("_RedactedIssue", "_SafeIssue"),
+        _ORIGINAL.replace('extra="ignore"', 'extra="forbid"'),
+        _ORIGINAL.replace("pydantic.BaseModel", "pydantic.BaseModel, frozen=True"),
+        _IMPORTED,
+        "from app.auth_routes import TIMEOUT\n" + _ORIGINAL,
+    ],
+    ids=["extra-field", "annotation-differs", "name-differs", "config-differs", "class-keyword", "imported", "mirror"],
+)
+def test_keeps_classes_that_are_not_copies(tmp_path: Path, copy: str) -> None:
+    assert _project(tmp_path, copy) == []
+
+
+def test_ignores_single_field_classes(tmp_path: Path) -> None:
+    single = "import pydantic\n\n\nclass _Reply(pydantic.BaseModel):\n    text: str\n"
+    assert _project(tmp_path, single, single) == []
+
+
+def test_ignores_copies_in_tests(tmp_path: Path) -> None:
+    files = {
+        "pyproject.toml": '[project]\nname = "example"\n',
+        "app/__init__.py": '"""Application."""\n',
+        "app/auth_routes.py": _ORIGINAL,
+        "tests/test_routes.py": _ORIGINAL,
+    }
+    for name, source in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(source, encoding="utf-8")
+    assert analyze([NoDuplicateRecordClass.id], [tmp_path / name for name in files]) == []

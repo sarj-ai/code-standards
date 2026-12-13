@@ -289,6 +289,7 @@ from sarj_python_lint.rules.no_dict_literal_from_dict import NoDictLiteralFromDi
 from sarj_python_lint.rules.no_discarded_tagged_outcome import NoDiscardedTaggedOutcome
 from sarj_python_lint.rules.no_duplicate_enum_subset import NoDuplicateEnumSubset
 from sarj_python_lint.rules.no_duplicate_field_validator_body import NoDuplicateFieldValidatorBody
+from sarj_python_lint.rules.no_duplicate_record_class import NoDuplicateRecordClass
 from sarj_python_lint.rules.no_duplicate_type_alias import NoDuplicateTypeAlias
 from sarj_python_lint.rules.no_dynamic_builtins import NoDynamicBuiltins
 from sarj_python_lint.rules.no_eager_asyncio_task_fanout import NoEagerAsyncioTaskFanout
@@ -551,6 +552,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         DuplicateModuleHelper.id: DuplicateModuleHelper,
         PreferSharedNonemptyStr.id: PreferSharedNonemptyStr,
         NoDuplicateTypeAlias.id: NoDuplicateTypeAlias,
+        NoDuplicateRecordClass.id: NoDuplicateRecordClass,
         PreferUrlFieldType.id: PreferUrlFieldType,
         NoFixedMessagePropertyOnModel.id: NoFixedMessagePropertyOnModel,
         StoreMethodRepeatsEntity.id: StoreMethodRepeatsEntity,

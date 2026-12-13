@@ -926,6 +926,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-duplicate-record-class"),
+        module="sarj_python_lint.rules.no_duplicate_record_class",
+        class_name="NoDuplicateRecordClass",
+        code="SARJ793",
+        description="Import one shared record class instead of redeclaring the same class in another module.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("prefer-url-field-type"),
         module="sarj_python_lint.rules.prefer_url_field_type",
         class_name="PreferUrlFieldType",
