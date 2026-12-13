@@ -483,3 +483,118 @@ class FeatureFlags:
     items: list[str]
 """
     assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    ("header", "base"),
+    [
+        ("from typing import NamedTuple", "NamedTuple"),
+        ("import typing", "typing.NamedTuple"),
+        ("from typing_extensions import NamedTuple", "NamedTuple"),
+    ],
+)
+def test_flags_mutable_fields_on_named_tuple(header: str, base: str) -> None:
+    source = f"""\
+{header}
+
+
+class RecoveryPlan({base}):
+    values: dict[str, str]
+    unresolved: list[str]
+    note: str
+"""
+    findings = _check(source)
+    assert [(f.line, f.code) for f in findings] == [(5, "SARJ728"), (6, "SARJ728")]
+    assert "NamedTuple `RecoveryPlan`" in findings[0].message
+    assert "Mapping[K, V]" in findings[0].message
+    assert "tuple[T, ...]" in findings[1].message
+
+
+def test_flags_generic_named_tuple_without_frozen_word() -> None:
+    source = """\
+from typing import NamedTuple
+
+
+class SectionRead[T](NamedTuple):
+    available: bool
+    items: list[T]
+"""
+    assert [f.line for f in _check(source)] == [6]
+
+
+def test_named_tuple_with_read_only_fields_returns_empty() -> None:
+    source = """\
+from collections.abc import Mapping, Sequence
+from typing import NamedTuple
+
+
+class EndpointShape(NamedTuple):
+    username: str | None
+    addresses: Sequence[str]
+    sets_by_id: Mapping[int, str]
+    tags: frozenset[str]
+    ids: tuple[int, ...]
+"""
+    assert _check(source) == []
+
+
+def test_ignores_classes_named_like_named_tuple_from_other_modules() -> None:
+    source = """\
+from app.records import NamedTuple
+
+
+class Accumulator(NamedTuple):
+    items: list[str]
+
+
+class Plain:
+    items: list[str]
+"""
+    assert _check(source) == []
+
+
+def test_ignores_named_tuple_in_tests() -> None:
+    source = """\
+from typing import NamedTuple
+
+
+class Seeded(NamedTuple):
+    calls: list[str]
+"""
+    assert _check(source, path="tests/test_calls.py") == []
+
+
+def test_skips_named_tuple_accumulator_fields_mutated_in_the_module() -> None:
+    source = """\
+from typing import NamedTuple
+
+
+class Bundle(NamedTuple):
+    tools: list[str]
+    widths: list[int]
+    labels: dict[str, str]
+    names: list[str]
+
+
+def fill(bundle: Bundle) -> None:
+    bundle.tools.append("search")
+    bundle.widths[0] += 1
+    bundle.labels["a"] = "b"
+"""
+    assert [f.line for f in _check(source)] == [8]
+
+
+def test_accumulator_skip_does_not_change_frozen_dataclasses() -> None:
+    source = """\
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Bundle:
+    tools: list[str]
+
+
+def fill(bundle: Bundle) -> None:
+    bundle.tools.append("search")
+"""
+    assert [f.line for f in _check(source)] == [6]

@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 _FROZEN_WORD_RE: Final = re.compile(r"\bfrozen\b")
 _DATACLASS_SOURCES: Final = frozenset({"dataclasses", "pydantic.dataclasses"})
 _ROOT_MODEL_SOURCES: Final = frozenset({"pydantic", "pydantic.main", "pydantic.root_model"})
+_NAMED_TUPLE_SOURCES: Final = frozenset({"typing", "typing_extensions"})
 _CONFIG_FACTORIES: Final = frozenset({"ConfigDict", "SettingsConfigDict", "dict"})
 _NON_DATACLASS_FIELDS: Final = frozenset({"ClassVar", "InitVar", "KW_ONLY"})
 _MUTABLE_SEQUENCES: Final = frozenset(
@@ -74,6 +75,26 @@ _MUTABLE_SETS: Final = frozenset(
     }
 )
 _MUTABLE_BYTE_SEQUENCES: Final = frozenset({"builtins.bytearray"})
+_IN_PLACE_METHODS: Final = frozenset(
+    {
+        "add",
+        "append",
+        "appendleft",
+        "clear",
+        "discard",
+        "extend",
+        "extendleft",
+        "insert",
+        "pop",
+        "popitem",
+        "popleft",
+        "remove",
+        "reverse",
+        "setdefault",
+        "sort",
+        "update",
+    }
+)
 
 
 class _ContainerKind(StrEnum):
@@ -103,6 +124,24 @@ class OrderSummary:
     item_ids: tuple[str, ...]
 """
 
+_BAD_NAMED_TUPLE = """\
+from typing import NamedTuple
+
+
+class RefundPlan(NamedTuple):
+    order_id: str
+    line_ids: list[str]
+"""
+
+_GOOD_NAMED_TUPLE = """\
+from typing import NamedTuple
+
+
+class RefundPlan(NamedTuple):
+    order_id: str
+    line_ids: tuple[str, ...]
+"""
+
 _BAD_PYDANTIC = """\
 from pydantic import BaseModel, ConfigDict
 
@@ -128,9 +167,9 @@ class NoMutableFieldOnFrozenModel(Rule):
     code = "SARJ728"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
         default_level=Severity.WARNING,
-        summary="Disallow mutable container fields on frozen dataclasses and Pydantic models.",
+        summary="Disallow mutable container fields on frozen dataclasses, Pydantic models and NamedTuples.",
         rationale=(
-            "Setting `frozen=True` on a dataclass or Pydantic model prevents attribute rebinding, "
+            "Setting `frozen=True` on a dataclass or Pydantic model, or declaring a `NamedTuple`, prevents attribute rebinding, "
             "but mutable container fields (`list`, `dict`, `set`, `bytearray`) can still be mutated in place, "
             "breaking value semantics, hashability, and shared-reference safety."
         ),
@@ -148,7 +187,7 @@ class NoMutableFieldOnFrozenModel(Rule):
                 "and same-file Pydantic models (including frozen `RootModel[...]` outer type arguments) configured "
                 "with `frozen=True` via `ConfigDict`, `SettingsConfigDict`, `model_config` dict literals, same-file "
                 "module-level config constants (including `**` unpacking), inner `class Config`, class keywords, or "
-                "a same-file frozen base."
+                "a same-file frozen base, and classes whose base is `typing.NamedTuple`."
             ),
             (
                 "Inspects outer mutable container annotations (`list`, `dict`, `set`, `bytearray`, and standard "
@@ -159,7 +198,9 @@ class NoMutableFieldOnFrozenModel(Rule):
             ),
             (
                 "Excludes `ClassVar`, `InitVar`, `KW_ONLY`, Pydantic private attributes, private non-init "
-                "dataclass fields (`_name: ... = field(..., init=False)`), tests, test support, and generated files."
+                "dataclass fields (`_name: ... = field(..., init=False)`), tests, test support, and generated files. "
+                "A `NamedTuple` field is skipped when the same module mutates an attribute of that name in place "
+                "(accumulator records), and NamedTuple bases are recognized only from `typing`/`typing_extensions`."
             ),
         ),
         examples={
@@ -178,6 +219,24 @@ class NoMutableFieldOnFrozenModel(Rule):
                 outcome=ExampleOutcome.NO_MATCH,
                 files={"app/orders.py": _GOOD_DATACLASS},
                 focus_path="app/orders.py",
+                expected_count=0,
+                public=True,
+            ),
+            "mutable-list-on-named-tuple": RuleExample(
+                scenario="named-tuple",
+                title="A NamedTuple record exposes a mutable list field",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/refunds.py": _BAD_NAMED_TUPLE},
+                focus_path="app/refunds.py",
+                expected_count=1,
+                public=True,
+            ),
+            "immutable-tuple-on-named-tuple": RuleExample(
+                scenario="named-tuple",
+                title="A NamedTuple record stores an immutable tuple field",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/refunds.py": _GOOD_NAMED_TUPLE},
+                focus_path="app/refunds.py",
                 expected_count=0,
                 public=True,
             ),
@@ -214,17 +273,23 @@ class NoMutableFieldOnFrozenModel(Rule):
         models = pydantic_models(context)
         frozen_dataclasses = _frozen_dataclasses(classes, context, module_configs)
         generic_aliases: dict[str, ast.expr] | None = None
+        mutated_attributes: frozenset[str] | None = None
         findings: list[Diagnostic] = []
         for cls in classes:
             is_pydantic_frozen = _is_frozen_pydantic(cls, models, module_configs)
-            if not is_pydantic_frozen and cls not in frozen_dataclasses:
+            is_named_tuple = not is_pydantic_frozen and _is_named_tuple(cls, context)
+            if not is_pydantic_frozen and not is_named_tuple and cls not in frozen_dataclasses:
                 continue
             if generic_aliases is None:
                 generic_aliases = _generic_type_aliases(context.tree)
+            if is_named_tuple and mutated_attributes is None:
+                mutated_attributes = _in_place_mutated_attributes(context.tree)
             findings.extend(
                 _class_findings(
                     cls,
                     is_pydantic_frozen=is_pydantic_frozen,
+                    is_named_tuple=is_named_tuple,
+                    accumulators=mutated_attributes if is_named_tuple and mutated_attributes else frozenset(),
                     context=context,
                     generic_aliases=generic_aliases,
                     code=self.code,
@@ -237,8 +302,7 @@ def _should_skip_file(context: PythonFileContext) -> bool:
     return (
         is_test_path(context.path)
         or is_test_support_path(context.path)
-        or "frozen" not in context.symbol_source
-        or _FROZEN_WORD_RE.search(context.symbol_source) is None
+        or ("NamedTuple" not in context.symbol_source and _FROZEN_WORD_RE.search(context.symbol_source) is None)
         or context.generated
     )
 
@@ -269,6 +333,29 @@ def _iter_class_defs(tree: ast.Module) -> list[ast.ClassDef]:
             case _:
                 continue
     return classes
+
+
+def _is_named_tuple(cls: ast.ClassDef, context: PythonFileContext) -> bool:
+    return any(
+        context.module_imports.resolves(base, sources=_NAMED_TUPLE_SOURCES, symbol="NamedTuple") for base in cls.bases
+    )
+
+
+def _in_place_mutated_attributes(tree: ast.Module) -> frozenset[str]:
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        match node:
+            case ast.Call(func=ast.Attribute(value=ast.Attribute(attr=name), attr=method)) if (
+                method in _IN_PLACE_METHODS
+            ):
+                names.add(name)
+            case ast.Subscript(value=ast.Attribute(attr=name), ctx=ast.Store() | ast.Del()):
+                names.add(name)
+            case ast.AugAssign(target=ast.Attribute(attr=name)):
+                names.add(name)
+            case _:
+                continue
+    return frozenset(names)
 
 
 def _module_config_constants(tree: ast.Module) -> dict[str, ast.expr]:
@@ -500,6 +587,8 @@ def _class_findings(
     cls: ast.ClassDef,
     *,
     is_pydantic_frozen: bool,
+    is_named_tuple: bool,
+    accumulators: frozenset[str],
     context: PythonFileContext,
     generic_aliases: Mapping[str, ast.expr],
     code: str,
@@ -514,6 +603,7 @@ def _class_findings(
     for statement in fields:
         if (
             not isinstance(statement.target, ast.Name)
+            or statement.target.id in accumulators
             or (mutable_kind := _mutable_container_kind(statement.annotation, context, generic_aliases)) is None
             or context.suppressions.is_suppressed(statement.lineno, code)
         ):
@@ -530,6 +620,7 @@ def _class_findings(
                     statement.target.id,
                     mutable_kind,
                     is_pydantic=is_pydantic_frozen,
+                    is_named_tuple=is_named_tuple,
                 ),
             )
         )
@@ -557,7 +648,7 @@ def _root_model_finding(
         col=cls.col_offset + 1,
         code=code,
         severity=Severity.WARNING,
-        message=_message(cls.name, "root", mutable_kind, is_pydantic=True),
+        message=_message(cls.name, "root", mutable_kind, is_pydantic=True, is_named_tuple=False),
     )
 
 
@@ -658,7 +749,7 @@ def _outer_qualified_name(node: ast.expr, context: PythonFileContext) -> str | N
             return context.module_imports.resolved_qualified_name(base)
 
 
-def _message(class_name: str, field_name: str, kind: _ContainerKind, *, is_pydantic: bool) -> str:
+def _message(class_name: str, field_name: str, kind: _ContainerKind, *, is_pydantic: bool, is_named_tuple: bool) -> str:
     match kind:
         case _ContainerKind.SEQUENCE:
             replacement = "`tuple[T, ...]` (or `Sequence[T]`)"
@@ -684,6 +775,12 @@ def _message(class_name: str, field_name: str, kind: _ContainerKind, *, is_pydan
             replacement = "`bytes`"
             note = ""
             container = "mutable byte sequence"
+    if is_named_tuple:
+        return (
+            f"NamedTuple `{class_name}` declares {container} field `{field_name}`; the tuple only prevents "
+            f"rebinding the field, not in-place mutation, and the mutable value makes the record unhashable. "
+            f"Prefer {replacement}."
+        )
     return (
         f"Frozen model `{class_name}` declares {container} field `{field_name}`; "
         f"`frozen=True` only prevents attribute rebinding, not in-place mutation. Prefer {replacement}.{note}"
