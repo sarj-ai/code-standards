@@ -53,6 +53,57 @@ class EchoTiming:
         return None
 """
 
+_FLAG_MATCH = """\
+from collections import deque
+
+
+class WordBuffer:
+    def __init__(self) -> None:
+        self._words: deque[str] = deque()
+        self._spilled = False
+        self._spilled_count = 0
+
+    def keep(self, word: str) -> None:
+        if len(self._words) >= 64:
+            self._spilled_count = len(self._words)
+            self._words.clear()
+            self._spilled = True
+
+    def reset(self) -> None:
+        self._spilled = False
+        self._spilled_count = 0
+
+    def size(self) -> int:
+        return self._spilled_count if self._spilled else len(self._words)
+"""
+
+_FLAG_NO_MATCH = """\
+from collections import deque
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class _Spilled:
+    count: int
+
+
+class WordBuffer:
+    def __init__(self) -> None:
+        self._words: deque[str] = deque()
+        self._spilled: _Spilled | None = None
+
+    def keep(self, word: str) -> None:
+        if len(self._words) >= 64:
+            self._spilled = _Spilled(len(self._words))
+            self._words.clear()
+
+    def reset(self) -> None:
+        self._spilled = None
+
+    def size(self) -> int:
+        return self._spilled.count if self._spilled is not None else len(self._words)
+"""
+
 _NO_MATCH = """\
 from dataclasses import dataclass, field
 
@@ -94,9 +145,8 @@ class _Pair(NamedTuple):
 
 
 class _Finding(NamedTuple):
-    node: ast.expr
-    first: str
-    second: str
+    node: ast.expr | ast.stmt
+    message: str
 
 
 @final
@@ -135,6 +185,13 @@ class PreferOptionalSlotComposite(Rule):
                 "`self.<b> is None`. Lazily initialized dependencies that are never tested together are not "
                 "reported. One diagnostic per class, on the first joint check. Tests and generated files are skipped."
             ),
+            (
+                "A `bool` flag also pairs with a slot initialized to `None`, `0`, `0.0` or an empty string when, "
+                "outside `__init__`, every block that assigns either assigns both, `True` beside a non-placeholder "
+                "value and `False` beside the placeholder, and at least one block sets them. Augmented updates of the "
+                "slot are allowed. It is reported on the first `if`, conditional expression or boolean chain that "
+                "tests the flag and reads the slot."
+            ),
         ),
         examples={
             "slots-set-together": RuleExample(
@@ -144,6 +201,24 @@ class PreferOptionalSlotComposite(Rule):
                 files={"app/echo.py": _MATCH},
                 focus_path="app/echo.py",
                 expected_count=1,
+                public=True,
+            ),
+            "flag-beside-its-payload": RuleExample(
+                scenario="flag-payload-composite",
+                title="An overflow flag is set and cleared with the count it guards",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/buffer.py": _FLAG_MATCH},
+                focus_path="app/buffer.py",
+                expected_count=1,
+                public=True,
+            ),
+            "payload-presence-is-the-state": RuleExample(
+                scenario="flag-payload-composite",
+                title="One optional value replaces the overflow flag and its count",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/buffer.py": _FLAG_NO_MATCH},
+                focus_path="app/buffer.py",
+                expected_count=0,
                 public=True,
             ),
             "one-optional-value": RuleExample(
@@ -178,9 +253,7 @@ class PreferOptionalSlotComposite(Rule):
                     finding.node.lineno,
                     finding.node.col_offset + 1,
                     self.code,
-                    f"`{cls.name}` always sets `self.{finding.first}` and `self.{finding.second}` together but "
-                    "re-checks them separately. Hold both in one optional frozen value so a half-set pair cannot "
-                    "exist.",
+                    f"`{cls.name}` {finding.message}",
                     severity=Severity.WARNING,
                 )
             )
@@ -192,17 +265,127 @@ def _class_finding(cls: ast.ClassDef) -> _Finding | None:
         return None
     methods = [item for item in cls.body if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))]
     others = [method for method in methods if method.name != "__init__"]
-    slots = _none_slots(cls, methods)
-    if len(slots) < _PAIR or not others:
+    if not others:
         return None
-    pairs = _paired_slots(_slot_writes(others, slots))
-    findings = [
-        _Finding(node, first, second)
-        for expression in _expressions(others)
-        for first, second in pairs
-        if (node := _joint_check(expression, first, second)) is not None
-    ]
+    findings = [*_slot_pair_findings(cls, methods, others), *_flag_findings(cls, methods, others)]
     return min(findings, key=lambda item: (item.node.lineno, item.node.col_offset), default=None)
+
+
+def _slot_pair_findings(cls: ast.ClassDef, methods: list[_Method], others: list[_Method]) -> Iterator[_Finding]:
+    slots = _none_slots(cls, methods)
+    if len(slots) < _PAIR:
+        return
+    pairs = _paired_slots(_slot_writes(others, slots))
+    for expression in _expressions(others):
+        for first, second in pairs:
+            if (node := _joint_check(expression, first, second)) is not None:
+                yield _Finding(
+                    node,
+                    f"always sets `self.{first}` and `self.{second}` together but re-checks them separately. Hold "
+                    "both in one optional frozen value so a half-set pair cannot exist.",
+                )
+
+
+def _flag_findings(cls: ast.ClassDef, methods: list[_Method], others: list[_Method]) -> Iterator[_Finding]:
+    initial = _initial_values(cls, methods)
+    flags = sorted(attr for attr, value in initial.items() if _is_bool(value))
+    payloads = sorted(attr for attr, value in initial.items() if _is_placeholder(value))
+    if not flags or not payloads:
+        return
+    blocks = _block_assignments(others, frozenset((*flags, *payloads)))
+    for flag in flags:
+        for payload in payloads:
+            if _moves_with_flag(blocks, flag, payload) and (node := _guarded_read(others, flag, payload)) is not None:
+                yield _Finding(
+                    node,
+                    f"sets `self.{flag}` exactly when it fills `self.{payload}` and clears both together, so the flag "
+                    f"only repeats whether `self.{payload}` holds a value. Drop the flag and keep the value in one "
+                    "optional slot whose presence is the state.",
+                )
+
+
+def _initial_values(cls: ast.ClassDef, methods: list[_Method]) -> dict[str, ast.expr]:
+    initial = {write.attr: write.value for write in dataclass_field_defaults(cls)}
+    for method in methods:
+        if method.name == "__init__":
+            for statement in scope_statements(method.body):
+                initial.update((write.attr, write.value) for write in self_writes(statement))
+    return initial
+
+
+def _is_bool(value: ast.expr) -> bool:
+    return isinstance(value, ast.Constant) and isinstance(value.value, bool)
+
+
+def _is_placeholder(value: ast.expr) -> bool:
+    match value:
+        case ast.Constant(value=None):
+            return True
+        case ast.Constant(value=bool()):
+            return False
+        case ast.Constant(value=int() | float() | str() as constant):
+            return not constant
+        case _:
+            return False
+
+
+def _block_assignments(methods: list[_Method], attrs: frozenset[str]) -> list[dict[str, ast.expr | None]]:
+    assignments: list[dict[str, ast.expr | None]] = []
+    for write in _block_writes(methods, attrs):
+        if not assignments or write.block != len(assignments) - 1:
+            assignments.extend({} for _ in range(write.block - len(assignments) + 1))
+        assignments[write.block][write.slot] = write.value
+    return [written for written in assignments if written]
+
+
+def _moves_with_flag(blocks: list[dict[str, ast.expr | None]], flag: str, payload: str) -> bool:
+    sets = 0
+    for written in blocks:
+        if flag not in written and written.get(payload) is None:
+            continue
+        match written.get(flag), written.get(payload):
+            case ast.Constant(value=True), ast.expr() as value if not _is_placeholder(value):
+                sets += 1
+            case ast.Constant(value=False), ast.expr() as value if _is_placeholder(value):
+                pass
+            case _:
+                return False
+    return sets > 0
+
+
+def _guarded_read(methods: list[_Method], flag: str, payload: str) -> ast.expr | ast.stmt | None:
+    reads: list[ast.expr | ast.stmt] = []
+    for method in methods:
+        reads.extend(
+            statement
+            for statement in scope_statements(method.body)
+            if isinstance(statement, ast.If)
+            and _guards(statement.test, [*statement.body, *statement.orelse], flag, payload)
+        )
+        reads.extend(
+            expression for expression in scope_expressions(method.body) if _tests_with(expression, flag, payload)
+        )
+    return min(reads, key=lambda node: (node.lineno, node.col_offset), default=None)
+
+
+def _tests_with(expression: ast.expr, flag: str, payload: str) -> bool:
+    match expression:
+        case ast.IfExp(test=test, body=body, orelse=orelse):
+            return _guards(test, [body, orelse], flag, payload)
+        case ast.BoolOp(values=values):
+            return any(_reads_self(value, flag) for value in values) and any(
+                _reads_self(value, payload) and not _reads_self(value, flag) for value in values
+            )
+        case _:
+            return False
+
+
+def _guards(test: ast.expr, branches: list[ast.stmt] | list[ast.expr], flag: str, payload: str) -> bool:
+    return (
+        _reads_self(test, flag)
+        and not _reads_self(test, payload)
+        and any(_reads_self(branch, payload) for branch in branches)
+    )
 
 
 def _paired_slots(writes: dict[str, _Writes]) -> list[_Pair]:
@@ -289,7 +472,7 @@ def _narrows_twin(values: list[ast.expr], narrowed: str, other: str) -> bool:
     return bool(present) and any(value not in present and _reads_self(value, narrowed) for value in values)
 
 
-def _reads_self(expression: ast.expr, attr: str) -> bool:
+def _reads_self(expression: ast.AST, attr: str) -> bool:
     return any(
         isinstance(node, ast.Attribute)
         and node.attr == attr

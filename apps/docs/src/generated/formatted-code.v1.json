@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "152c38aa0257f3d0e05c2bfc531cac04f89d8cd4f0a2d84baabd2c01d5a23569",
-  "cliSha256": "03dc41a6edf272d03e94067adfa68e01da8219a51cec2874b68729016072ff96",
+  "catalogSha256": "d0a62b8e090aa06275a36542ecc1edc9c2151cab0a99f6e4941ad6e45dd7abdb",
+  "cliSha256": "81b87be03dfe0d1b95058b47c67e0d25bb8de7e9065ce1f1ab06ddec19ee3bca",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -32208,6 +32208,21 @@
     "python:prefer-optional-slot-composite": {
       "examples": [
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/buffer.py",
+              "source": "from collections import deque\n\n\nclass WordBuffer:\n    def __init__(self) -> None:\n        self._words: deque[str] = deque()\n        self._spilled = False\n        self._spilled_count = 0\n\n    def keep(self, word: str) -> None:\n        if len(self._words) >= 64:\n            self._spilled_count = len(self._words)\n            self._words.clear()\n            self._spilled = True\n\n    def reset(self) -> None:\n        self._spilled = False\n        self._spilled_count = 0\n\n    def size(self) -> int:\n        return self._spilled_count if self._spilled else len(self._words)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/buffer.py",
+          "id": "flag-beside-its-payload",
+          "outcome": "reject",
+          "scenarioId": "flag-payload-composite",
+          "title": "An overflow flag is set and cleared with the count it guards"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -32221,6 +32236,21 @@
           "outcome": "accept",
           "scenarioId": "optional-slot-composite",
           "title": "One optional frozen value holds the cycle and its timestamp"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/buffer.py",
+              "source": "from collections import deque\nfrom dataclasses import dataclass\n\n\n@dataclass(frozen=True, slots=True)\nclass _Spilled:\n    count: int\n\n\nclass WordBuffer:\n    def __init__(self) -> None:\n        self._words: deque[str] = deque()\n        self._spilled: _Spilled | None = None\n\n    def keep(self, word: str) -> None:\n        if len(self._words) >= 64:\n            self._spilled = _Spilled(len(self._words))\n            self._words.clear()\n\n    def reset(self) -> None:\n        self._spilled = None\n\n    def size(self) -> int:\n        return self._spilled.count if self._spilled is not None else len(self._words)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/buffer.py",
+          "id": "payload-presence-is-the-state",
+          "outcome": "accept",
+          "scenarioId": "flag-payload-composite",
+          "title": "One optional value replaces the overflow flag and its count"
         },
         {
           "expectedCount": 1,
