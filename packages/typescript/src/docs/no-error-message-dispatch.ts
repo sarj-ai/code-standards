@@ -6,14 +6,15 @@ export const NO_ERROR_MESSAGE_DISPATCH_DOCUMENTATION = {
   defaultLevel: "warning",
   summary: "Branch on structured error types or codes instead of matching substrings in error.message.",
   rationale:
-    "Error message prose is uncontracted and can change across library versions, runtimes, or locales. Dispatching control flow on `err.message.includes(...)`, `.startsWith(...)`, `.endsWith(...)`, `.match(...)`, or `RegExp.test(err.message)` silently breaks when wording changes.",
+    "Error message prose is uncontracted and can change across library versions, runtimes, or locales. Dispatching control flow on `err.message` via string search methods (`.includes()`, `.startsWith()`, `.endsWith()`, `.match()`, `.indexOf()`, `.lastIndexOf()`, `.search()`), `RegExp.test()`/`RegExp.exec()`, exact string equality, `switch (err.message)`, or static string collection lookups silently breaks when wording changes.",
   remediation:
     "Check a typed error subclass (`err instanceof NotFoundError`), a structured error `code` / HTTP status property, or a discriminated result union.",
   category: "correctness",
   limitations: [
-    "Reports `.includes()`, `.startsWith()`, `.endsWith()`, `.match()`, and `RegExp.test()` against `<err>.message` (including single-assignment local aliases and `.toLowerCase()`/`.trim()` chains) inside conditional branches, boolean returns, or boolean predicate variables.",
-    "Proves the error receiver either syntactically (`catch` parameter or `instanceof *Error` guard) or via type-aware `Error` subtype resolution.",
-    "Test files and generated files are excluded.",
+    "Reports `.includes()`, `.startsWith()`, `.endsWith()`, `.match()`, `.indexOf()`, `.lastIndexOf()`, `.search()`, `RegExp.test()`, `RegExp.exec()`, non-empty string equality (`===`/`!==`/`==`/`!=`), `switch` statements with non-empty string `case`s, and static string literal array/`Set`/`Map` `.includes()`/`.has()`/`.get()` lookups against `<err>.message`.",
+    "Tracks single-assignment local aliases (including `{ message }` destructuring, conditional/nullish fallbacks, and `.toLowerCase()`/`.trim()` chains).",
+    "Proves the error receiver either syntactically (`catch` parameter, polarity-checked `instanceof *Error` guards including early-return guards, or explicit built-in `Error` type annotations) or via type-aware `Error` subtype resolution (including unions, intersections, and constrained type parameters).",
+    "Excludes emptiness checks (`err.message === \"\"`), dynamic runtime `Set`/`Map` deduplication or caches, test files, and generated files.",
   ],
   examples: [
     {
