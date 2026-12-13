@@ -6,6 +6,41 @@ const RULE_TESTER = ruleTester();
 RULE_TESTER.run("no-raw-env", rule, {
   valid: [
     {
+      name: "a module-scope startup parse validates reads in any file",
+      filename: "/repo/src/instrumentation-config.ts",
+      code: "export const SETTINGS = Schema.parse({ url: process.env.URL, sha: process.env.SHA });",
+    },
+    {
+      name: "a module-scope scalar parse is a startup boundary",
+      filename: "/repo/src/report.ts",
+      code: "const DATE = z.iso.date().parse(process.env.REPORT_DATE);",
+    },
+    {
+      name: "an awaited module-scope parse is a startup boundary",
+      filename: "/repo/src/report.ts",
+      code: "export const settings = await SettingsSchema.parseAsync(process.env);",
+    },
+    {
+      name: "an absent-or-empty guard choosing the alias or a default keeps the alias parsed",
+      filename: "/repo/src/client-config.ts",
+      code: 'const region = process.env.REGION; export const S = Schema.parse({ region: region === undefined || region === "" ? "a" : region });',
+    },
+    {
+      name: "truthiness guards selecting the aliases as values keep them parsed",
+      filename: "/repo/src/client-config.ts",
+      code: "const key = process.env.KEY; const host = process.env.HOST; export const S = Schema.parse({ analytics: key && host ? { key, host } : { enabled: false } });",
+    },
+    {
+      name: "a private helper whose every call is parsed validates its returned value",
+      filename: "/repo/src/client-config.ts",
+      code: 'const raw = { A: import.meta.env.VITE_A }; const pick = (k) => { const v = raw[k]; return v === "" ? undefined : v; }; export const E = Schema.parse({ a: pick("A") });',
+    },
+    {
+      name: "a private function declaration helper inside a boundary loader is followed",
+      filename: "/repo/src/env.ts",
+      code: "export function load() { function value(name) { return process.env[name] ?? \"\"; } return Schema.parse({ a: value(\"A\"), b: value(\"B\") }); }",
+    },
+    {
       name: "a known identity helper can forward into the actual Zod parser",
       filename: "/repo/src/env.ts",
       code: 'import { z } from "zod"; const SettingsSchema = z.object({ KEY: z.string() }); const createEnv = input => input; export const settings = SettingsSchema.parse(createEnv(process.env));',
@@ -448,6 +483,60 @@ RULE_TESTER.run("no-raw-env", rule, {
     },
   ],
   invalid: [
+    {
+      name: "a raw read flowing into an effect is reported in any file",
+      filename: "/repo/src/handler.ts",
+      code: "export function handler() { return fetch(process.env.API_URL!); }",
+      errors: [{ messageId: "noRawEnv" }],
+    },
+    {
+      name: "a numeric coercion without a parser is reported",
+      filename: "/repo/src/server.ts",
+      code: "const port = Number(process.env.PORT ?? 3000);",
+      errors: [{ messageId: "noRawEnv" }],
+    },
+    {
+      name: "a flag comparison is not a presence guard",
+      filename: "/repo/src/client-config.ts",
+      code: 'const enabled = process.env.FEATURE === "true"; export const S = Schema.parse({ mode: enabled ? "on" : "off" });',
+      errors: [{ messageId: "noRawEnv" }],
+    },
+    {
+      name: "a presence guard whose arms never select the alias is a control input",
+      filename: "/repo/src/client-config.ts",
+      code: 'const region = process.env.REGION; export const S = Schema.parse({ region: region === undefined ? "a" : "b" });',
+      errors: [{ messageId: "noRawEnv" }],
+    },
+    {
+      name: "a credential helper checked by a statement is not parsed",
+      filename: "/repo/src/client.ts",
+      code: "function token(name: string) { const v = process.env[name]; if (!v) throw new Error(name); return v; } export const AUTH = token(\"API_TOKEN\");",
+      errors: [{ messageId: "noRawEnv" }],
+    },
+    {
+      name: "a parse inside a function is not a startup boundary outside boundary modules",
+      filename: "/repo/src/handler.ts",
+      code: "export function load() { return Schema.parse({ url: process.env.URL }); }",
+      errors: [{ messageId: "noRawEnv" }],
+    },
+    {
+      name: "a helper with one unparsed call does not validate its returned value",
+      filename: "/repo/src/client-config.ts",
+      code: "const pick = () => process.env.A; export const E = Schema.parse({ a: pick() }); export const raw = pick();",
+      errors: [{ messageId: "noRawEnv" }],
+    },
+    {
+      name: "an exported helper can be called by unparsed consumers",
+      filename: "/repo/src/client-config.ts",
+      code: "export const pick = () => process.env.A; export const E = Schema.parse({ a: pick() });",
+      errors: [{ messageId: "noRawEnv" }],
+    },
+    {
+      name: "an async helper returns a promise rather than the parsed value",
+      filename: "/repo/src/env.ts",
+      code: "async function pick() { return process.env.A; } export const E = Schema.parse({ a: pick() });",
+      errors: [{ messageId: "noRawEnv" }],
+    },
     {
       name: "a stable local function declaration returning its argument is not validation",
       filename: "/repo/src/env.ts",

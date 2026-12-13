@@ -11,8 +11,8 @@ export const NO_RAW_ENV_DOCUMENTATION = {
     "Define a Zod settings schema, call SettingsSchema.parse(process.env) once at startup, and export or inject that single parsed settings object. Use Pydantic/Pydantic Settings for the equivalent Python boundary. Required values must fail before remote effects; preserve independent security policy and existing optional defaults.",
   category: "correctness",
   limitations: [
-    "Host markers, assignment targets, tests, ordinary scripts and build config retain their policy exemptions. Boundary-named modules, including env.mjs and settings.ts, are checked. Native named process env imports and simple const { env } = process aliases follow the same read policy; foreign, type-only, shadowed and mutable sources are not inferred.",
-    "Each raw value must reach a parse/safeParse argument or supported environment loader, directly or through stable nonexported const aliases whose every use reaches validation. Directly awaited parseAsync/safeParseAsync calls also count; unawaited promises or later await-through-alias flows do not. Conditional tests and logical-and conditions are control inputs, not the parsed result; value arms and existing nullish/logical-or defaults remain supported.",
+    "Host markers, assignment targets, tests, ordinary scripts and build config retain their policy exemptions. Boundary-named modules, including env.mjs and settings.ts, are checked and accept any proven parse; elsewhere a proven flow must end in a parse or loader call whose (awaited) result initializes a module-scope const. Native named process env imports and simple const { env } = process aliases follow the same read policy; foreign, type-only, shadowed and mutable sources are not inferred.",
+    "Each raw value must reach a parse/safeParse argument or supported environment loader, directly or through stable nonexported const aliases whose every use reaches validation. Directly awaited parseAsync/safeParseAsync calls also count; unawaited promises or later await-through-alias flows do not. Conditional tests and logical-and conditions are control inputs, not the parsed result, except a truthiness or undefined/null/\"\" presence test of a stable alias that a value arm of the same conditional also selects; value arms and existing nullish/logical-or defaults remain supported. A value returned by a stable nonexported synchronous same-file function reaches validation when every direct call does.",
     "Simple nonexported const object patterns may select static keys into plain identifier bindings when every ordinary read of each selected field reaches validation. Type-only references are ignored. Native whole-environment host marker keys retain their exemptions, including through stable aliases; an arbitrary raw field with a marker-shaped property does not. Unused, unparsed, escaping or later-written ordinary fields fail the proof. Opaque computed keys, defaults, rest and nested patterns remain unsupported.",
     "Renamed value imports of createEnv from @t3-oss/env-core or @t3-oss/env-nextjs retain loader ownership. Existing unresolved project parse/safeParse and legacy createEnv protocols remain accepted; this is not a proof of their implementation. A narrowly proven private identity adapter only forwards its input: that input must still reach an actual parser.",
     "Identity-adapter detection is limited to an explicit module, no namespace or runtime eval reference, one stable nonexported binding and a synchronous function whose sole plain identifier parameter is returned unchanged. An object may contain only one or two unique own parse/safeParse identity methods, with every ordinary receiver reference a direct method call. Exported/mutable/escaped receivers, spreads, getters, duplicate/opaque keys, extra methods, imported loaders, real Zod wrappers and optional/awaited adapter-result ambiguity retain the existing protocol. The proof stops after 128 binding references, 512 module references or 32 enclosing AST parents; it adds no whole-program library-provenance requirement.",
@@ -217,6 +217,38 @@ export const NO_RAW_ENV_DOCUMENTATION = {
         },
       ],
       focusPath: "src/env.ts",
+      expectedCount: 0,
+      public: true,
+    },
+    {
+      id: "request-time-parse",
+      scenarioId: "startup-parse",
+      title: "A parse inside a request path is not the startup settings object",
+      outcome: "match",
+      files: [
+        {
+          path: "src/handler.ts",
+          source:
+            'import { z } from "zod";\nconst SettingsSchema = z.object({ API_ORIGIN: z.url() });\nexport function load() {\n  return SettingsSchema.parse({ API_ORIGIN: process.env.API_ORIGIN });\n}',
+        },
+      ],
+      focusPath: "src/handler.ts",
+      expectedCount: 1,
+      public: true,
+    },
+    {
+      id: "module-startup-parse",
+      scenarioId: "startup-parse",
+      title: "A module-scope parse is a startup boundary in any file",
+      outcome: "no-match",
+      files: [
+        {
+          path: "src/instrumentation-config.ts",
+          source:
+            'import { z } from "zod";\nconst SettingsSchema = z.object({ API_ORIGIN: z.url() });\nexport const settings = SettingsSchema.parse({ API_ORIGIN: process.env.API_ORIGIN });',
+        },
+      ],
+      focusPath: "src/instrumentation-config.ts",
       expectedCount: 0,
       public: true,
     },
