@@ -10,7 +10,7 @@ import { nativeTypes, type NativeTypes, unionMembers } from "../utils/checked-na
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { getPropertyName } from "../utils/static-string.js";
-import { type TsrsServices, tsrsServices } from "../utils/tsrs-services.js";
+import { tsrsServices } from "../utils/tsrs-services.js";
 import { isZodModule } from "../utils/zod.js";
 import { importBinding } from "./_import-binding.js";
 
@@ -155,9 +155,9 @@ export default defineRule({
     },
   },
   createOnce(context) {
-    let tsrs: TsrsServices | null = null;
     let typeAliasUnions = new Map<string, boolean>();
     let pendingStateCandidates: PendingStateCandidate[] = [];
+    let zodFiniteSchemas = new Set<string>();
 
     function evaluateShape(reportNode: Node, declaredName: string | null, fields: readonly AnalyzedField[]): void {
       if ((declaredName !== null && EXEMPT_TYPE_NAME_RE.test(declaredName)) || fields.length < 2 || fields.every((field) => field.optional)) {
@@ -230,8 +230,8 @@ export default defineRule({
 
     return {
       before() {
-        tsrs = null;
         typeAliasUnions = new Map<string, boolean>();
+        zodFiniteSchemas = new Set<string>();
         pendingStateCandidates = [];
         const source = context.sourceCode;
         const file = { filename: context.filename, cwd: context.cwd };
@@ -239,7 +239,7 @@ export default defineRule({
           return false;
         }
         collectLocalStringLiteralUnions(source.ast, typeAliasUnions);
-        tsrs = tsrsServices(context);
+        collectLocalZodFiniteSchemas(source, zodFiniteSchemas);
         return true;
       },
       TSInterfaceDeclaration(node: ESTree.TSInterfaceDeclaration) {
@@ -254,11 +254,13 @@ export default defineRule({
       CallExpression(node: ESTree.CallExpression) {
         const zodObject = extractZodObjectCall(node, context.sourceCode);
         if (zodObject === null) return;
-        const fields = analyzeZodObjectProperties(zodObject);
+        const fields = analyzeZodObjectProperties(zodObject, zodFiniteSchemas);
         evaluateShape(node.callee, enclosingDeclaredName(node), fields);
       },
       "Program:exit"() {
-        if (tsrs === null || pendingStateCandidates.length === 0) return;
+        if (pendingStateCandidates.length === 0) return;
+        const tsrs = tsrsServices(context);
+        if (tsrs === null) return;
         const matched = tsrs.run((file) => {
           const native = nativeTypes(file);
           return pendingStateCandidates.map((candidate) =>
@@ -370,7 +372,7 @@ function extractZodObjectCall(call: ESTree.CallExpression, source: SourceCode): 
   const callee = unwrapExpression(call.callee);
   if (callee.type !== "MemberExpression" || callee.computed) return null;
   const method = getPropertyName(callee);
-  if (method !== "object" && method !== "strictObject") return null;
+  if (method !== "object" && method !== "strictObject" && method !== "looseObject") return null;
   const receiver = unwrapExpression(callee.object);
   if (receiver.type !== "Identifier") return null;
   const binding = importBinding(source, receiver);
@@ -396,13 +398,39 @@ function enclosingDeclaredName(node: Node): string | null {
   return null;
 }
 
-function analyzeZodObjectProperties(objectExpr: ESTree.ObjectExpression): AnalyzedField[] {
+function collectLocalZodFiniteSchemas(source: SourceCode, names: Set<string>): void {
+  for (const stmt of source.ast.body) {
+    const decl = stmt.type === "ExportNamedDeclaration" ? stmt.declaration : stmt;
+    if (decl?.type !== "VariableDeclaration" || decl.kind !== "const") continue;
+    for (const declarator of decl.declarations) {
+      if (declarator.id.type === "Identifier" && declarator.init !== null && isZodFiniteSchemaCall(declarator.init, source)) {
+        names.add(declarator.id.name);
+      }
+    }
+  }
+}
+
+function isZodFiniteSchemaCall(node: Node, source: SourceCode): boolean {
+  const call = unwrapExpression(node);
+  if (call.type !== "CallExpression") return false;
+  const callee = unwrapExpression(call.callee);
+  if (callee.type !== "MemberExpression" || callee.computed) return false;
+  const method = getPropertyName(callee);
+  const finite = (method === "enum" && isZodEnumWithMultipleLiterals(call)) || (method === "union" && isZodStringLiteralUnion(call));
+  if (!finite) return false;
+  const receiver = unwrapExpression(callee.object);
+  if (receiver.type !== "Identifier") return false;
+  const binding = importBinding(source, receiver);
+  return binding !== null && isZodModule(binding.source);
+}
+
+function analyzeZodObjectProperties(objectExpr: ESTree.ObjectExpression, localFinite: ReadonlySet<string>): AnalyzedField[] {
   const fields: AnalyzedField[] = [];
   for (const prop of objectExpr.properties) {
     if (prop.type !== "Property" || prop.computed || prop.kind !== "init") continue;
     const name = getPropertyName(prop);
     if (name === null) continue;
-    const summary = analyzeZodSchemaExpr(prop.value);
+    const summary = analyzeZodSchemaExpr(prop.value, localFinite);
     fields.push({ name, ...summary, unresolvedTypeNode: null });
   }
   return fields;
@@ -417,7 +445,7 @@ interface ZodFieldSummary {
 
 const ZOD_PASSTHROUGH_METHODS: ReadonlySet<string> = new Set(["default", "describe", "meta", "readonly"]);
 
-function analyzeZodSchemaExpr(node: Node): ZodFieldSummary {
+function analyzeZodSchemaExpr(node: Node, localFinite: ReadonlySet<string>): ZodFieldSummary {
   let current = unwrapExpression(node);
   let optional = false;
   let nullable = false;
@@ -434,7 +462,8 @@ function analyzeZodSchemaExpr(node: Node): ZodFieldSummary {
     return classifyZodLeafMethod(method, current, { optional, nullable });
   }
 
-  return { optional, nullable, isBooleanType: false, isFiniteStringUnion: false };
+  const isFiniteStringUnion = current.type === "Identifier" && localFinite.has(current.name);
+  return { optional, nullable, isBooleanType: false, isFiniteStringUnion };
 }
 
 function memberMethodName(callee: Node): string | null {

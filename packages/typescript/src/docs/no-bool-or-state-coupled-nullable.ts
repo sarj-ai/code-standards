@@ -11,9 +11,11 @@ export const NO_BOOL_OR_STATE_COUPLED_NULLABLE_DOCUMENTATION = {
     "Replace the flat shape with a discriminated union (or `z.discriminatedUnion(...)` in Zod) where each variant declares only the non-nullable fields valid in that state.",
   category: "correctness",
   limitations: [
-    "Inspects TypeScript `interface` declarations, object `type` aliases, and `z.object` / `z.strictObject` schemas.",
-    "Exempts all-optional patch objects and types named `*Props`, `*Patch`, `*Update`, `*Filter`, `*Options`, `*Config`, `*Settings`, `*Row`, or `*Entity`.",
-    "Test files and generated files are excluded.",
+    "Inspects TypeScript `interface` declarations, object `type` aliases, and `z.object` / `z.strictObject` / `z.looseObject` schemas.",
+    "A Zod state field is finite when it is written inline as `z.enum([...])` or a `z.union` of string `z.literal`s, or names a top-level `const` in the same file bound to one of those schemas. Imported or computed Zod schemas are not resolved.",
+    "With type services enabled, an interface or type-alias state field whose declared type is a named reference is resolved to a finite string-literal or enum union; type services are requested only for files that have such a candidate.",
+    "Exempts all-optional patch objects and types named `*Props`, `*Patch`, `*Update`, `*Filter(s)`, `*QueryParams`, `*SearchParams`, `*Options`, `*Config`, `*Settings`, `*Draft`, `*FormValues`, `*FormData`, `*Row`, or `*Entity`.",
+    "Test files, generated files, and files over 200,000 characters are excluded.",
   ],
   examples: [
     {
@@ -49,6 +51,49 @@ export const NO_BOOL_OR_STATE_COUPLED_NULLABLE_DOCUMENTATION = {
         },
       ],
       focusPath: "src/result.ts",
+      expectedCount: 0,
+      public: true,
+    },
+    {
+      id: "flat-zod-lifecycle-schema",
+      scenarioId: "zod-lifecycle",
+      title: "Flat Zod schema lets a pending credential carry a revocation time",
+      outcome: "match",
+      files: [
+        {
+          path: "src/credential.ts",
+          source:
+            'import { z } from "zod";\n' +
+            'const CredentialStatus = z.enum(["pending", "active", "revoked"]);\n' +
+            "export const Credential = z.object({\n" +
+            "  status: CredentialStatus,\n" +
+            "  activatedAt: z.string().nullable(),\n" +
+            "  revokedAt: z.string().nullable(),\n" +
+            "});\n",
+        },
+      ],
+      focusPath: "src/credential.ts",
+      expectedCount: 1,
+      public: true,
+    },
+    {
+      id: "zod-discriminated-lifecycle-schema",
+      scenarioId: "zod-lifecycle",
+      title: "Zod discriminated union gives each status only its own timestamps",
+      outcome: "no-match",
+      files: [
+        {
+          path: "src/credential.ts",
+          source:
+            'import { z } from "zod";\n' +
+            'export const Credential = z.discriminatedUnion("status", [\n' +
+            '  z.object({ status: z.literal("pending") }),\n' +
+            '  z.object({ status: z.literal("active"), activatedAt: z.string() }),\n' +
+            '  z.object({ status: z.literal("revoked"), activatedAt: z.string(), revokedAt: z.string() }),\n' +
+            "]);\n",
+        },
+      ],
+      focusPath: "src/credential.ts",
       expectedCount: 0,
       public: true,
     },
