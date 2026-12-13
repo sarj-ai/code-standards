@@ -133,8 +133,7 @@ class RequireNamespaceReference(Rule):
     def check(self, path: Path, source: str) -> list[Diagnostic]:
         if path.suffix.lower() != ".tf" or "namespace" not in source:
             return []
-        top = self._top_blocks(path, source)
-        if top is None:
+        if (top := self._top_blocks(path, source)) is None:
             return []
         module_blocks = self.session.blocks(path) or top
         namespaces = _namespaces(module_blocks)
