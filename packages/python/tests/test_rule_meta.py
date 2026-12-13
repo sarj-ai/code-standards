@@ -40,7 +40,6 @@ _AUTHORED_EXAMPLES = tuple(
 )
 
 _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
-    ("no-discarded-tagged-outcome", "discarded-method-outcome"): Severity.WARNING,
     ("no-invalid-pydantic-bypass", "unchecked-mapping-payloads"): Severity.WARNING,
     ("prefer-match-none-check", "consumed-lookup-binding"): Severity.WARNING,
     ("prefer-match-value-dispatch", "finite-format-partition"): Severity.WARNING,
