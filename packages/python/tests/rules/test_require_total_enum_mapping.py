@@ -212,11 +212,11 @@ def test_membership_guard_must_dominate_the_same_lookup(lookup: str) -> None:
     assert "subscript read" in finding.message
 
 
-def test_warns_on_sparse_enum_mapping_read_via_get() -> None:
+def test_errors_on_sparse_enum_mapping_read_via_get() -> None:
     source = _STATES + _TABLE + "def lookup(key: Status) -> str:\n    return TABLE.get(key, 'fallback')\n"
     [finding] = RequireTotalEnumMapping().check(Path("dispatch.py"), source)
 
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
     assert "CLOSED" in finding.message
     assert "`.get()`" in finding.message
     assert "Literal" in finding.message
