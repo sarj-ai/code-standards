@@ -8,6 +8,24 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-redeclared-shared-constant"),
+        module="sarj_python_lint.rules.no_redeclared_shared_constant",
+        class_name="NoRedeclaredSharedConstant",
+        code="SARJ630",
+        description="Import a constant from the project's constants module instead of redeclaring it.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("no-copied-enum-members"),
+        module="sarj_python_lint.rules.no_copied_enum_members",
+        class_name="NoCopiedEnumMembers",
+        code="SARJ629",
+        description="Compose or reuse an imported enum instead of declaring an enum that repeats all of its members.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-mutable-shared-cache-value"),
         module="sarj_python_lint.rules.no_mutable_shared_cache_value",
         class_name="NoMutableSharedCacheValue",

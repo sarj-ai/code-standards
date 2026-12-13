@@ -43,6 +43,7 @@ from sarj_python_lint.rules.no_broad_keyword_capture import NoBroadKeywordCaptur
 from sarj_python_lint.rules.no_chained_logger_bind import NoChainedLoggerBind
 from sarj_python_lint.rules.no_comment_cruft import NoCommentCruft
 from sarj_python_lint.rules.no_conftest_test_module_import import NoConftestTestModuleImport
+from sarj_python_lint.rules.no_copied_enum_members import NoCopiedEnumMembers
 from sarj_python_lint.rules.no_copied_inherited_docstring import NoCopiedInheritedDocstring
 from sarj_python_lint.rules.no_cors_wildcard_with_credentials import (
     NoCorsWildcardWithCredentials,
@@ -99,6 +100,7 @@ from sarj_python_lint.rules.no_psycopg_execution_outside_injected_owner import (
 from sarj_python_lint.rules.no_random_uuid_in_sql import NoRandomUuidInSql
 from sarj_python_lint.rules.no_raw_connection_in_tests import NoRawConnectionInTests
 from sarj_python_lint.rules.no_raw_source_text_test_oracle import NoRawSourceTextTestOracle
+from sarj_python_lint.rules.no_redeclared_shared_constant import NoRedeclaredSharedConstant
 from sarj_python_lint.rules.no_redundant_attribute_unpacking import NoRedundantAttributeUnpacking
 from sarj_python_lint.rules.no_redundant_literal_description import NoRedundantLiteralDescription
 from sarj_python_lint.rules.no_redundant_module_alias_exports import NoRedundantModuleAliasExports
@@ -440,6 +442,8 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoRedeclaredSharedConstant.id: NoRedeclaredSharedConstant,
+        NoCopiedEnumMembers.id: NoCopiedEnumMembers,
         NoMutableSharedCacheValue.id: NoMutableSharedCacheValue,
         PreferLiteralArgumentDomain.id: PreferLiteralArgumentDomain,
         PreferOptionalSlotComposite.id: PreferOptionalSlotComposite,
