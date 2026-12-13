@@ -16,6 +16,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules.no_erased_enum_argument import (
+    _Argument,  # pyright: ignore[reportPrivateUsage] -- same resolved argument record.
     _ArgumentResolver,  # pyright: ignore[reportPrivateUsage] -- reuse the first-party call slot resolver.
     _Owner,  # pyright: ignore[reportPrivateUsage] -- same slot owner record.
     _signature_slots,  # pyright: ignore[reportPrivateUsage] -- same argument-to-parameter matching.
@@ -223,7 +224,8 @@ def _received(context: PythonFileContext, sources: _ValueSources) -> dict[int, l
     resolver = _ArgumentResolver(context)
     received: defaultdict[int, list[_Received]] = defaultdict(list)
     for call in context.nodes(ast.Call):
-        for argument, slot in _slots(call, resolver):
+        for found in _slots(call, resolver):
+            argument, slot = found.value, found.slot
             if not _ID_SLOT.search(slot.name) or slot.facts.context.generated:
                 continue
             if (erased := _erased(argument, slot, sources, resolver)) is not None:
@@ -231,14 +233,14 @@ def _received(context: PythonFileContext, sources: _ValueSources) -> dict[int, l
     return received
 
 
-def _slots(call: ast.Call, resolver: _ArgumentResolver) -> Iterator[tuple[ast.expr, _Slot]]:
+def _slots(call: ast.Call, resolver: _ArgumentResolver) -> Iterator[_Argument]:
     if (method := _own_method(call, resolver)) is None:
         yield from resolver.slots(call)
         return
     function = method.function
     arguments = function.args
     positional = [*arguments.posonlyargs, *arguments.args][method.skip :]
-    yield from _signature_slots(call, positional, arguments.kwonlyargs, _Owner(function.name, resolver.local))
+    yield from _signature_slots(call, positional, arguments.kwonlyargs, _Owner(function.name, resolver.local, function))
 
 
 def _own_method(call: ast.Call, resolver: _ArgumentResolver) -> _Method | None:

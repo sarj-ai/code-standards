@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import ast
 from dataclasses import dataclass
 import re
@@ -47,6 +45,8 @@ _OPEN_PARAMETER: Final = re.compile(
     r"(^|_)(attr|attribute|body|code|content|description|detail|details|error_type|key|label|line|log|message|"
     r"model|model_id|msg|name|path|prefix|prompt|query|suffix|summary|tag|template|text|title|url|value)s?$"
 )
+
+_TOKEN: Final = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
 
 _PATH = "app/jobs.py"
 _BAD = """\
@@ -125,6 +125,13 @@ def refuse(job: Job | None) -> None:
 class _Owner:
     name: str
     facts: AnnotationOrigins
+    declaration: ast.AST
+
+
+@dataclass(frozen=True, slots=True)
+class _Callee:
+    function: _Function
+    facts: AnnotationOrigins
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,6 +140,13 @@ class _Slot:
     name: str
     annotation: ast.expr
     facts: AnnotationOrigins
+    declaration: ast.AST
+
+
+@dataclass(frozen=True, slots=True)
+class _Argument:
+    value: ast.expr
+    slot: _Slot
 
 
 @final
@@ -157,8 +171,14 @@ class NoErasedEnumArgument(ProjectRule):
         limitations=(
             (
                 "Checks calls of source-resolved first-party callables: a dataclass, Pydantic model, NamedTuple or "
-                "TypedDict (keyword arguments), a class with an undecorated `__init__`, or an undecorated "
-                "module-level function, local or imported. Method calls on instances are out of scope."
+                "TypedDict (keyword arguments), a class with an undecorated `__init__`, an undecorated "
+                "module-level function, local or imported, or an undecorated method called as `self.method(...)` "
+                "inside its own class. Other method calls on instances are out of scope."
+            ),
+            (
+                "A receiver stays silent when another call in the same module passes it text: an f-string, a "
+                "concatenation, a string that is not an identifier-like token, an open-text attribute such as "
+                "`error.message`, or a `str`-annotated parameter."
             ),
             (
                 "The receiving field or parameter must be annotated exactly `str` or `str | None`; parameter names "
@@ -206,9 +226,14 @@ class NoErasedEnumArgument(ProjectRule):
         resolver = _ArgumentResolver(context)
         findings: list[Diagnostic] = []
         for call in context.nodes(ast.Call):
-            for argument, slot in resolver.slots(call):
+            for found in resolver.slots(call):
+                argument, slot = found.value, found.slot
                 enum = resolver.erased_enum(argument) if _plain_text(slot) else None
-                if enum is None or context.suppressions.is_suppressed(argument.lineno, self.code):
+                if (
+                    enum is None
+                    or resolver.fed_text(call, slot)
+                    or context.suppressions.is_suppressed(argument.lineno, self.code)
+                ):
                     continue
                 findings.append(
                     Diagnostic(
@@ -228,19 +253,67 @@ class NoErasedEnumArgument(ProjectRule):
 
 @final
 class _ArgumentResolver(ClassResolver):
-    def slots(self, call: ast.Call) -> Iterator[tuple[ast.expr, _Slot]]:
+    def slots(self, call: ast.Call) -> Iterator[_Argument]:
         callee = call.func
         if (model := self.runtime_reference(callee, self.local, callee)) is not None:
             yield from self._class_slots(call, model)
             return
-        found = self._function(callee)
-        if found is not None:
-            function, facts = found
+        if (method := self._own_method(call)) is not None:
+            arguments = method.args
+            positional = [*arguments.posonlyargs, *arguments.args][1:]
+            yield from _signature_slots(call, positional, arguments.kwonlyargs, _Owner(method.name, self.local, method))
+            return
+        if (target := self._function(callee)) is not None:
+            function, facts = target.function, target.facts
             arguments = function.args
             positional = [*arguments.posonlyargs, *arguments.args]
-            yield from _signature_slots(call, positional, arguments.kwonlyargs, _Owner(function.name, facts))
+            yield from _signature_slots(call, positional, arguments.kwonlyargs, _Owner(function.name, facts, function))
 
-    def _class_slots(self, call: ast.Call, model: ResolvedClass) -> Iterator[tuple[ast.expr, _Slot]]:
+    def fed_text(self, call: ast.Call, slot: _Slot) -> bool:
+        for other in self.local.context.nodes(ast.Call):
+            if other is call:
+                continue
+            for found in self.slots(other):
+                if (
+                    found.slot.declaration is slot.declaration
+                    and found.slot.name == slot.name
+                    and self._text(found.value)
+                ):
+                    return True
+        return False
+
+    def _text(self, argument: ast.expr) -> bool:
+        match argument:
+            case ast.JoinedStr() | ast.BinOp(op=ast.Add()):
+                return True
+            case ast.Constant(value=str() as value):
+                return _TOKEN.fullmatch(value) is None
+            case ast.Attribute(attr=attr) if attr != "value":
+                return _OPEN_PARAMETER.search(attr) is not None
+            case ast.Name(id=name):
+                binding = self.local.provenance.runtime_binding(name, argument)
+                return (
+                    isinstance(binding, ast.arg)
+                    and binding.annotation is not None
+                    and self.erased_enum(argument) is None
+                    and _str_annotation(binding.annotation, self.local)
+                )
+            case ast.IfExp(body=body, orelse=orelse):
+                return self._text(body) or self._text(orelse)
+            case _:
+                return False
+
+    def _own_method(self, call: ast.Call) -> _Function | None:
+        match call.func:
+            case ast.Attribute(value=ast.Name(id="self") as receiver, attr=name) if (
+                owner := self._receiver_class("self", receiver)
+            ) is not None and _enclosing_class(owner.node, call, self.local):
+                method = _method(owner.node, name)
+                return method if method is not None and not method.decorator_list else None
+            case _:
+                return None
+
+    def _class_slots(self, call: ast.Call, model: ResolvedClass) -> Iterator[_Argument]:
         if self.is_enum(model):
             return
         init = _method(model.node, "__init__")
@@ -249,7 +322,7 @@ class _ArgumentResolver(ClassResolver):
                 arguments = init.args
                 positional = [*arguments.posonlyargs, *arguments.args][1:]
                 yield from _signature_slots(
-                    call, positional, arguments.kwonlyargs, _Owner(model.node.name, model.facts)
+                    call, positional, arguments.kwonlyargs, _Owner(model.node.name, model.facts, init)
                 )
             return
         if not self._record(model, 0):
@@ -257,7 +330,7 @@ class _ArgumentResolver(ClassResolver):
         fields = self._fields(model, 0)
         for keyword in call.keywords:
             if keyword.arg is not None and (field := fields.get(keyword.arg)) is not None:
-                yield keyword.value, field
+                yield _Argument(keyword.value, field)
 
     def _record(self, model: ResolvedClass, depth: int) -> bool:
         if depth >= MAX_DEPTH:
@@ -286,10 +359,10 @@ class _ArgumentResolver(ClassResolver):
         for statement in model.node.body:
             if isinstance(statement, ast.AnnAssign) and isinstance(statement.target, ast.Name):
                 name = statement.target.id
-                fields[name] = _Slot(model.node.name, name, statement.annotation, model.facts)
+                fields[name] = _Slot(model.node.name, name, statement.annotation, model.facts, model.node)
         return fields
 
-    def _function(self, callee: ast.expr) -> tuple[_Function, AnnotationOrigins] | None:
+    def _function(self, callee: ast.expr) -> _Callee | None:
         if not isinstance(callee, ast.Name | ast.Attribute):
             return None
         root = callee
@@ -300,21 +373,23 @@ class _ArgumentResolver(ClassResolver):
             return None
         match provenance.runtime_binding(root.id, callee):
             case ast.FunctionDef() | ast.AsyncFunctionDef() as function if root is callee:
-                return (function, self.local) if _module_level(function, self.local) else None
+                return _Callee(function, self.local) if _module_level(function, self.local) else None
             case ast.alias() as binding:
                 return self._imported_function(self._import_symbol(callee, binding, self.local))
             case _:
                 return None
 
-    def _imported_function(self, symbol: SymbolRef | None) -> tuple[_Function, AnnotationOrigins] | None:
+    def _imported_function(self, symbol: SymbolRef | None) -> _Callee | None:
         for _ in range(MAX_DEPTH):
-            if symbol is None or (facts := self._module(symbol.module)) is None:
-                return None
-            if symbol.name in facts.provenance.mutated | facts.provenance.external_bindings:
+            if (
+                symbol is None
+                or (facts := self._module(symbol.module)) is None
+                or symbol.name in facts.provenance.mutated | facts.provenance.external_bindings
+            ):
                 return None
             match facts.provenance.bindings.get(facts.context.tree, {}).get(symbol.name, ()):
                 case [ast.FunctionDef() | ast.AsyncFunctionDef() as function]:
-                    return function, facts
+                    return _Callee(function, facts)
                 case [ast.alias() as binding]:
                     symbol = self._import_symbol(ast.Name(id=symbol.name, ctx=ast.Load()), binding, facts)
                 case _:
@@ -427,36 +502,38 @@ class _ArgumentResolver(ClassResolver):
 
 def _signature_slots(
     call: ast.Call, positional: Sequence[ast.arg], keyword_only: Sequence[ast.arg], owner: _Owner
-) -> Iterator[tuple[ast.expr, _Slot]]:
+) -> Iterator[_Argument]:
     named = {parameter.arg: parameter for parameter in [*positional, *keyword_only]}
     for index, value in enumerate(call.args):
         if isinstance(value, ast.Starred) or index >= len(positional):
             break
         if (slot := _slot(positional[index], owner)) is not None:
-            yield value, slot
+            yield _Argument(value, slot)
     for keyword in call.keywords:
         parameter = named.get(keyword.arg) if keyword.arg is not None else None
         if parameter is not None and (slot := _slot(parameter, owner)) is not None:
-            yield keyword.value, slot
+            yield _Argument(keyword.value, slot)
 
 
 def _slot(parameter: ast.arg, owner: _Owner) -> _Slot | None:
     if parameter.annotation is None:
         return None
-    return _Slot(owner.name, parameter.arg, parameter.annotation, owner.facts)
+    return _Slot(owner.name, parameter.arg, parameter.annotation, owner.facts, owner.declaration)
 
 
 def _plain_text(slot: _Slot) -> bool:
-    if _OPEN_PARAMETER.search(slot.name):
-        return False
+    return _OPEN_PARAMETER.search(slot.name) is None and _str_annotation(slot.annotation, slot.facts)
+
+
+def _str_annotation(annotation: ast.expr, facts: AnnotationOrigins) -> bool:
     members = [
         member
-        for member in slot.facts.context.annotation_semantics.transparent_members(slot.annotation)
+        for member in facts.context.annotation_semantics.transparent_members(annotation)
         if not (isinstance(member, ast.Constant) and member.value is None)
     ]
     match members:
         case [ast.Name() as member]:
-            return slot.facts.builtin(member, "str", slot.annotation)
+            return facts.builtin(member, "str", annotation)
         case _:
             return False
 
@@ -496,6 +573,13 @@ def _init_attribute(declaration: ast.ClassDef, field: str) -> ast.expr | None:
             case _:
                 pass
     return found[0] if len(found) == 1 else None
+
+
+def _enclosing_class(declaration: ast.ClassDef, node: ast.AST, facts: AnnotationOrigins) -> bool:
+    current = facts.context.parents.get(node)
+    while current is not None and not isinstance(current, ast.ClassDef):
+        current = facts.context.parents.get(current)
+    return current is declaration
 
 
 def _string_members(declaration: ast.ClassDef) -> bool:

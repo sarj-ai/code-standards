@@ -36,7 +36,7 @@ class Report(BaseModel):
 """
 
 
-def _analyze(tmp_path: Path, files: dict[str, str]) -> list[tuple[str, int]]:
+def _analyze(tmp_path: Path, files: dict[str, str]) -> list[str]:
     paths: list[Path] = []
     for name, source in files.items():
         path = tmp_path / name
@@ -45,7 +45,7 @@ def _analyze(tmp_path: Path, files: dict[str, str]) -> list[tuple[str, int]]:
         paths.append(path)
     diagnostics = analyze([NoErasedEnumArgument.id], paths)
     assert all(diagnostic.severity is Severity.WARNING for diagnostic in diagnostics)
-    return [(diagnostic.path.name, diagnostic.line) for diagnostic in diagnostics]
+    return [f"{diagnostic.path.name}:{diagnostic.line}" for diagnostic in diagnostics]
 
 
 def test_documented_examples() -> None:
@@ -72,7 +72,7 @@ def test_reports_imported_function_and_exception_receivers(tmp_path: Path) -> No
             "    raise errors.ReportBusy(str(report.kind) if report else None)\n"
         ),
     }
-    assert _analyze(tmp_path, files) == [("service.py", 7), ("service.py", 11)]
+    assert _analyze(tmp_path, files) == ["service.py:7", "service.py:11"]
 
 
 def test_resolves_members_self_attributes_and_awaited_method_results(tmp_path: Path) -> None:
@@ -90,7 +90,7 @@ def test_resolves_members_self_attributes_and_awaited_method_results(tmp_path: P
         "            return None\n"
         "        return Notice(channel=Channel.MAIL, kind=report.kind)\n"
     )
-    assert _analyze(tmp_path, {"app/router.py": source}) == [("router.py", 48), ("router.py", 48)]
+    assert _analyze(tmp_path, {"app/router.py": source}) == ["router.py:48", "router.py:48"]
 
 
 def test_narrows_a_match_class_pattern(tmp_path: Path) -> None:
@@ -104,7 +104,7 @@ def test_narrows_a_match_class_pattern(tmp_path: Path) -> None:
         "        case Report():\n"
         "            raise Refusal(outcome.kind.value)\n"
     )
-    assert _analyze(tmp_path, {"app/deliver.py": source}) == [("deliver.py", 41)]
+    assert _analyze(tmp_path, {"app/deliver.py": source}) == ["deliver.py:41"]
 
 
 @pytest.mark.parametrize(
@@ -134,6 +134,47 @@ def test_ignores_open_typed_and_unresolved_receivers(tmp_path: Path, call: str) 
         f"def build(report: Report) -> object:\n    return {call}\n"
     )
     assert _analyze(tmp_path, {"app/build.py": source}) == []
+
+
+_ROUTES = _KINDS + (
+    "\n\nclass Route(BaseModel):\n    kind: str\n\n\n"
+    "class Planner:\n"
+    "    def plan(self, report: Report | None) -> list[Route]:\n"
+    "        if report is None:\n"
+    '            return [self._route("unassigned")]\n'
+    "        return [self._route(report.kind.value), self._route(OTHER)]\n\n"
+    "    def _route(self, kind: str) -> Route:\n"
+    "        return Route(kind=kind)\n"
+)
+
+
+def test_reports_own_method_parameter_fed_only_enum_values_and_tokens(tmp_path: Path) -> None:
+    source = _ROUTES.replace("OTHER", "ReportKind.DAILY")
+    assert _analyze(tmp_path, {"app/plan.py": source}) == ["plan.py:35", "plan.py:35"]
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        pytest.param('f"{report.id}-kind"', id="formatted-text"),
+        pytest.param('"free text kind"', id="sentence"),
+    ],
+)
+def test_ignores_parameter_another_call_feeds_text(tmp_path: Path, other: str) -> None:
+    assert _analyze(tmp_path, {"app/plan.py": _ROUTES.replace("OTHER", other)}) == []
+
+
+def test_ignores_method_fed_by_a_str_parameter(tmp_path: Path) -> None:
+    source = _KINDS + (
+        "\n\nclass Speaker:\n"
+        "    def apologise(self, report: Report, detail: str | None) -> None:\n"
+        "        self._explain(report.kind)\n"
+        "        if detail is not None:\n"
+        "            self._explain(detail)\n\n"
+        "    def _explain(self, instructions: str) -> None:\n"
+        "        print(instructions)\n"
+    )
+    assert _analyze(tmp_path, {"app/speaker.py": source}) == []
 
 
 def test_skips_tests(tmp_path: Path) -> None:
