@@ -1,16 +1,22 @@
 /**
- * @fileoverview no-raw-history-search-manipulation — update URL query state through the router instead of history.pushState / replaceState.
+ * @fileoverview no-raw-history-search-manipulation — update the URL through a router that does not observe native history instead of history.pushState / replaceState.
  */
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { declaresPackage } from "../utils/is-frontend-source.js";
 import { isGeneratedFile, isScriptFile, isTestFile } from "../utils/paths.js";
 import { findVariable } from "../utils/static-string.js";
 
 const NAME = "no-raw-history-search-manipulation";
 const HISTORY_METHODS: ReadonlySet<string> = new Set(["pushState", "replaceState"]);
 const GLOBAL_ROOTS: ReadonlySet<string> = new Set(["window", "globalThis"]);
+const UNOBSERVING_ROUTERS: ReadonlySet<string> = new Set(["@tanstack/react-router", "react-router", "react-router-dom"]);
+
+function importsPagesRouter(program: ESTree.Program): boolean {
+  return program.body.some(statement => statement.type === "ImportDeclaration" && statement.source.value === "next/router");
+}
 
 function isGlobalHistoryReceiver(node: Node, sourceCode: SourceCode): boolean {
   const receiver = unwrapExpression(node);
@@ -51,13 +57,13 @@ export default defineRule({
   meta: {
     type: "suggestion",
     docs: {
-      description: "Update URL query state through the framework router instead of calling history.pushState or history.replaceState.",
+      description: "Update the URL through TanStack Router, React Router or the Next.js pages router instead of calling history.pushState or history.replaceState.",
       url: docsUrl(NAME),
     },
     schema: [],
     messages: {
       noRawHistoryManipulation:
-        "Do not mutate the URL directly with `history.{{method}}`. Use the framework router (`useRouter`/`useSearchParams` in Next.js or `useNavigate`/`validateSearch` in TanStack Router) so route state stays synchronized.",
+        "Do not mutate the URL directly with `history.{{method}}`: this module's router does not observe native history writes. Navigate through the router (`useNavigate` in TanStack Router or React Router, `useRouter` from `next/router`) so route state stays synchronized.",
     },
   },
   createOnce(context) {
@@ -73,7 +79,8 @@ export default defineRule({
           return false;
         }
         const text = context.sourceCode.text;
-        return text.includes("pushState") || text.includes("replaceState");
+        return (text.includes("pushState") || text.includes("replaceState")) &&
+          (importsPagesRouter(context.sourceCode.ast) || declaresPackage(context.filename, UNOBSERVING_ROUTERS));
       },
       CallExpression(node: ESTree.CallExpression) {
         const callee = unwrapExpression(node.callee);

@@ -15,10 +15,11 @@ const FRONTEND_IMPORT = /^(?:react(?:-dom)?|next|preact|vue|svelte|@angular\/cor
 
 
 export function isFrontendSource(context: FrontendContext): boolean {
-  return /\.[jt]sx$/u.test(context.filename) || frontendModule(context.sourceCode.ast) || frontendPackage(context.filename);
+  return /\.[jt]sx$/u.test(context.filename) || frontendModule(context.sourceCode.ast) || declaresPackage(context.filename, FRONTEND_PACKAGES);
 }
 
-function frontendPackage(filename: string): boolean {
+/** Whether the nearest `package.json` above `filename` depends on any of `packages`. */
+export function declaresPackage(filename: string, packages: ReadonlySet<string>): boolean {
   let directory = dirname(resolve(filename));
   for (;;) {
     const manifestPath = join(directory, "package.json");
@@ -26,9 +27,9 @@ function frontendPackage(filename: string): boolean {
       try {
         const manifest: unknown = JSON.parse(readFileSync(manifestPath, "utf8"));
         return typeof manifest === "object" && manifest !== null && (
-          ("dependencies" in manifest && declaresFrontend(manifest.dependencies)) ||
-          ("devDependencies" in manifest && declaresFrontend(manifest.devDependencies)) ||
-          ("peerDependencies" in manifest && declaresFrontend(manifest.peerDependencies))
+          ("dependencies" in manifest && declaresAny(manifest.dependencies, packages)) ||
+          ("devDependencies" in manifest && declaresAny(manifest.devDependencies, packages)) ||
+          ("peerDependencies" in manifest && declaresAny(manifest.peerDependencies, packages))
         );
       } catch {
         return false;
@@ -40,8 +41,8 @@ function frontendPackage(filename: string): boolean {
   }
 }
 
-function declaresFrontend(value: unknown): boolean {
-  return typeof value === "object" && value !== null && Object.keys(value).some(name => FRONTEND_PACKAGES.has(name));
+function declaresAny(value: unknown, packages: ReadonlySet<string>): boolean {
+  return typeof value === "object" && value !== null && Object.keys(value).some(name => packages.has(name));
 }
 
 function frontendModule(program: ESTree.Program): boolean {
