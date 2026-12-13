@@ -3,7 +3,7 @@ from __future__ import annotations
 import ast
 from typing import TYPE_CHECKING
 
-from sarj_python_lint.rule_base import Diagnostic, Severity
+from sarj_python_lint.rule_base import Diagnostic, DiagnosticSeverity, Severity
 
 
 if TYPE_CHECKING:
@@ -12,8 +12,13 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
 
-def warning_diagnostics(
-    context: PythonFileContext, code: str, message: str, sites: Iterable[ast.expr | ast.stmt]
+def site_diagnostics(
+    context: PythonFileContext,
+    code: str,
+    message: str,
+    sites: Iterable[ast.expr | ast.stmt],
+    *,
+    severity: DiagnosticSeverity,
 ) -> list[Diagnostic]:
     ordered = sorted({(site.lineno, site.col_offset): site for site in sites}.items())
     return [
@@ -23,11 +28,23 @@ def warning_diagnostics(
             col=column + 1,
             code=code,
             message=message,
-            severity=Severity.WARNING,
+            severity=severity,
         )
         for (line, column), _site in ordered
         if not context.suppressions.is_suppressed(line, code)
     ]
+
+
+def warning_diagnostics(
+    context: PythonFileContext, code: str, message: str, sites: Iterable[ast.expr | ast.stmt]
+) -> list[Diagnostic]:
+    return site_diagnostics(context, code, message, sites, severity=Severity.WARNING)
+
+
+def error_diagnostics(
+    context: PythonFileContext, code: str, message: str, sites: Iterable[ast.expr | ast.stmt]
+) -> list[Diagnostic]:
+    return site_diagnostics(context, code, message, sites, severity=Severity.ERROR)
 
 
 def is_pydantic_model(node: ast.ClassDef, context: PythonFileContext, *, seen: frozenset[str] = frozenset()) -> bool:
