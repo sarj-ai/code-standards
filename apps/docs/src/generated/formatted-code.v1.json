@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "f871532065925b9dbd64650f209d0fd5d415c8be69911e878fc66e5032680154",
-  "cliSha256": "bdd9c2db871f0e44b8fb5d0eefdd4ec8624a831956efb03155238a49ddce6a20",
+  "catalogSha256": "8e876ebd1362e9e23e54ba152567b735c54116b7ed2d0d526fd6ea03f26e1926",
+  "cliSha256": "e0bfc0f026cea9fba07a69a245ea4908c42051efaa780be3f2c97eee87d09180",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -21950,6 +21950,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The adapter maps each client call status"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-erased-enum-argument": {
+      "examples": [
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/jobs.py",
+              "source": "from enum import StrEnum\n\nfrom pydantic import BaseModel\n\n\nclass JobKind(StrEnum):\n    IMPORT = \"import\"\n    EXPORT = \"export\"\n\n\nclass Job(BaseModel):\n    id: str\n    kind: JobKind\n\n\nclass JobView(BaseModel):\n    id: str\n    kind: str\n\n\nclass JobPending(Exception):\n    def __init__(self, kind: str | None) -> None:\n        super().__init__(kind)\n        self.kind = kind\n\n\ndef view(job: Job) -> JobView:\n    return JobView(id=job.id, kind=job.kind.value)\n\n\ndef refuse(job: Job | None) -> None:\n    raise JobPending(str(job.kind) if job else None)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/jobs.py",
+          "id": "job-kind-erased",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A job's kind is copied into `str` slots as text"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/jobs.py",
+              "source": "from enum import StrEnum\n\nfrom pydantic import BaseModel\n\n\nclass JobKind(StrEnum):\n    IMPORT = \"import\"\n    EXPORT = \"export\"\n\n\nclass Job(BaseModel):\n    id: str\n    kind: JobKind\n    title: str\n\n\nclass JobView(BaseModel):\n    id: str\n    kind: JobKind\n    title: str\n\n\nclass JobPending(Exception):\n    def __init__(self, kind: JobKind | None) -> None:\n        super().__init__(kind)\n        self.kind = kind\n\n\ndef view(job: Job) -> JobView:\n    return JobView(id=job.id, kind=job.kind, title=job.title)\n\n\ndef refuse(job: Job | None) -> None:\n    raise JobPending(job.kind if job else None)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/jobs.py",
+          "id": "job-kind-kept",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The receivers declare the job kind enum; the title stays text"
         }
       ],
       "optionsSchemaSource": null

@@ -519,5 +519,6 @@
   "SARJ628": "no-mutable-shared-cache-value",
   "SARJ629": "no-copied-enum-members",
   "SARJ630": "no-redeclared-shared-constant",
-  "SARJ777": "no-nominal-wrap-of-raw-field"
+  "SARJ777": "no-nominal-wrap-of-raw-field",
+  "SARJ776": "no-erased-enum-argument"
 }
