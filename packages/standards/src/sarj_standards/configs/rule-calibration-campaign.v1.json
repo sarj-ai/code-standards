@@ -5972,6 +5972,12 @@
       "family": "python",
       "ruleId": "no-redeclared-shared-constant",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-nominal-wrap-of-raw-field",
+      "family": "python",
+      "ruleId": "no-nominal-wrap-of-raw-field",
+      "state": "pending"
     }
   ]
 }

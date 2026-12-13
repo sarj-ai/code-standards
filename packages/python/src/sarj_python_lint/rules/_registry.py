@@ -90,6 +90,7 @@ from sarj_python_lint.rules.no_mutable_shared_cache_value import NoMutableShared
 from sarj_python_lint.rules.no_mutating_container_transform import NoMutatingContainerTransform
 from sarj_python_lint.rules.no_naive_cursor_datetime import NoNaiveCursorDatetime
 from sarj_python_lint.rules.no_nested_pydantic_field_validator import NoNestedPydanticFieldValidator
+from sarj_python_lint.rules.no_nominal_wrap_of_raw_field import NoNominalWrapOfRawField
 from sarj_python_lint.rules.no_nullable_dependency_fallback import NoNullableDependencyFallback
 from sarj_python_lint.rules.no_offset_pagination import NoOffsetPagination
 from sarj_python_lint.rules.no_permissive_pydantic_input_config import NoPermissivePydanticInputConfig
@@ -442,6 +443,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoNominalWrapOfRawField.id: NoNominalWrapOfRawField,
         NoRedeclaredSharedConstant.id: NoRedeclaredSharedConstant,
         NoCopiedEnumMembers.id: NoCopiedEnumMembers,
         NoMutableSharedCacheValue.id: NoMutableSharedCacheValue,
