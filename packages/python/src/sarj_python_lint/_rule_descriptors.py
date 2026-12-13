@@ -201,7 +201,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.no_mutable_field_on_frozen_model",
         class_name="NoMutableFieldOnFrozenModel",
         code="SARJ728",
-        description="Disallow mutable container fields on frozen dataclasses and Pydantic models.",
+        description="Disallow mutable container fields on frozen dataclasses, Pydantic models and NamedTuples.",
         aliases=(),
         enabled_by_default=True,
     ),

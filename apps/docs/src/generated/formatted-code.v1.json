@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "35f6c3989b174726e8b0e0a547e0c3f96650772d2ba37081143129e01fe0744b",
-  "cliSha256": "b9e54c01cdd69768f8cccf9a12c8de910cffcf56d87c215522627bb984adbd6b",
+  "catalogSha256": "152c38aa0257f3d0e05c2bfc531cac04f89d8cd4f0a2d84baabd2c01d5a23569",
+  "cliSha256": "03dc41a6edf272d03e94067adfa68e01da8219a51cec2874b68729016072ff96",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -24410,6 +24410,21 @@
           "title": "A frozen dataclass stores an immutable tuple field"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/refunds.py",
+              "source": "from typing import NamedTuple\n\n\nclass RefundPlan(NamedTuple):\n    order_id: str\n    line_ids: tuple[str, ...]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/refunds.py",
+          "id": "immutable-tuple-on-named-tuple",
+          "outcome": "accept",
+          "scenarioId": "named-tuple",
+          "title": "A NamedTuple record stores an immutable tuple field"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -24423,6 +24438,21 @@
           "outcome": "reject",
           "scenarioId": "frozen-dataclass",
           "title": "A frozen dataclass exposes a mutable list field"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/refunds.py",
+              "source": "from typing import NamedTuple\n\n\nclass RefundPlan(NamedTuple):\n    order_id: str\n    line_ids: list[str]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/refunds.py",
+          "id": "mutable-list-on-named-tuple",
+          "outcome": "reject",
+          "scenarioId": "named-tuple",
+          "title": "A NamedTuple record exposes a mutable list field"
         },
         {
           "expectedCount": 1,
