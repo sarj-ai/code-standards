@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "2975033af1fd0da3932c1a39ab6bdb5573051e9cef726814713a02b26bf09c53",
-  "cliSha256": "d6759f8b7d012ccc10e08341b9979e1a886f4d23929ad32fb1ee6bbadfe5d7a9",
+  "catalogSha256": "2ecea49f200fdb48c6bcf2ed8113353bf10248e6af66bae8e2e29505065e2790",
+  "cliSha256": "8007a30145525d58c4cca91919522c9e5f7c5a812e0138651f0bbaab49067a15",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -32492,6 +32492,36 @@
           "outcome": "reject",
           "scenarioId": "flag-payload-composite",
           "title": "An overflow flag is set and cleared with the count it guards"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/rows.py",
+              "source": "from datetime import datetime\n\n\nasync def all_rows(store: Store, owner: str) -> list[Row]:\n    after_at: datetime | None = None\n    after_id: str | None = None\n    rows: list[Row] = []\n    while True:\n        if after_at is not None and after_id is not None:\n            page = await store.page(owner, after=(after_at, after_id))\n        else:\n            page = await store.page(owner)\n        if not page:\n            return rows\n        rows.extend(page)\n        after_at = page[-1].created_at\n        after_id = page[-1].id\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/rows.py",
+          "id": "locals-assigned-together",
+          "outcome": "reject",
+          "scenarioId": "optional-local-composite",
+          "title": "A keyset cursor kept as two locals is assigned and re-checked together"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/rows.py",
+              "source": "from datetime import datetime\n\n\nasync def all_rows(store: Store, owner: str) -> list[Row]:\n    after: tuple[datetime, str] | None = None\n    rows: list[Row] = []\n    while True:\n        page = await store.page(owner, after=after)\n        if not page:\n            return rows\n        rows.extend(page)\n        after = (page[-1].created_at, page[-1].id)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/rows.py",
+          "id": "one-optional-local",
+          "outcome": "accept",
+          "scenarioId": "optional-local-composite",
+          "title": "One optional tuple holds the keyset cursor"
         },
         {
           "expectedCount": 0,

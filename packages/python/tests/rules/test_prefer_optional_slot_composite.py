@@ -260,3 +260,103 @@ def test_ignores_a_queued_flag_reset_before_its_handle() -> None:
         "            self._handle.interrupt()\n"
     )
     assert _lines(source) == []
+
+
+_PAGES = (
+    "async def walk(store: Store) -> list[Row]:\n"
+    "    after_at: datetime | None = None\n"
+    "    after_id: str | None = None\n"
+    "    rows: list[Row] = []\n"
+    "    while True:\n"
+    "        if {check}:\n"
+    "            page = await store.page(after=(after_at, after_id))\n"
+    "        else:\n"
+    "            page = await store.page()\n"
+    "        if not page:\n"
+    "            return rows\n"
+    "        rows.extend(page)\n"
+    "{advance}"
+)
+_ADVANCE = "        after_at = page[-1].created_at\n        after_id = page[-1].id\n"
+
+
+@pytest.mark.parametrize(
+    "check",
+    [
+        pytest.param("after_at is not None and after_id is not None", id="and-chain"),
+        pytest.param("not (after_at is None or after_id is None)", id="or-chain"),
+    ],
+)
+def test_reports_locals_assigned_together_and_checked_together(check: str) -> None:
+    assert _lines(_PAGES.format(check=check, advance=_ADVANCE)) == [6]
+
+
+def test_reports_a_value_and_its_companion_set_in_one_branch() -> None:
+    source = (
+        "def switch(self, language: str) -> None:\n"
+        "    dropped: Held | None = None\n"
+        "    dropped_active: bool | None = None\n"
+        "    if self.holds():\n"
+        "        dropped = self.held\n"
+        "        dropped_active = self.active()\n"
+        "    self.use(language)\n"
+        "    if dropped is not None and dropped_active is not None:\n"
+        "        self.log(dropped, active=dropped_active)\n"
+    )
+    assert _lines(source) == [8]
+
+
+@pytest.mark.parametrize(
+    ("check", "advance"),
+    [
+        pytest.param(
+            "after_at is not None and after_id is not None",
+            "        after_at = page[-1].created_at\n        if page[-1].id:\n            after_id = page[-1].id\n",
+            id="assigned-in-different-blocks",
+        ),
+        pytest.param(
+            "after_at is not None and after_id is not None",
+            "        after_at, after_id = page[-1].created_at, page[-1].id\n",
+            id="tuple-unpacking",
+        ),
+        pytest.param(
+            "after_at is not None and after_id is not None",
+            _ADVANCE + "        after_id = None\n",
+            id="cleared-alone",
+        ),
+        pytest.param("after_at is not None", _ADVANCE, id="no-joint-check"),
+        pytest.param("after_at is not None or after_id is not None", _ADVANCE, id="or-chain-of-present-checks"),
+        pytest.param(
+            "after_at is not None and after_id is not None",
+            "        after_at = page[-1].created_at\n",
+            id="one-assigned",
+        ),
+    ],
+)
+def test_ignores_locals_that_are_not_one_value(check: str, advance: str) -> None:
+    assert _lines(_PAGES.format(check=check, advance=advance)) == []
+
+
+def test_ignores_parameters_and_loop_bound_locals() -> None:
+    source = (
+        "def first(rows: list[Row], start: int | None = None, end: int | None = None) -> Row | None:\n"
+        "    start = None\n"
+        "    end = None\n"
+        "    found: Row | None = None\n"
+        "    index: int | None = None\n"
+        "    for index, row in enumerate(rows):\n"
+        "        found = row\n"
+        "    if start is not None and end is not None:\n"
+        "        return None\n"
+        "    return found if found is not None and index is not None else None\n"
+    )
+    assert _lines(source) == []
+
+
+def test_ignores_locals_in_tests_and_suppressed_functions() -> None:
+    source = _PAGES.format(check="after_at is not None and after_id is not None", advance=_ADVANCE)
+    assert _lines(source, Path("tests/test_walk.py")) == []
+    suppressed = source.replace(
+        "after_id is not None:\n", "after_id is not None:  # sarj-noqa: SARJ626 -- the API takes both\n"
+    )
+    assert _lines(suppressed) == []
