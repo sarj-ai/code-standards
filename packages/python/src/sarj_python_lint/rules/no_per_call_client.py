@@ -25,7 +25,9 @@ if TYPE_CHECKING:
 
 
 _HTTPX_CLIENTS = ASYNC_CLIENTS | SYNC_CLIENTS
-_CONCURRENCY_MODULES = frozenset({"anyio", "trio"})
+_NON_CLIENT_MODULES = stdlib_module_names | frozenset({"anyio", "trio"})
+_PYDANTIC_AI_AGENTS = frozenset({"pydantic_ai.Agent", "pydantic_ai.agent.Agent"})
+_PYDANTIC_AI_RUN_CONTEXTS = frozenset({"iter", "run_stream", "run_stream_events"})
 _ENDPOINT_KEYWORDS = frozenset(
     {"base_url", "url", "endpoint", "host", "transport", "session", "http_client", "credentials", "api_key"}
 )
@@ -47,6 +49,7 @@ class NoPerCallClient(Rule):
         limitations=(
             "Matches an imported callee whose final name starts with an uppercase letter after any leading underscores, entered directly or through a local assigned once to that construction and entered by name or method call in the same instance method.",
             "Abstains when a positional, unpacked, base_url, url, endpoint, host, transport, session, http_client, credentials or api_key argument reads a method parameter other than self, directly or through a local assigned from one, because a per-call endpoint or credential cannot be injected as one instance.",
+            "Pydantic AI Agent run contexts manage an individual run and are outside the rule's scope.",
             "Generators, module-level functions and nested functions are treated as composition roots.",
             "Local class definitions, standard-library classes and anyio or trio concurrency primitives are outside the rule's scope, and SARJ620 owns HTTPX clients.",
         ),
@@ -101,7 +104,7 @@ class NoPerCallClient(Rule):
             if (
                 construction is None
                 or construction in findings
-                or not _is_injectable_client(context, construction, method)
+                or not _is_injectable_client(context, construction, item.context_expr, method)
                 or has_own_yield(method)
                 or context.suppressions.is_suppressed(construction.lineno, self.code)
             ):
@@ -136,14 +139,23 @@ def _construction(
 
 
 def _is_injectable_client(
-    context: PythonFileContext, construction: ast.Call, method: ast.FunctionDef | ast.AsyncFunctionDef
+    context: PythonFileContext,
+    construction: ast.Call,
+    expression: ast.expr,
+    method: ast.FunctionDef | ast.AsyncFunctionDef,
 ) -> bool:
     qualified = _imported_name(context, construction.func)
     return (
         qualified is not None
         and qualified not in _HTTPX_CLIENTS
-        and qualified.partition(".")[0] not in stdlib_module_names | _CONCURRENCY_MODULES
+        and qualified.partition(".")[0] not in _NON_CLIENT_MODULES
         and qualified.rpartition(".")[2].lstrip("_")[:1].isupper()
+        and not (
+            qualified in _PYDANTIC_AI_AGENTS
+            and isinstance(expression, ast.Call)
+            and isinstance(expression.func, ast.Attribute)
+            and expression.func.attr in _PYDANTIC_AI_RUN_CONTEXTS
+        )
         and not _reads_parameter(context, construction, method)
     )
 

@@ -1,3 +1,4 @@
+from itertools import product
 from pathlib import Path
 
 import pytest
@@ -68,6 +69,20 @@ def test_documented_examples() -> None:
             id="stdlib",
         ),
         pytest.param(
+            "from pydantic_ai import Agent\nclass Service:\n    async def run(self):\n        async with Agent(self._model) as agent:\n            pass\n",
+            [
+                "4:20: `Agent` is constructed and closed inside one method call; inject a client owned by the composition root."
+            ],
+            id="agent-lifetime",
+        ),
+        pytest.param(
+            "from vendor import Agent\nclass Service:\n    async def run(self):\n        agent = Agent(self._model)\n        async with agent.run_stream_events():\n            pass\n",
+            [
+                "4:17: `Agent` is constructed and closed inside one method call; inject a client owned by the composition root."
+            ],
+            id="unrelated-agent",
+        ),
+        pytest.param(
             "import httpx\nclass Service:\n    async def run(self):\n        async with httpx.AsyncClient() as client:\n            pass\n",
             [],
             id="httpx",
@@ -83,3 +98,20 @@ def test_per_call_client(source: str, expected: list[str]) -> None:
     findings = NoPerCallClient().check(Path("app/service.py"), source)
 
     assert [f"{finding.line}:{finding.col}: {finding.message}" for finding in findings] == expected
+
+
+@pytest.mark.parametrize(
+    ("method", "module"),
+    list(product(("iter", "run_stream", "run_stream_events"), ("pydantic_ai", "pydantic_ai.agent"))),
+)
+def test_pydantic_ai_run_context(module: str, method: str) -> None:
+    source = (
+        f"from {module} import Agent as RunAgent\n"
+        "class Segment:\n"
+        "    async def stream(self):\n"
+        "        agent = RunAgent(self._model, capabilities=[self._checkpoint])\n"
+        f"        async with agent.{method}('prompt') as events:\n"
+        "            pass\n"
+    )
+
+    assert NoPerCallClient().check(Path("app/service.py"), source) == []

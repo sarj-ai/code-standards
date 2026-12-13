@@ -312,8 +312,8 @@
       "family": "python",
       "ruleId": "no-per-call-client",
       "state": "pending",
-      "evidence": "2026-12-13 blind label of all 10 findings on five consumer heads: 6 true (generated and LiveKit clients built from instance settings, three static-option downloaders), 4 false (an anyio cancel scope, two per-run LLM agents, a downloader with a per-call temporary directory); requiring a client-like name or keyword was rejected because it would drop three of the true findings.",
-      "outcome": "Keep SARJ634 at ERROR and exclude anyio and trio primitives like the standard library and abstain when an endpoint argument reads a method parameter; this removes only the cancel scope, leaving 6 of 9 findings labelled true, so the level and the per-run agent shape are for the owner."
+      "evidence": "Two immutable private Python corpora covered 5,254 tracked source files. SARJ634 findings moved from 2 to 1 in one consumer and 1 to 0 in the other. Both removals are Pydantic AI run contexts. The generated SDK client finding remains and no new diagnostic appeared. Three isolated rounds per variant gave comparable cold and repeat times and peak memory.",
+      "outcome": "Keep SARJ634 at ERROR without autofix. Treat Pydantic AI iter, run_stream and run_stream_events contexts as run ownership. Direct agent contexts and unrelated SDKs with the same method name remain eligible."
     },
     {
       "task": "rule-audit/python/no-permissive-pydantic-input-config",
