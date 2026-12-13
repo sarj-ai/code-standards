@@ -159,3 +159,38 @@ def test_imported_alias_is_used_by_the_fix(tmp_path: Path) -> None:
     item = _bound_alias_finding(tmp_path, imports)
     source = _HEADER + imports + "class Message(BaseModel):\n    phrase: str = Field(min_length=1)\n"
     assert apply_fixes(source, item.fixes) == _HEADER + imports + "class Message(BaseModel):\n    phrase: NonEmptyStr\n"
+
+
+_ALIAS = "from typing import Annotated\nimport pydantic\nNonEmptyStr = Annotated[str, pydantic.StringConstraints(min_length=1)]\n"
+
+
+def _workspace_message(tmp_path: Path, alias_path: str, model_package: str) -> str:
+    (tmp_path / "pyproject.toml").write_text('[tool.uv.workspace]\nmembers = ["core", "server"]\n', encoding="utf-8")
+    for name, dependencies in (("core", "[]"), ("server", '["core"]')):
+        (tmp_path / name / name).mkdir(parents=True)
+        (tmp_path / name / name / "__init__.py").write_text("", encoding="utf-8")
+        (tmp_path / name / "pyproject.toml").write_text(
+            f'[project]\nname = "{name}"\ndependencies = {dependencies}\n', encoding="utf-8"
+        )
+    alias = tmp_path / alias_path
+    alias.parent.mkdir(parents=True, exist_ok=True)
+    alias.write_text(_ALIAS, encoding="utf-8")
+    model = tmp_path / model_package / model_package / "models.py"
+    model.write_text(_HEADER + "class Message(BaseModel):\n    phrase: str = Field(min_length=1)\n", encoding="utf-8")
+    [item] = [entry for entry in analyze([PreferSharedNonemptyStr.id], [model]) if entry.code == "SARJ645"]
+    return item.message
+
+
+@pytest.mark.parametrize(
+    ("alias_path", "model_package", "expected"),
+    [
+        ("server/server/text.py", "core", "Declare one shared"),
+        ("core/core/text.py", "server", "shared `NonEmptyStr` from `core.text`"),
+        ("server/server/scripts/load.py", "server", "Declare one shared"),
+    ],
+    ids=["higher-package", "declared-dependency", "script"],
+)
+def test_message_names_only_an_importable_alias(
+    tmp_path: Path, alias_path: str, model_package: str, expected: str
+) -> None:
+    assert expected in _workspace_message(tmp_path, alias_path, model_package)
