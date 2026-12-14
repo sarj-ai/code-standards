@@ -33,7 +33,7 @@ from sarj_sql_lint.rules._index_analysis import parse_indexes
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
 
 ORG_COLUMN = "organization_id"
@@ -127,7 +127,7 @@ def table_facts(source: str) -> Iterator[TableFacts]:
             yield facts
 
 
-def column_names(tokens: list[Token]) -> tuple[str, ...] | None:
+def column_names(tokens: Sequence[Token]) -> tuple[str, ...] | None:
     if not tokens or tokens[0].text != "(":
         return None
     closing = matching_paren(tokens, 0)
@@ -197,7 +197,9 @@ def _set_not_null_column(action: list[Token]) -> str | None:
     return parsed[0][0]
 
 
-def _facts_from_items(table: TableKey, items: list[list[Token]], statement: Statement, *, created: bool) -> TableFacts:
+def _facts_from_items(
+    table: TableKey, items: Sequence[list[Token]], statement: Statement, *, created: bool
+) -> TableFacts:
     columns: list[str] = []
     not_null: set[str] = set()
     foreign_keys: list[ForeignKey] = []
@@ -281,23 +283,23 @@ def _unique_keys(item: list[Token]) -> Iterator[tuple[str, ...]]:
         yield columns
 
 
-def _requires_value(item: list[Token]) -> bool:
+def _requires_value(item: Sequence[Token]) -> bool:
     top = top_level_tokens(item)
     return any(
         sequence(top, index, ("NOT", "NULL")) or sequence(top, index, ("PRIMARY", "KEY")) for index in range(len(top))
     )
 
 
-def _references(tokens: list[Token], index: int) -> tuple[TableKey, int] | None:
+def _references(tokens: Sequence[Token], index: int) -> tuple[TableKey, int] | None:
     return identifier(tokens, index + 1)
 
 
-def _sets_null_on_delete(tokens: list[Token], start: int) -> bool:
+def _sets_null_on_delete(tokens: Sequence[Token], start: int) -> bool:
     tail = top_level_tokens(tokens[start:])
     return any(sequence(tail, index, ("ON", "DELETE", "SET", "NULL")) for index in range(len(tail)))
 
 
-def _inline_foreign_keys(item: list[Token], column: str, base: int) -> Iterator[ForeignKey]:
+def _inline_foreign_keys(item: Sequence[Token], column: str, base: int) -> Iterator[ForeignKey]:
     depth = 0
     for index, token in enumerate(item):
         if token.text == "(":

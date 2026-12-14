@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from pathlib import Path, PurePosixPath
 import re
 import shlex
@@ -61,7 +62,7 @@ def _environment(*nodes: Node | None) -> frozenset[str]:
     return frozenset(name for name, value in values.items() if _EVENT.fullmatch(value))
 
 
-def _program(path: Path, top: dict[str, Node], job: dict[str, Node], step: dict[str, Node]) -> str | None:
+def _program(path: Path, top: Mapping[str, Node], job: Mapping[str, Node], step: Mapping[str, Node]) -> str | None:
     source = _text(step.get("run"))
     if not source or len(source) > _MAX_SOURCE:
         return None
@@ -111,7 +112,7 @@ def _builder_script_argument(source: str) -> str | None:
     return words[1]
 
 
-def _slack_outputs(steps: list[dict[str, Node]], events: frozenset[str]) -> dict[str, set[str]]:
+def _slack_outputs(steps: Sequence[dict[str, Node]], events: frozenset[str]) -> dict[str, set[str]]:
     outputs: dict[str, set[str]] = {}
     producers = {_text(step.get("id")): index for index, step in enumerate(steps) if "id" in step}
     for index, step in enumerate(steps):
@@ -202,7 +203,7 @@ class SlackEventTextInMrkdwn(Rule):
         return findings
 
     def _job_findings(
-        self, path: Path, top: dict[str, Node], job: dict[str, Node], events: frozenset[str]
+        self, path: Path, top: Mapping[str, Node], job: Mapping[str, Node], events: frozenset[str]
     ) -> list[Finding]:
         job_events = _guarded_events(job.get("if"), events)
         if not job_events & _PR_EVENTS:
@@ -287,7 +288,7 @@ def _guarded_events(node: Node | None, events: frozenset[str]) -> frozenset[str]
 
 
 def _step_environments(
-    steps: list[dict[str, Node]], workflow: Node | None, job: Node | None
+    steps: Sequence[dict[str, Node]], workflow: Node | None, job: Node | None
 ) -> dict[str, frozenset[str]]:
     environments: dict[str, frozenset[str]] = {}
     inherited = True

@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 import json
 import math
 import re
@@ -91,7 +92,7 @@ def _reject_json_constant(value: str) -> None:
 
 
 def _unique_pairs[T](  # sarj-noqa: SARJ760 -- keep the JSON boundary free of a private sarj-python-lint import.
-    pairs: list[tuple[str, T]],
+    pairs: Sequence[tuple[str, T]],
 ) -> dict[str, T]:
     result: dict[str, T] = {}
     for key, value in pairs:

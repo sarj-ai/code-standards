@@ -197,7 +197,7 @@ class NoCommentCruft(Rule):
         return sorted(diags, key=lambda diagnostic: (diagnostic.line, diagnostic.col))
 
 
-def _comment_runs(lines: list[str], data_lines: Sequence[bool]) -> list[list[_CommentLine]]:
+def _comment_runs(lines: Sequence[str], data_lines: Sequence[bool]) -> list[list[_CommentLine]]:
     runs: list[list[_CommentLine]] = []
     current: list[_CommentLine] = []
     for lineno, raw in enumerate(lines, start=1):
@@ -213,7 +213,7 @@ def _comment_runs(lines: list[str], data_lines: Sequence[bool]) -> list[list[_Co
     return runs
 
 
-def _code_run_leaders(lines: list[str], data_lines: Sequence[bool]) -> frozenset[int]:
+def _code_run_leaders(lines: Sequence[str], data_lines: Sequence[bool]) -> frozenset[int]:
     leaders: set[int] = set()
     for run in _comment_runs(lines, data_lines):
         leader = _code_run_leader(run)
@@ -222,7 +222,7 @@ def _code_run_leaders(lines: list[str], data_lines: Sequence[bool]) -> frozenset
     return frozenset(leaders)
 
 
-def _banner_group_leaders(lines: list[str], data_lines: Sequence[bool]) -> frozenset[int]:
+def _banner_group_leaders(lines: Sequence[str], data_lines: Sequence[bool]) -> frozenset[int]:
     leaders: set[int] = set()
     for run in _comment_runs(lines, data_lines):
         seen_banner = False
@@ -257,7 +257,7 @@ def _generated_header(source: str, *, hcl: bool = True) -> bool:
     return _GENERATED_RE.search(header) is not None
 
 
-def _data_line_mask(path: Path, lines: list[str]) -> tuple[bool, ...]:
+def _data_line_mask(path: Path, lines: Sequence[str]) -> tuple[bool, ...]:
     mask = list(heredoc_body_mask(lines))
     if path.suffix.lower() not in {".yaml", ".yml"}:
         return tuple(mask)
@@ -278,7 +278,7 @@ def _data_line_mask(path: Path, lines: list[str]) -> tuple[bool, ...]:
 
 def _block_comment_diagnostics(
     path: Path,
-    lines: list[str],
+    lines: Sequence[str],
     data_lines: Sequence[bool],
     *,
     code: str,
@@ -302,7 +302,7 @@ def _block_comment_diagnostics(
     return diagnostics
 
 
-def _code_run_leader(run: list[_CommentLine]) -> int | None:
+def _code_run_leader(run: Sequence[_CommentLine]) -> int | None:
     voting = [(lineno, body) for lineno, body in run if body and not is_comment_directive(body)]
     if not voting:
         return None
@@ -312,7 +312,7 @@ def _code_run_leader(run: list[_CommentLine]) -> int | None:
     return None
 
 
-def _block_comment_lines(lines: list[str], data_lines: Sequence[bool], index: int, fragment: str) -> _BlockComment:
+def _block_comment_lines(lines: Sequence[str], data_lines: Sequence[bool], index: int, fragment: str) -> _BlockComment:
     comment_lines: list[_CommentLine] = []
     cursor = index
     balanced = False

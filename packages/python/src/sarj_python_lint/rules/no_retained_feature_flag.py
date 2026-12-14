@@ -21,7 +21,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator, Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.feature_flag_options import FeatureFlagOptions
@@ -356,7 +356,7 @@ class _Analysis:
             changed = self._bind(bindings, environment)
         return environment
 
-    def _bind(self, bindings: list[_Store | ast.NamedExpr], environment: dict[str, _Kind]) -> bool:
+    def _bind(self, bindings: Sequence[_Store | ast.NamedExpr], environment: dict[str, _Kind]) -> bool:
         changed = False
         for binding in bindings:
             match binding:
@@ -402,7 +402,7 @@ class _Analysis:
             case _:
                 return None
 
-    def _any_derived(self, nodes: list[ast.expr], environment: Mapping[str, _Kind]) -> _Kind | None:
+    def _any_derived(self, nodes: Sequence[ast.expr], environment: Mapping[str, _Kind]) -> _Kind | None:
         return _Kind.DERIVED if any(self._kind(node, environment) is not None for node in nodes) else None
 
     def _call_kind(self, call: ast.Call, environment: Mapping[str, _Kind]) -> _Kind | None:
@@ -482,7 +482,7 @@ class _Analysis:
                 qualified = self._imports.resolved_qualified_name(target)
         return qualified is not None and (qualified in _MEMOIZERS or qualified in self._options.memoizers)
 
-    def _by_owner[NodeT: ast.AST](self, nodes: list[NodeT]) -> dict[_Function | None, list[NodeT]]:
+    def _by_owner[NodeT: ast.AST](self, nodes: Sequence[NodeT]) -> dict[_Function | None, list[NodeT]]:
         grouped: dict[_Function | None, list[NodeT]] = {}
         for node in nodes:
             grouped.setdefault(self._owner(node), []).append(node)

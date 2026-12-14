@@ -736,7 +736,7 @@ def _load_schema_less_manifest(  # ruff: ignore[too-many-locals] -- validate the
     )
 
 
-def _knip_application(table: dict[str, object]) -> bool:
+def _knip_application(table: Mapping[str, object]) -> bool:
     if table.keys() - {"application"}:
         message = "manifest [knip] supports only the application declaration"
         raise ValueError(message)
@@ -1013,7 +1013,7 @@ def _dest_value(table: dict[str, object], key: str, *, root: Path | None = None)
     return value
 
 
-def _verify_paths(root: Path, table: dict[str, object]) -> tuple[str, ...]:
+def _verify_paths(root: Path, table: Mapping[str, object]) -> tuple[str, ...]:
     if "paths" not in table:
         return (".",)
     values = list_field(table, "paths")

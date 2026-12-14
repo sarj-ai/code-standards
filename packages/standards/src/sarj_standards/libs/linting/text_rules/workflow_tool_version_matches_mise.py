@@ -186,7 +186,7 @@ def _setup_versions(node: Node | None) -> Iterator[_SetupVersion]:
                 pass
 
 
-def _step_versions(fields: dict[str, Node]) -> Iterator[_SetupVersion]:
+def _step_versions(fields: Mapping[str, Node]) -> Iterator[_SetupVersion]:
     uses = _USES.match(scalar_text(fields.get("uses")))
     setup = None if uses is None else _SETUP_INPUTS.get(uses.group("action").lower())
     inputs = fields.get("with")

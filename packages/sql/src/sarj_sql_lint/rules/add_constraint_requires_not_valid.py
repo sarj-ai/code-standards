@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from bisect import bisect_right
+from collections.abc import Sequence, Set as AbstractSet
 from typing import TYPE_CHECKING, final, override
 
 from sarj_sql_lint._postgres_ctas import mask_copy_input
@@ -223,7 +224,7 @@ def _update_fresh_table_proof(tokens: list[Token], fresh_tables: set[TableKey]) 
         fresh_tables.clear()
 
 
-def _changes_relation_resolution(tokens: list[Token]) -> bool:
+def _changes_relation_resolution(tokens: Sequence[Token]) -> bool:
     if consume(tokens, 0, "SET") or consume(tokens, 0, "RESET"):
         cursor = 1
         if consume(tokens, cursor, "LOCAL") or consume(tokens, cursor, "SESSION"):
@@ -241,7 +242,7 @@ def _changes_relation_resolution(tokens: list[Token]) -> bool:
     return False
 
 
-def _revokes_freshness(tokens: list[Token], fresh_tables: set[TableKey]) -> bool:
+def _revokes_freshness(tokens: list[Token], fresh_tables: AbstractSet[TableKey]) -> bool:
     if consume(tokens, 0, "CREATE"):
         return _creation_executes_query(tokens)
     altered = table_actions(tokens)
@@ -252,7 +253,7 @@ def _revokes_freshness(tokens: list[Token], fresh_tables: set[TableKey]) -> bool
     )
 
 
-def _creation_executes_query(tokens: list[Token]) -> bool:
+def _creation_executes_query(tokens: Sequence[Token]) -> bool:
     if consume(tokens, 1, "EXTENSION"):
         return True
     top = top_level_tokens(tokens)
@@ -291,9 +292,9 @@ def _update_fresh_tables_after_alter(
 
 
 def _constraint_action_findings(
-    actions: list[list[Token]],
+    actions: Sequence[list[Token]],
     table: TableKey,
-    fresh_tables: set[TableKey],
+    fresh_tables: AbstractSet[TableKey],
     statement: list[StatementFragment],
     path: Path,
     *,
@@ -319,7 +320,7 @@ def _constraint_action_findings(
     return diags
 
 
-def _action_skips_validation(action: list[Token]) -> bool:
+def _action_skips_validation(action: Sequence[Token]) -> bool:
     depth = 0
     for index, token in enumerate(action[:-1]):
         if token.text == "(":

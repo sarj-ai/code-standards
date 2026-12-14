@@ -14,7 +14,7 @@ from sarj_standards.libs.yaml_boundary import mapping_items, sequence_items
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping, Sequence
     from pathlib import Path
 
 _CODE = "SARJ315"
@@ -211,7 +211,7 @@ def _string(node: Node | None) -> str | None:
     return value if isinstance(value, str) else None
 
 
-def _step_problems(fields: dict[str, Node], prior_ids: set[str]) -> Iterator[tuple[Node, str]]:
+def _step_problems(fields: Mapping[str, Node], prior_ids: set[str]) -> Iterator[tuple[Node, str]]:
     step_id = _string(fields.get("id"))
     if step_id is not None and step_id in prior_ids:
         yield fields["id"], f"Cloud Build step ID {step_id!r} is duplicated; give each step a unique ID"
@@ -249,7 +249,7 @@ def _step_problems(fields: dict[str, Node], prior_ids: set[str]) -> Iterator[tup
         )
 
 
-def _shell_source_index(entrypoint: str, args: list[str]) -> int | None:
+def _shell_source_index(entrypoint: str, args: Sequence[str]) -> int | None:
     executable = entrypoint.rsplit("/", 1)[-1]
     if executable not in _SHELLS and executable != "env":
         return None
@@ -271,7 +271,7 @@ def _strings(node: Node | None) -> list[str] | None:
     return [value for value in items if value is not None] if all(value is not None for value in items) else None
 
 
-def _command_index(args: list[str]) -> int | None:
+def _command_index(args: Sequence[str]) -> int | None:
     index = 0
     while index < len(args):
         option = args[index]

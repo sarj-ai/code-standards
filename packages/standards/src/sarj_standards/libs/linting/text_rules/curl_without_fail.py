@@ -8,7 +8,7 @@ from sarj_standards.libs.rules import DefaultLevel, ExpectedOutcome, Language, R
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
     from pathlib import Path
 
     from pydantic import JsonValue
@@ -194,7 +194,7 @@ def _expands_list(node: dict[str, JsonValue]) -> bool:
             return False
 
 
-def _inspected_names(nodes: list[dict[str, JsonValue]]) -> frozenset[str]:
+def _inspected_names(nodes: Sequence[dict[str, JsonValue]]) -> frozenset[str]:
     names: set[str] = set()
     for node in nodes:
         match node:

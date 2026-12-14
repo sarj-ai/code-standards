@@ -827,7 +827,7 @@ def _is_reference(tok: str) -> bool:
     return tok not in _EXPRESSION_KEYWORDS and (tok[:1].isalpha() or tok[:1] == "_")
 
 
-def _is_literal_list(arg: list[str]) -> bool:
+def _is_literal_list(arg: Sequence[str]) -> bool:
     if len(arg) < _LIST_TOKENS or arg[0] != "[" or arg[-1] != "]":
         return False
     items = [tok for tok in arg[1:-1] if tok != ","]

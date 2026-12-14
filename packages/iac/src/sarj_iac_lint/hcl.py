@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 import re
 import textwrap
@@ -69,7 +70,7 @@ def _literal_arguments(value: str) -> tuple[str, ...]:
     return tuple(arguments)
 
 
-def _command_literal(attribute: _hcl.Attribute, lines: list[str]) -> CommandLiteral | None:
+def _command_literal(attribute: _hcl.Attribute, lines: Sequence[str]) -> CommandLiteral | None:
     value_line = attribute.value_line or attribute.line
     if marker := re.fullmatch(r"<<-?\s*([A-Za-z_]\w*)", attribute.value.split("\n", 1)[0]):
         end = next(

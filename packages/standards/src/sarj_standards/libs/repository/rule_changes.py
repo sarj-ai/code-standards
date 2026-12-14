@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 import hashlib
 import json
 from operator import itemgetter
@@ -251,7 +252,7 @@ def added_rules_at_other_levels(comparison: RuleChangeSetV1, *, required: RuleLe
     ]
 
 
-def _implementation_projection(rule: dict[str, JsonValue]) -> dict[str, JsonValue]:
+def _implementation_projection(rule: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
     return {key: value for key, value in rule.items() if key not in _POLICY_FIELDS}
 
 
@@ -355,7 +356,7 @@ def _catalog_entry(entry: dict[str, JsonValue], *, index: int) -> dict[str, Json
     return {**entry, "engine": engine, "key": f"{engine}:{rule_id}"}
 
 
-def _inventory_by_key(inventory_entries: list[JsonValue]) -> dict[str, dict[str, JsonValue]]:
+def _inventory_by_key(inventory_entries: Sequence[JsonValue]) -> dict[str, dict[str, JsonValue]]:
     inventory_by_key: dict[str, dict[str, JsonValue]] = {}
     for index, raw in enumerate(inventory_entries, start=1):
         entry = _object(raw, label=f"rule inventory entry {index}")
@@ -387,7 +388,7 @@ def _immutable_json(snapshot: ImmutableGit, path: str) -> dict[str, JsonValue]:
     return _object(payload, label=path)
 
 
-def _rules_array(document: dict[str, JsonValue], *, label: str) -> list[JsonValue]:
+def _rules_array(document: Mapping[str, JsonValue], *, label: str) -> list[JsonValue]:
     if (
         type(document.get("schemaVersion")) is not int
         or document.get("schemaVersion") != 1

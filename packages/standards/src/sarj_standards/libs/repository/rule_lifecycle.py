@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping, Set as AbstractSet
 from dataclasses import dataclass
 from difflib import get_close_matches
 from pathlib import Path
@@ -138,7 +139,7 @@ def _live_sources(repository: Path) -> dict[RuleSelector, str]:
     }
 
 
-def _unknown_selector_message(selector: RuleSelector, known: set[RuleSelector]) -> str:
+def _unknown_selector_message(selector: RuleSelector, known: AbstractSet[RuleSelector]) -> str:
     requested = str(selector)
     suggestion = get_close_matches(requested, (str(item) for item in known), n=1, cutoff=0.6)
     if suggestion:
@@ -147,7 +148,7 @@ def _unknown_selector_message(selector: RuleSelector, known: set[RuleSelector]) 
 
 
 def _derived_current(
-    repository: Path, levels: dict[str, DefaultLevel], typescript: tuple[RuleSpec, ...] | None
+    repository: Path, levels: Mapping[str, DefaultLevel], typescript: tuple[RuleSpec, ...] | None
 ) -> bool:
     if python_rule_descriptors.sync(repository, check=True).status != 0:
         return False
@@ -164,7 +165,7 @@ def _derived_current(
 def _synchronize(
     repository: Path,
     mutation: transaction.FileTransaction,
-    levels: dict[str, DefaultLevel],
+    levels: Mapping[str, DefaultLevel],
     typescript: tuple[RuleSpec, ...] | None,
 ) -> None:
     descriptors = python_rule_descriptors.sync(repository, check=False, writer=mutation.write_text)

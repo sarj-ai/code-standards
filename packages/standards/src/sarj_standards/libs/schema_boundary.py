@@ -207,9 +207,7 @@ def _profile_subresources(
 
 
 def _native_dialect(
-    content: dict[  # sarj-noqa: SARJ528 -- Inspect the dialect without coercing Python schema metadata.
-        str, object
-    ],
+    content: Mapping[str, object],
     dialects: frozenset[str] | None,
 ) -> None:
     dialect = content.get("$schema")
@@ -220,9 +218,7 @@ def _native_dialect(
 
 def _resource_identifier(
     resource: Resource[Schema],
-    content: dict[  # sarj-noqa: SARJ528 -- Preserve the referencing Resource schema Python values.
-        str, object
-    ],
+    content: Mapping[str, object],
     *,
     validator: type[Validator],
     legacy_identifiers: bool,
@@ -276,7 +272,7 @@ def _resource(value: object, *, default: type[Validator]) -> Resource[Schema]:
 
 
 def _own_references(
-    content: dict[str, object], validator: type[Validator], *, profile: SchemaReferenceProfile | None
+    content: Mapping[str, object], validator: type[Validator], *, profile: SchemaReferenceProfile | None
 ) -> tuple[str, ...]:
     references: list[str] = []
     additional: frozenset[str] = (

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 import re
 import shlex
@@ -219,7 +219,7 @@ def _parse_hook_configuration(
         loader.dispose()  # pyright: ignore[reportUnknownMemberType] -- PyYAML's constructor and lifecycle stubs are untyped; this loader controls their runtime node contract.
 
 
-def _line_offsets(lines: list[str]) -> list[int]:
+def _line_offsets(lines: Sequence[str]) -> list[int]:
     offsets: list[int] = []
     offset = 0
     for line in lines:
@@ -237,7 +237,7 @@ def _repository_scalar(raw: str) -> str | None:
     return value if isinstance(value, str) else None
 
 
-def _precommit_repo_section(lines: list[str]) -> _PrecommitRepoSection | None:
+def _precommit_repo_section(lines: Sequence[str]) -> _PrecommitRepoSection | None:
     header = next((index for index, line in enumerate(lines) if re.match(r"^repos:\s*(?:#.*)?(?:\r?\n)?$", line)), None)
     if header is None:
         return None
@@ -264,7 +264,7 @@ def _precommit_repo_section(lines: list[str]) -> _PrecommitRepoSection | None:
     return None if item_indent is None else _PrecommitRepoSection(header, section_end, item_indent)
 
 
-def yaml_list_item_end(lines: list[str], start: int, indent: int) -> int:
+def yaml_list_item_end(lines: Sequence[str], start: int, indent: int) -> int:
     trailing: int | None = None
     index = start + 1
     while index < len(lines):

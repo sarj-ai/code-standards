@@ -23,7 +23,7 @@ from .configs import LEGACY_ESLINT_SUPPRESSIONS, OXLINT_SUPPRESSIONS, TYPESCRIPT
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping
+    from collections.abc import Callable, Iterable, Mapping, Sequence
 
 
 _CODE_SOURCE_SUFFIXES: Final = frozenset({".hcl", ".py", ".pyi", ".tf", ".tfvars", *SHELL_SCRIPT_SUFFIXES})
@@ -158,7 +158,7 @@ def _rewrite_source_references(
     path: Path,
     text: str,
     *,
-    lint: dict[str, str | None],
+    lint: Mapping[str, str | None],
     lint_targets: Mapping[str, tuple[str, ...]],
     code_targets: Mapping[str, tuple[str, ...]],
 ) -> str:
@@ -246,7 +246,7 @@ def _replacement(entry: ledger.Retired, active: frozenset[str]) -> str | None:
     return replacement
 
 
-def _rewrite_lint_suppressions(text: str, retired: dict[str, str | None]) -> str:
+def _rewrite_lint_suppressions(text: str, retired: Mapping[str, str | None]) -> str:
     bom = "\ufeff" if text.startswith("\ufeff") else ""
     payload = text.removeprefix("\ufeff")
     try:
@@ -286,7 +286,7 @@ class _DuplicateKeyError(ValueError):  # sarj-noqa: SARJ542 -- Reject duplicate 
     pass
 
 
-def _rewrite_ratchet_suppressions(text: str, retired: dict[str, str | None]) -> str:
+def _rewrite_ratchet_suppressions(text: str, retired: Mapping[str, str | None]) -> str:
     bom = "\ufeff" if text.startswith("\ufeff") else ""
     payload = text.removeprefix("\ufeff")
     try:
@@ -351,7 +351,7 @@ class _JsonObject:
 type _DecodedJsonValue = str | int | float | bool | list[_DecodedJsonValue] | _JsonObject | None
 
 
-def _unique_object(pairs: list[tuple[str, _DecodedJsonValue]]) -> _JsonObject:
+def _unique_object(pairs: Sequence[tuple[str, _DecodedJsonValue]]) -> _JsonObject:
     result: dict[str, _DecodedJsonValue] = {}
     for key, value in pairs:
         if key in result:
@@ -406,7 +406,7 @@ def _remove_directive_line(rewritten: str, span: _CommentSpan, start: int) -> st
     return f"{rewritten[:line_start]}{trimmed}{rewritten[end:]}"
 
 
-def _rewrite_lint_config_keys(path: Path, text: str, retired: dict[str, str | None]) -> str:
+def _rewrite_lint_config_keys(path: Path, text: str, retired: Mapping[str, str | None]) -> str:
     if _LINT_CONFIG_NAMES.fullmatch(path.name) is None:
         return text
     rewritten = text
@@ -449,7 +449,7 @@ def _lint_rule_property_keys(text: str, expected: str) -> tuple[tuple[int, int],
 
 
 def _javascript_object_frame(
-    tokens: tuple[_JavaScriptToken, ...], index: int, frames: list[_JavaScriptFrame]
+    tokens: tuple[_JavaScriptToken, ...], index: int, frames: Sequence[_JavaScriptFrame]
 ) -> _JavaScriptObject:
     previous = _previous_grammar_token(tokens, index)
     property_name = (
@@ -471,7 +471,7 @@ def _javascript_object_frame(
 
 
 def _javascript_group_frame(
-    tokens: tuple[_JavaScriptToken, ...], index: int, frames: list[_JavaScriptFrame], token: _JavaScriptToken
+    tokens: tuple[_JavaScriptToken, ...], index: int, frames: Sequence[_JavaScriptFrame], token: _JavaScriptToken
 ) -> _JavaScriptGroup:
     previous = _previous_grammar_token(tokens, index)
     eligible = (frames[-1].eligible if frames else True) and previous != ":"
@@ -488,7 +488,7 @@ def _previous_grammar_token(tokens: tuple[_JavaScriptToken, ...], index: int) ->
 def _is_expected_rule_key(
     tokens: tuple[_JavaScriptToken, ...],
     index: int,
-    frames: list[_JavaScriptFrame],
+    frames: Sequence[_JavaScriptFrame],
     expected: str,
 ) -> bool:
     token = tokens[index]

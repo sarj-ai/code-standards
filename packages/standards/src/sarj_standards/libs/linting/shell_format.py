@@ -220,7 +220,7 @@ def _plan_fixes(root: Path, paths: Sequence[str]) -> list[tuple[Path, str, bytes
     return pending
 
 
-def _apply_fixes(root: Path, pending: list[tuple[Path, str, bytes]], captured: transaction.FileTransaction) -> None:
+def _apply_fixes(root: Path, pending: Sequence[tuple[Path, str, bytes]], captured: transaction.FileTransaction) -> None:
     for path, formatted, before in pending:
         transaction.assert_expected(root, path, before)
         captured.write_text(path, formatted)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Set as AbstractSet
 from enum import StrEnum
 import re
 from typing import TYPE_CHECKING, final, override
@@ -244,7 +245,7 @@ def _classify(statement: str, fresh_tables: set[str]) -> _Phase | None:
     return None
 
 
-def _alter_phase(match: re.Match[str], fresh_tables: set[str]) -> _Phase:
+def _alter_phase(match: re.Match[str], fresh_tables: AbstractSet[str]) -> _Phase:
     table = normalize_sql_identifier(match.group("table"))
     body = _NORMALIZE_SPACE.sub(" ", mask_sql(match.group("body"))).upper()
     if table in fresh_tables:
@@ -258,5 +259,5 @@ def _alter_phase(match: re.Match[str], fresh_tables: set[str]) -> _Phase:
     return _Phase.EXPAND
 
 
-def _requires_phase_review(phases: set[_Phase]) -> bool:
+def _requires_phase_review(phases: AbstractSet[_Phase]) -> bool:
     return (_Phase.BACKFILL in phases and _Phase.CONTRACT in phases) or len(phases) >= _PHASE_REVIEW_LIMIT

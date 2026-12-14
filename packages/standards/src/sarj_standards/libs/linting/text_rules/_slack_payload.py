@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import re
 
@@ -323,7 +323,9 @@ def _jq(call: Mapping[str, JsonValue], tainted_environment: frozenset[str]) -> _
     return _JqPayload(payload, bindings.tainted)
 
 
-def _jq_bindings(arguments: list[Mapping[str, JsonValue]], tainted_environment: frozenset[str]) -> _JqBindings | None:
+def _jq_bindings(
+    arguments: Sequence[Mapping[str, JsonValue]], tainted_environment: frozenset[str]
+) -> _JqBindings | None:
     tainted: set[str] = set()
     bound: set[str] = set()
     null_input = False

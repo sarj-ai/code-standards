@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from bisect import bisect_right
-from collections.abc import Mapping
+from collections.abc import Mapping, Set as AbstractSet
 from dataclasses import dataclass
 import json
 import math
@@ -73,7 +73,7 @@ def _string_contents(
     return strings
 
 
-def _replace_literals(source: str, spans: Mapping[str, tuple[int, int]], selected: set[str]) -> str:
+def _replace_literals(source: str, spans: Mapping[str, tuple[int, int]], selected: AbstractSet[str]) -> str:
     chunks: list[str] = []
     cursor = 0
     for marker, (start, end) in spans.items():

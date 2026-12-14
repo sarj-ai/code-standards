@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence, Set as AbstractSet
 from dataclasses import dataclass
 from importlib.resources import as_file, files
 import json
@@ -425,7 +426,7 @@ def _data_registry(tree: ast.Module, collector: _PythonImports, leaves: frozense
     return registration
 
 
-def _registry_names(imports: list[ast.Import | ast.ImportFrom], leaves: frozenset[str]) -> set[str]:
+def _registry_names(imports: Sequence[ast.Import | ast.ImportFrom], leaves: frozenset[str]) -> set[str]:
     rule_names: set[str] = set()
     for imported in imports:
         if isinstance(imported, ast.ImportFrom) and (imported.module or "").rsplit(".", 1)[-1] in leaves:
@@ -433,7 +434,7 @@ def _registry_names(imports: list[ast.Import | ast.ImportFrom], leaves: frozense
     return rule_names
 
 
-def _rule_id_key(node: ast.expr | None, rule_names: set[str]) -> bool:
+def _rule_id_key(node: ast.expr | None, rule_names: AbstractSet[str]) -> bool:
     return (
         isinstance(node, ast.Attribute)
         and node.attr == "id"

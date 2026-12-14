@@ -22,7 +22,7 @@ from . import directive_formatter, suppression_descriptions
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Iterable, Iterator, Sequence
 
 
 _SUFFIXES = frozenset({".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"})
@@ -101,7 +101,7 @@ def _equivalent_paths(root: Path, selected: list[str], *, staged: bool) -> froze
 
 def _python_descriptions(
     root: Path,
-    selected: list[str],
+    selected: Sequence[str],
     revisions: _Revisions,
     environment: dict[str, str],
     postimages: dict[str, str],
@@ -125,7 +125,7 @@ def _python_descriptions(
 
 def _formatter_requests(
     root: Path,
-    selected: list[str],
+    selected: Sequence[str],
     tracked: frozenset[str],
     environment: dict[str, str],
     revisions: _Revisions,
@@ -203,7 +203,7 @@ def _compare(root: Path, inputs: _FormatterInputs, raw: bytes) -> frozenset[str]
     return _equivalent_response(result.stdout, inputs.requests)
 
 
-def _equivalent_response(payload: bytes, requests: list[_Request]) -> frozenset[str]:
+def _equivalent_response(payload: bytes, requests: Sequence[_Request]) -> frozenset[str]:
     values = parse_unique_json(payload.decode("utf-8"))
     allowed = {request.path for request in requests}
     if not isinstance(values, list) or any(not isinstance(value, str) or value not in allowed for value in values):

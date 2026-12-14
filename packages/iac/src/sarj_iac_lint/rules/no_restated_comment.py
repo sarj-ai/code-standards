@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence, Set as AbstractSet
 import re
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
@@ -206,7 +207,7 @@ class NoRestatedComment(Rule):
         return findings
 
 
-def comment_candidates(lines: list[str], in_heredoc: tuple[bool, ...]) -> list[CommentCandidate]:
+def comment_candidates(lines: Sequence[str], in_heredoc: tuple[bool, ...]) -> list[CommentCandidate]:
     candidates: list[CommentCandidate] = []
     index = 0
     while index < len(lines) - 1:
@@ -263,7 +264,7 @@ def _declaration_words(code: str) -> set[str]:
     return {part.lower() for match in _WORD_RE.finditer(text) for part in re.split(r"_+", match.group(0)) if part}
 
 
-def _word_matches(word: str, present: set[str]) -> bool:
+def _word_matches(word: str, present: AbstractSet[str]) -> bool:
     return bool(_word_forms(word) & {form for item in present for form in _word_forms(item)})
 
 
@@ -272,7 +273,7 @@ def _word_forms(word: str) -> set[str]:
     return {word, stem, f"{stem}e"}
 
 
-def _labels_sibling_group(body: str, lines: list[str], declaration_index: int, indent: int) -> bool:
+def _labels_sibling_group(body: str, lines: Sequence[str], declaration_index: int, indent: int) -> bool:
     content = [word for match in _WORD_RE.finditer(body) if (word := match.group(0).lower()) not in _STOPWORDS]
     if not content:
         return False
@@ -307,7 +308,7 @@ def _stem(word: str) -> str:
 
 
 def _line_comment_candidate(
-    lines: list[str],
+    lines: Sequence[str],
     in_heredoc: tuple[bool, ...],
     index: int,
     line_match: re.Match[str],
@@ -341,7 +342,7 @@ def _line_comment_candidate(
 
 
 def _block_comment_candidate(
-    lines: list[str],
+    lines: Sequence[str],
     in_heredoc: tuple[bool, ...],
     index: int,
     block_match: re.Match[str],

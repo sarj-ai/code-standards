@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 from dataclasses import dataclass
 import json
 from pathlib import Path
@@ -136,9 +137,7 @@ def _reserve(root: Path, selector: RuleSelector, code: str | None, reserved: fro
 
 
 def _strings(
-    values: list[  # sarj-noqa: SARJ528 -- Validate ledger identities before treating them as strings.
-        object
-    ],
+    values: Sequence[object],
 ) -> list[str]:
     result: list[str] = []
     for value in values:

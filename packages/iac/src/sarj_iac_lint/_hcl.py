@@ -18,7 +18,7 @@ _HEADER_SCAN_LINES = 20
 
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterable, Mapping
+    from collections.abc import Generator, Iterable, Mapping, Sequence
 
 
 def physical_lines(source: str, *, keepends: bool = False) -> list[str]:
@@ -286,7 +286,7 @@ def mask_line(line: str) -> str:
     return "".join(output)
 
 
-def heredoc_body_mask(lines: list[str]) -> tuple[bool, ...]:
+def heredoc_body_mask(lines: Sequence[str]) -> tuple[bool, ...]:
     return _cached_heredoc_body_mask(tuple(lines))
 
 
@@ -743,7 +743,7 @@ def _has_newline(newlines: tuple[int, ...], start: int, end: int) -> bool:
     return bisect_left(newlines, start) != bisect_left(newlines, end)
 
 
-def _block_header(toks: list[_Tok], index: int, newlines: tuple[int, ...]) -> tuple[tuple[str, ...], int] | None:
+def _block_header(toks: Sequence[_Tok], index: int, newlines: tuple[int, ...]) -> tuple[tuple[str, ...], int] | None:
     following = index + 1
     labels: list[str] = []
     while following < len(toks) and (toks[following].text[:1].isalnum() or toks[following].text[:1] in {'"', "_"}):
@@ -767,7 +767,7 @@ def _block_label(token: str) -> str:
     return label
 
 
-def _read_value(toks: list[_Tok], i: int, source: str, newlines: tuple[int, ...]) -> _ValueParseResult:
+def _read_value(toks: Sequence[_Tok], i: int, source: str, newlines: tuple[int, ...]) -> _ValueParseResult:
     start, nest = i, 0
     while i < len(toks):
         tok = toks[i]
@@ -784,7 +784,7 @@ def _read_value(toks: list[_Tok], i: int, source: str, newlines: tuple[int, ...]
     return _ValueParseResult(_rejoin(toks, start, i, source), i, value_line)
 
 
-def _rejoin(toks: list[_Tok], start: int, end: int, source: str) -> str:
+def _rejoin(toks: Sequence[_Tok], start: int, end: int, source: str) -> str:
     if any(token.text.startswith("<<") for token in toks[start:end]):
         return source[toks[start].start : toks[end - 1].end].strip()
     parts: list[str] = []

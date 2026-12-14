@@ -584,7 +584,7 @@ def _collect_template_refs(
 def _scan_ternary_value(
     value: str,
     ctx: _ModuleContext,
-    ternary_coupled: dict[str, set[str]],
+    ternary_coupled: Mapping[str, set[str]],
 ) -> dict[str, set[str]]:
     if not _has_ternary_candidates(value, ctx):
         return {}
@@ -612,7 +612,7 @@ def _has_ternary_candidates(value: str, ctx: _ModuleContext) -> bool:
 def _scan_template_ternaries(
     parts: tuple[str, ...],
     ctx: _ModuleContext,
-    ternary_coupled: dict[str, set[str]],
+    ternary_coupled: Mapping[str, set[str]],
     local_ternary_gates: dict[str, set[str]],
 ) -> None:
     for lexeme in parts:
@@ -629,7 +629,7 @@ def _scan_template_ternaries(
 def _record_ternaries(
     parts: tuple[str, ...],
     ctx: _ModuleContext,
-    ternary_coupled: dict[str, set[str]],
+    ternary_coupled: Mapping[str, set[str]],
     local_ternary_gates: dict[str, set[str]],
 ) -> None:
     for ternary in _iter_ternaries(parts):

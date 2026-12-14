@@ -188,7 +188,7 @@ class _IdentityGraph:
             ) is not None:
                 self.known[_Node(directory, reference)].add(identity)
 
-    def add_arguments(self, target: Path, callers: list[_Call], blocks: tuple[Block, ...]) -> None:
+    def add_arguments(self, target: Path, callers: Sequence[_Call], blocks: tuple[Block, ...]) -> None:
         variables = {block.labels[0] for block in blocks if block.type == "variable" and len(block.labels) == 1}
         single_caller = len(callers) == 1
         for call in callers:

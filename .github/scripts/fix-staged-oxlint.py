@@ -17,7 +17,7 @@ from sarj_standards.libs.repository import rule_catalog_artifact
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
 
 _PACKAGE = Path("packages/typescript")
@@ -101,8 +101,7 @@ def _fix_commands(root: Path, commands: Sequence[lifecycle.Command], policy: Pol
     local: list[lifecycle.Command] = []
     for command in commands:
         argv = command.argv[next(i for i, value in enumerate(command.argv) if Path(value).name == "oxlint") + 1 :]
-        binary = oxlint.local_binary("oxlint", command.cwd, root)
-        if binary is None:
+        if (binary := oxlint.local_binary("oxlint", command.cwd, root)) is None:
             msg = "the source repository's installed Oxlint is required"
             raise RuntimeError(msg)
         local.append(
@@ -127,7 +126,7 @@ def _execute(commands: Sequence[lifecycle.Command]) -> int:
     return status
 
 
-def _postimages(root: Path, preimages: dict[Path, bytes]) -> _Postimages:
+def _postimages(root: Path, preimages: Mapping[Path, bytes]) -> _Postimages:
     changed = False
     issues: list[str] = []
     for path, original in preimages.items():

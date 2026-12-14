@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING
@@ -125,7 +126,7 @@ def _expected_values(
     documents: tuple[  # sarj-noqa: SARJ528 -- Preserve untouched native YAML values across targeted rewrites.
         object, ...
     ],
-    targets: set[tuple[int, int]],
+    targets: AbstractSet[tuple[int, int]],
 ) -> tuple[  # sarj-noqa: SARJ528 -- Preserve untouched native YAML values across targeted rewrites.
     object, ...
 ]:
@@ -137,7 +138,7 @@ def _expected_values(
 
 def _expected_document(
     value: object,  # sarj-noqa: SARJ528 -- Only rewrite steps; preserve other native YAML values.
-    targets: set[int],
+    targets: AbstractSet[int],
 ) -> object:  # sarj-noqa: SARJ528 -- Only rewrite steps; preserve other native YAML values.
     if not is_object_mapping(value) or not is_object_list(steps := value.get("steps")):
         return value

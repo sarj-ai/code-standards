@@ -11,7 +11,7 @@ from sarj_standards.libs.release._values import is_object_dict, is_object_list, 
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Mapping, Sequence, Set as AbstractSet
 
     from pydantic import JsonValue
 
@@ -140,7 +140,7 @@ def verify_python_wheel_license(wheel: Path) -> None:
 
 def _inspect_members(
     archive: tarfile.TarFile,
-    expected: set[str],
+    expected: AbstractSet[str],
     *,
     expected_name: str | None,
     expected_version: str | None,

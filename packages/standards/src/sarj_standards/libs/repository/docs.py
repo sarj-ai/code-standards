@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import json
 import os
@@ -102,9 +103,7 @@ def _render_readmes(root: Path) -> dict[Path, str]:
 
 def _root_readme(
     _root: Path,
-    packages: list[  # sarj-noqa: SARJ528 -- Package metadata includes native pyproject TOML values.
-        tuple[Path, str, str | None, dict[str, object]]
-    ],
+    packages: Sequence[tuple[Path, str, str | None, dict[str, object]]],
 ) -> str:
     standards = packages[0][3]
     title = _title(_string(standards, "name"))
@@ -715,13 +714,13 @@ def _install_command(name: str, registry: str) -> str:
     return f"uv tool install{python} {name}"
 
 
-def _homepage(metadata: dict[str, object]) -> str:
+def _homepage(metadata: Mapping[str, object]) -> str:
     urls = metadata.get("urls")
     value = urls.get("Homepage") if _is_object_table(urls) else metadata.get("homepage")
     return value if isinstance(value, str) and value else _DOCUMENTATION_URL
 
 
-def _source_url(metadata: dict[str, object]) -> str:
+def _source_url(metadata: Mapping[str, object]) -> str:
     urls = metadata.get("urls")
     value: object = urls.get("Repository") if _is_object_table(urls) else metadata.get("repository")
     if _is_object_table(value):
@@ -790,13 +789,13 @@ def _documentation_paths(root: Path) -> tuple[Path, ...]:
     return tuple(sorted(required | maintained))
 
 
-def _validate_documents(documents: dict[Path, str]) -> None:
+def _validate_documents(documents: Mapping[Path, str]) -> None:
     for path, source in documents.items():
         _validate_local_links(path, source, documents)
         _validate_cli_examples(path, source)
 
 
-def _validate_local_links(path: Path, source: str, documents: dict[Path, str]) -> None:
+def _validate_local_links(path: Path, source: str, documents: Mapping[Path, str]) -> None:
     for match in _LOCAL_LINK.finditer(source):
         relative, anchor = match.groups()
         target = (path.parent / relative).resolve() if relative else path

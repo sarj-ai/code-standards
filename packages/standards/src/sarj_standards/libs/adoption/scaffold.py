@@ -423,7 +423,7 @@ def _swift_roots(root: Path) -> list[Path]:
     return projects
 
 
-def _mobile_xcode_projects(base: Path, directories: list[str]) -> list[str]:
+def _mobile_xcode_projects(base: Path, directories: Sequence[str]) -> list[str]:
     return [
         name
         for name in directories
@@ -2377,7 +2377,7 @@ def apply(
 
 def _apply_edits(
     root: Path,
-    edits: list[tuple[Path, str]],
+    edits: Sequence[tuple[Path, str]],
     *,
     preconditions: Mapping[Path, bytes | None] | None,
     file_transaction: FileTransaction | None,

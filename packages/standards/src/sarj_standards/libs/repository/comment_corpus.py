@@ -168,7 +168,7 @@ def records(roots: Sequence[Path]) -> Iterator[Record]:
 
 
 def _directory_records(
-    directory: str, filenames: list[str], directory_descriptor: int, resolved_root: Path
+    directory: str, filenames: Sequence[str], directory_descriptor: int, resolved_root: Path
 ) -> Iterator[Record]:
     for filename in filenames:
         relative = Path(directory, filename)

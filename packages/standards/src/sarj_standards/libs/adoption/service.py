@@ -23,7 +23,7 @@ from .configs import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
 
 _INSTALL_MUTATED_NAMES = frozenset(
@@ -555,7 +555,7 @@ def _finish_typescript(
 
 def _apply_planned_sync(
     plan: SyncPlan,
-    preconditions: dict[Path, bytes | None],
+    preconditions: Mapping[Path, bytes | None],
     file_transaction: transaction.FileTransaction,
 ) -> SyncResult:
     records: list[SyncRecord] = []

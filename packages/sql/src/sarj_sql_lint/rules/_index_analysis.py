@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from functools import lru_cache
 import re
@@ -263,7 +264,7 @@ def index_namespace_key(index: IndexDefinition) -> str | None:
     return ".".join((*table_parts[:-1], name_part))
 
 
-def drop_namespace_keys(drop: IndexDrop, active_keys: set[str]) -> frozenset[str]:
+def drop_namespace_keys(drop: IndexDrop, active_keys: AbstractSet[str]) -> frozenset[str]:
     resolved: set[str] = set()
     for name in drop.names:
         parts = _identifier_components(name)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 import hashlib
 from importlib.metadata import PackageNotFoundError, distribution
 import json
@@ -105,7 +106,7 @@ def _document(root: Path, name: str) -> SourceDocument:
 
 
 def _analyze_batch(
-    root: Path, documents: dict[str, SourceDocument], *, runner: ProcessExecutor
+    root: Path, documents: Mapping[str, SourceDocument], *, runner: ProcessExecutor
 ) -> tuple[ToolReport, ...]:
     bundle = CONFIGS_DIR / "action-parser.cjs"
     if hashlib.sha256(bundle.read_bytes()).hexdigest() != _SHA256:

@@ -44,7 +44,7 @@ from sarj_sql_lint.rules.no_redundant_nullability import nullability_edits
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Sequence, Set as AbstractSet
     from pathlib import Path
 
     from sarj_sql_lint.rule_base import Diagnostic, SourceComment
@@ -135,7 +135,9 @@ def _migration_comment_edits(path: Path, source: str, diagnostics: Sequence[Diag
     return edits
 
 
-def _empty_comment_edits(source: str, locations: set[tuple[int, int]], existing: Sequence[TextEdit]) -> list[TextEdit]:
+def _empty_comment_edits(
+    source: str, locations: AbstractSet[tuple[int, int]], existing: Sequence[TextEdit]
+) -> list[TextEdit]:
     comments = [
         comment
         for comment in sql_comments(source, mask_dollar_literals=True)

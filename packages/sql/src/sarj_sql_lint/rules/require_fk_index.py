@@ -35,7 +35,7 @@ from sarj_sql_lint.rules._index_analysis import parse_indexes
 
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterator
+    from collections.abc import Generator, Iterator, Mapping, Set as AbstractSet
 
 
 RESERVED_KEYWORDS = frozenset({"foreign", "key", "constraint", "alter", "table", "create", "add", "column"})
@@ -386,7 +386,7 @@ def _migration_root(path: Path) -> Path | None:  # sarj-noqa: SARJ023 — bounde
     return None
 
 
-def _has_covering_index(indexes: set[tuple[str, ...]], columns: tuple[str, ...]) -> bool:
+def _has_covering_index(indexes: AbstractSet[tuple[str, ...]], columns: tuple[str, ...]) -> bool:
     return any(_index_covers(index, columns) for index in indexes)
 
 
@@ -485,7 +485,7 @@ class RequireFkIndex(Rule):
 
     @staticmethod
     def _local_table_indexes(
-        indexed_cols_by_table: dict[_TableKey, set[tuple[str, ...]]], table: _TableKey
+        indexed_cols_by_table: Mapping[_TableKey, set[tuple[str, ...]]], table: _TableKey
     ) -> set[tuple[str, ...]]:
         return {
             columns

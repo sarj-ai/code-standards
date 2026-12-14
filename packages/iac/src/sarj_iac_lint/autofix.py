@@ -113,7 +113,7 @@ def _fix_once(path: Path, source: str, *, rule_ids: Sequence[str] | None = None)
     return fixed if _balanced(fixed) else source
 
 
-def _empty_comment_edits(source: str, lines: list[str], diagnostics: Sequence[Diagnostic]) -> list[TextEdit]:
+def _empty_comment_edits(source: str, lines: Sequence[str], diagnostics: Sequence[Diagnostic]) -> list[TextEdit]:
     if not diagnostics:
         return []
     locations = set(comment_locations(source, include_templates=False))
@@ -188,14 +188,14 @@ def _valid_attributes(block: Block) -> bool:
     )
 
 
-def _line_edit(lines: list[str], first: int, last: int) -> TextEdit:
+def _line_edit(lines: Sequence[str], first: int, last: int) -> TextEdit:
     start = sum(map(len, lines[: first - 1]))
     original = "".join(lines[first - 1 : last])
     replacement = "".join(re.findall(r"\r\n|\r|\n", original))
     return TextEdit(start, start + len(original), replacement)
 
 
-def _validation_edits(source: str, lines: list[str], diagnostics: Sequence[Diagnostic]) -> list[TextEdit]:
+def _validation_edits(source: str, lines: Sequence[str], diagnostics: Sequence[Diagnostic]) -> list[TextEdit]:
     allowed = {diagnostic.line for diagnostic in diagnostics}
     comments = suppression_comment_lines(source)
     edits: list[TextEdit] = []
@@ -210,7 +210,7 @@ def _validation_edits(source: str, lines: list[str], diagnostics: Sequence[Diagn
     return edits
 
 
-def _true_condition_edits(source: str, lines: list[str], diagnostics: Sequence[Diagnostic]) -> list[TextEdit]:
+def _true_condition_edits(source: str, lines: Sequence[str], diagnostics: Sequence[Diagnostic]) -> list[TextEdit]:
     allowed = {diagnostic.line for diagnostic in diagnostics}
     comments = suppression_comment_lines(source)
     edits: list[TextEdit] = []
@@ -231,7 +231,7 @@ def _true_condition_edits(source: str, lines: list[str], diagnostics: Sequence[D
     return edits
 
 
-def _removable_assertion(block: Block, lines: list[str], comments: Mapping[int, str]) -> bool:
+def _removable_assertion(block: Block, lines: Sequence[str], comments: Mapping[int, str]) -> bool:
     if block.blocks or len(block.attributes) != len(_ASSERTION_ATTRIBUTES):
         return False
     if {attribute.name for attribute in block.attributes} != _ASSERTION_ATTRIBUTES or any(
@@ -248,7 +248,7 @@ def _removable_assertion(block: Block, lines: list[str], comments: Mapping[int, 
 
 
 def _comment_edits(
-    source: str, lines: list[str], diagnostics: Sequence[Diagnostic], *, restated: bool
+    source: str, lines: Sequence[str], diagnostics: Sequence[Diagnostic], *, restated: bool
 ) -> list[TextEdit]:
     edits: list[TextEdit] = []
     candidates = (
@@ -274,7 +274,7 @@ def _comment_edits(
 
 
 def _diagnosed_comment_edit(
-    lines: list[str], first: int, candidates: Mapping[int, CommentCandidate], *, restated: bool
+    lines: Sequence[str], first: int, candidates: Mapping[int, CommentCandidate], *, restated: bool
 ) -> TextEdit | None:
     raw = lines[first - 1]
     if (match := _COMMENT.fullmatch(raw.rstrip("\r\n"))) is not None:
@@ -296,7 +296,7 @@ def _diagnosed_comment_edit(
     return _line_edit(lines, first, last)
 
 
-def _disabled_hcl_edit(lines: list[str], first: int) -> TextEdit | None:
+def _disabled_hcl_edit(lines: Sequence[str], first: int) -> TextEdit | None:
     while first > 1 and _COMMENT.fullmatch(lines[first - 2].rstrip("\r\n")) is not None:
         first -= 1
     last = first

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from bisect import bisect_right
+from collections.abc import Sequence
 from itertools import pairwise
 import re
 from typing import TYPE_CHECKING, final, override
@@ -153,7 +154,9 @@ def _stamped_spans(masked: str, start: int, end: int) -> list[tuple[int, int]]:
     return spans
 
 
-def _locked_before(position: int, locks: list[int], spans: list[tuple[int, int]], *, across_statements: bool) -> bool:
+def _locked_before(
+    position: int, locks: Sequence[int], spans: Sequence[tuple[int, int]], *, across_statements: bool
+) -> bool:
     if across_statements and locks[0] < position:
         return True
     index = bisect_right([left for left, _ in spans], position) - 1

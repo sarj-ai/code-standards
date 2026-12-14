@@ -19,7 +19,7 @@ from sarj_iac_lint.terraform import is_terraform_override, terraform_blocks
 
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Mapping
+    from collections.abc import Collection, Mapping, Sequence
     from pathlib import Path
 
     from sarj_iac_lint._hcl import Block
@@ -115,7 +115,7 @@ def _apply_moves(sources: Mapping[Path, str], moves: Mapping[Path, list[tuple[Pa
     return updated
 
 
-def _append_blocks(content: str, bodies: list[str]) -> str:
+def _append_blocks(content: str, bodies: Sequence[str]) -> str:
     newline = "\r\n" if "\r\n" in content or ("\n" not in content and any("\r\n" in body for body in bodies)) else "\n"
     for body in bodies:
         if content and not content.endswith(newline * 2):
