@@ -26,6 +26,7 @@ _BUILTINS: Final = frozenset(dir(builtins))
 _LOG_METHODS: Final = frozenset(
     {"bind", "critical", "debug", "error", "exception", "info", "log", "opt", "trace", "warn", "warning"}
 )
+_TRANSITION_ENUM_SUFFIXES: Final = ("Status", "State", "Phase", "Stage")
 _NEGATED: Final[dict[type[ast.cmpop], ast.cmpop]] = {ast.IsNot: ast.Is(), ast.NotEq: ast.Eq(), ast.NotIn: ast.In()}
 
 _MATCH = """\
@@ -123,7 +124,10 @@ class NoCorrelatedConditionalArguments(Rule):
             (
                 "Reports a call with at least two keyword arguments that are conditional expressions on the same "
                 "test (ignoring `not`, `is not` and `!=` negation) whose other branch is a `None`, `bool` or `str` "
-                "literal; numeric fallbacks are ignored because `0` is often the real count."
+                "literal; numeric fallbacks are ignored because `0` is often the real count. A conditional that picks "
+                "between two `str` literals or two upper-case members of one enum, such as `direction=Direction.OUT "
+                "if callee else Direction.IN`, is a tag and joins a group that has a `None` placeholder argument; "
+                "`*Status`, `*State`, `*Phase` and `*Stage` enums are left to `prefer-named-state-transition`."
             ),
             (
                 "Skips builtins, callees imported from the standard library or third-party packages, logging methods, "
@@ -191,22 +195,43 @@ class NoCorrelatedConditionalArguments(Rule):
 
 def _correlated_switch(call: ast.Call) -> _Switch | None:
     groups: dict[str, list[str]] = {}
-    flags_only: dict[str, bool] = {}
+    placeholders: dict[str, list[ast.Constant]] = {}
     for keyword in call.keywords:
         if keyword.arg is None or not isinstance(keyword.value, ast.IfExp):
             continue
+        key = ast.dump(_positive(keyword.value.test))
         if (placeholder := _switch_placeholder(keyword.value)) is not None:
-            key = ast.dump(_positive(keyword.value.test))
-            groups.setdefault(key, []).append(keyword.arg)
-            flags_only[key] = flags_only.get(key, True) and isinstance(placeholder.value, bool)
+            placeholders.setdefault(key, []).append(placeholder)
+        elif not _tag_switch(keyword.value):
+            continue
+        groups.setdefault(key, []).append(keyword.arg)
     for keyword in call.keywords:
         if not isinstance(keyword.value, ast.IfExp):
             continue
         key = ast.dump(_positive(keyword.value.test))
-        names = groups.get(key, [])
-        if len(names) >= _PAIR and not flags_only[key]:
+        names, found = groups.get(key, []), placeholders.get(key, [])
+        values = [constant.value for constant in found]
+        if (len(found) >= _PAIR and not all(isinstance(value, bool) for value in values)) or (
+            len(names) > len(found) and None in values
+        ):
             return _Switch(ast.unparse(keyword.value.test), tuple(names))
     return None
+
+
+def _tag_switch(switch: ast.IfExp) -> bool:
+    match switch.body, switch.orelse:
+        case ast.Constant(value=str() as body), ast.Constant(value=str() as orelse):
+            return body != orelse
+        case ast.Attribute(value=owner, attr=body), ast.Attribute(value=other, attr=orelse):
+            return (
+                body != orelse
+                and body.isupper()
+                and orelse.isupper()
+                and ast.dump(owner) == ast.dump(other)
+                and not ast.unparse(owner).endswith(_TRANSITION_ENUM_SUFFIXES)
+            )
+        case _:
+            return False
 
 
 def _switch_placeholder(switch: ast.IfExp) -> ast.Constant | None:
