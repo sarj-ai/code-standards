@@ -162,6 +162,82 @@ def test_reports_len_count(tmp_path: Path) -> None:
     assert all("receives a `len()` count" in message for message in messages)
 
 
+_HTTPX = "import httpx\n"
+
+
+def test_reports_http_status(tmp_path: Path) -> None:
+    source = (
+        _IMPORTS
+        + _HTTPX
+        + "class PauseRejected(BaseModel):\n    ticket: str\n    status: int\n"
+        + "@dataclass(frozen=True)\nclass CloseRejected:\n    status: int | None = None\n"
+        + "async def pause(client: httpx.AsyncClient, ticket: str) -> PauseRejected:\n"
+        + "    response = await client.post(ticket)\n"
+        + "    return PauseRejected(ticket=ticket, status=int(response.status_code))\n"
+        + "def rejected(exc: httpx.HTTPStatusError) -> PauseRejected:\n"
+        + "    return PauseRejected(ticket='t', status=exc.response.status_code)\n"
+        + "def close_failure(exc: Exception) -> CloseRejected:\n"
+        + "    match exc:\n"
+        + "        case ServiceError(status_code=status):\n            pass\n"
+        + "        case httpx.HTTPStatusError(response=response):\n            status = response.status_code\n"
+        + "        case _:\n            status = None\n"
+        + "    return CloseRejected(status=status)\n"
+        + "class ServiceError(Exception):\n    status_code: int\n"
+    )
+    messages = _analyze(tmp_path, {"app/pause.py": source})
+    assert len(messages) == 3
+    assert all("receives an HTTP `status_code`" in message for message in messages)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            _IMPORTS
+            + _HTTPX
+            + "type HttpStatus = Annotated[int, Field(ge=100, le=599)]\n"
+            + "class PauseRejected(BaseModel):\n    status: HttpStatus\n"
+            + "def rejected(exc: httpx.HTTPStatusError) -> PauseRejected:\n"
+            + "    return PauseRejected(status=exc.response.status_code)\n",
+            id="bounded-target",
+        ),
+        pytest.param(
+            _IMPORTS
+            + _HTTPX
+            + "class StatusClass(BaseModel):\n    hundreds: int\n"
+            + "def status_class(response: httpx.Response) -> StatusClass:\n"
+            + "    return StatusClass(hundreds=response.status_code // 100)\n",
+            id="arithmetic-on-status",
+        ),
+        pytest.param(
+            _IMPORTS
+            + _HTTPX
+            + "class PauseRejected(BaseModel):\n    status: int\n"
+            + "def rejected(response: httpx.Response, fallback: int) -> PauseRejected:\n"
+            + "    status = response.status_code\n    if status == 418:\n        status = fallback\n"
+            + "    return PauseRejected(status=status)\n",
+            id="local-also-assigned-other-value",
+        ),
+        pytest.param(
+            _IMPORTS
+            + "class PauseRejected(BaseModel):\n    status: int\n"
+            + "def rejected(status: int) -> PauseRejected:\n    return PauseRejected(status=status)\n",
+            id="parameter-not-status-read",
+        ),
+        pytest.param(
+            _IMPORTS
+            + _HTTPX
+            + "class TransportFailed(Exception):\n    def __init__(self, status: int) -> None:\n        self.status = status\n"
+            + "def failed(response: httpx.Response) -> TransportFailed:\n"
+            + "    return TransportFailed(status=response.status_code)\n",
+            id="plain-class-target",
+        ),
+    ],
+)
+def test_ignores_bounded_or_derived_http_status(tmp_path: Path, source: str) -> None:
+    assert _analyze(tmp_path, {"app/pause.py": source}) == []
+
+
 @pytest.mark.parametrize(
     "source",
     [

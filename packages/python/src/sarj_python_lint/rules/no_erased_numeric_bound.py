@@ -142,11 +142,11 @@ class NoErasedNumericBound(ProjectRule):
     code = "SARJ604"
     documentation = RuleDocumentation(
         default_level=Severity.ERROR,
-        summary="Keep a numeric field's bounds when its value is copied between models or filled from a `len()` count.",
+        summary="Keep a numeric field's bounds when its value is copied between models or filled from a `len()` count or an HTTP status.",
         rationale=(
             "When a parsed model declares `NonNegativeInt`, `Field(ge=0, le=1)` or a bounded alias and its value is "
-            "copied into a record whose field is a bare `int` or `float`, or the field is filled from `len()`, the record "
-            "forgets a domain the code already proved. Readers of the record re-check the range or trust a comment, other producers can store values the "
+            "copied into a record whose field is a bare `int` or `float`, or the field is filled from `len()` or an HTTP "
+            "response's `status_code`, the record forgets a domain the code already proved. Readers of the record re-check the range or trust a comment, other producers can store values the "
             "source would reject, and the JSON schema or annotation no longer documents the unit interval or count. "
             "In the other direction, a bare field copied into a bounded one lets its producer build values the "
             "receiver rejects, so the bound belongs on the source too."
@@ -158,7 +158,7 @@ class NoErasedNumericBound(ProjectRule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Checks keyword arguments of calls that construct an import-proven dataclass, Pydantic model, NamedTuple or TypedDict whose field is a bare `int` or `float` (optionally `| None`) without bound metadata, when the argument reads the same-typed field of a bounded source or is a call to the builtin `len()`. Differences such as `len(a) - len(b)` are not proven non-negative and are ignored.",
+            "Checks keyword arguments of calls that construct an import-proven dataclass, Pydantic model, NamedTuple or TypedDict whose field is a bare `int` or `float` (optionally `| None`) without bound metadata, when the argument reads the same-typed field of a bounded source, is a call to the builtin `len()`, or reads a `status_code` attribute (directly, through `int(...)`, or through a local whose every assignment in the function is such a read, a `status_code=` match capture or `None`). Differences such as `len(a) - len(b)` and arithmetic on a status are not proven bounded and are ignored.",
             "A source is bounded when its field uses a Pydantic `PositiveInt`/`NonNegativeInt`/`PositiveFloat`/`NonNegativeFloat` family type, `conint`/`confloat`, `Annotated` bound metadata (`Field(ge=...)`, `annotated_types.Ge`, ...), a local or imported alias of those, or a `Field(...)` default with bound keywords.",
             "The source object's class is resolved from parameter annotations, `self`, local assignments whose name has no attribute store in the same scope, constructor and `model_validate` calls, annotated results of methods and of local or imported functions, and element reads (`.get()`, subscripts, `for` loops, `.values()`) of a resolved field, annotated parameter or annotated local typed as a mapping or sequence of models. Other receivers, positional arguments, string bounds and tests are out of scope.",
             "The reverse copy, an unchanged read of a bare `int` or `float` field of a resolved first-party dataclass, Pydantic model, NamedTuple or TypedDict passed into a bounded field, is reported at warning level. Transformed values such as `min(...)` or arithmetic, plain classes and third-party sources are ignored.",
@@ -241,8 +241,19 @@ class _Checker:
         return None
 
     def _finding(self, target: DeclaredClass, name: str, value: ast.expr) -> Diagnostic | None:
-        if isinstance(value, ast.Attribute):
-            return self._erased(target, name, value)
+        if isinstance(value, ast.Attribute) and (erased := self._erased(target, name, value)) is not None:
+            return erased
+        if self._http_status(value):
+            return Diagnostic(
+                self.context.path,
+                value.lineno,
+                value.col_offset + 1,
+                self.code,
+                f"`{target.declaration.name}.{name}` is a bare number but receives an HTTP `status_code`; declare it "
+                "with one shared status alias such as `Annotated[int, Field(ge=100, le=599)]` (a wider upper bound for "
+                "third-party servers) so the record keeps the status domain.",
+                severity=Severity.ERROR,
+            )
         if isinstance(value, ast.Call) and self.facts.builtin(value.func, "len", value):
             return Diagnostic(
                 self.context.path,
@@ -254,6 +265,27 @@ class _Checker:
                 severity=Severity.ERROR,
             )
         return None
+
+    def _http_status(self, value: ast.expr) -> bool:
+        match value:
+            case ast.Attribute(attr="status_code"):
+                return True
+            case ast.Call(func=function, args=[ast.Attribute(attr="status_code")], keywords=[]):
+                return self.facts.builtin(function, "int", value)
+            case ast.Name(id=name):
+                sources = self._assigned_sources(value, name)
+                return bool(sources) and all(is_none(source) or self._http_status(source) for source in sources)
+            case _:
+                return False
+
+    def _assigned_sources(self, use: ast.Name, name: str) -> list[ast.expr]:
+        scope = enclosing_scope(self.context.parents, use)
+        if not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef) or name in _parameters(scope):
+            return []
+        bindings = [_binding_sources(node, name, self.context.parents.get(node)) for node in ast.walk(scope)]
+        if any(sources is None for sources in bindings):
+            return []
+        return [source for sources in bindings if sources is not None for source in sources]
 
     def _unbacked(self, target: DeclaredClass, name: str, value: ast.Attribute) -> Diagnostic | None:
         source = self.receivers.resolve(value.value, value)
@@ -582,6 +614,36 @@ class _Receivers:
             return None
         element = _element_annotation(field.expression, self.contracts.imports_for(field.unit))
         return self.annotation(element, field.unit, at) if element is not None else None
+
+
+def _parameters(function: ast.FunctionDef | ast.AsyncFunctionDef) -> frozenset[str]:
+    arguments = function.args
+    every = [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs, arguments.vararg, arguments.kwarg]
+    return frozenset(argument.arg for argument in every if argument is not None)
+
+
+def _binding_sources(node: ast.AST, name: str, parent: ast.AST | None) -> tuple[ast.expr, ...] | None:
+    match node:
+        case ast.Name(id=bound, ctx=ast.Store()) if bound == name:
+            match parent:
+                case ast.Assign(targets=[ast.Name()], value=source) | ast.AnnAssign(value=ast.expr() as source):
+                    return (source,)
+                case _:
+                    return None
+        case ast.MatchClass(kwd_attrs=attributes, kwd_patterns=patterns):
+            return tuple(
+                ast.Attribute(value=ast.Name(id=name, ctx=ast.Load()), attr=attribute, ctx=ast.Load())
+                for attribute, pattern in zip(attributes, patterns, strict=True)
+                if isinstance(pattern, ast.MatchAs) and pattern.name == name
+            )
+        case ast.MatchAs(name=bound) | ast.MatchStar(name=bound) if bound == name:
+            return () if _keyword_capture(node, parent) else None
+        case _:
+            return ()
+
+
+def _keyword_capture(pattern: ast.pattern, parent: ast.AST | None) -> bool:
+    return isinstance(parent, ast.MatchClass) and pattern in parent.kwd_patterns
 
 
 def _first_parameter(function: ast.AST | None, argument: ast.arg) -> bool:

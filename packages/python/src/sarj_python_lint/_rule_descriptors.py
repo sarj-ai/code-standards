@@ -165,7 +165,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.no_erased_numeric_bound",
         class_name="NoErasedNumericBound",
         code="SARJ604",
-        description="Keep a numeric field's bounds when its value is copied between models or filled from a `len()` count.",
+        description="Keep a numeric field's bounds when its value is copied between models or filled from a `len()` count or an HTTP status.",
         aliases=(),
         enabled_by_default=True,
     ),
