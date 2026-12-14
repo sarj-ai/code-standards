@@ -5993,7 +5993,9 @@
       "task": "rule-audit/python/no-correlated-conditional-arguments",
       "family": "python",
       "ruleId": "no-correlated-conditional-arguments",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Campaign lane labels on three internal consumer repositories: 38/38 true at introduction, +2/2 for the tag-beside-None-payload widening, and unchanged consumer counts (25 + 13 + 5) after the default-or-copy and independent-caller precision fix; code-standards dogfood re-run 2026-12-14 on main: 0 findings.",
+      "outcome": "Promoted SARJ778 (no-correlated-conditional-arguments) from warning to error."
     },
     {
       "task": "rule-audit/python/no-field-write-after-construction",
@@ -6089,13 +6091,17 @@
       "task": "rule-audit/python/no-erased-literal-argument",
       "family": "python",
       "ruleId": "no-erased-literal-argument",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Campaign lane labels on three internal consumer repositories and code-standards: 16/16 true (literal-typed values passed through bare str parameters); code-standards dogfood re-run 2026-12-14 on main: 0 findings.",
+      "outcome": "Promoted SARJ742 (no-erased-literal-argument) from warning to error."
     },
     {
       "task": "rule-audit/python/no-partial-zoneinfo-guard",
       "family": "python",
       "ruleId": "no-partial-zoneinfo-guard",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Campaign lane labels on three internal consumer repositories and code-standards: 14/14 true (ZoneInfo construction guarded for one of its failure modes only); 0/5 lane negatives; code-standards dogfood re-run 2026-12-14 on main: 0 findings.",
+      "outcome": "Promoted SARJ745 (no-partial-zoneinfo-guard) from warning to error."
     },
     {
       "task": "rule-audit/python/prefer-read-only-container-attribute",
@@ -6119,19 +6125,25 @@
       "task": "rule-audit/typescript/no-duplicate-type-declaration",
       "family": "typescript",
       "ruleId": "no-duplicate-type-declaration",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Campaign lane labels on internal consumer repositories: 20/20 true (type aliases and interfaces redeclared with the same shape under the same name); code-standards dogfood re-run 2026-12-14 on main: 0 findings.",
+      "outcome": "Promoted no-duplicate-type-declaration from warning to error."
     },
     {
       "task": "rule-audit/python/no-erased-nominal-return",
       "family": "python",
       "ruleId": "no-erased-nominal-return",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Campaign lane labels on three internal consumer repositories: 5/5 true (functions returning a nominal id annotated with its bare primitive); 0/5 lane negatives; code-standards dogfood re-run 2026-12-14 on main: 0 findings.",
+      "outcome": "Promoted SARJ790 (no-erased-nominal-return) from warning to error."
     },
     {
       "task": "rule-audit/python/no-stringified-nominal-id",
       "family": "python",
       "ruleId": "no-stringified-nominal-id",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Campaign lane labels on three internal consumer repositories: 9/9 true (nominal ids converted to str and carried as bare strings); code-standards dogfood re-run 2026-12-14 on main: 0 findings.",
+      "outcome": "Promoted SARJ775 (no-stringified-nominal-id) from warning to error."
     },
     {
       "task": "rule-audit/typescript/prefer-readonly-record-constant",

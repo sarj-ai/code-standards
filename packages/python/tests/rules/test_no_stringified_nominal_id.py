@@ -114,12 +114,12 @@ def test_reports_stringified_nominal_id(body: str) -> None:
     assert "pass the ID unchanged" in message
 
 
-def test_finding_names_the_slot_and_type_as_a_warning() -> None:
+def test_finding_names_the_slot_and_type_as_an_error() -> None:
     [finding] = NoStringifiedNominalId().check(
         Path("app/jobs.py"),
         _RECORDS + "def run(pending: PendingJob) -> JobMessage:\n    return JobMessage(job_id=str(pending.job_id))\n",
     )
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
     assert "`JobMessage` parameter `job_id`" in finding.message
     assert "`JobId`" in finding.message
 

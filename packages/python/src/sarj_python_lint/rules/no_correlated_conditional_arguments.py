@@ -123,7 +123,7 @@ class NoCorrelatedConditionalArguments(ProjectRule):
     id = "no-correlated-conditional-arguments"
     code = "SARJ778"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary=(
             "Pass the value two arguments come from instead of choosing each of them on the same condition with a "
             "placeholder in the other branch."
@@ -227,7 +227,7 @@ class NoCorrelatedConditionalArguments(ProjectRule):
                     f"`{_callee(call)}` gets {names} from one condition (`{ast.unparse(switch.test)}`) with a placeholder in the "
                     "other branch, so it also accepts the combinations this call never makes. Pass the value they "
                     "come from as one argument (the variant or an optional composite) instead.",
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return diagnostics
