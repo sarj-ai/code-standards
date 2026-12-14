@@ -122,6 +122,7 @@ class NoNominalRebrand(ProjectRule):
 class _Brand:
     declaration: ast.Name
     carrier: str | ast.ClassDef
+    declaration_path: Path
 
 
 class _NominalBindings:
@@ -245,7 +246,7 @@ class _NominalBindings:
             return None
         binding = provenance.runtime_binding(root, at) if runtime else self.origins.binding(root, at)
         if isinstance(expression, ast.Name) and isinstance(binding, ast.Name):
-            return _declared_brand(self.origins, binding)
+            return _declared_brand(self.origins, binding, self._absolute_path)
         if isinstance(binding, ast.alias):
             return self._imported_brand(expression, binding)
         return None
@@ -271,7 +272,7 @@ class _NominalBindings:
             origins = self._modules[source.path]
         declarations = origins.provenance.bindings.get(origins.context.tree, {}).get(name, ())
         if len(declarations) == 1 and isinstance(declarations[0], ast.Name):
-            return _declared_brand(origins, declarations[0])
+            return _declared_brand(origins, declarations[0], source.path)
         return None
 
     def _nominal_source(self, module: str) -> NominalSource | None:
@@ -336,7 +337,7 @@ class _NominalBindings:
         return None
 
 
-def _declared_brand(origins: AnnotationOrigins, binding: ast.Name) -> _Brand | None:
+def _declared_brand(origins: AnnotationOrigins, binding: ast.Name, declaration_path: Path) -> _Brand | None:
     provenance = origins.provenance
     if provenance.wildcard or provenance.dynamic_namespace or binding.id in provenance.external_bindings:
         return None
@@ -350,7 +351,7 @@ def _declared_brand(origins: AnnotationOrigins, binding: ast.Name) -> _Brand | N
     if target is not binding or origins.qualified(factory, factory) not in NEW_TYPE_ORIGINS:
         return None
     resolved = _carrier_identity(carrier, origins)
-    return _Brand(binding, resolved) if resolved is not None else None
+    return _Brand(binding, resolved, declaration_path) if resolved is not None else None
 
 
 def _carrier_identity(carrier: ast.expr, origins: AnnotationOrigins) -> str | ast.ClassDef | None:

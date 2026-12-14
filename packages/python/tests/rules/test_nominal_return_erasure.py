@@ -151,3 +151,75 @@ def test_finding_names_the_function_and_type_as_a_warning() -> None:
     )
     assert finding.severity is Severity.WARNING
     assert "`dock` returns `DockId`" in finding.message
+
+
+@pytest.fixture
+def declaration_project(tmp_path: Path) -> Path:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "fixture"\n', encoding="utf-8")
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / "__init__.py").touch()
+    declaration = 'from typing import NewType\n\nDockId = NewType("DockId", str)\n'
+    for module in ("north", "south"):
+        (app / f"{module}.py").write_text(declaration, encoding="utf-8")
+    (app / "provider.py").write_text(
+        "from app.north import DockId as North\n\nclass Record:\n    dock: North\n", encoding="utf-8"
+    )
+    return app / "access.py"
+
+
+@pytest.mark.parametrize(
+    ("parameters", "first", "second", "expected"),
+    [
+        pytest.param("first: North, second: South", "first", "second", [], id="different-annotations"),
+        pytest.param("raw: str", "North(raw)", "South(raw)", [], id="different-constructors"),
+        pytest.param("first: North, raw: str", "first", "North(raw)", [7, 8], id="same-origin"),
+        pytest.param("record: Record, raw: str", "record.dock", "North(raw)", [7, 8], id="same-origin-field"),
+    ],
+)
+def test_return_declaration_identity(
+    declaration_project: Path, parameters: str, first: str, second: str, expected: list[int]
+) -> None:
+    target = declaration_project
+    target.write_text(
+        "from app.north import DockId as North\n"
+        "from app.provider import Record\n"
+        "from app.south import DockId as South\n\n"
+        f"def carrier({parameters}, flag: bool) -> str:\n"
+        f"    if flag:\n        return {first}\n"
+        f"    return {second}\n",
+        encoding="utf-8",
+    )
+
+    findings = analyze([NoErasedNominalReturn.id], [target])
+
+    assert sorted(item.line for item in findings) == expected
+    assert all(item.severity is Severity.WARNING for item in findings)
+
+
+@pytest.mark.parametrize(
+    ("annotation", "alternative", "expected"),
+    [
+        pytest.param("North", "second", [5], id="same-declaration"),
+        pytest.param("North", "first if flag else " * 1100 + "second", [5], id="deep-same-declaration"),
+        pytest.param("South", "first if flag else " * 1100 + "second", [], id="deep-different-declaration"),
+        pytest.param("South", "second", [], id="different-declarations"),
+        pytest.param("str", "second", [], id="raw"),
+        pytest.param("North", "str(second)", [], id="conversion"),
+        pytest.param("North | None", "second", [], id="uncertain-optional"),
+    ],
+)
+def test_conditional_return(declaration_project: Path, annotation: str, alternative: str, expected: list[int]) -> None:
+    target = declaration_project
+    target.write_text(
+        "from app.north import DockId as North\n"
+        "from app.south import DockId as South\n\n"
+        f"def carrier(first: North, second: {annotation}, flag: bool) -> str | None:\n"
+        f"    return first if flag else {alternative}\n",
+        encoding="utf-8",
+    )
+
+    findings = analyze([NoErasedNominalReturn.id], [target])
+
+    assert [item.line for item in findings] == expected
+    assert all(item.col == 12 and item.severity is Severity.WARNING for item in findings)
