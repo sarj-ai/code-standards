@@ -222,3 +222,181 @@ def test_skips_test_records(project: Path) -> None:
         "def build(r):\n    MethodSnapshot(method_id='m', available=r is None, unavailable_reason=r)\n",
     )
     assert analyze([_RULE], [record]) == []
+
+
+@pytest.mark.parametrize(
+    ("flag_annotation", "sibling_annotation", "predicate", "literal"),
+    [
+        pytest.param(
+            "bool",
+            "str | None = None",
+            "reason is not None",
+            "available=True, unavailable_reason=reason",
+            id="presence",
+        ),
+        pytest.param(
+            "bool", "str | None = None", "reason is None", "available=False, unavailable_reason=reason", id="absence"
+        ),
+        pytest.param(
+            "bool", "str | None = None", "bool(reason)", "available=True, unavailable_reason=reason", id="truthiness"
+        ),
+        pytest.param(
+            "bool = True", "str | None = None", "reason is not None", "unavailable_reason=reason", id="flag-default"
+        ),
+        pytest.param("bool", "str | None", "reason is None", "available=True", id="required-sibling"),
+        pytest.param(
+            "bool", "str | None = factory()", "reason is not None", "available=True", id="unevaluated-default"
+        ),
+        pytest.param(
+            "bool",
+            "str | None = None",
+            "reason is not None",
+            "available=True, unavailable_reason=reason.value",
+            id="attribute",
+        ),
+        pytest.param(
+            "bool", "str | None = None", "reason is not None", "available=True, unavailable_reason=reason()", id="call"
+        ),
+        pytest.param(
+            "bool",
+            "list[str] | None = None",
+            "bool(reason)",
+            "available=True, unavailable_reason=[*items]",
+            id="unpacked-list",
+        ),
+        pytest.param(
+            "bool",
+            "dict[str, str] | None = None",
+            "bool(reason)",
+            "available=True, unavailable_reason={**items}",
+            id="unpacked-dict",
+        ),
+    ],
+)
+def test_literal_build_requires_evidence(
+    project: Path, flag_annotation: str, sibling_annotation: str, predicate: str, literal: str
+) -> None:
+    record = _SNAPSHOT.replace("available: bool", f"available: {flag_annotation}").replace(
+        "unavailable_reason: str | None = None", f"unavailable_reason: {sibling_annotation}"
+    )
+    callers = (
+        f"    MethodSnapshot(method_id=a, available={predicate}, unavailable_reason=reason)\n"
+        f"    MethodSnapshot(method_id=a, {literal})\n"
+    )
+    assert _check(project, record, callers) == []
+
+
+@pytest.mark.parametrize(
+    ("predicate", "flag", "payload", "prelude", "expected"),
+    [
+        pytest.param("reason is not None", "True", "[*items]", "", 1, id="unpacked-list-is-present"),
+        pytest.param("bool(reason)", "True", "[*items, a]", "", 1, id="list-with-fixed-element"),
+        pytest.param("bool(reason)", "True", "{**items, 'key': a}", "", 1, id="dict-with-fixed-key"),
+        pytest.param("bool(reason)", "False", "list()", "", 1, id="empty-builtin"),
+        pytest.param("bool(reason)", "False", "list()", "    list = lambda: ['present']\n", 0, id="shadowed-builtin"),
+        pytest.param(
+            "bool(reason)", "False", "list()", "    from other import collection as list\n", 0, id="local-import"
+        ),
+    ],
+)
+def test_collection_evidence(
+    project: Path, *, predicate: str, flag: str, payload: str, prelude: str, expected: int
+) -> None:
+    record = _write(project, "app/records.py", _SNAPSHOT)
+    _write(
+        project,
+        "app/build.py",
+        "from app.records import MethodSnapshot\n\n"
+        "def build(a, reason, items):\n"
+        f"{prelude}"
+        f"    MethodSnapshot(method_id=a, available={predicate}, unavailable_reason=reason)\n"
+        f"    MethodSnapshot(method_id=a, available={flag}, unavailable_reason={payload})\n",
+    )
+    assert len(analyze([_RULE], [record])) == expected
+
+
+@pytest.mark.parametrize(
+    ("annotation", "predicate", "expected"),
+    [
+        pytest.param("bool", "None is not reason", 1, id="reversed-presence"),
+        pytest.param("bool", "None is reason", 1, id="reversed-absence"),
+        pytest.param("bool", "None == reason", 0, id="equality"),
+        pytest.param("'bool'", "reason is not None", 1, id="quoted-bool"),
+        pytest.param("'bool | None'", "reason is not None", 0, id="quoted-nullable-bool"),
+    ],
+)
+def test_direct_mirror_syntax(project: Path, annotation: str, predicate: str, expected: int) -> None:
+    record = _SNAPSHOT.replace("available: bool", f"available: {annotation}")
+    callers = f"    MethodSnapshot(method_id=a, available={predicate}, unavailable_reason=reason)\n"
+    assert len(_check(project, record, callers)) == expected
+
+
+_ENUM_SNAPSHOT = (
+    "from dataclasses import dataclass\n"
+    "from enum import StrEnum\n\n"
+    "class Reason(StrEnum):\n"
+    "    MISSING = ''\n\n"
+    "@dataclass(frozen=True)\n"
+    "class Snapshot:\n"
+    "    available: bool\n"
+    "    reason: Reason | None = None\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("separate_caller", "parameter", "parameter_body", "member_body", "predicate", "flag", "expected"),
+    [
+        pytest.param(False, "Reason", "", "", "reason is None", "False", 1, id="local-enum"),
+        pytest.param(True, "Reason", "", "", "reason is None", "False", 1, id="imported-enum"),
+        pytest.param(True, "Reason | None", "", "", "reason is None", "False", 0, id="nullable-parameter"),
+        pytest.param(True, "Reason | None = None", "", "", "reason is None", "False", 0, id="defaulted-parameter"),
+        pytest.param(True, "Reason", "    reason = None\n", "", "reason is None", "False", 0, id="rebound-parameter"),
+        pytest.param(
+            True,
+            "Reason",
+            "",
+            "    from other import Reason\n",
+            "reason is None",
+            "False",
+            0,
+            id="rebound-member-owner",
+        ),
+        pytest.param(True, "Reason", "", "", "bool(reason)", "True", 0, id="enum-truthiness"),
+    ],
+)
+def test_enum_presence_evidence(
+    project: Path,
+    *,
+    separate_caller: bool,
+    parameter: str,
+    parameter_body: str,
+    member_body: str,
+    predicate: str,
+    flag: str,
+    expected: int,
+) -> None:
+    calls = (
+        f"\ndef build(reason: {parameter}):\n"
+        f"{parameter_body}"
+        f"    return Snapshot(available={flag}, reason=reason)\n"
+        "\ndef build_member():\n"
+        f"{member_body}"
+        f"    return Snapshot(available={flag}, reason=Reason.MISSING)\n"
+        "\ndef mirror(reason: Reason | None):\n"
+        f"    return Snapshot(available={predicate}, reason=reason)\n"
+    )
+    declared = _write(project, "app/records.py", _ENUM_SNAPSHOT if separate_caller else _ENUM_SNAPSHOT + calls)
+    callers = f"from app.records import Reason, Snapshot\n{calls}" if separate_caller else ""
+    _write(project, "app/build.py", callers)
+    assert len(analyze([_RULE], [declared])) == expected
+
+
+def test_same_terminal_name_in_another_module_still_counts_as_a_construction(project: Path) -> None:
+    record = _write(
+        project,
+        "app/records.py",
+        _SNAPSHOT
+        + "\ndef build(reason):\n    return MethodSnapshot(method_id='x', available=reason is None, unavailable_reason=reason)\n",
+    )
+    _write(project, "app/other.py", "def other():\n    return other_module.MethodSnapshot('x', False)\n")
+    assert analyze([_RULE], [record]) == []
